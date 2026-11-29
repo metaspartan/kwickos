@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-const kpkgVersion = "0.1.0"
+var kpkgVersion = "dev"
 
 const dpkgCompatVersion = "1.22.21"
 

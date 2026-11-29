@@ -1981,12 +1981,16 @@ static void ctl_request(struct client *c)
 	if (!cmd) rc = 1;
 	else if (!strcmp(cmd, "list")) {
 		size_t o = 0;
+		int shown = 0;
 		for (int i = 0; i < nsvc && o < sizeof out - 256; i++) {
 			struct svc *s = svcs[i];
+			if (arg && strcmp(arg, state_names[s->state])) continue;
 			o += snprintf(out + o, sizeof out - o, "%-40s %-8s %-10s %s\n", s->name,
 				s->state == S_FAILED ? "failed" : "loaded", state_names[s->state],
 				s->desc[0] ? s->desc : "");
+			shown++;
 		}
+		if (arg && !shown) snprintf(out, sizeof out, "0 loaded units listed.\n");
 	} else if (!strcmp(cmd, "list-timers")) {
 		fmt_timers(out, sizeof out);
 	} else if (!strcmp(cmd, "ready")) {
@@ -2430,12 +2434,15 @@ static int tail_log(const char *name, int lines, int follow)
 static int cmd_systemctl(int argc, char **argv)
 {
 	int quiet = 0, now = 0;
-	char *verb = NULL;
+	char *verb = NULL, *state = NULL;
 	char *units[64]; int nu = 0;
 	for (int i = 1; i < argc; i++) {
 		char *a = argv[i];
 		if (!strcmp(a, "-q") || !strcmp(a, "--quiet")) quiet = 1;
 		else if (!strcmp(a, "--now")) now = 1;
+		else if (!strcmp(a, "--failed")) state = "failed";
+		else if (!strncmp(a, "--state=", 8) && a[8]) state = a + 8;
+		else if (!strcmp(a, "--state") && i + 1 < argc) state = argv[++i];
 		else if (a[0] == '-') continue;
 		else if (!verb) verb = a;
 		else if (nu < 64) units[nu++] = a;
@@ -2445,7 +2452,7 @@ static int cmd_systemctl(int argc, char **argv)
 		return 0;
 	}
 	if (!verb || !strcmp(verb, "list-units") || !strcmp(verb, "list-unit-files")) {
-		if (ctl_send("list", NULL, 0) < 0) {
+		if (ctl_send("list", state, 0) < 0) {
 			for (int i = 0; unit_dirs[i]; i++) {
 				DIR *d = opendir(unit_dirs[i]);
 				struct dirent *de;
