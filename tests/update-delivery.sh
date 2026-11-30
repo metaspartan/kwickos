@@ -61,7 +61,8 @@ python3 -I - "$SRC/scripts/dpkg-depcheck.py" <<'PY' && ok "Debian version orderi
 import importlib.util, sys
 spec = importlib.util.spec_from_file_location("dc", sys.argv[1])
 dc = importlib.util.module_from_spec(spec); spec.loader.exec_module(dc)
-cases = [("0.7.1-1+kwick1", "0.7.1-1", 1), ("0.7.1-1+kwick1", "0.7.1-1+deb13u1", 1), ("1.0~rc1", "1.0", -1), ("1:0.1", "9.9", 1),
+cases = [("0.7.1-1+kwick1", "0.7.1-1", 1), ("0.7.1-1+kwick1", "0.7.1-1+deb13u1", 1), ("0.7.1-1+deb13u0kwick1", "0.7.1-1", 1),
+         ("0.7.1-1+deb13u0kwick1", "0.7.1-1+deb13u1", -1), ("0.7.1-1+deb13u2+deb13u0kwick1", "0.7.1-1+deb13u3", -1),("1.0~rc1", "1.0", -1), ("1:0.1", "9.9", 1),
          ("7.3.6-2", "7.3.6-1", 1), ("0.7.10", "0.7.9", 1), ("1.0", "1.0-0", 0), ("2.41-5", "2.41-5", 0), ("1.0a", "1.0", 1)]
 bad = [(a, b, w) for a, b, w in cases if (dc.vercmp(a, b) > 0) - (dc.vercmp(a, b) < 0) != w]
 print(bad) if bad else None
@@ -105,6 +106,7 @@ sh "$F/fix.sh" > "$F/out"
 [ "$(cat "$F/etc/xdg/kdeglobals")" = mine ] && [ -e "$F/etc/xdg/kdeglobals.dpkg-dist" ] && grep -q 'kept your changes' "$F/out" && ok "an /etc file the user changed is kept, the new one is .dpkg-dist" || bad "user's conffile was replaced"
 
 grep -q 'Depends: \\1, kwick-update' "$SRC/scripts/mkcarrierpkg.sh" && grep -q 'a Depends: kwick-update' "$SRC/scripts/mkcarrierpkg.sh" && ok "the carrier package adds Depends: kwick-update" || bad "mkcarrierpkg.sh does not add the dependency"
+grep -q '^VER="$DV+deb13u0kwick1"$' "$SRC/scripts/mkcarrierpkg.sh" && ok "the carrier sorts below Debian's next stable update, so a Debian security fix replaces it" || bad "the carrier's version outranks Debian's stable updates"
 grep -qw zsh-autosuggestions "$SRC/desktop/packages.list" && ok "the carrier package is on every desktop image (desktop/packages.list)" || bad "zsh-autosuggestions left desktop/packages.list: pick another carrier"
 grep -q 'adopt-desktop --wait' "$SRC/scripts/mkupdatepkg.sh" && grep -q '^adopt-desktop) cmd_adopt' "$SRC/rootfs/usr/sbin/kwick-update" && ok "kwick-update adopts an unregistered desktop" || bad "no desktop adoption in kwick-update"
 exit $fail

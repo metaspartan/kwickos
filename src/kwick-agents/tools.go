@@ -477,7 +477,7 @@ func validPkgs(p []string) error {
 		return fmt.Errorf("at most 20 packages per request")
 	}
 	for _, x := range p {
-		if !pkgRe.MatchString(x) {
+		if !pkgRe.MatchString(x) || strings.HasSuffix(strings.SplitN(x, "=", 2)[0], ".deb") {
 			return fmt.Errorf("%q is not a valid package name", x)
 		}
 	}

@@ -26,9 +26,10 @@ Window {
     readonly property int panelRadius: layout === "windows" ? 8 : layout === "linux" ? 12 : 16
     readonly property int buttonRadius: layout === "windows" ? 4 : layout === "linux" ? 6 : 6
     property bool answered: false
+    property bool armed: false
 
     function answer(v) {
-        if (answered)
+        if (answered || (v !== "deny" && !armed))
             return
         answered = true
         console.info("kwick-consent:" + v)
@@ -44,6 +45,24 @@ Window {
     y: Math.max(0, Math.round(Screen.height * 0.26) - shadowPad)
 
     onClosing: close => win.answer("deny")
+    onActiveChanged: {
+        armed = false
+        if (active && visible)
+            armTimer.restart()
+        else
+            armTimer.stop()
+    }
+    onVisibleChanged: {
+        armed = false
+        if (visible)
+            armTimer.restart()
+    }
+
+    Timer {
+        id: armTimer
+        interval: 1000
+        onTriggered: win.armed = win.visible
+    }
     Component.onCompleted: Qt.callLater(function () {
         visible = true
         requestActivate()
@@ -184,6 +203,7 @@ Window {
                     Text {
                         width: parent.width
                         text: "Allow “" + (win.cfg.agent || "an AI agent") + "” to " + (win.cfg.action || "continue") + "?"
+                        textFormat: Text.PlainText
                         color: win.ink
                         font.family: win.sans
                         font.pixelSize: 13
@@ -195,6 +215,7 @@ Window {
                         width: parent.width
                         visible: text !== ""
                         text: win.cfg.detail || ""
+                        textFormat: Text.PlainText
                         color: win.sub
                         font.family: win.sans
                         font.pixelSize: 12
@@ -215,6 +236,7 @@ Window {
                     Text {
                         visible: !!win.cfg.capability
                         text: win.cfg.capability || ""
+                        textFormat: Text.PlainText
                         color: win.faint
                         font.family: win.mono
                         font.pixelSize: 11
@@ -254,6 +276,7 @@ Window {
         property bool primary: false
         signal clicked()
         width: Math.max(86, label.implicitWidth + 28)
+        opacity: b.text === "Deny" || win.armed ? 1 : 0.5
         height: win.mac ? 24 : 30
         radius: win.buttonRadius
         color: primary ? (area.pressed ? Qt.darker(win.accent, 1.15) : win.accent)

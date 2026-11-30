@@ -90,6 +90,11 @@ func validModelFile(n string) bool {
 	if n == "" || strings.HasPrefix(n, "/") || strings.Contains(n, "\\") || !strings.HasSuffix(n, ".gguf") {
 		return false
 	}
+	for _, r := range n {
+		if r < 0x20 || r == 0x7f || r == '"' {
+			return false
+		}
+	}
 	for _, p := range strings.Split(n, "/") {
 		if p == "" || p == "." || p == ".." {
 			return false
@@ -177,6 +182,80 @@ func (c *ModelCatalog) find(id string) (*ModelEntry, error) {
 
 func modelDir(id string) string { return filepath.Join(inferModelsDir(), id) }
 
+func mkdirNoFollow(root, rel string) (string, error) {
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return "", err
+	}
+	d := root
+	for _, p := range strings.Split(filepath.ToSlash(rel), "/") {
+		if p == "" || p == "." {
+			continue
+		}
+		if p == ".." {
+			return "", fmt.Errorf("invalid path %q", rel)
+		}
+		d = filepath.Join(d, p)
+		st, err := os.Lstat(d)
+		if os.IsNotExist(err) {
+			if err = os.Mkdir(d, 0o755); err == nil || os.IsExist(err) {
+				st, err = os.Lstat(d)
+			}
+		}
+		if err != nil {
+			return "", err
+		}
+		if !st.IsDir() {
+			return "", fmt.Errorf("%s is not a directory (a symlink?); refusing to write through it", d)
+		}
+	}
+	return d, nil
+}
+
+func modelsRoot() (string, error) {
+	root := inferModelsDir()
+	if inferSystem && os.Getenv("KWICK_INFERENCE_MODELS_DIR") == "" {
+		return mkdirNoFollow(filepath.Dir(root), filepath.Base(root))
+	}
+	return root, os.MkdirAll(root, 0o755)
+}
+
+func safeModelDir(id string) (string, error) {
+	if !modelIDRe.MatchString(id) {
+		return "", fmt.Errorf("invalid model id %q", id)
+	}
+	root, err := modelsRoot()
+	if err != nil {
+		return "", err
+	}
+	return mkdirNoFollow(root, id)
+}
+
+func writeJSONNoFollow(p string, v any, mode os.FileMode) error {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(p), "."+filepath.Base(p)+".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	_, err = f.Write(append(b, '\n'))
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(tmp, mode)
+	}
+	if err == nil {
+		err = os.Rename(tmp, p)
+	}
+	if err != nil {
+		os.Remove(tmp)
+	}
+	return err
+}
+
 type modelManifest struct {
 	ModelEntry
 	Verified    bool   `json:"verified"`
@@ -262,8 +341,14 @@ func resumeDownload(u string, want string, size int64, dest string, tr *pullTrac
 			time.Sleep(time.Duration(attempt*attempt) * time.Second)
 		}
 		var off int64
-		if st, err := os.Stat(part); err == nil {
-			off = st.Size()
+		if st, err := os.Lstat(part); err == nil {
+			if !st.Mode().IsRegular() {
+				if err := os.Remove(part); err != nil {
+					return err
+				}
+			} else {
+				off = st.Size()
+			}
 		}
 		if size > 0 && off > size {
 			os.Remove(part)
@@ -335,9 +420,13 @@ func downloadRange(u, part string, off, size int64, tr *pullTracker) error {
 	default:
 		return fmt.Errorf("%s returned %s", u, resp.Status)
 	}
-	f, err := os.OpenFile(part, flags, 0o644)
+	f, err := os.OpenFile(part, flags|syscall.O_NOFOLLOW, 0o644)
 	if err != nil {
 		return fatalDownload{err.Error()}
+	}
+	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
+		f.Close()
+		return fatalDownload{part + " is not a regular file"}
 	}
 	total := size
 	if total <= 0 && resp.ContentLength > 0 {
@@ -369,9 +458,14 @@ func pullModel(m *ModelEntry) (rerr error) {
 	if err := m.validate(); err != nil {
 		return err
 	}
-	dir := modelDir(m.ID)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	dir, err := safeModelDir(m.ID)
+	if err != nil {
 		return err
+	}
+	for _, f := range m.Files {
+		if _, err := mkdirNoFollow(dir, path.Dir(f.Name)); err != nil {
+			return err
+		}
 	}
 	unlock, err := lockFile(filepath.Join(dir, ".lock"))
 	if err != nil {
@@ -404,7 +498,7 @@ func pullModel(m *ModelEntry) (rerr error) {
 	for _, f := range m.Files {
 		d := filepath.Join(dir, filepath.FromSlash(f.Name))
 		if st, err := os.Stat(d); err == nil && st.Size() == f.Size {
-			if man, ok := readManifest(m.ID); ok && man.Verified {
+			if _, ver := installedModel(m); ver {
 				tr.finishFile(f.Size)
 				continue
 			}
@@ -434,11 +528,14 @@ func pullModel(m *ModelEntry) (rerr error) {
 			man.Shape = &sh
 		}
 	}
-	return writeJSONFile(filepath.Join(dir, "manifest.json"), man, 0o644)
+	return writeJSONNoFollow(filepath.Join(dir, "manifest.json"), man, 0o644)
 }
 
 func verifyModel(m *ModelEntry) error {
 	dir := modelDir(m.ID)
+	if st, err := os.Lstat(dir); err == nil && !st.IsDir() {
+		return fmt.Errorf("%s is not a directory (a symlink?); refusing to write through it", dir)
+	}
 	for _, f := range m.Files {
 		d := filepath.Join(dir, filepath.FromSlash(f.Name))
 		st, err := os.Stat(d)
@@ -456,7 +553,7 @@ func verifyModel(m *ModelEntry) error {
 			man, _ := readManifest(m.ID)
 			if man != nil {
 				man.Verified = false
-				writeJSONFile(filepath.Join(dir, "manifest.json"), man, 0o644)
+				writeJSONNoFollow(filepath.Join(dir, "manifest.json"), man, 0o644)
 			}
 			return fmt.Errorf("%s: sha256 of %s is %s, want %s", m.ID, f.Name, got, f.SHA256)
 		}
@@ -467,11 +564,11 @@ func verifyModel(m *ModelEntry) error {
 	}
 	man.Verified = true
 	man.VerifiedAt = nowStamp()
-	return writeJSONFile(filepath.Join(dir, "manifest.json"), man, 0o644)
+	return writeJSONNoFollow(filepath.Join(dir, "manifest.json"), man, 0o644)
 }
 
 func lockFile(p string) (func(), error) {
-	f, err := os.OpenFile(p, os.O_CREATE|os.O_RDWR, 0o644)
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o644)
 	if err != nil {
 		return nil, err
 	}

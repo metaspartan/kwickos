@@ -104,7 +104,7 @@ type pullTracker struct {
 
 func newPullTracker(m *ModelEntry) *pullTracker {
 	t := &pullTracker{id: m.ID, total: m.size(), state: "downloading", started: time.Now()}
-	os.MkdirAll(pullsDir(), 0o755)
+	mkdirNoFollow(filepath.Dir(pullsDir()), filepath.Base(pullsDir()))
 	t.sigs = make(chan os.Signal, 1)
 	signal.Notify(t.sigs, syscall.SIGTERM, syscall.SIGINT)
 	go func() {
@@ -127,7 +127,9 @@ func (t *pullTracker) flush(errMsg string) {
 	if t.state != "downloading" {
 		d.Rate = 0
 	}
-	writeJSONFile(pullPath(t.id), d, 0o644)
+	if st, err := os.Lstat(pullsDir()); err == nil && st.IsDir() {
+		writeJSONNoFollow(pullPath(t.id), d, 0o644)
+	}
 	t.last = time.Now()
 }
 

@@ -189,15 +189,21 @@ func presetText(cfg *inferConfig, mc *ModelCatalog, hw Hardware, root string) (s
 	}
 	var ids []string
 	byID := map[string]*ModelEntry{}
+	unverified := false
 	for _, m := range mc.Models {
-		if inst, _ := installedModel(m); inst {
+		inst, ver := installedModel(m)
+		if inst && ver {
 			ids = append(ids, m.ID)
 			byID[m.ID] = m
+		} else if inst && m.ID == cfg.Model {
+			unverified = true
 		}
 	}
 	sort.Strings(ids)
 	if cur, ok := byID[cfg.Model]; ok {
 		section(inferAlias, cur)
+	} else if unverified {
+		return "", fmt.Errorf("the selected model %s did not pass its sha256 check (kwick-agents inference model pull %s)", cfg.Model, cfg.Model)
 	} else if cfg.Model != "" {
 		return "", fmt.Errorf("the selected model %s is not downloaded (kwick-agents inference model pull %s)", cfg.Model, cfg.Model)
 	}
@@ -226,6 +232,7 @@ func serverArgs(cfg *inferConfig, engine, run string, hw Hardware) []string {
 	a := []string{filepath.Join(engine, "llama-server"),
 		"--host", cfg.host(), "--port", strconv.Itoa(cfg.port()),
 		"--api-key-file", filepath.Join(run, "api-key"),
+		"--cors-origins", "localhost",
 		"--models-preset", filepath.Join(run, "models.ini"),
 		"--models-max", "1",
 		"--models-memory-margin", strconv.FormatInt(maxHeadroom(hw), 10),
@@ -238,6 +245,10 @@ func serverArgs(cfg *inferConfig, engine, run string, hw Hardware) []string {
 
 func sandboxEnv() []string {
 	return []string{"PATH=/usr/bin:/bin", "HOME=/tmp", "LANG=C.UTF-8", "TMPDIR=/tmp", "LLAMA_CACHE=/tmp/llama-cache", "LLAMA_LOG_COLORS=off"}
+}
+
+func serverEnv(run string) []string {
+	return append(sandboxEnv(), "LLAMA_ARG_API_KEY_FILE="+filepath.Join(run, "api-key"), "LLAMA_ARG_CORS_ORIGINS=localhost")
 }
 
 func sandboxCmd(cfg *inferConfig, engine, models, backend string, argv []string) *exec.Cmd {
@@ -254,7 +265,7 @@ func sandboxCmd(cfg *inferConfig, engine, models, backend string, argv []string)
 }
 
 func inferBwrapArgs(engine, models, run, backend string) []string {
-	a := []string{"--die-with-parent", "--unshare-all", "--share-net", "--new-session", "--ro-bind", "/usr", "/usr"}
+	a := []string{"--die-with-parent", "--unshare-all", "--share-net", "--unshare-user", "--disable-userns", "--cap-drop", "ALL", "--new-session", "--ro-bind", "/usr", "/usr"}
 	for _, d := range []string{"/bin", "/sbin", "/lib", "/lib64", "/lib32", "/libx32"} {
 		fi, err := os.Lstat(d)
 		if err != nil {
@@ -411,6 +422,7 @@ func serviceRun(cfg *inferConfig) int {
 	for {
 		argv := serverArgs(cfg, st.Dir, inferRunDir(), hw)
 		c := sandboxCmd(cfg, st.Dir, inferModelsDir(), st.Backend, argv)
+		c.Env = serverEnv(inferRunDir())
 		c.Stdout, c.Stderr = os.Stdout, os.Stderr
 		fmt.Fprintf(os.Stderr, "%s kwick-inference: starting llama.cpp %s (%s) on 127.0.0.1:%d, model %s as %q\n", nowStamp(), st.Build, st.Backend, cfg.port(), cfg.Model, inferAlias)
 		if err := c.Start(); err != nil {

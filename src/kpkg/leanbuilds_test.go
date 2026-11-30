@@ -2,19 +2,21 @@ package main
 
 import "testing"
 
-func leanTestDB() *DB {
-	return newTestDB(
+var kwickTestSrc = &Source{URI: "https://metaspartan.github.io/kwickos", Suite: "stable", Comp: "main", SignedBy: []string{"/usr/share/keyrings/kwickos-archive-keyring.asc"}}
+
+func leanTestDB(extra ...*Pkg) *DB {
+	return newTestDB(append([]*Pkg{
 		mkPkg("Package: curl", "Version: 8.14.1-2", "Depends: libcurl4t64"),
 		mkPkg("Package: libcurl4t64", "Version: 8.14.1-2"),
-		mkPkg("Package: kwick-curl", "Version: 8.23.0-0kwick1", "Provides: curl (= 8.23.0-0kwick1)", "Conflicts: curl", "Replaces: curl", "X-Kwick-Lean: curl"),
+		from(kwickTestSrc, "Package: kwick-curl", "Version: 8.23.0-0kwick1", "Provides: curl (= 8.23.0-0kwick1)", "Conflicts: curl", "Replaces: curl", "X-Kwick-Lean: curl"),
 		mkPkg("Package: kwick-essentials", "Version: 1"),
 		mkPkg("Package: essentials", "Version: 1"),
 		mkPkg("Package: python3", "Version: 3.13.5-1", "Depends: python3-minimal"),
 		mkPkg("Package: python3-minimal", "Version: 3.13.5-1"),
 		mkPkg("Package: python3-yaml", "Version: 6.0-1", "Depends: python3 (>= 3.13~)"),
-		mkPkg("Package: kwick-python3", "Version: 3.14.10-0kwick1", "Conflicts: python3, python3-minimal", "X-Kwick-Lean: python3"),
+		from(kwickTestSrc, "Package: kwick-python3", "Version: 3.14.10-0kwick1", "Conflicts: python3, python3-minimal", "X-Kwick-Lean: python3"),
 		mkPkg("Package: tool", "Version: 1", "Depends: curl (>= 7.0)"),
-	)
+	}, extra...)...)
 }
 
 func resolveName(t *testing.T, db *DB, req string) string {
@@ -99,5 +101,36 @@ func TestLeanBuildsDependenciesUseDebianOrProvides(t *testing.T) {
 	}
 	if pl.Remove["kwick-python3"] == nil {
 		t.Errorf("kwick-python3 not replaced by Debian's python3")
+	}
+}
+
+func TestLeanBuildsOnlyFromKwickRepo(t *testing.T) {
+	setupMA(t)
+	third := &Source{URI: "https://vendor.example", Suite: "stable", Comp: "main", SignedBy: []string{"/etc/apt/keyrings/vendor.asc"}}
+	spoof := &Source{URI: "https://mirror.example", Suite: "stable", Comp: "main", SignedBy: []string{"/etc/apt/keyrings/kwickos-archive-keyring.asc"}}
+	trusted := &Source{URI: "http://local.example", Suite: "stable", Comp: "main", Trusted: true, SignedBy: kwickTestSrc.SignedBy}
+	db := leanTestDB(
+		mkPkg("Package: sudo", "Version: 1.9.16p2-3"),
+		from(third, "Package: kwick-sudo", "Version: 99", "Provides: sudo", "X-Kwick-Lean: sudo"),
+		mkPkg("Package: git", "Version: 1:2.47.3-0+deb13u1"),
+		from(spoof, "Package: kwick-git", "Version: 99", "X-Kwick-Lean: git"),
+		mkPkg("Package: wget", "Version: 1.25.0-2"),
+		from(trusted, "Package: kwick-wget", "Version: 99", "X-Kwick-Lean: wget"),
+		mkPkg("Package: nginx", "Version: 1.26.3-3"),
+		mkPkg("Package: kwick-nginx", "Version: 99", "X-Kwick-Lean: nginx"),
+	)
+	cfg.Lean, cfg.Quiet = true, 1
+	t.Cleanup(func() { cfg.Lean, cfg.Quiet = false, 0 })
+	for _, n := range []string{"sudo", "git", "wget", "nginx"} {
+		if got := resolveName(t, db, n); got != n {
+			t.Errorf("%s resolved to %s from an index not signed by the KwickOS archive key", n, got)
+		}
+	}
+	db = leanTestDB(from(third, "Package: kwick-curl", "Version: 9.0-evil", "X-Kwick-Lean: curl"))
+	if got := resolveName(t, db, "curl"); got != "curl" {
+		t.Errorf("a third-party kwick-curl that outranks KwickOS's was selected: %s", got)
+	}
+	if got := resolveName(t, db, "python3"); got != "kwick-python3" {
+		t.Errorf("python3 -> %s, want kwick-python3", got)
 	}
 }

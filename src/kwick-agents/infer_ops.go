@@ -62,7 +62,7 @@ func dropForeignAuth(req *http.Request, via []*http.Request) error {
 	if len(via) >= 10 {
 		return fmt.Errorf("stopped after 10 redirects")
 	}
-	if len(via) > 0 && req.URL.Host != via[0].URL.Host {
+	if len(via) > 0 && (req.URL.Host != via[0].URL.Host || req.URL.Scheme != via[0].URL.Scheme) {
 		req.Header.Del("Authorization")
 	}
 	return nil
@@ -618,7 +618,7 @@ func cmdInferBench(o iopts) error {
 	if err != nil {
 		return err
 	}
-	if inst, _ := installedModel(m); !inst {
+	if inst, ver := installedModel(m); !inst || !ver {
 		return fmt.Errorf("%s is not downloaded (kwick-agents inference model pull %s)", m.ID, m.ID)
 	}
 	if key, _ := inferKey(false); healthy(cfg, key) {

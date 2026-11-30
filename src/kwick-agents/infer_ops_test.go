@@ -341,6 +341,12 @@ func TestHFTokenHandling(t *testing.T) {
 	if !strings.Contains(joined, "hf:Bearer hf_secret123") || !strings.Contains(joined, "other:") || strings.Contains(joined, "other:Bearer") {
 		t.Fatalf("auth sent across hosts: %v", gotAuth)
 	}
+	first, _ := http.NewRequest("GET", "https://huggingface.co/a", nil)
+	down, _ := http.NewRequest("GET", "http://huggingface.co/a", nil)
+	down.Header.Set("Authorization", "Bearer hf_secret123")
+	if dropForeignAuth(down, []*http.Request{first}); down.Header.Get("Authorization") != "" {
+		t.Fatal("token kept on a redirect from https to http")
+	}
 }
 
 func TestGatedNeedsToken(t *testing.T) {

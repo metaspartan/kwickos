@@ -131,7 +131,7 @@ func (s *Server) handle(raw []byte) {
 			} `json:"clientInfo"`
 		}
 		json.Unmarshal(m.Params, &p)
-		s.client = p.ClientInfo.Name
+		s.client = cleanLabel(p.ClientInfo.Name)
 		ver := "2025-06-18"
 		for _, v := range mcpVersions {
 			if v == p.ProtocolVersion {
@@ -249,6 +249,10 @@ func (s *Server) callTool(name string, args map[string]any) (map[string]any, boo
 	if d != "deny" && !t.noSession && (t.Cap == ctlCap || (t.Cap == "screen.capture" && d == "ask")) && s.shared.active() != nil {
 		d = "session"
 	}
+	revoked := t.Cap == ctlCap && !t.noSession && d == "allow" && controlRevoked(s.agent)
+	if revoked {
+		d = "ask"
+	}
 	switch d {
 	case "session":
 		entry.Decision = "session"
@@ -260,8 +264,17 @@ func (s *Server) callTool(name string, args map[string]any) (map[string]any, boo
 			total, _ := ctlLimits()
 			ask = fmt.Sprintf("Control your mouse, keyboard, windows and clipboard for up to %d minutes, until it is done or you stop it (%sthe Stop button shown at the top of the screen). Password and permission prompts stay off limits.\n\nFirst action: %s", int(total.Minutes()), hotkeyText(), detail)
 		}
-		ok, how := requestConsent(s.agent, s.client, t.Cap, ask, s.gone)
+		var ok bool
+		var how string
+		if revoked {
+			ok, how = reaskConsent(s.agent, s.client, t.Cap, ask, s.gone)
+		} else {
+			ok, how = requestConsent(s.agent, s.client, t.Cap, ask, s.gone)
+		}
 		entry.Decision = "ask:" + how
+		if ok && t.Cap == ctlCap {
+			clearControlRevoked(s.agent)
+		}
 		if !ok {
 			if how == "timeout" {
 				return fail(fmt.Sprintf("Not done: the user did not answer the permission request for %s. They can answer with 'kwick-agents consent' or allow it with 'kwick-agents grant %s %s allow'.", t.Cap, s.agent, t.Cap)), true

@@ -734,18 +734,28 @@ func TestPresetText(t *testing.T) {
 			t.Fatalf("preset lacks %q:\n%s", want, txt)
 		}
 	}
+	writeJSONFile(filepath.Join(d, "manifest.json"), modelManifest{ModelEntry: *m, Verified: false}, 0o644)
+	if txt, err := presetText(cfg, mc, hw, "/models"); err == nil || strings.Contains(txt, "qwen3.5-4b") {
+		t.Fatalf("preset serves a model that failed its sha256 check: %v\n%s", err, txt)
+	}
 	cfg.Model = "gpt-oss-20b"
 	if _, err := presetText(cfg, mc, hw, "/models"); err == nil {
 		t.Fatal("preset for a model that is not downloaded")
 	}
 	args := strings.Join(serverArgs(cfg, "/e", "/r", hw), " ")
-	for _, want := range []string{"/e/llama-server --host 127.0.0.1 --port 11435", "--api-key-file /r/api-key", "--models-preset /r/models.ini", "--sleep-idle-seconds 900", "--models-memory-margin 1536", "--no-webui"} {
+	for _, want := range []string{"/e/llama-server --host 127.0.0.1 --port 11435", "--api-key-file /r/api-key", "--cors-origins localhost", "--models-preset /r/models.ini", "--sleep-idle-seconds 900", "--models-memory-margin 1536", "--no-webui"} {
 		if !strings.Contains(args, want) {
 			t.Fatalf("args lack %q: %s", want, args)
 		}
 	}
+	env := strings.Join(serverEnv("/r"), "\n")
+	for _, want := range []string{"LLAMA_ARG_API_KEY_FILE=/r/api-key", "LLAMA_ARG_CORS_ORIGINS=localhost", "PATH=/usr/bin:/bin"} {
+		if !strings.Contains(env, want) {
+			t.Fatalf("router model instances would run without %q:\n%s", want, env)
+		}
+	}
 	bw := strings.Join(inferBwrapArgs("/eng", "/mod", "", "cuda13"), " ")
-	for _, want := range []string{"--unshare-all --share-net", "--ro-bind /eng /eng", "--ro-bind /mod /mod", "--tmpfs /home", "--tmpfs /run"} {
+	for _, want := range []string{"--unshare-all --share-net", "--unshare-user --disable-userns --cap-drop ALL", "--new-session", "--die-with-parent", "--ro-bind /eng /eng", "--ro-bind /mod /mod", "--tmpfs /home", "--tmpfs /run"} {
 		if !strings.Contains(bw, want) {
 			t.Fatalf("bwrap lacks %q: %s", want, bw)
 		}
@@ -755,6 +765,105 @@ func TestPresetText(t *testing.T) {
 	}
 	if strings.Contains(strings.Join(inferBwrapArgs("/eng", "/mod", "", "cpu"), " "), "/dev/dri") {
 		t.Fatal("cpu backend gets GPU devices")
+	}
+	if strings.Contains(bw, "/dev/dri /dev/dri") || strings.Contains(bw, "/dev/dri/card") {
+		t.Fatalf("bwrap binds the display (card) nodes: %s", bw)
+	}
+}
+
+func TestDownloadDoesNotFollowPartSymlink(t *testing.T) {
+	testEnv(t)
+	data := []byte("GGUF downloaded weights")
+	sum := sha256.Sum256(data)
+	for _, honour := range []bool{true, false} {
+		srv := rangeServer(t, data, honour)
+		dir := t.TempDir()
+		victim := filepath.Join(t.TempDir(), "victim")
+		os.WriteFile(victim, []byte("precious"), 0o600)
+		dest := filepath.Join(dir, "m.gguf")
+		if err := os.Symlink(victim, dest+".part"); err != nil {
+			t.Fatal(err)
+		}
+		err := resumeDownload(srv.URL+"/m.gguf", hex.EncodeToString(sum[:]), int64(len(data)), dest, nil)
+		srv.Close()
+		if b, _ := os.ReadFile(victim); string(b) != "precious" {
+			t.Fatalf("range=%v: the download wrote through a planted .part symlink: %q", honour, b)
+		}
+		if err != nil {
+			t.Fatalf("range=%v: %v", honour, err)
+		}
+		if st, err := os.Lstat(dest); err != nil || !st.Mode().IsRegular() {
+			t.Fatalf("range=%v: dest is not a regular file", honour)
+		}
+	}
+}
+
+func TestPullRefusesSymlinkedModelDirs(t *testing.T) {
+	testEnv(t)
+	data := []byte("GGUF")
+	sum := sha256.Sum256(data)
+	m := &ModelEntry{ID: "tiny-test", Title: "t", Repo: "kwick/test", Commit: strings.Repeat("a", 40), Quant: "Q4_K_M",
+		Files: []ModelFile{{Name: "sub/tiny.gguf", Size: int64(len(data)), SHA256: hex.EncodeToString(sum[:])}}, License: "mit"}
+	target := t.TempDir()
+	os.MkdirAll(inferModelsDir(), 0o755)
+	if err := os.Symlink(target, modelDir(m.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if err := pullModel(m); err == nil || !strings.Contains(err.Error(), "symlink") {
+		t.Fatalf("pull through a symlinked model folder: %v", err)
+	}
+	os.Remove(modelDir(m.ID))
+	os.MkdirAll(modelDir(m.ID), 0o755)
+	if err := os.Symlink(target, filepath.Join(modelDir(m.ID), "sub")); err != nil {
+		t.Fatal(err)
+	}
+	if err := pullModel(m); err == nil || !strings.Contains(err.Error(), "symlink") {
+		t.Fatalf("pull through a symlinked sub folder: %v", err)
+	}
+	if ents, _ := os.ReadDir(target); len(ents) != 0 {
+		t.Fatalf("files written into the symlink target: %v", ents)
+	}
+	os.MkdirAll(filepath.Dir(pullsDir()), 0o755)
+	if err := os.Symlink(target, pullsDir()); err != nil {
+		t.Fatal(err)
+	}
+	newPullTracker(m).clear()
+	if ents, _ := os.ReadDir(target); len(ents) != 0 {
+		t.Fatalf("progress written through a symlinked pulls folder: %v", ents)
+	}
+}
+
+func TestManifestWriteIgnoresPlantedTemp(t *testing.T) {
+	testEnv(t)
+	data := []byte("GGUF verified")
+	sum := sha256.Sum256(data)
+	m := &ModelEntry{ID: "tiny-test", Title: "t", Repo: "kwick/test", Commit: strings.Repeat("a", 40), Quant: "Q4_K_M",
+		Files: []ModelFile{{Name: "tiny.gguf", Size: int64(len(data)), SHA256: hex.EncodeToString(sum[:])}}, License: "mit", Shape: &ModelShape{Arch: "x"}}
+	d := modelDir(m.ID)
+	os.MkdirAll(d, 0o755)
+	os.WriteFile(filepath.Join(d, "tiny.gguf"), data, 0o644)
+	victim := filepath.Join(t.TempDir(), "victim")
+	os.WriteFile(victim, []byte("precious"), 0o600)
+	os.Symlink(victim, filepath.Join(d, "manifest.json.tmp-"+strconv.Itoa(os.Getpid())))
+	if err := verifyModel(m); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(victim); string(b) != "precious" {
+		t.Fatalf("manifest written through a planted temp symlink: %q", b)
+	}
+	if _, ver := installedModel(m); !ver {
+		t.Fatal("not verified")
+	}
+}
+
+func TestModelFileNamesRejectControlChars(t *testing.T) {
+	for _, n := range []string{"a\n[local]\nmodel = x.gguf", "a\r.gguf", "a\".gguf", "a\x00.gguf", "a\x7f.gguf"} {
+		if validModelFile(n) {
+			t.Fatalf("%q accepted", n)
+		}
+	}
+	if !validModelFile("BIG/Model-Q4_K_M-00001-of-00002.gguf") {
+		t.Fatal("normal name refused")
 	}
 }
 

@@ -104,7 +104,12 @@ of every file taken from the API (`/api/models/REPO?blobs=true`), the licence fr
 | `gpt-oss-120b` | ggml-org/gpt-oss-120b-GGUF | MXFP4 | 63.4 GB | 128 GB | Apache-2.0 |
 
 `model pull` downloads `https://huggingface.co/REPO/resolve/COMMIT/FILE` into `FILE.part` and resumes with a Range request after an
-interruption, checks free space first, verifies the sha256 of the whole file and only then renames it. `model add hf://REPO[:QUANT]`
+interruption, checks free space first, verifies the sha256 of the whole file and only then renames it. Nothing is written through a
+symlink: the model folder and its sub folders must be real directories, `FILE.part` is opened with `O_NOFOLLOW` (a planted link is
+removed and the download starts over), and `manifest.json` and the progress files are written through an `O_EXCL` temporary file. A
+model is served and selectable only while its manifest says verified for the pinned sha256 of every file; after a failed `model verify`
+`use` and `service start` refuse it until `model pull` has hashed (or downloaded) it again. File names with control characters or `"`
+are refused. `model add hf://REPO[:QUANT]`
 reads the repository through the API, pins its current commit, the file sizes and LFS sha256 values and the licence, and adds it to
 `~/.config/kwick-inference/models.json`; without a quant it picks Q4_K_M, Q4_K_S, MXFP4, Q4_0, IQ4_XS, Q4_1, Q5_K_M or Q8_0 in that
 order. Multi-file (sharded) quants are downloaded together; projector (`mmproj`), MTP and imatrix files are skipped. `model verify`
@@ -121,7 +126,7 @@ the `.part` file, so the next `pull` resumes from it; `partial_bytes` in `models
 **Hugging Face token.** Gated and private repositories need a token. It is the shared keystore key `HF_TOKEN`
 (`kwick-agents key set shared HF_TOKEN --dialog`, remove with `key rm shared HF_TOKEN`); the `HF_TOKEN` environment variable is used
 when no key is stored. The token goes in an `Authorization` header of requests to `huggingface.co` only, is dropped on a redirect to
-another host (the CDN), and is never logged, printed or written to `status --json` (which only has `hf_token: true|false`). Because
+another host (the CDN) or from `https` to `http`, and is never logged, printed or written to `status --json` (which only has `hf_token: true|false`). Because
 it is a shared key, agents started by kwick-agents get it as an environment variable like every other shared key. Without a token a
 gated repository is refused with the instruction to set one; with one, `model add` accepts it when the token can see the files.
 
@@ -165,9 +170,17 @@ minutes. Output goes to `~/.local/state/kwick-agents/inference.log` (`service lo
 `~/.config/autostart/kwick-inference.desktop`, so it starts at login, and starts it now; `disable` removes it and stops it.
 
 ```
-llama-server --host 127.0.0.1 --port 11435 --api-key-file RUN/api-key --models-preset RUN/models.ini --models-max 1
-             --models-memory-margin HEADROOM --sleep-idle-seconds 900 --no-webui
+llama-server --host 127.0.0.1 --port 11435 --api-key-file RUN/api-key --cors-origins localhost --models-preset RUN/models.ini
+             --models-max 1 --models-memory-margin HEADROOM --sleep-idle-seconds 900 --no-webui
 ```
+
+The router runs each model as a child `llama-server` on a random port of `127.0.0.1`. Children do not inherit the router's command
+line, so the key and the origin rule reach them through the environment (`LLAMA_ARG_API_KEY_FILE=RUN/api-key`,
+`LLAMA_ARG_CORS_ORIGINS=localhost`): without that, any local user or process could use the loaded model on the child's port without
+the key. The router passes the client's `Authorization` or `x-api-key` header on. `--cors-origins localhost` (router and children)
+answers no cross-origin request from a web page and refuses requests whose `Host` is not a local name or address of the machine
+(403), so DNS rebinding cannot reach the endpoint either; requests without an `Origin`, as agents send them, are unaffected. The key
+reaches `llama-server` as a file in the mode 700 run folder, never on a command line.
 
 `config set idle-minutes N|never` (1 to 1440) and `config set lan on|off` write `~/.config/kwick-inference/config.json` and restart a
 running service. `never` leaves out `--sleep-idle-seconds`. `lan on` starts `llama-server` with `--host 0.0.0.0`; the key is still
@@ -191,10 +204,14 @@ prompt and generation tokens per second, `--json` gives the result below, and th
   `~/.config/kwick-inference/config.json`; set it with `config set idle-minutes`).
 * VRAM headroom: 1536 MB stay free on a GPU that drives a display (512 MB otherwise), both for `--fit` and for the router's
   `--models-memory-margin`, so the desktop and games keep room.
-* Sandbox: bubblewrap with all namespaces unshared except the network (the port must be reachable on the host loopback), `/usr` and `/etc`
-  read-only, a private `/proc`, `/dev`, `/tmp`, `/run`, an empty `/home` and `/root`, the engine folder and the models folder read-only,
-  the run folder (key and preset) read-only, and only the GPU device nodes the backend needs (`/dev/dri`, `/dev/kfd`, `/dev/nvidia*`;
-  none for `cpu`). No D-Bus, no display, no home. `"sandbox": false` in the config or `KWICK_INFERENCE_NO_SANDBOX=1` turn it off.
+* Sandbox: bubblewrap with all namespaces unshared except the network (the port must be reachable on the host loopback), a user
+  namespace in which no further user namespace can be created (`--disable-userns`), every capability dropped (`--cap-drop ALL`, which
+  matters when it is started as root), `--new-session` and `--die-with-parent`; `/usr` and `/etc` read-only, a private `/proc`, `/dev`,
+  `/tmp`, `/run`, an empty `/home` and `/root`, the engine folder and the models folder read-only, the run folder (key and preset)
+  read-only, and only the GPU device nodes the backend needs (the render nodes `/dev/dri/renderD*` but not the display nodes
+  `/dev/dri/card*`, `/dev/kfd`, `/dev/nvidia*`; none for `cpu`). No D-Bus, no display, no home. There is no seccomp filter, and
+  because the network is shared, abstract UNIX sockets of the host (for example an X server's) stay reachable. `"sandbox": false` in
+  the config or `KWICK_INFERENCE_NO_SANDBOX=1` turn it off.
 * `~/.config/kwick-inference/endpoint.json` describes the endpoint for programs that cannot be configured (never the key).
 
 System-wide (`--system`, as root, for servers): the engine goes to `/opt/kwick-agents`, models to `/var/lib/kwick-inference/models`, the

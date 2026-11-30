@@ -690,8 +690,8 @@ func cmdInferUse(o iopts, pos []string) error {
 			warnf("%s probably does not fit: %s", m.ID, f.Reason)
 		}
 	}
-	if inst, _ := installedModel(m); !inst {
-		say("%s is not downloaded yet: %s, licence %s", m.ID, humanBytes(m.size()), m.License)
+	if inst, ver := installedModel(m); !inst || !ver {
+		say("%s is not downloaded and verified yet: %s, licence %s", m.ID, humanBytes(m.size()), m.License)
 		if err := pullModel(m); err != nil {
 			return err
 		}
@@ -1118,7 +1118,7 @@ func cmdInferDoctor(o iopts) error {
 		bw := lookPath("bwrap")
 		if bw == "" {
 			add("sandbox", false, "bubblewrap is not installed (sudo apt install bubblewrap)")
-		} else if out, err := exec.Command(bw, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-all", "--share-net", "--die-with-parent", "--new-session", "true").CombinedOutput(); err != nil {
+		} else if out, err := exec.Command(bw, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-all", "--share-net", "--unshare-user", "--disable-userns", "--cap-drop", "ALL", "--die-with-parent", "--new-session", "true").CombinedOutput(); err != nil {
 			add("sandbox", false, "bubblewrap cannot create a sandbox: "+strings.TrimSpace(string(out)))
 		} else {
 			add("sandbox", true, "llama-server runs in bubblewrap: GPU devices and the models folder read-only, no home, no D-Bus")

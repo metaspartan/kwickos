@@ -496,7 +496,7 @@ func (r *rangeReader) fetch() ([]byte, error) {
 	req.Header.Set("User-Agent", "kwick-agents/"+version)
 	hfAuth(req)
 	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", r.off, r.off+r.chunk-1))
-	c := &http.Client{Timeout: 120 * time.Second}
+	c := &http.Client{Timeout: 120 * time.Second, CheckRedirect: dropForeignAuth}
 	resp, err := c.Do(req)
 	if err != nil {
 		return nil, err

@@ -91,6 +91,9 @@ published, signed, in the KwickOS repository ([UPDATES](UPDATES.md#lean-musl-bui
 
 How they live next to Debian's packages:
 
+* The swap only takes a `kwick-` package from the KwickOS repository (the source whose `Signed-By` is
+  `/usr/share/keyrings/kwickos-archive-keyring.*`), so another repository in your sources cannot answer `apt install NAME` with
+  a package of its own.
 * The swap happens only when you name the package yourself. Dependencies always resolve to Debian, so Debian packages that need
   `libcurl4t64`, `libssl3t64` or Python modules get Debian's libraries.
 * `kwick-curl`, `kwick-git`, `kwick-nginx` and `kwick-openssh-server` `Provide` the command package they replace, so a Debian

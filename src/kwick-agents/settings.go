@@ -37,6 +37,7 @@ type setting struct {
 
 type setCtx struct {
 	agent string
+	roots []string
 	mu    sync.Mutex
 	memo  map[string]memoVal
 	log   []string
@@ -480,11 +481,37 @@ func kdeWallpaper() string {
 	return ""
 }
 
-func wallpaperAllowed(p string) (string, error) {
+const wallBad = ";,\"'\\$`"
+
+func wallpaperDirs() []string {
+	return []string{"/usr/share/wallpapers", "/usr/share/backgrounds", "/usr/local/share/wallpapers", "/usr/local/share/backgrounds",
+		filepath.Join(xdg("XDG_DATA_HOME", ".local/share"), "wallpapers")}
+}
+
+func wallpaperAllowed(p string, roots []string) (string, error) {
 	p = filepath.Clean(expandHome(p))
+	if strings.ContainsAny(p, wallBad) || !utf8Clean(p) {
+		return "", fmt.Errorf("wallpaper: %s contains characters that are not allowed in a wallpaper path (; , quotes, backslash, $ or a backtick)", p)
+	}
 	r, err := filepath.EvalSymlinks(p)
 	if err != nil {
 		return "", fmt.Errorf("wallpaper: %s does not exist", p)
+	}
+	if strings.ContainsAny(r, wallBad) || !utf8Clean(r) {
+		return "", fmt.Errorf("wallpaper: %s resolves to a path with characters that are not allowed", p)
+	}
+	ok := false
+	for _, d := range append(wallpaperDirs(), roots...) {
+		dr := filepath.Clean(d)
+		if x, err := filepath.EvalSymlinks(d); err == nil {
+			dr = x
+		}
+		if within(r, dr) {
+			ok = true
+		}
+	}
+	if !ok {
+		return "", fmt.Errorf("wallpaper: %s is outside the wallpaper folders and the folders this agent may use", p)
 	}
 	st, err := os.Stat(r)
 	if err != nil || !st.Mode().IsRegular() {
@@ -641,7 +668,7 @@ func settingsTable() []*setting {
 				return nil, nil
 			},
 			set: func(c *setCtx, v any) error {
-				p, err := wallpaperAllowed(v.(string))
+				p, err := wallpaperAllowed(v.(string), c.roots)
 				if err != nil {
 					return err
 				}
@@ -654,7 +681,7 @@ func settingsTable() []*setting {
 					}
 					return c.run(20*time.Second, "gsettings", "set", "org.gnome.desktop.background", "picture-uri-dark", "file://"+p)
 				case "sway":
-					return c.run(20*time.Second, "swaymsg", "output", "*", "bg", p, "fill")
+					return c.run(20*time.Second, "swaymsg", "output", "*", "bg", "\""+p+"\"", "fill")
 				case "hyprland":
 					if err := c.run(20*time.Second, "hyprctl", "hyprpaper", "preload", p); err != nil {
 						return err
@@ -1241,7 +1268,7 @@ func settingsPrecheck(s *Server, a map[string]any) error {
 			return fmt.Errorf("%s: %s", c.st.Key, why)
 		}
 		if c.st.Type == "path" {
-			if _, err := wallpaperAllowed(c.val.(string)); err != nil {
+			if _, err := wallpaperAllowed(c.val.(string), s.allowedRoots()); err != nil {
 				return err
 			}
 		}
@@ -1374,6 +1401,7 @@ func toolSettingsSet(s *Server, a map[string]any) (toolResult, error) {
 		return toolResult{}, err
 	}
 	c := newSetCtx(s.agent)
+	c.roots = s.allowedRoots()
 	done := map[string]any{}
 	failed := map[string]string{}
 	for _, x := range ch {

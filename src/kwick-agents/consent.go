@@ -11,10 +11,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+	"unicode"
 )
 
 type capInfo struct {
@@ -194,7 +196,7 @@ func askDialog(title, text string, gone <-chan struct{}) (string, bool) {
 		if t == "kdialog" {
 			c = exec.Command("kdialog", "--title", title, "--yesnocancel", text, "--yes-label", "Allow once", "--no-label", "Always allow", "--cancel-label", "Deny")
 		} else {
-			c = exec.Command("zenity", "--question", "--title="+title, "--text="+text, "--ok-label=Allow once", "--cancel-label=Deny", "--extra-button=Always allow", "--width=460", "--icon=dialog-password")
+			c = exec.Command("zenity", "--question", "--no-markup", "--title="+title, "--text="+text, "--ok-label=Allow once", "--cancel-label=Deny", "--extra-button=Always allow", "--width=460", "--icon=dialog-password")
 		}
 		dieWithRequester(c)
 		var buf strings.Builder
@@ -236,7 +238,7 @@ func askDialog(title, text string, gone <-chan struct{}) (string, bool) {
 	}
 	if lookPath("notify-send") != "" {
 		c := exec.Command("notify-send", "--app-name=KwickOS Agents", "--urgency=critical", "--icon=dialog-password", "--wait",
-			"--action=once=Allow once", "--action=always=Always allow", "--action=deny=Deny", title, text)
+			"--action=once=Allow once", "--action=always=Always allow", "--action=deny=Deny", title, markupEscape(text))
 		dieWithRequester(c)
 		var buf strings.Builder
 		c.Stdout = &buf
@@ -309,6 +311,56 @@ func askPending(agent, client, cap, detail string, wait time.Duration, gone <-ch
 
 var consentMu sync.Mutex
 
+func cleanLabel(s string) string {
+	var b strings.Builder
+	n := 0
+	for _, r := range s {
+		if n >= 64 {
+			break
+		}
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune(" ._+-()/@:", r) {
+			b.WriteRune(r)
+			n++
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func markupEscape(s string) string {
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
+}
+
+func askingDir() string { return filepath.Join(runtimeDir(), "asking") }
+
+func markAsking() func() {
+	d := askingDir()
+	os.MkdirAll(d, 0o700)
+	b := make([]byte, 4)
+	rand.Read(b)
+	p := filepath.Join(d, fmt.Sprintf("%d-%s", os.Getpid(), hex.EncodeToString(b)))
+	os.WriteFile(p, nil, 0o600)
+	return func() { os.Remove(p) }
+}
+
+func consentOpen() bool {
+	es, err := os.ReadDir(askingDir())
+	if err != nil {
+		return false
+	}
+	for _, e := range es {
+		pid, _, _ := strings.Cut(e.Name(), "-")
+		n, err := strconv.Atoi(pid)
+		if err != nil || n <= 0 {
+			continue
+		}
+		if err := syscall.Kill(n, 0); err == nil || err == syscall.EPERM {
+			return true
+		}
+		os.Remove(filepath.Join(askingDir(), e.Name()))
+	}
+	return false
+}
+
 func requestConsent(agent, client, cap, detail string, gone <-chan struct{}) (bool, string) {
 	consentMu.Lock()
 	defer consentMu.Unlock()
@@ -317,21 +369,40 @@ func requestConsent(agent, client, cap, detail string, gone <-chan struct{}) (bo
 	} else if d == "deny" {
 		return false, "denied"
 	}
+	return askConsent(agent, client, cap, detail, gone)
+}
+
+func reaskConsent(agent, client, cap, detail string, gone <-chan struct{}) (bool, string) {
+	consentMu.Lock()
+	defer consentMu.Unlock()
+	if decide(agent, cap) == "deny" {
+		return false, "denied"
+	}
+	return askConsent(agent, client, cap, detail, gone)
+}
+
+func askConsent(agent, client, cap, detail string, gone <-chan struct{}) (bool, string) {
 	c, _ := capByName(cap)
-	who := agent
+	who := cleanLabel(agent)
 	if cat, err := loadCatalog(); err == nil {
 		if e, ok := cat.byName[agent]; ok && e.Title != "" {
 			who = e.Title
 		}
 	}
+	if who == "" {
+		who = "unknown"
+	}
+	client = cleanLabel(client)
 	if client != "" && client != agent && !strings.EqualFold(client, who) {
 		who = who + " (" + client + ")"
 	}
 	text := fmt.Sprintf("The AI agent %s asks to: %s.\n\n%s\n\nCapability: %s", who, strings.ToLower(c.Description[:1])+c.Description[1:], detail, cap)
+	done := markAsking()
 	ans, ok := askNative(consentTitle, who, cap, c.Description, detail, gone)
 	if !ok && !isGone(gone) {
 		ans, ok = askDialog(consentTitle, text, gone)
 	}
+	done()
 	if isGone(gone) {
 		return false, "gone"
 	}

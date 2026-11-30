@@ -12,7 +12,8 @@ chown _apt "$W" 2>/dev/null || true
 DEB=$(ls "$W"/"$PKG"_*.deb)
 DV=$(dpkg-deb -f "$DEB" Version)
 [ "$(dpkg-deb -f "$DEB" Architecture)" = all ] || { echo "mkcarrierpkg: $PKG is not Architecture: all" >&2; exit 1; }
-VER="$DV+kwick1"
+VER="$DV+deb13u0kwick1"
+dpkg --compare-versions "$VER" gt "$DV" && dpkg --compare-versions "$VER" lt "$DV+deb13u1" || { echo "mkcarrierpkg: $VER must sort between $DV and Debian's next stable update" >&2; exit 1; }
 dpkg-deb -R "$DEB" "$W/x"
 C="$W/x/DEBIAN/control"
 if grep -q '^Depends:' "$C"; then

@@ -112,8 +112,8 @@ func toolInferStart(s *Server, a map[string]any) (toolResult, error) {
 		if err != nil {
 			return toolResult{}, err
 		}
-		if inst, _ := installedModel(me); !inst {
-			return toolResult{}, fmt.Errorf("%s is not downloaded (%s); download it first with inference_pull", me.ID, humanBytes(me.size()))
+		if inst, ver := installedModel(me); !inst || !ver {
+			return toolResult{}, fmt.Errorf("%s is not downloaded and verified (%s); download it first with inference_pull", me.ID, humanBytes(me.size()))
 		}
 		out, err := selfCommand("inference", "use", m).CombinedOutput()
 		if err != nil {

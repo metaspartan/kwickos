@@ -7,6 +7,7 @@ case $agent in ''|*[!a-z0-9._-]*) agent=unknown ;; esac
 [ "$(id -u)" -eq 0 ] || { echo "kwick-agents-priv: must run as root" >&2; exit 1; }
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
+cd / || exit 1
 caller_name() {
   id=${PKEXEC_UID:-${SUDO_UID:-}}
   case $id in ''|*[!0-9]*) return 0 ;; esac
@@ -22,7 +23,7 @@ case $op in
   install)
     if [ $# -lt 1 ] || [ $# -gt 20 ]; then echo "usage: install PKG..." >&2; exit 2; fi
     for p; do
-      case $p in -*|*-|*[!a-z0-9+.:=~-]*) echo "kwick-agents-priv: invalid package name: $p" >&2; exit 2 ;; esac
+      case $p in -*|*-|*.deb|*.deb=*|*[!a-z0-9+.:=~-]*) echo "kwick-agents-priv: invalid package name: $p" >&2; exit 2 ;; esac
     done
     log "install $*"
     DEBIAN_FRONTEND=noninteractive apt-get install -y "$@"

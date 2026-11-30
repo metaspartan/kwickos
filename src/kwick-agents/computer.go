@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -218,8 +219,24 @@ func (c *ctlSession) watch() {
 	}
 }
 
+var quietStops = map[string]bool{"ended by the agent": true, "the MCP client disconnected": true, "the MCP server was stopped": true,
+	"could not record the session": true, "the computer use driver stopped": true}
+
+func revokedPath(agent string) string {
+	h := sha256.Sum256([]byte(agent))
+	return filepath.Join(controlDir(), "revoked-"+hex.EncodeToString(h[:8]))
+}
+
+func controlRevoked(agent string) bool { return exists(revokedPath(agent)) }
+
+func clearControlRevoked(agent string) { os.Remove(revokedPath(agent)) }
+
 func (c *ctlSession) stop(reason string) {
 	c.once.Do(func() {
+		if !quietStops[reason] {
+			os.MkdirAll(controlDir(), 0o700)
+			os.WriteFile(revokedPath(c.agent), []byte(reason+"\n"), 0o600)
+		}
 		c.mu.Lock()
 		c.reason = reason
 		in := c.in
@@ -584,6 +601,9 @@ func (st *brokerState) guardInput(pt *[2]float64, typing bool) error {
 	if b, err := sessionBus(); err == nil && b.screenLocked() {
 		return fmt.Errorf("Refused: the screen is locked; agents never type into or click on the lock screen")
 	}
+	if consentOpen() {
+		return fmt.Errorf("Refused: a KwickOS permission request is open. Agents never type, click or press keys while one is shown; wait for the user to answer it")
+	}
 	if typing && desktopKind() != "kde" && desktopKind() != "sway" && desktopKind() != "hyprland" {
 		return nil
 	}
@@ -706,6 +726,47 @@ func (s *Server) point(a map[string]any, xk, yk string) ([2]float64, string, err
 	}
 	p[0], p[1] = math.Round(p[0]), math.Round(p[1])
 	return p, space, nil
+}
+
+func (s *Server) recheck() error {
+	if s.shared.active() == nil {
+		return fmt.Errorf("the control session ended")
+	}
+	return s.shared.guardInput(nil, true)
+}
+
+func chunkText(t string, n int) []string {
+	var out []string
+	rs := []rune(t)
+	for len(rs) > 0 {
+		k := n
+		if k > len(rs) {
+			k = len(rs)
+		}
+		for i := 0; i < k; i++ {
+			if rs[i] == '\n' {
+				k = i + 1
+				break
+			}
+		}
+		out = append(out, string(rs[:k]))
+		rs = rs[k:]
+	}
+	return out
+}
+
+func (s *Server) typeChecked(in inputBackend, t string) error {
+	for i, part := range chunkText(t, 32) {
+		if i > 0 {
+			if err := s.recheck(); err != nil {
+				return err
+			}
+		}
+		if err := in.typeText(part); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Server) doInput(cost float64, pt *[2]float64, typing bool, f func(in inputBackend) error) error {
@@ -1048,8 +1109,15 @@ func toolKeyPress(s *Server, a map[string]any) (toolResult, error) {
 		combos = append(combos, c)
 	}
 	err := s.doInput(float64(len(combos)*rep)/4+1, nil, true, func(in inputBackend) error {
+		first := true
 		for r := 0; r < rep; r++ {
 			for _, c := range combos {
+				if !first {
+					if err := s.recheck(); err != nil {
+						return err
+					}
+				}
+				first = false
 				if err := in.combo(c); err != nil {
 					return err
 				}
@@ -1086,16 +1154,26 @@ func toolTypeText(s *Server, a map[string]any) (toolResult, error) {
 	pasted := 0
 	err := s.doInput(float64(n)/40+1, nil, true, func(in inputBackend) error {
 		if _, ok := in.(*portalBackend); !ok || isASCII(t) {
-			return in.typeText(t)
+			return s.typeChecked(in, t)
 		}
 		paste, _ := parseKeyCombo("ctrl+v")
 		if s.activeIsTerminal() {
 			paste, _ = parseKeyCombo("ctrl+shift+v")
 		}
 		saved, _, serr := clipboardGet()
-		for _, run := range splitASCII(t) {
+		defer func() {
+			if serr == nil && pasted > 0 {
+				clipboardSet(saved)
+			}
+		}()
+		for i, run := range splitASCII(t) {
+			if i > 0 {
+				if err := s.recheck(); err != nil {
+					return err
+				}
+			}
 			if isASCII(run) {
-				if err := in.typeText(run); err != nil {
+				if err := s.typeChecked(in, run); err != nil {
 					return err
 				}
 				continue
@@ -1109,9 +1187,6 @@ func toolTypeText(s *Server, a map[string]any) (toolResult, error) {
 			}
 			time.Sleep(120 * time.Millisecond)
 			pasted++
-		}
-		if serr == nil && pasted > 0 {
-			clipboardSet(saved)
 		}
 		return nil
 	})

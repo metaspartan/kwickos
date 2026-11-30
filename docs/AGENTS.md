@@ -309,7 +309,12 @@ Safety design:
 * **Revoke at any time.** The Stop button of the indicator, Meta+Alt+Escape (stops every session; Meta+Shift+Escape is taken by
   Plasma's "Disable Active Input Capture"), `kwick-agents control stop [ID|NAME]`, Stop in
   Settings > Agents, or closing the portal's screen sharing session. Each session is a file in `$XDG_RUNTIME_DIR/kwick-agents/control`
-  that the broker checks twice a second; removing it ends the session.
+  that the broker checks twice a second; removing it ends the session. Typing and key sequences are checked again every 32
+  characters and before each key, so a stopped session stops typing at once. After a stop by the user or the time or idle limit
+  the agent must ask again before it gets a new session, even with "Always Allow".
+* **Permission dialogs.** While any KwickOS permission dialog is open, every pointer, key and typing action of every agent is
+  refused. The dialog ignores clicks and Return for its first second on screen and for a second after it regains focus, so input
+  already on its way cannot answer it; Escape and Deny always work. Agent and client names are shown as plain text.
 * **Protected windows.** Before every pointer, key and typing action the window list is read (KWin, sway or Hyprland). Input is
   refused while a protected window is focused, clicks and drags are refused on a protected window, and window tools refuse to touch
   one. Protected: polkit agents, KWallet and GNOME Keyring prompts, pinentry and SSH askpass, lock screens and greeters, the portal
@@ -320,7 +325,9 @@ Safety design:
 * **Audit.** Every call, including each click (with coordinates), key combination and the first 60 characters of typed text, and the
   start and end of every session with its reason and action count, goes to the audit log.
 
-GNOME offers no way to list windows from outside the shell, so on GNOME the protected-window check is limited to the lock screen.
+GNOME offers no way to list windows from outside the shell, so on GNOME the protected-window check is limited to the lock screen
+and open KwickOS permission dialogs. The `wallpaper` setting only takes images in the system and user wallpaper folders and the
+folders the agent may use.
 Treat granting `computer.control` like letting someone sit at the keyboard: an agent with it can do what you can do in an unlocked
 session, except answering the prompts above.
 

@@ -160,8 +160,9 @@ Older systems reach `kwick-core` like this:
   depends on nothing.
 * **Desktop ISO installs before 0.7.1** have only `kwick-base` registered and nothing KwickOS could upgrade. The repository
   therefore carries `zsh-autosuggestions` (in the package set of every desktop image of the 0.6 and 0.7 releases) as Debian's package with one added
-  dependency, on `kwick-update`, and the version `+kwick1` (`scripts/mkcarrierpkg.sh`, rebuilt from Debian's current package
-  for every release, data and maintainer scripts unchanged). The first `apt upgrade` or Updates run takes it and with it
+  dependency, on `kwick-update`, and the version `+deb13u0kwick1` (`scripts/mkcarrierpkg.sh`, rebuilt from Debian's current package
+  for every release, data and maintainer scripts unchanged). That version sorts above Debian's and below Debian's next stable or
+  security update, so a Debian fix to the plugin is never held back by the carrier. The first `apt upgrade` or Updates run takes it and with it
   `kwick-update` and `kwick-core`. `kwick-update`'s postinst sees a desktop (`/usr/share/kwick/settings` and a Desktop
   `/etc/kwick-edition`) whose `kwick-desktop` is not installed and starts `kwick-update adopt-desktop --wait`, which waits until
   apt and any Updates task are done, then runs `apt-get install kwick-desktop` as a logged task with the kernel trial

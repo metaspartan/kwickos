@@ -112,8 +112,13 @@ WROTE = []
 EACH_ARROWS = ("Left", "Right", "Up", "Down")
 
 
+def plain(text):
+    return re.sub("[\x00-\x1f\x7f-\x9f؜​-‏ -‮⁦-⁩﻿]", "?", str(text))
+
+
 class ChordError(ValueError):
-    pass
+    def __init__(self, msg=""):
+        super().__init__(plain(msg)[:300])
 
 
 class Chord:
@@ -391,10 +396,11 @@ class Keymap:
         self.by_id = {a.id: a for a in self.actions}
         self.user_file = user_file
         user = read_json(user_file, {})
+        bindings = user.get("bindings") if isinstance(user, dict) else None
         self.overrides = {}
-        for aid, chords in (user.get("bindings") or {}).items():
+        for aid, chords in (bindings.items() if isinstance(bindings, dict) else ()):
             a = self.by_id.get(aid)
-            if a is None or a.fixed or not isinstance(chords, list):
+            if a is None or a.fixed or not isinstance(chords, list) or not all(isinstance(c, str) for c in chords):
                 continue
             try:
                 self.overrides[aid] = [parse(c, a.each or None) for c in chords]
@@ -1579,7 +1585,7 @@ def cmd_import(args):
     for aid, chords in data["bindings"].items():
         a = km.by_id.get(aid)
         if a is None:
-            errors.append("unknown action '%s'" % aid)
+            errors.append("unknown action '%s'" % plain(aid[:64]))
             continue
         if not isinstance(chords, list) or not all(isinstance(c, str) for c in chords):
             errors.append("%s: expected a list of shortcuts" % aid)

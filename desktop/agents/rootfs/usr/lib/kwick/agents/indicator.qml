@@ -148,6 +148,7 @@ Window {
                 spacing: 0
                 Text {
                     text: (win.cfg.agent || "An AI agent") + " is using this computer"
+                    textFormat: Text.PlainText
                     color: win.ink
                     font.family: win.sans
                     font.pixelSize: 13
@@ -155,6 +156,7 @@ Window {
                 }
                 Text {
                     text: "Mouse, keyboard and windows" + (win.cfg.until ? " until " + win.cfg.until : "") + (win.cfg.hotkey ? "  ·  " + win.cfg.hotkey + " stops" : "")
+                    textFormat: Text.PlainText
                     color: win.sub
                     font.family: win.sans
                     font.pixelSize: 11
