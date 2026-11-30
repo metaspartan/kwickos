@@ -14,6 +14,14 @@
     items.forEach(function (el) { io.observe(el); });
   }
 
+  var IO = "IntersectionObserver" in window;
+  var watch = function (el, opts, fn) {
+    if (!IO) { fn(true); return null; }
+    var o = new IntersectionObserver(function (es) { es.forEach(function (e) { fn(e.isIntersecting, e); }); }, opts);
+    o.observe(el);
+    return o;
+  };
+
   var shots = {
     kde: { macos: "layout-macos.png", windows: "layout-windows.png", linux: "layout-linux.png" },
     gnome: { macos: "vm-gnome-macos.png", windows: "vm-gnome-windows.png", linux: "vm-gnome-linux.png" },
@@ -21,45 +29,261 @@
   };
   var deNames = { kde: "KDE Plasma", gnome: "GNOME", hypr: "Hyprland" };
   var layoutNames = { macos: "macOS", windows: "Windows", linux: "Linux" };
+  var lines = {
+    macos: "A menu bar on top, a floating dock and traffic lights on every window.",
+    windows: "A centered taskbar, a Start menu and Fluent window buttons.",
+    linux: "A slim top bar and a dock down the side, out of your way."
+  };
+  var order = ["macos", "windows", "linux"];
+  var load = function (src, done) {
+    var i = new Image();
+    i.decoding = "async";
+    i.onload = i.onerror = function () {
+      if (i.decode) i.decode().then(function () { done(i); }, function () { done(i); });
+      else done(i);
+    };
+    i.src = src;
+    return i;
+  };
 
   document.querySelectorAll("[data-switcher]").forEach(function (box) {
-    var img = box.querySelector("[data-view]");
-    var cap = box.querySelector("[data-caption]");
-    var state = { layout: "macos", de: "kde" };
-    var cache = {};
-    var preload = function (src) {
-      if (cache[src]) return;
-      var i = new Image();
-      i.src = src;
-      cache[src] = i;
+    var wrap = box.querySelector("[data-layers]");
+    var cur = wrap.querySelector("img");
+    var line = box.querySelector("[data-line]");
+    var cmd = box.querySelector("[data-cmd]");
+    var files = box.querySelector("[data-files]");
+    var fimg = box.querySelector("[data-files-img]");
+    var st = { layout: "macos", de: "kde" };
+    var token = 0, timer = 0, touched = false, seen = false;
+    var dwell = 4200;
+    var press = function (attr, val) {
+      box.querySelectorAll("[data-" + attr + "]").forEach(function (o) {
+        o.setAttribute("aria-pressed", o.getAttribute("data-" + attr) === val ? "true" : "false");
+      });
     };
     var render = function () {
-      var src = "img/" + shots[state.de][state.layout];
-      if (img.getAttribute("src") === src) return;
-      img.classList.add("fading");
-      var next = new Image();
-      next.onload = next.onerror = function () {
-        img.src = src;
-        img.alt = deNames[state.de] + " in the " + layoutNames[state.layout] + " layout";
-        cap.textContent = deNames[state.de] + ", " + layoutNames[state.layout] + " layout";
-        img.classList.remove("fading");
-      };
-      next.src = src;
+      var my = ++token;
+      var src = "img/" + shots[st.de][st.layout];
+      line.textContent = lines[st.layout];
+      cmd.textContent = st.layout;
+      if (files) {
+        files.classList.toggle("off", st.de !== "kde");
+        var fs = "img/files-" + st.layout + ".png";
+        if (st.de === "kde" && fimg.getAttribute("src") !== fs) {
+          files.classList.add("swap");
+          var t0 = Date.now();
+          load(fs, function () {
+            setTimeout(function () {
+              if (my !== token) return;
+              fimg.src = fs;
+              fimg.alt = "Files in the " + layoutNames[st.layout] + " layout";
+              files.classList.remove("swap");
+            }, Math.max(0, 260 - (Date.now() - t0)));
+          });
+        }
+      }
+      if (cur.getAttribute("src") === src) return;
+      load(src, function (next) {
+        if (my !== token) return;
+        next.className = "layer";
+        next.width = 1920;
+        next.height = 1080;
+        next.alt = deNames[st.de] + " in the " + layoutNames[st.layout] + " layout";
+        wrap.appendChild(next);
+        requestAnimationFrame(function () {
+          requestAnimationFrame(function () {
+            var old = cur;
+            cur = next;
+            next.classList.add("on");
+            old.classList.remove("on");
+            setTimeout(function () { if (old !== cur && old.parentNode) old.parentNode.removeChild(old); }, 900);
+          });
+        });
+      });
+    };
+    var stop = function () { clearTimeout(timer); timer = 0; box.classList.remove("auto"); };
+    var tick = function () {
+      timer = setTimeout(function () {
+        st.layout = order[(order.indexOf(st.layout) + 1) % order.length];
+        press("layout", st.layout);
+        box.classList.remove("auto");
+        void box.offsetWidth;
+        box.classList.add("auto");
+        render();
+        tick();
+      }, dwell);
+    };
+    var play = function () {
+      if (touched || reduce || timer) return;
+      box.style.setProperty("--dwell", dwell + "ms");
+      box.classList.add("auto");
+      tick();
     };
     box.querySelectorAll("button").forEach(function (b) {
       var key = b.hasAttribute("data-layout") ? "layout" : "de";
       b.addEventListener("click", function () {
-        state[key] = b.getAttribute("data-" + key);
-        b.parentNode.querySelectorAll("button").forEach(function (o) {
-          o.setAttribute("aria-pressed", o === b ? "true" : "false");
-        });
+        touched = true;
+        stop();
+        st[key] = b.getAttribute("data-" + key);
+        press(key, st[key]);
         render();
       });
       b.addEventListener("pointerenter", function () {
-        preload("img/" + shots[b.getAttribute("data-de") || state.de][b.getAttribute("data-layout") || state.layout]);
+        new Image().src = "img/" + shots[b.getAttribute("data-de") || st.de][b.getAttribute("data-layout") || st.layout];
       });
     });
+    watch(box, { rootMargin: "400px 0px" }, function (on) {
+      if (!on || seen) return;
+      seen = true;
+      var pre = function () {
+        order.forEach(function (l) { new Image().src = "img/" + shots.kde[l]; new Image().src = "img/files-" + l + ".png"; });
+      };
+      if ("requestIdleCallback" in window) requestIdleCallback(pre, { timeout: 1500 }); else setTimeout(pre, 300);
+    });
+    watch(box, { threshold: 0.45 }, function (on) {
+      if (on && !document.hidden) play(); else stop();
+    });
   });
+
+  var show = document.querySelector("[data-show]");
+  if (show) {
+    var steps = [].slice.call(show.querySelectorAll("[data-step]"));
+    var stage = show.querySelector("[data-stage]");
+    var dots = show.querySelector("[data-dots]");
+    var layers = document.createElement("div");
+    layers.className = "layers";
+    var zs = steps.map(function (s, i) {
+      var z = s.querySelector(".zoom").cloneNode(false);
+      if (!i) z.classList.add("on");
+      layers.appendChild(z);
+      var d = document.createElement("li");
+      if (!i) d.className = "on";
+      dots.appendChild(d);
+      return z;
+    });
+    stage.appendChild(layers);
+    var near = watch(show.closest("section") || show, { rootMargin: "600px 0px" }, function (on) {
+      if (!on || show.classList.contains("near")) return;
+      show.classList.add("near");
+      if (near) near.disconnect();
+      zs.forEach(function (z, i) {
+        var src = steps[i].querySelector(".zoom img");
+        var im = document.createElement("img");
+        im.alt = "";
+        im.width = +src.getAttribute("width");
+        im.height = +src.getAttribute("height");
+        im.loading = "lazy";
+        im.decoding = "async";
+        z.appendChild(im);
+        im.src = src.getAttribute("src");
+      });
+    });
+    var active = 0;
+    var setStep = function (i) {
+      if (i === active || i < 0) return;
+      [steps, zs, dots.children].forEach(function (list) { list[active].classList.remove("on"); list[i].classList.add("on"); });
+      active = i;
+    };
+    if (IO) {
+      var so = new IntersectionObserver(function (es) {
+        es.forEach(function (e) { if (e.isIntersecting) setStep(steps.indexOf(e.target)); });
+      }, { rootMargin: "-48% 0px -48% 0px" });
+      steps.forEach(function (s) { so.observe(s); });
+    } else {
+      steps.forEach(function (s) { s.classList.add("on"); });
+    }
+  }
+
+  var term = document.querySelector("[data-term]");
+  if (term && !reduce && IO) {
+    var out = term.querySelector("[data-term-out]");
+    var pre = out.parentNode;
+    var script = out.textContent.replace(/\s+$/, "").split("\n");
+    var started = false;
+    var el = function (tag, cls, text) {
+      var n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (text) n.textContent = text;
+      return n;
+    };
+    var run = function () {
+      pre.style.height = pre.offsetHeight + "px";
+      out.textContent = "";
+      var cursor = el("span", "cur");
+      var i = 0;
+      var next = function () {
+        if (i >= script.length) return;
+        var raw = script[i++];
+        var m = /^(\$|root@kwick:\/#)\s?(.*)$/.exec(raw);
+        if (i > 1) out.appendChild(document.createTextNode("\n"));
+        if (m) {
+          out.appendChild(el("span", "p", m[1]));
+          out.appendChild(document.createTextNode(" "));
+          var txt = document.createTextNode("");
+          out.appendChild(txt);
+          out.appendChild(cursor);
+          var cmdText = m[2], k = 0;
+          if (!cmdText) return;
+          var type = function () {
+            txt.data = cmdText.slice(0, ++k);
+            if (k < cmdText.length) setTimeout(type, 26 + Math.random() * 38);
+            else setTimeout(next, i === 1 ? 900 : 420);
+          };
+          setTimeout(type, 520);
+        } else {
+          if (cursor.parentNode) cursor.parentNode.removeChild(cursor);
+          out.appendChild(el("span", raw === "active" ? "" : "dim", raw));
+          setTimeout(next, 140);
+        }
+      };
+      next();
+    };
+    watch(term, { threshold: 0.5 }, function (on) {
+      if (on && !started) { started = true; run(); }
+    });
+  }
+
+  var dl = document.querySelector("[data-dl]");
+  if (dl) {
+    var base = "https://github.com/metaspartan/kwickos/releases/latest/download/";
+    var nbsp = " ";
+    var picks = {
+      amd64: { t: "KwickOS Desktop for amd64", n: "KDE Plasma" + nbsp + "6 live and installer ISO. Boots in UEFI and BIOS, from a USB stick or in a VM.", f: "kwickos-amd64-desktop.iso", w: "For 64-bit PCs and VMs" },
+      arm64: { t: "KwickOS Desktop for arm64", n: "KDE Plasma" + nbsp + "6 live and installer ISO for UEFI. On a Mac, run it in UTM, Parallels or any Virtualization.framework VM.", f: "kwickos-arm64-desktop.iso", w: "For Apple Silicon VMs and arm64 machines" },
+      riscv64: { t: "KwickOS for riscv64", n: "The headless live ISO for UEFI, such as QEMU virt. Runs from RAM; kwick-installer puts it on a disk.", f: "kwickos-riscv64.iso", w: "For riscv64 boards and VMs" }
+    };
+    var q = function (s) { return dl.querySelector(s); };
+    var setArch = function (a, label) {
+      var p = picks[a];
+      q("[data-dl-for]").textContent = label || p.w;
+      q("[data-dl-title]").textContent = p.t;
+      q("[data-dl-note]").textContent = p.n;
+      q("[data-dl-link]").href = base + p.f;
+      dl.querySelectorAll("[data-arch]").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-arch") === a ? "true" : "false"); });
+    };
+    dl.querySelectorAll("[data-arch]").forEach(function (b) {
+      b.addEventListener("click", function () { setArch(b.getAttribute("data-arch")); });
+    });
+    var ua = navigator.userAgent;
+    var mobile = /Android|iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    var mac = !mobile && /Macintosh|Mac OS X/.test(ua);
+    var win = /Windows/.test(ua);
+    var arch = /riscv/i.test(ua) ? "riscv64" : /aarch64|arm64|armv8/i.test(ua) ? "arm64" : mac ? "arm64" : "amd64";
+    var label = function () {
+      if (mobile) return "For a PC or a VM";
+      if (mac) return arch === "arm64" ? "Recommended for your Mac" : "Recommended for your Intel Mac";
+      if (win) return "Recommended for your PC";
+      return "Recommended for this computer";
+    };
+    setArch(arch, label());
+    var uad = navigator.userAgentData;
+    if (!mobile && uad && uad.getHighEntropyValues) {
+      uad.getHighEntropyValues(["architecture", "bitness"]).then(function (h) {
+        var a = h.architecture === "arm" ? "arm64" : h.architecture === "x86" ? "amd64" : "";
+        if (a && a !== arch) { arch = a; setArch(arch, label()); }
+      }, function () {});
+    }
+  }
 
   var menu = document.querySelector("[data-menu]");
   if (menu) {

@@ -100,6 +100,25 @@ def site_stats(indent):
     return "\n".join(out)
 
 
+def site_bars(indent):
+    out = []
+    for p in DATA["chart"]["panels"]:
+        top = max(b[1] for b in p["bars"])
+        title = html.escape(p["title"], quote=False)
+        unit = html.escape(p["unit"], quote=False)
+        out.append(f"{indent}<figure class=\"bars reveal\">")
+        out.append(f"{indent}  <figcaption><strong>{title}</strong><span>{unit}</span></figcaption>")
+        out.append(f"{indent}  <ul>")
+        for b in p["bars"]:
+            label = html.escape(b[2] if len(b) > 2 else f"{b[1]:g}", quote=False)
+            name = html.escape(b[0], quote=False)
+            cls = " class=\"k\"" if b[0].startswith("KwickOS") else ""
+            out.append(f"{indent}    <li{cls} style=\"--f:{b[1] / top:.4f}\"><span>{name}</span><i></i><b>{label}</b></li>")
+        out.append(f"{indent}  </ul>")
+        out.append(f"{indent}</figure>")
+    return "\n".join(out)
+
+
 def chart():
     import matplotlib
 
@@ -166,6 +185,7 @@ def main():
     replace_block("docs/BENCHMARKS.md", "summary", benchmarks_table())
     replace_block("site/index.html", "stats", site_stats("      "))
     replace_block("site/index.html", "table", site_table("          "))
+    replace_block("site/index.html", "bars", site_bars("      "))
     chart()
 
 
