@@ -172,7 +172,22 @@ func pqPinPath(s *Source) string {
 	return filepath.Join(cfg.Root, pqPinDir, s.base())
 }
 
-func pqCheck(s *Source, base string, raw []byte) error {
+const pqDeclareField = "Kwick-PQ-Signature"
+
+func pqDeclared(release string) bool {
+	for _, l := range strings.Split(release, "\n") {
+		l = strings.TrimRight(l, "\r")
+		if l == "" {
+			return false
+		}
+		if k, v, ok := strings.Cut(l, ":"); ok && strings.EqualFold(k, pqDeclareField) {
+			return strings.TrimSpace(v) != ""
+		}
+	}
+	return false
+}
+
+func pqCheck(s *Source, base string, raw []byte, declared bool) error {
 	if s.Trusted {
 		return nil
 	}
@@ -183,8 +198,8 @@ func pqCheck(s *Source, base string, raw []byte) error {
 	pin, _ := os.ReadFile(pqPinPath(s))
 	pinned := strings.TrimSpace(string(pin)) != ""
 	kwick := kwickRepo(s) && kr.hasKwick()
-	required := pinned || kwick
-	if !required && !kr.hasExtra() {
+	required := pinned || (kwick && declared)
+	if !required && !kwick && !kr.hasExtra() {
 		return nil
 	}
 	fail := func(why string) error {
@@ -194,8 +209,8 @@ func pqCheck(s *Source, base string, raw []byte) error {
 	if err != nil {
 		if required {
 			reason := "it published one before"
-			if kwick {
-				reason = "the KwickOS post-quantum archive key is installed"
+			if !pinned {
+				reason = "the OpenPGP-signed Release declares one"
 			}
 			return fail(fmt.Sprintf("%s could not be fetched (%v) and is required because %s; refusing a possible downgrade (to reset after a deliberate key change: rm %s)", pqSigName, err, reason, pqPinPath(s)))
 		}

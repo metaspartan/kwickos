@@ -208,29 +208,35 @@ func TestPQCheckPolicy(t *testing.T) {
 	kwick := &Source{URI: url, Suite: "stable", Comp: "main", SignedBy: []string{"/usr/share/keyrings/kwickos-archive-keyring.asc"}}
 	other := &Source{URI: url + "/debian", Suite: "stable", Comp: "main"}
 
-	if err := pqCheck(kwick, base, inrel); err != nil || repo.hits[pqSigName] != 0 {
+	if err := pqCheck(kwick, base, inrel, true); err != nil || repo.hits[pqSigName] != 0 {
 		t.Fatalf("no PQ key installed: err %v, fetched %d times", err, repo.hits[pqSigName])
 	}
 
 	writeRoot(t, pqKwickKeyFile, pqPubFile(k))
-	if err := pqCheck(kwick, base, inrel); err == nil || !strings.Contains(err.Error(), "not signed") {
-		t.Fatalf("KwickOS repo without %s accepted once the PQ key is installed: %v", pqSigName, err)
+	if err := pqCheck(kwick, base, inrel, false); err != nil {
+		t.Fatalf("KwickOS repo published before its first ML-DSA signature must keep working: %v", err)
 	}
-	if err := pqCheck(other, base, inrel); err != nil || repo.hits[pqSigName] != 1 {
+	if _, err := os.Stat(pqPinPath(kwick)); err == nil {
+		t.Fatal("pinned without a signature")
+	}
+	if err := pqCheck(kwick, base, inrel, true); err == nil || !strings.Contains(err.Error(), "not signed") {
+		t.Fatalf("KwickOS repo whose Release declares %s accepted without it: %v", pqSigName, err)
+	}
+	if err := pqCheck(other, base, inrel, false); err != nil || repo.hits[pqSigName] != 2 {
 		t.Fatalf("a non-KwickOS source must not need or fetch %s: %v (%d fetches)", pqSigName, err, repo.hits[pqSigName])
 	}
 
 	repo.set(pqSigName, pqSign(t, k, inrel))
-	if err := pqCheck(kwick, base, inrel); err != nil {
+	if err := pqCheck(kwick, base, inrel, true); err != nil {
 		t.Fatalf("good signature rejected: %v", err)
 	}
 	if pin, _ := os.ReadFile(pqPinPath(kwick)); strings.TrimSpace(string(pin)) != pqKeyID(k.PublicKey().Bytes()) {
 		t.Fatalf("pin not recorded: %q", pin)
 	}
-	if err := pqCheck(kwick, base, append(inrel, 'x')); err == nil || !strings.Contains(err.Error(), "BADSIG") {
+	if err := pqCheck(kwick, base, append(inrel, 'x'), true); err == nil || !strings.Contains(err.Error(), "BADSIG") {
 		t.Fatalf("tampered InRelease accepted: %v", err)
 	}
-	if err := pqCheck(&Source{URI: url, Suite: "stable", Comp: "main", Trusted: true}, base, []byte("anything")); err != nil {
+	if err := pqCheck(&Source{URI: url, Suite: "stable", Comp: "main", Trusted: true}, base, []byte("anything"), true); err != nil {
 		t.Fatalf("trusted=yes source: %v", err)
 	}
 }
@@ -243,38 +249,38 @@ func TestPQDowngradeAfterFirstSignature(t *testing.T) {
 	inrel := []byte("third-party InRelease\n")
 	src := &Source{URI: url, Suite: "stable", Comp: "main", SignedBy: []string{"/etc/apt/keyrings/vendor.gpg"}}
 
-	if err := pqCheck(src, base, inrel); err != nil || repo.hits[pqSigName] != 0 {
+	if err := pqCheck(src, base, inrel, false); err != nil || repo.hits[pqSigName] != 0 {
 		t.Fatalf("no keys and no pin: %v", err)
 	}
 	writeRoot(t, filepath.Join(pqKeyDir, "vendor.pub"), pqPubFile(k))
-	if err := pqCheck(src, base, inrel); err != nil {
+	if err := pqCheck(src, base, inrel, false); err != nil {
 		t.Fatalf("a repo that never published %s must keep working: %v", pqSigName, err)
 	}
 	if _, err := os.Stat(pqPinPath(src)); err == nil {
 		t.Fatal("pinned without a signature")
 	}
 	repo.set(pqSigName, pqSign(t, newPQKey(t), inrel))
-	if err := pqCheck(src, base, inrel); err != nil {
+	if err := pqCheck(src, base, inrel, false); err != nil {
 		t.Fatalf("signature by a key that is not installed should only warn: %v", err)
 	}
 	if _, err := os.Stat(pqPinPath(src)); err == nil {
 		t.Fatal("pinned on an unverifiable signature")
 	}
 	repo.set(pqSigName, pqSign(t, k, inrel))
-	if err := pqCheck(src, base, inrel); err != nil {
+	if err := pqCheck(src, base, inrel, false); err != nil {
 		t.Fatal(err)
 	}
 	repo.set(pqSigName, nil)
-	if err := pqCheck(src, base, inrel); err == nil || !strings.Contains(err.Error(), "downgrade") {
+	if err := pqCheck(src, base, inrel, false); err == nil || !strings.Contains(err.Error(), "downgrade") {
 		t.Fatalf("stripping %s after the repo published one was accepted: %v", pqSigName, err)
 	}
 	repo.set(pqSigName, pqSign(t, newPQKey(t), inrel))
-	if err := pqCheck(src, base, inrel); err == nil {
+	if err := pqCheck(src, base, inrel, false); err == nil {
 		t.Fatal("pinned repo accepted a signature by an unknown key")
 	}
 	os.Remove(filepath.Join(cfg.Root, pqKeyDir, "vendor.pub"))
 	repo.set(pqSigName, pqSign(t, k, inrel))
-	if err := pqCheck(src, base, inrel); err == nil {
+	if err := pqCheck(src, base, inrel, false); err == nil {
 		t.Fatal("pinned repo accepted after its key was removed")
 	}
 }
@@ -358,7 +364,8 @@ func TestUpdateSuiteHybridSignature(t *testing.T) {
 	writeRoot(t, "usr/share/keyrings/kwickos-archive-keyring.gpg", pgp.pkt)
 	repo, url := servePQRepo(t)
 	src := &Source{URI: url, Suite: "stable", Comp: "main", SignedBy: []string{"/usr/share/keyrings/kwickos-archive-keyring.gpg"}}
-	inrel := pgp.clearsign("Origin: KwickOS\nSuite: stable\nCodename: stable\nComponents: main")
+	plain := pgp.clearsign("Origin: KwickOS\nSuite: stable\nCodename: stable\nComponents: main")
+	inrel := pgp.clearsign("Origin: KwickOS\nSuite: stable\nCodename: stable\nComponents: main\nKwick-PQ-Signature: ML-DSA-65")
 	if _, err := VerifyClearsigned(inrel, loadKeyring(src.SignedBy)); err != nil {
 		t.Fatalf("test OpenPGP signer: %v", err)
 	}
@@ -371,8 +378,13 @@ func TestUpdateSuiteHybridSignature(t *testing.T) {
 		t.Fatalf("OpenPGP only, no PQ key installed: %v", err)
 	}
 	writeRoot(t, pqKwickKeyFile, pqPubFile(pq))
+	repo.set("InRelease", plain)
+	if err := run(); err != nil {
+		t.Fatalf("PQ key installed, Release from before the first ML-DSA signature: %v", err)
+	}
+	repo.set("InRelease", inrel)
 	if err := run(); err == nil || !strings.Contains(err.Error(), "not signed") {
-		t.Fatalf("PQ key installed, signature missing: %v", err)
+		t.Fatalf("PQ key installed, Release declares a signature that is missing: %v", err)
 	}
 	repo.set(pqSigName, pqSign(t, pq, inrel))
 	if err := run(); err != nil {
@@ -385,7 +397,7 @@ func TestUpdateSuiteHybridSignature(t *testing.T) {
 	}
 	other := newTestPGPKey(t)
 	writeRoot(t, "usr/share/keyrings/kwickos-archive-keyring.gpg", append(append([]byte{}, pgp.pkt...), other.pkt...))
-	resigned := other.clearsign("Origin: KwickOS\nSuite: stable\nCodename: stable\nComponents: main\nX: new")
+	resigned := other.clearsign("Origin: KwickOS\nSuite: stable\nCodename: stable\nComponents: main\nKwick-PQ-Signature: ML-DSA-65\nX: new")
 	repo.set("InRelease", resigned)
 	if err := run(); err == nil || !strings.Contains(err.Error(), "BADSIG") {
 		t.Fatalf("InRelease valid under OpenPGP but not covered by the ML-DSA signature accepted: %v", err)

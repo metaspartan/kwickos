@@ -14,6 +14,7 @@ mkdir -p $OUT/repo/pool/main
 KWICK_PQ_PUBLIC_KEY=/nonexistent bash /src/scripts/mkrepo.sh --dev-key stable >/tmp/mkrepo.log 2>&1 || { cat /tmp/mkrepo.log; exit 1; }
 R=$OUT/repo
 [ -s $R/dists/stable/InRelease.mldsa ] && ok "mkrepo --dev-key wrote InRelease.mldsa" || bad "no InRelease.mldsa"
+grep -q "^Kwick-PQ-Signature: ML-DSA-65" $R/dists/stable/InRelease && ok "the OpenPGP-signed Release declares the ML-DSA signature" || bad "Release does not declare Kwick-PQ-Signature"
 grep -q '^Algorithm: ML-DSA-65$' $R/kwickos-archive-pq.pub && ok "mkrepo published kwickos-archive-pq.pub" || bad "no public key"
 
 busybox httpd -p 127.0.0.1:8088 -h $R

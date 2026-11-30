@@ -121,7 +121,8 @@ What kpkg does on `apt update`, after the OpenPGP check passed:
 
 | Situation | Result |
 |---|---|
-| The KwickOS source (`Signed-By: /usr/share/keyrings/kwickos-archive-keyring.*`) and the KwickOS PQ key is installed | `InRelease.mldsa` must exist and verify, or the update fails |
+| The KwickOS source (`Signed-By: /usr/share/keyrings/kwickos-archive-keyring.*`), the KwickOS PQ key is installed and the OpenPGP-signed Release carries `Kwick-PQ-Signature:` | `InRelease.mldsa` must exist and verify, or the update fails; removing it means breaking the OpenPGP signature too |
+| The KwickOS source and key, Release from before the first ML-DSA signature | a present signature must verify and pins the source; a missing one is accepted |
 | Any source that has served a valid ML-DSA signature before (pinned in `/var/lib/apt/pq-pins/`) | it must keep doing so; a missing or bad signature fails the update (no downgrade by stripping it) |
 | Other sources, when keys are installed in `/etc/apt/trusted.pq.d/*.pub` | a present signature must verify; the first valid one pins the source |
 | Signature by a key that is not installed, source not pinned | warning, OpenPGP only |

@@ -24,10 +24,13 @@ for arch in amd64 arm64 riscv64; do
   dpkg-scanpackages --arch "$arch" --multiversion pool /dev/null 2>/dev/null > "$d/Packages"
   gzip -9nk -f "$d/Packages"; xz -9k -f "$d/Packages"
 done
+PQSIGN=0
+if [ -n "${KWICK_PQ_SIGNING_KEY:-}" ] || { [ "$DEVKEY" = 1 ] && [ "${CI:-}" != true ] && [ -z "${GITHUB_ACTIONS:-}" ]; }; then PQSIGN=1; fi
 {
   echo "Origin: KwickOS"; echo "Label: KwickOS"; echo "Suite: $SUITE"; echo "Codename: $SUITE"
   echo "Date: $(date -Ru)"; echo "Architectures: amd64 arm64 riscv64"; echo "Components: main"
   echo "Acquire-By-Hash: no"
+  if [ "$PQSIGN" = 1 ]; then echo "Kwick-PQ-Signature: ML-DSA-65 InRelease.mldsa"; fi
   echo "SHA256:"
   (cd "dists/$SUITE" && find main -type f | sort | while read -r f; do
      printf ' %s %16d %s\n' "$(sha256sum "$f" | cut -d' ' -f1)" "$(stat -c %s "$f")" "$f"; done)
