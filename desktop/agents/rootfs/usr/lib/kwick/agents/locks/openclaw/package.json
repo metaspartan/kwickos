@@ -2,9 +2,12 @@
   "name": "kwick-agents-openclaw",
   "private": true,
   "dependencies": {
-    "openclaw": "2026.11.6"
+    "openclaw": "2026.11.12"
   },
   "overrides": {
-    "npm": "12.2.3"
+    "npm": "12.2.3",
+    "openclaw": {
+      "minimatch": "11.0.1"
+    }
   }
 }

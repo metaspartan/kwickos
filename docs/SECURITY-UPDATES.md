@@ -56,6 +56,14 @@ passed. Python 3.14 and later are signed with Sigstore only (PEP 761), so Python
 against the release manager's pinned identity and OIDC issuer for that series. Git's `.sign` covers the decompressed tar and
 is checked that way. A bad or unverifiable signature never produces a pull request: it produces a high severity issue.
 
+`config/secwatch/mirrors.tsv` lists fallback download sources for a component (BusyBox: Buildroot and Alpine distfiles, which
+publish the tarball but no signature). A mirror only changes where bytes come from: the detached signature is still checked
+against the pinned key and the result against the pinned sha256, so a tampered mirror fails. A `sig repo` row lets the check use
+the detached signature stored in `config/secwatch/sigs/` when the upstream host is unreachable; a bump downloads and stores the
+new signature and removes the old one. `config/secwatch/osv-accepted.tsv` records advisories that have no fixed upstream release
+(lock, package, advisory, expiry date, reason); an entry silences its finding only until the expiry date and is listed in the run
+summary while active.
+
 `pins.yml` runs the same verification over the pins as they stand in a pull request, so a hand edit or a compromised bot
 cannot merge a hash that upstream did not sign.
 

@@ -64,7 +64,7 @@ with a hint), and `llama-server --list-devices`, whose device list is kept in th
 | any GPU without a Vulkan driver (no ICD in `/usr/share/vulkan/icd.d`) | `cpu` | `kwick-gpu install` adds `mesa-vulkan-drivers` |
 | riscv64 | none | llama.cpp publishes no riscv64 build |
 
-What the release archives contain (checked with `ldd` and `objdump -p` on build b12648):
+What the release archives contain (checked with `ldd` and `objdump -p` on build b12858):
 
 * Every archive is self-contained for llama.cpp itself (`RUNPATH $ORIGIN`): `llama-server`, `libllama`, `libggml-base` and CPU
   variants for every x86 level. They need only `libstdc++6`, `libgcc-s1` and `libgomp1` from Debian.
@@ -264,8 +264,8 @@ Schema 1. Fields are only ever added; `schema` changes if one is removed or chan
   "schema": 1,
   "scope": "user",
   "engine": {
-    "name": "llama.cpp", "pinned_build": "b12648", "installed": true, "build": "b12648", "backend": "cuda13",
-    "update_available": false, "dir": "/home/u/.local/share/kwick-agents/pkgs/inference/b12648-cuda13",
+    "name": "llama.cpp", "pinned_build": "b12858", "installed": true, "build": "b12858", "backend": "cuda13",
+    "update_available": false, "dir": "/home/u/.local/share/kwick-agents/pkgs/inference/b12858-cuda13",
     "smoke_ok": true, "devices": ["CUDA0: NVIDIA GeForce RTX 4090 (24080 MiB, 23400 MiB free)"]
   },
   "backend": {
@@ -377,7 +377,7 @@ environment variable) is set; the value is never in any output. `bench` is the l
 `kwick-agents inference bench --json`:
 
 ```json
-{"schema": 1, "ok": true, "model": "qwen3.5-0.8b", "engine": "b12648", "backend": "cuda13", "devices": "CUDA: NVIDIA GeForce RTX 4090",
+{"schema": 1, "ok": true, "model": "qwen3.5-0.8b", "engine": "b12858", "backend": "cuda13", "devices": "CUDA: NVIDIA GeForce RTX 4090",
  "prompt_tokens": 128, "gen_tokens": 32, "prompt_tps": 8431.2, "gen_tps": 301.4, "seconds": 6.2, "at": "2026-11-23T05:00:00Z", "error": ""}
 ```
 

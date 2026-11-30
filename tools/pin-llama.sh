@@ -3,7 +3,7 @@ set -eu
 BUILD=${1:-}
 case $BUILD in
   b[0-9]*) ;;
-  *) echo "usage: tools/pin-llama.sh BUILD [CATALOG]   (BUILD is a llama.cpp release tag such as b12648)" >&2; exit 2 ;;
+  *) echo "usage: tools/pin-llama.sh BUILD [CATALOG]   (BUILD is a llama.cpp release tag such as b12858)" >&2; exit 2 ;;
 esac
 HERE=$(cd "$(dirname "$0")" && pwd)
 CAT=${2:-$HERE/../desktop/agents/rootfs/usr/lib/kwick/agents/catalog.json}

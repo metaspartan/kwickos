@@ -30,7 +30,36 @@ finding() {
 	printf '%s\t%s\t%s\t%s\n' "$(flat "$key")" "$sev" "$(flat "$title")" "$(flat "$detail")" >> "$OUT/findings.tsv"
 }
 http() {
-	curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --retry-delay 5 --max-time 900 --max-filesize 1500000000 -A "$UA" "$@"
+	curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --retry-delay 5 --connect-timeout 20 --speed-limit 2000 --speed-time 30 --max-time 900 --max-filesize 1500000000 -A "$UA" "$@"
+}
+
+mirrors_of() { awk -F'	' -v n="$1" -v r="$2" '$1 == n && $2 == r { print $3 }' "$CFG/mirrors.tsv" 2>/dev/null; }
+
+fetch_any() {
+	local out=$1 name=$2 role=$3 v=$4 t=$5 primary=$6 u
+	rm -f "$out"
+	http -o "$out" "$primary" 2>/dev/null && return 0
+	for u in $(mirrors_of "$name" "$role"); do
+		[ "$u" != repo ] || continue
+		rm -f "$out"
+		if http -o "$out" "$(tmpl "$u" "$v" "$t")" 2>/dev/null; then
+			log "$name $v: $role served by a mirror ($(tmpl "$u" "$v" "$t")); the signature is still checked against the pinned key"
+			return 0
+		fi
+	done
+	rm -f "$out"
+	return 1
+}
+
+fetch_sig() {
+	local out=$1 name=$2 v=$3 t=$4 primary=$5 stored
+	fetch_any "$out" "$name" sig "$v" "$t" "$primary" && return 0
+	mirrors_of "$name" sig | grep -qx repo || return 1
+	stored=$CFG/sigs/$(basename "$primary")
+	[ -s "$stored" ] || return 1
+	cp "$stored" "$out" || return 1
+	log "$name $v: upstream signature unreachable, using the detached signature stored in config/secwatch/sigs; it is still checked against the pinned key"
+	return 0
 }
 
 bb_ver() { sed -n 's/^BB_VER=\${BB_VER:-\([0-9.]*\)}$/\1/p' "$SRC/scripts/build-userland.sh" | head -n 1; }
@@ -165,7 +194,7 @@ discover() {
 	local kind=$1 arg=$2 re=$3 sedx=$4 m v
 	case $kind in
 	index)
-		http "$arg" 2>/dev/null | grep -oE "$re" | sort -u | while read -r m; do
+		{ http "$arg" 2>/dev/null || for m in $(mirrors_of "$ARG_NAME" index); do http "$m" 2>/dev/null && break; done; } | grep -oE "$re" | sort -u | while read -r m; do
 			v=$(printf '%s' "$m" | sed -E "$sedx")
 			printf '%s\t-\t-\n' "$v"
 		done
@@ -191,11 +220,11 @@ fetch_verify() {
 	sigfile=$WORK/dl/$name-$v.sig
 	mkdir -p "$WORK/dl"
 	rm -f "$file" "$sigfile"
-	http -o "$file" "$url" 2>/dev/null || return 2
+	fetch_any "$file" "$name" file "$v" "$t" "$url" || return 2
 	SIGNER=""
 	case $sk in
 	pgp | pgpstream)
-		http -o "$sigfile" "$(tmpl "$sigt" "$v" "$t")" 2>/dev/null || return 2
+		fetch_sig "$sigfile" "$name" "$v" "$t" "$(tmpl "$sigt" "$v" "$t")" || return 2
 		if [ "$sk" = pgpstream ]; then verify_pgp "$file" "$sigfile" "$grp" 1 || return 1; else verify_pgp "$file" "$sigfile" "$grp" 0 || return 1; fi
 		;;
 	sigstore)
@@ -241,6 +270,7 @@ scan_component() {
 	cur=$(cur_ver "$name")
 	[ -n "$cur" ] || { finding "pin:$name" high "$name: pin not found" "the pinned version of $name could not be read from the repository"; summary "| $name | ? | - | - | pin not found |"; return; }
 	advisories "$name" "$alp" "$cur" "$pd" "$cd"
+	ARG_NAME=$name
 	mapfile -t cands < <(discover "$dk" "$da" "$dre" "$dsed" | grep -E "^[0-9A-Za-z._+-]{1,40}${TAB}[0-9A-Za-z._/+-]{1,80}${TAB}[0-9a-f-]{1,64}\$" | sort -t "$TAB" -k1,1V -u)
 	if [ ${#cands[@]} -eq 0 ]; then
 		finding "discover:$name" medium "$name: upstream release list unavailable" "no releases could be read from $da; $name $cur could not be checked for updates"
@@ -456,6 +486,17 @@ bump_version_file() {
 	echo "$n"
 }
 
+store_sig() {
+	local name=$1 old=$2 new=$3 sigt f
+	mirrors_of "$name" sig | grep -qx repo || return 0
+	sigt=$(awk -F'	' -v n="$name" '$1 == n { print $10 }' "$CFG/components.tsv")
+	[ -n "$sigt" ] && [ "$sigt" != - ] || return 0
+	mkdir -p "$CFG/sigs"
+	f=$CFG/sigs/$(basename "$(tmpl "$sigt" "$new" -)")
+	http -o "$f" "$(tmpl "$sigt" "$new" -)" 2>/dev/null || { rm -f "$f"; log "$name $new: could not store the detached signature"; return 0; }
+	rm -f "$CFG/sigs/$(basename "$(tmpl "$sigt" "$old" -)")"
+}
+
 apply_one() {
 	local name=$1 old=$2 new=$3 sha=$4 url=$5 oldsha tmp
 	if [ "$name" = busybox ]; then
@@ -464,8 +505,9 @@ apply_one() {
 		sed -i "s/^BB_VER=\${BB_VER:-$old}\$/BB_VER=\${BB_VER:-$new}/; s/^BB_SHA256=\${BB_SHA256:-$oldsha}\$/BB_SHA256=\${BB_SHA256:-$sha}/" "$SRC/scripts/build-userland.sh"
 		sed -i "s/^BB_VER=\${BB_VER:-$old}\$/BB_VER=\${BB_VER:-$new}/" "$SRC/scripts/gen-busybox-config.sh"
 		sed -i "s/busybox=$old-r0/busybox=$new-r0/; s/busybox-binsh=$old-r0/busybox-binsh=$new-r0/; s/ssl_client=$old-r0/ssl_client=$new-r0/; s/busybox (= 1:$old-1)/busybox (= 1:$new-1)/" "$SRC/scripts/mkrootfs.sh"
-		[ "$(bb_ver)" = "$new" ] && [ "$(bb_sha)" = "$sha" ]
-		return
+		[ "$(bb_ver)" = "$new" ] && [ "$(bb_sha)" = "$sha" ] || return 1
+		store_sig busybox "$old" "$new"
+		return 0
 	fi
 	[ "$(cur_ver "$name")" = "$old" ] || return 1
 	tmp=$(mktemp)
@@ -579,6 +621,8 @@ cmd_locks() {
 	mkdir -p "$OUT"
 	[ -f "$OUT/findings.tsv" ] || : > "$OUT/findings.tsv"
 	summary "### Agent lockfiles (OSV)"
+	local today acc rows n accepted
+	today=$(date -u +%F)
 	for l in "requirements.txt:$locks/aider/requirements.txt" "$locks/openclaw/package-lock.json"; do
 		f=${l#requirements.txt:}
 		name=${f#"$SRC"/}
@@ -587,9 +631,18 @@ cmd_locks() {
 		case $? in
 		0) summary "- $name: no known vulnerabilities" ;;
 		1)
-			n=$(jq -r '[.results[].packages[] | select((.groups // []) | length > 0) | "\(.package.name) \(.package.version)"] | unique | join(", ")' "$WORK/osv.json")
-			summary "- $name: advisories for $n"
-			finding "osv:lock:$(basename "$(dirname "$f")")" high "$(basename "$(dirname "$f")") lockfile has known vulnerabilities" "OSV flags: $n. Refresh the lockfile (desktop/agents/rootfs/usr/lib/kwick/agents/locks)"
+			acc=$(awk -F'\t' -v l="$(basename "$(dirname "$f")")" -v d="$today" '$1 == l && $4 >= d { print $2 "@" $3 }' "$CFG/osv-accepted.tsv" 2> /dev/null | jq -R . | jq -sc .)
+			[ -n "$acc" ] || acc='[]'
+			rows=$(jq -r --argjson acc "$acc" '.results[].packages[] | select((.groups // []) | length > 0) | . as $p | [$p.vulnerabilities[] | ([.id] + (.aliases // [])) | any(.[]; . as $i | $acc | index($p.package.name + "@" + $i) != null)] as $ok | "\(if all($ok[]; .) then "accepted" else "open" end)\t\($p.package.name) \($p.package.version)"' "$WORK/osv.json" | sort -u)
+			n=$(printf '%s\n' "$rows" | awk -F'\t' '$1 == "open" { printf "%s%s", sep, $2; sep = ", " }')
+			accepted=$(printf '%s\n' "$rows" | awk -F'\t' '$1 == "accepted" { printf "%s%s", sep, $2; sep = ", " }')
+			[ -z "$accepted" ] || summary "- $name: accepted until expiry, upstream ships no fix (config/secwatch/osv-accepted.tsv): $accepted"
+			if [ -z "$n" ]; then
+				summary "- $name: no unaccepted vulnerabilities"
+			else
+				summary "- $name: advisories for $n"
+				finding "osv:lock:$(basename "$(dirname "$f")")" high "$(basename "$(dirname "$f")") lockfile has known vulnerabilities" "OSV flags: $n. Refresh the lockfile (desktop/agents/rootfs/usr/lib/kwick/agents/locks)"
+			fi
 			;;
 		*) summary "- $name: osv-scanner could not run" ;;
 		esac

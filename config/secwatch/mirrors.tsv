@@ -1,0 +1,4 @@
+busybox	index	https://distfiles.alpinelinux.org/distfiles/edge/
+busybox	file	https://sources.buildroot.net/busybox/busybox-{v}.tar.bz2
+busybox	file	https://distfiles.alpinelinux.org/distfiles/edge/busybox-{v}.tar.bz2
+busybox	sig	repo

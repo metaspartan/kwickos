@@ -74,13 +74,13 @@ KwickOS repository key.
 | `gemini-cli` | Gemini CLI, Google | 0.70.0 | `gemini-cli-bundle.zip` from GitHub, sha256; runs on the Node.js runtime | yes | yes | yes |
 | `opencode` | opencode, Anomaly | 1.19.6 (v1 line) | `opencode-linux-*.tar.gz` from GitHub, sha256 equal to the release digest | yes | yes | no build |
 | `omp` | oh-my-pi, Stencil Labs (`can1357/oh-my-pi`) | 19.0.1 | `omp-linux-*` from GitHub, sha256 equal to the vendor `SHA256SUMS.txt` | yes | yes | no build |
-| `openclaw` | OpenClaw | 2026.11.6 | `npm ci` from a `package-lock.json` shipped by KwickOS: the sha512 of every tarball (439) is checked; install scripts run sandboxed without network | yes | yes | native modules missing |
+| `openclaw` | OpenClaw | 2026.11.12 | `npm ci` from a `package-lock.json` shipped by KwickOS: the sha512 of every tarball (442) is checked; install scripts run sandboxed without network | yes | yes | native modules missing |
 | `hermes` | Hermes Agent, Nous Research | 0.23.3 | `git clone` of tag `v0.23.3`, commit `caafe538` checked; `uv sync --frozen` with the hashes in the project's `uv.lock`; needs `git` | yes | yes | not supported upstream |
 | `aider` | Aider | 0.86.2 | `uv pip install --require-hashes` from a hash-locked requirements file shipped by KwickOS (109 packages), Python 3.12 | yes | yes | no wheels |
 | `goose` | Goose, Agentic AI Foundation | 1.60.2 | `goose-*-unknown-linux-gnu.tar.bz2` from GitHub, sha256 equal to the release digest | yes | yes | no build |
 | `ollama` | Ollama | 0.40.16 | `ollama-linux-*.tar.zst` from GitHub (about 1.5 GB), sha256 equal to the vendor `sha256sum.txt`; no service, no extra user | yes | yes | no build |
-| `llama-cpp` | llama.cpp, ggml-org | b12600 | `llama-b12600-bin-ubuntu-*.tar.gz` (CPU) from GitHub, sha256 equal to the release digest | yes | yes | no build |
-| `inference` | Local models: llama.cpp, ggml-org | b12648 | one archive per backend (`cpu`, `vulkan`, `cuda12`, `cuda13` with NVIDIA's cudart and cuBLAS runtime pack, `rocm`) from GitHub, sha256 equal to the release digest; only the backend this machine needs is downloaded; managed with `kwick-agents inference` ([INFERENCE.md](INFERENCE.md)) | all five | cpu, vulkan, cuda13 | no build |
+| `llama-cpp` | llama.cpp, ggml-org | b12858 | `llama-b12858-bin-ubuntu-*.tar.gz` (CPU) from GitHub, sha256 equal to the release digest | yes | yes | no build |
+| `inference` | Local models: llama.cpp, ggml-org | b12858 | one archive per backend (`cpu`, `vulkan`, `cuda12`, `cuda13` with NVIDIA's cudart and cuBLAS runtime pack, `rocm`) from GitHub, sha256 equal to the release digest; only the backend this machine needs is downloaded; managed with `kwick-agents inference` ([INFERENCE.md](INFERENCE.md)) | all five | cpu, vulkan, cuda13 | no build |
 
 Runtimes, installed automatically when an agent needs them and private to kwick-agents:
 
