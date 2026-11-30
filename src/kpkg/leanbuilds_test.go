@@ -134,3 +134,35 @@ func TestLeanBuildsOnlyFromKwickRepo(t *testing.T) {
 		t.Errorf("python3 -> %s, want kwick-python3", got)
 	}
 }
+
+func TestLeanBuildsFallBackWhenTheRequestConflicts(t *testing.T) {
+	setupMA(t)
+	db := leanTestDB()
+	cfg.Lean, cfg.Quiet = true, 1
+	t.Cleanup(func() { cfg.Lean, cfg.Quiet = false, 0; leanSkip = map[string]bool{} })
+	pl, _, lean, err := planInstall(db, []string{"python3", "python3-yaml"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lean) != 1 || lean[0] != "python3" {
+		t.Fatalf("lean substitutions %v, want [python3]", lean)
+	}
+	if err := pl.Resolve(); err == nil {
+		t.Fatal("kwick-python3 with python3-yaml resolved; the test no longer exercises the conflict")
+	}
+	leanSkip["python3"] = true
+	pl, _, lean, err = planInstall(db, []string{"python3", "python3-yaml"})
+	if err != nil || len(lean) != 0 {
+		t.Fatalf("retry: %v, lean %v", err, lean)
+	}
+	if err := pl.Resolve(); err != nil {
+		t.Fatalf("Debian's python3 with python3-yaml: %v", err)
+	}
+	if pl.Install["python3"] == nil || pl.Install["kwick-python3"] != nil {
+		t.Fatalf("plan installs %v", sortedKeys(pl.Install))
+	}
+	pl, _, lean, _ = planInstall(db, []string{"curl"})
+	if len(lean) != 1 || pl.Resolve() != nil || pl.Install["kwick-curl"] == nil {
+		t.Fatal("a request without conflicts still uses the lean build")
+	}
+}

@@ -12,6 +12,8 @@ const kwickKeyringPrefix = "/usr/share/keyrings/kwickos-archive-keyring."
 
 var leanFlag int
 
+var leanSkip = map[string]bool{}
+
 func applyLeanFlag() {
 	if leanFlag != 0 {
 		cfg.Lean = leanFlag > 0
@@ -27,7 +29,7 @@ func kwickRepo(s *Source) bool {
 }
 
 func leanFor(db *DB, name string) *Pkg {
-	if !cfg.Lean || cfg.TargetRelease != "" || name == "" {
+	if !cfg.Lean || cfg.TargetRelease != "" || name == "" || leanSkip[name] {
 		return nil
 	}
 	if in := db.lookupInstalled(name); in != nil && in.Key() == name {

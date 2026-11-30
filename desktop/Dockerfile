@@ -50,7 +50,7 @@ RUN sed -i 's/^Components: main$/Components: main contrib non-free non-free-firm
  && apt update \
  && PK="$(grep -hv '^#' /tmp/packages.list | tr '\n' ' ')"; PK="$PK $(grep -hv '^#' /tmp/packages.$(dpkg --print-architecture).list 2>/dev/null | tr '\n' ' ')" \
  && ESS="$(sed -n '/^ESS_DEPENDS=(/,/^)/p' /tmp/mkessentialspkg.sh | grep -v '[()]' | tr -s ' ' '\n' | grep -v '^kwick-' | grep . | tr '\n' ' ')" && [ -n "$ESS" ] \
- && apt install -y $PK $ESS \
+ && apt install -y --no-lean $PK $ESS \
  && apt clean && rm -rf /var/lib/apt/lists/* /tmp/packages*.list /tmp/mkessentialspkg.sh
 
 COPY rootfs/ /

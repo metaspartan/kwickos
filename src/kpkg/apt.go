@@ -335,8 +335,31 @@ func cmdInstall(args []string) error {
 	if len(args) == 0 {
 		return errors.New("no packages specified")
 	}
+	pl, explicit, lean, err := planInstall(db, args)
+	if err != nil {
+		return err
+	}
+	fmt.Println("Reading package lists... Done\nBuilding dependency tree... Done")
+	err = pl.Resolve()
+	if err != nil && len(lean) > 0 {
+		for _, name := range lean {
+			leanSkip[name] = true
+		}
+		fmt.Printf("Note, using Debian's build of %s: the lean build can't be installed together with the rest of this request\n", strings.Join(lean, ", "))
+		if pl, explicit, _, err = planInstall(db, args); err != nil {
+			return err
+		}
+		err = pl.Resolve()
+	}
+	if err != nil {
+		return err
+	}
+	return runPlan(pl, len(pl.Install) > len(explicit) || len(pl.Remove) > 0)
+}
+
+func planInstall(db *DB, args []string) (*Plan, []string, []string, error) {
 	pl := db.NewPlan(ResolveOpts{Recommends: cfg.Recommends, Upgrade: true})
-	var explicit []string
+	var explicit, lean []string
 	for _, a := range args {
 		if strings.HasSuffix(a, "-") && !strings.HasSuffix(a, ".deb") {
 			if in := db.lookupInstalled(strings.TrimSuffix(a, "-")); in != nil {
@@ -346,7 +369,10 @@ func cmdInstall(args []string) error {
 		}
 		p, err := resolveRequest(db, a)
 		if err != nil {
-			return err
+			return nil, nil, nil, err
+		}
+		if p.Field(leanField) == a {
+			lean = append(lean, a)
 		}
 		if in := db.lookupInstalled(p.Key()); in != nil && in.Key() == p.Key() && in.Version == p.Version && in.State() == "installed" && !cfg.Reinstall {
 			fmt.Printf("%s is already the newest version (%s).\n", p.Key(), p.Version)
@@ -360,11 +386,7 @@ func cmdInstall(args []string) error {
 		pl.Add(p, true)
 		explicit = append(explicit, p.Key())
 	}
-	fmt.Println("Reading package lists... Done\nBuilding dependency tree... Done")
-	if err := pl.Resolve(); err != nil {
-		return err
-	}
-	return runPlan(pl, len(pl.Install) > len(explicit) || len(pl.Remove) > 0)
+	return pl, explicit, lean, nil
 }
 
 func runPlan(pl *Plan, extra bool) error {
