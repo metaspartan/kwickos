@@ -172,6 +172,16 @@ find . -mindepth 1 \( -path ./var/lib/dpkg -o -path ./proc -o -path ./sys -o -pa
   | sed 's|^\.||' | sort > var/lib/dpkg/info/kwick-base.list
 touch var/lib/dpkg/available var/lib/apt/extended_states
 
+. "$SRC/scripts/deb.sh"
+for p in "kwick-ca-bundle_*_all" "kwick-tls_*_$ARCH"; do
+  d=$(ls "$U"/$p.deb 2>/dev/null | tail -n 1)
+  [ -n "$d" ] || { echo "missing $U/$p.deb - build userland first"; exit 1; }
+  deb_register "$R" "$d"
+done
+mkdir -p etc/ssl/certs
+ln -sf /usr/share/kwick/ca-bundle.crt etc/ssl/certs/ca-certificates.crt
+ln -sf certs/ca-certificates.crt etc/ssl/cert.pem
+
 bad=$(find "$R" -xdev -perm -0002 ! -type l ! \( -type d -perm -1000 \) | sed "s|^$R||")
 [ -z "$bad" ] || { echo "!! world-writable paths in rootfs:"; echo "$bad"; exit 1; }
 bad=$(find "$R" -xdev \( -perm -4000 -o -perm -2000 \) -type f | sed "s|^$R||")

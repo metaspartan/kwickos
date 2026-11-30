@@ -18,6 +18,14 @@ uki_build() {
 	  --add-section .linux="$kernel" --change-section-vma .linux=$v3 "$stub" "$out"
 }
 
+live_slim_kernels() {
+	local d
+	for d in "$1"/usr/lib/kwick/kernels/*/; do
+		[ -f "$d/vmlinuz.efi" ] && [ -f "$d/vmlinuz" ] && rm -f "$d/vmlinuz" && echo ">> live root: $(basename "$d") keeps vmlinuz.efi only"
+	done
+	return 0
+}
+
 live_erofs() {
 	local cfg=$1 img=$2 dir=$3 z=(-zlz4hc,12)
 	grep -q '^CONFIG_EROFS_FS_ZIP_LZMA=y' "$cfg" 2>/dev/null && z=(-zlzma,level=109,dictsize=65536 -C65536)

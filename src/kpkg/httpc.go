@@ -323,7 +323,17 @@ var wgetIsBusyBox = func(bin string) bool {
 }
 
 var haveOpenssl = func() bool {
-	_, err := exec.LookPath("openssl")
+	if _, err := exec.LookPath("openssl"); err == nil {
+		return true
+	}
+	if fi, err := os.Stat("/usr/lib/kwick/tls-connect"); err != nil || fi.Mode()&0o111 == 0 {
+		return false
+	}
+	ca := os.Getenv("SSL_CERT_FILE")
+	if ca == "" {
+		ca = "/etc/ssl/certs/ca-certificates.crt"
+	}
+	_, err := os.Stat(ca)
 	return err == nil
 }
 

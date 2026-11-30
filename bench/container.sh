@@ -38,7 +38,7 @@ echo "## What is in the KwickOS image"
 echo
 "${RUN[@]}" "$KW" sh -c 'grep PRETTY_NAME /etc/os-release; for f in /usr/bin/kpkg /bin/busybox /sbin/kinit /usr/bin/kfetch; do [ -e "$f" ] && echo "$(wc -c <"$f") bytes $f"; done
   echo "TLS libraries: $(find / -xdev \( -name "libssl*" -o -name "libcrypto*" -o -name "libgnutls*" \) 2>/dev/null | wc -l)"
-  echo "CA bundle: $(ls /etc/ssl/certs/ca-certificates.crt 2>/dev/null || echo none)"'
+  echo "CA bundle: $(ls /etc/ssl/certs/ca-certificates.crt 2>/dev/null || echo none)"; echo "certificate-checking TLS client: $(ls /usr/lib/kwick/tls-connect 2>/dev/null || echo none) $(wc -c </usr/lib/kwick/tls-connect 2>/dev/null) bytes"'
 echo "# $ALPINE for comparison:"
 "${RUN[@]}" "$ALPINE" sh -c 'echo "TLS libraries: $(find / -xdev \( -name "libssl*" -o -name "libcrypto*" \) 2>/dev/null | wc -l)"; echo "CA bundle: $(ls /etc/ssl/certs/ca-certificates.crt 2>/dev/null || echo none)"'
 

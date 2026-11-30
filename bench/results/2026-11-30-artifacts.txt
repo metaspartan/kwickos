@@ -1,0 +1,48 @@
+# artifacts from this tree 2026-11-30T11:10Z: scripts/mkrootfs.sh and scripts/mkimage.sh (make rootfs images) with the
+# generic and virt kernels 7.3.6 taken unchanged from the v0.7.1-k7.3.6 release files (the kernel configuration is unchanged),
+# userland (BusyBox, kinit, kwick-tls, kwick-ca-bundle) and kpkg built from this tree. sha256:
+# 84902e47309d990fc7d249538d63fd8059f146e54e9bb2b463c054506f0e4fe8 *kwickos-amd64.iso
+# d1812cc3a971564cf491b13e683e70953b9e42a032c21d25f2dcc523d93d8423 *kwickos-rootfs-amd64.tar.gz
+# 0762f59b2cb8bf32c737d0618066bf6c2113012373a58bb1aaf647a59f5b22aa *kwickos-arm64.iso
+# 69dd7c4bc8f83a29460fa92443727f0333c1ac55f3e074728f33653061a77afa *kwickos-rootfs-arm64.tar.gz
+# 85022e2c2056835dfa2946096aafb6485a0582be4abac1a74a3bb583243eed7c *kwickos-riscv64.iso
+# 8176c3104e0a4ed5d56e07e59eeb53a9a4b844d8800143f32918f5ba273548e8 *kwickos-rootfs-riscv64.tar.gz
+
+## KwickOS (this tree)
+
+| file | bytes | MB |
+|---|---:|---:|
+| kwickos-amd64.iso | 54536192 | 54.5 |
+| kwickos-rootfs-amd64.tar.gz | 3162921 | 3.2 |
+| kwickos-amd64.qcow2 | 17563648 | 17.6 |
+| kwickos-amd64.efi | 6849536 | 6.8 |
+| kwickos-amd64-initramfs.cpio.zst | 2728712 | 2.7 |
+| kwickos-arm64.iso | 55998464 | 56.0 |
+| kwickos-rootfs-arm64.tar.gz | 3012127 | 3.0 |
+| kwickos-arm64.qcow2 | 20119552 | 20.1 |
+| kwickos-arm64.efi | 5067264 | 5.1 |
+| kwickos-arm64-initramfs.cpio.zst | 2552500 | 2.6 |
+| kwickos-riscv64.iso | 40667136 | 40.7 |
+| kwickos-rootfs-riscv64.tar.gz | 3089225 | 3.1 |
+| kwickos-riscv64.qcow2 | 18874368 | 18.9 |
+| kwickos-riscv64.efi | 4710912 | 4.7 |
+| kwickos-riscv64-initramfs.cpio.zst | 2675926 | 2.7 |
+
+## KwickOS v0.7.1-k7.3.6 release ISOs (for comparison)
+
+| file | bytes | MB |
+|---|---:|---:|
+| kwickos-amd64.iso | 54245376 | 54.2 |
+| kwickos-arm64.iso | 68196352 | 68.2 |
+| kwickos-riscv64.iso | 50067456 | 50.1 |
+
+## Alpine v3.24 ISOs and minirootfs (latest-releases.yaml; riscv64 has no virt ISO)
+
+| file | bytes | MB |
+|---|---:|---:|
+| alpine-minirootfs-3.24.4-x86_64.tar.gz | 3704088 | 3.7 |
+| alpine-virt-3.24.4-x86_64.iso | 70254592 | 70.3 |
+| alpine-minirootfs-3.24.4-aarch64.tar.gz | 4029843 | 4.0 |
+| alpine-virt-3.24.4-aarch64.iso | 93464576 | 93.5 |
+| alpine-minirootfs-3.24.4-riscv64.tar.gz | 3451625 | 3.5 |
+| alpine-standard-3.24.4-riscv64.iso | 58312704 | 58.3 |

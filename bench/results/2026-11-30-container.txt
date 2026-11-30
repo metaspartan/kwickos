@@ -1,0 +1,43 @@
+Error response from daemon: pull access denied for kwickos, repository does not exist or may require 'docker login': denied: requested access to the resource is denied
+# bench/container.sh 2026-11-30T11:13Z
+# docker 29.9.2 on 6.6.87.2-microsoft-standard-WSL2
+template parsing error: template: :1:2: executing "" at <index .RepoDigests 0>: error calling index: reflect: slice index out of range
+# kwickos:alpine2 
+# alpine:3.24.4 alpine@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+# debian:trixie-slim debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+# ubuntu:26.04 ubuntu@sha256:065aa8626841f16057b78b027b464cd59c4fac36c204c72dcbf48d66f5fa8a96
+
+## Container image (amd64)
+
+| image | uncompressed | gzip (pull size) | files | process memory of `sh` (anon+pagetables, 5 runs: median [min-max]) |
+|---|---|---|---|---|
+| kwickos:alpine2 | 6.67 MB | 3.18 MB | 615 | 60 KiB [56-60] |
+| alpine:3.24.4 | 8.43 MB | 3.72 MB | 518 | 88 KiB [80-92] |
+| debian:trixie-slim | 78.82 MB | 30.02 MB | 3272 | 328 KiB [320-332] |
+| ubuntu:26.04 | 101.54 MB | 39.54 MB | 6662 | 312 KiB [308-324] |
+
+## What is in the KwickOS image
+
+PRETTY_NAME="KwickOS 0.7.1"
+4411516 bytes /usr/bin/kpkg
+1103768 bytes /bin/busybox
+149304 bytes /sbin/kinit
+9895 bytes /usr/bin/kfetch
+TLS libraries: 0
+CA bundle: /etc/ssl/certs/ca-certificates.crt
+certificate-checking TLS client: /usr/lib/kwick/tls-connect 321960 bytes
+# alpine:3.24.4 for comparison:
+TLS libraries: 2
+CA bundle: /etc/ssl/certs/ca-certificates.crt
+
+## Packages available (amd64, default sources)
+
+| system | source | packages |
+|---|---|---|
+| alpine:3.24.4 | main + community, x86_64 | 28665 |
+| debian:trixie-slim (the archive KwickOS's apt uses) | trixie, trixie-updates, trixie-security main, amd64 | 68946 |
+
+## Installing software (fresh container each, network time included)
+
+| image | task | wall time | rootfs after | after removing package indexes/caches |
+|---|---|---|---|---|

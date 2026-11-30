@@ -8,54 +8,61 @@ Every figure on this page, in the README and on the website comes from one file,
 
 ## Summary
 
-KwickOS 0.7.0 (release `v0.7.0-k7.3.5`, kernel 7.3.5) against Alpine 3.24.4, measured on 2026-11-23. The better result of each
-row is in bold.
+KwickOS main after 0.7.1 (VERSION 0.7.1, kernel 7.3.6; images built from the tree with the 0.7.1 release's kernels, lean builds
+built from the tree) against Alpine 3.24.4, measured on 2026-11-30. The better result of each row is in bold. Rows from
+2026-11-23 that were not re-measured name their 2026-11-23 raw file.
 
 <!-- bench:summary -->
-| | Alpine 3.24.4 | KwickOS 0.7.0 | conditions | raw output |
+| | Alpine 3.24.4 | KwickOS 0.7.1 (main) | conditions | raw output |
 |---|---:|---:|---|---|
-| container image, uncompressed / gzip | 8.43 / 3.72 MB | **6.63 / 3.06 MB** | `docker image inspect` and `docker save \| gzip`, amd64. Alpine's image includes OpenSSL and a CA bundle; the KwickOS base has neither | [2026-11-23-container.txt](../bench/results/2026-11-23-container.txt) |
-| live ISO boot to shell prompt | 3.1 s (2.9-4.9) | **1.4 s (1.3-1.6)** | median (range) of 10 runs, wall time from QEMU start; QEMU/KVM q35, 2 vCPU, 512 MiB; each ISO with its own kernel (KwickOS `generic`, Alpine `virt`). KwickOS: the amd64 headless ISO built from main after 0.7.0 (see the raw file) | [2026-11-23-vm-3.txt](../bench/results/2026-11-23-vm-3.txt) |
-| guest boot time at the shell prompt | 2.7 s (2.6-4.6) | **1.1 s (1.0-1.2)** | `/proc/uptime` at the prompt, same runs | [2026-11-23-vm-3.txt](../bench/results/2026-11-23-vm-3.txt) |
-| microVM boot (`virt` kernel, whole OS in RAM) | no microVM image | 0.27 s guest, 0.49 s wall | QEMU `microvm`, release `kwickos-amd64.efi` and initramfs, median of 10 (guest 0.19-0.69 s, wall 0.40-1.15 s) | [2026-11-23-vm-3.txt](../bench/results/2026-11-23-vm-3.txt) |
-| memory in use after boot (live ISO) | 63-74 MiB | **47-51 MiB** | `MemTotal - MemAvailable` at the prompt, range of 10 runs (medians 66.3 and 49.6). Alpine keeps its root file system in RAM: 11 MiB of its 15 MiB shmem (the other 4 MiB is the QEMU display's framebuffer, which KwickOS has too). Without the RAM root Alpine is about 55 MiB, so KwickOS still uses about 5 MiB less like for like. The live root's LZMA dictionary is 64 KiB: with main's earlier automatic dictionary the kernel held 4 MiB of decompression buffers per CPU and KwickOS measured 53-59 MiB here (2026-11-23-vm-3-before.txt) | [2026-11-23-vm-3.txt](../bench/results/2026-11-23-vm-3.txt), [2026-11-23-vm-3-before.txt](../bench/results/2026-11-23-vm-3-before.txt) |
-| packages available (amd64) | 28,661 (musl) | **68,946 (Debian 13, glibc)** | unique package names in Alpine main + community and in Debian trixie, trixie-updates and trixie-security main, the sources KwickOS's apt uses | [2026-11-23-container.txt](../bench/results/2026-11-23-container.txt) |
-| installed size with curl | 13.8 MB | **8.4 MB (Debian's: 48.6 MB; Debian slim: 97 MB)** | `du -skx /` / 1024 after installing, package indexes and caches removed, fresh container each. KwickOS: the 0.7.0 image with main's kpkg (0.81 MB smaller) and `lean-builds = true`, so `apt install PKG` installs the KwickOS lean musl build (`kwick-PKG`, built from upstream source by scripts/build-musl-lean.sh, not yet in a release). In parentheses: Debian's packages on KwickOS (`apt install --no-lean`) and Debian slim (2026-11-23-container-2.txt). curl 8.23.0 with mbedTLS 4.1.2, nghttp2 and zlib, static, plus the Mozilla CA bundle; Alpine's curl 8.23.0 also has IDN, PSL, brotli and zstd (neither has NTLM). Alpine's 13.8 MB includes OpenSSL and the CA bundle from its base image | [2026-11-23-lean-builds.txt](../bench/results/2026-11-23-lean-builds.txt), [2026-11-23-container-2.txt](../bench/results/2026-11-23-container-2.txt) |
-| installed size with python3 | 51.5 MB | **33.5 MB (Debian's: 86.1 MB; Debian slim: 120 MB)** | `du -skx /` / 1024 after installing, package indexes and caches removed, fresh container each. KwickOS: the 0.7.0 image with main's kpkg (0.81 MB smaller) and `lean-builds = true`, so `apt install PKG` installs the KwickOS lean musl build (`kwick-PKG`, built from upstream source by scripts/build-musl-lean.sh, not yet in a release). In parentheses: Debian's packages on KwickOS (`apt install --no-lean`) and Debian slim (2026-11-23-container-2.txt). CPython 3.14.10 like Alpine's, standard library as a deflated zip with source and bytecode (Alpine installs source plus python3-pyc), ssl and hashlib built in with OpenSSL 3.5.9, sqlite3, ctypes, curses, readline; pip, venv and musllinux wheels work. Left out: gdbm modules and tkinter (Alpine splits tkinter out too) | [2026-11-23-lean-builds.txt](../bench/results/2026-11-23-lean-builds.txt), [2026-11-23-container-2.txt](../bench/results/2026-11-23-container-2.txt) |
-| installed size with nginx / openssh-server / git | 10.7 / 10.8 / 21.3 MB | **10.2 / 10.7 / 16.8 MB (Debian's: 43.7 / 71.9 / 144.6 MB; Debian slim: 93 / 113 / 184 MB)** | `du -skx /` / 1024 after installing, package indexes and caches removed, fresh container each. KwickOS: the 0.7.0 image with main's kpkg (0.81 MB smaller) and `lean-builds = true`, so `apt install PKG` installs the KwickOS lean musl build (`kwick-PKG`, built from upstream source by scripts/build-musl-lean.sh, not yet in a release). In parentheses: Debian's packages on KwickOS (`apt install --no-lean`) and Debian slim (2026-11-23-container-2.txt). nginx 1.30.7 static with LibreSSL 4.4.1 (HTTP/2, HTTP/3, TLS 1.3 with X25519MLKEM768), no dynamic modules; OpenSSH 10.6p2 server and ssh-keygen with LibreSSL's libcrypto (Alpine: 10.3p1 with OpenSSL), no PAM or moduli file, as in Alpine; git 2.56.1 static (Alpine: 2.54.1) without Perl, Tcl/Tk, git-daemon or scalar, as in Alpine. nginx and openssh-server win by 0.5 and 0.2 MB, less than the 2.1 MB base image difference: the packages themselves are larger than Alpine's, whose base already carries musl and OpenSSL | [2026-11-23-lean-builds.txt](../bench/results/2026-11-23-lean-builds.txt), [2026-11-23-container-2.txt](../bench/results/2026-11-23-container-2.txt) |
-| live ISO download, amd64 / arm64 / riscv64 | 70.3 / 93.5 / 58.3 MB | 69.0 / 125.9 / 85.6 MB | release file sizes. Alpine `virt` ISOs; riscv64 has only the `standard` ISO. KwickOS ISOs carry the `generic` kernel and its modules | [2026-11-23-artifacts.txt](../bench/results/2026-11-23-artifacts.txt) |
-| memory of a `sh` in a container | 84-92 KiB | **56 KiB** | anon + page tables from the container's `memory.stat`, 5 runs. A real but trivial difference | [2026-11-23-container.txt](../bench/results/2026-11-23-container.txt) |
+| container image, uncompressed / gzip | 8.43 / 3.72 MB | **6.67 / 3.18 MB** | `docker image inspect` and `docker save \| gzip`, amd64. Both images verify HTTPS certificates out of the box: Alpine's with OpenSSL and its CA bundle, KwickOS's with the Mozilla CA bundle and `kwick-tls`, a 0.32 MB mbedTLS client that BusyBox `wget` uses (0.55 MB and 0.31 MB gzip of the KwickOS figure; the 0.7.1 image without them is 6.12 / 2.87 MB). KwickOS: the rootfs built from main with `docker import` | [2026-11-30-container.txt](../bench/results/2026-11-30-container.txt) |
+| live ISO boot to shell prompt | 5.3 s (4.7-6.9) | **2.3 s (2.1-4.6)** | median (range) of 10 runs, wall time from QEMU start; QEMU/KVM q35, 2 vCPU, 512 MiB; each ISO with its own kernel (KwickOS `generic`, Alpine `virt`). KwickOS: the amd64 ISO built from main (2026-11-30-artifacts.txt). The host was busier than on 2026-11-23, when the same comparison measured 1.4 s and 3.1 s | [2026-11-30-vm.txt](../bench/results/2026-11-30-vm.txt) |
+| guest boot time at the shell prompt | 4.5 s (4.1-6.1) | **1.6 s (1.4-3.0)** | `/proc/uptime` at the prompt, same runs | [2026-11-30-vm.txt](../bench/results/2026-11-30-vm.txt) |
+| microVM boot (`virt` kernel, whole OS in RAM) | no microVM image | 0.32 s guest, 0.72 s wall | QEMU `microvm`, `kwickos-amd64.efi` and initramfs built from main, median of 10 (guest 0.27-0.38 s, wall 0.58-0.81 s) | [2026-11-30-vm.txt](../bench/results/2026-11-30-vm.txt) |
+| memory in use after boot (live ISO) | 63-77 MiB | **46-51 MiB** | `MemTotal - MemAvailable` at the prompt, range of 10 runs (medians 66.9 and 49.0). Alpine keeps its root file system in RAM: 11 MiB of its 15 MiB shmem (the other 4 MiB is the QEMU display's framebuffer, which KwickOS has too). Without the RAM root Alpine is about 56 MiB, so KwickOS still uses about 7 MiB less like for like | [2026-11-30-vm.txt](../bench/results/2026-11-30-vm.txt) |
+| packages available (amd64) | 28,665 (musl) | **68,946 (Debian 13, glibc)** | unique package names in Alpine main + community and in Debian trixie, trixie-updates and trixie-security main, the sources KwickOS's apt uses | [2026-11-30-container.txt](../bench/results/2026-11-30-container.txt) |
+| installed size with curl | 13.7 MB | **9.8 MB (Debian's: 59.9 MB; Debian slim: 97 MB)** | `du -skx /` / 1024 after installing, package indexes and caches removed, fresh container each. KwickOS: the amd64 rootfs built from main (VERSION 0.7.1; the base includes kwick-tls and the CA bundle) with `lean-builds = true`, so `apt install PKG` installs the KwickOS lean musl build (`kwick-PKG`, built from upstream source by scripts/build-musl-lean.sh from main) from a local copy of the repository. In parentheses: Debian's packages on KwickOS (`apt install --no-lean`) and Debian slim (2026-11-23-container-2.txt). curl 8.23.0 with LibreSSL 4.4.1 (TLS 1.3 with X25519MLKEM768), nghttp2, IDN, PSL, brotli, zstd and zlib, static, like Alpine's curl 8.23.0 (neither has NTLM; Alpine's also has SMB). Alpine's figure includes OpenSSL and the CA bundle from its base image, KwickOS's the CA bundle and kwick-tls from its base | [2026-11-30-lean-builds.txt](../bench/results/2026-11-30-lean-builds.txt), [2026-11-23-container-2.txt](../bench/results/2026-11-23-container-2.txt) |
+| installed size with python3 | 52.3 MB | **31.0 MB (Debian's: 86.6 MB; Debian slim: 120 MB)** | `du -skx /` / 1024 after installing, package indexes and caches removed, fresh container each. KwickOS: the amd64 rootfs built from main (VERSION 0.7.1; the base includes kwick-tls and the CA bundle) with `lean-builds = true`, so `apt install PKG` installs the KwickOS lean musl build (`kwick-PKG`, built from upstream source by scripts/build-musl-lean.sh from main) from a local copy of the repository. In parentheses: Debian's packages on KwickOS (`apt install --no-lean`) and Debian slim (2026-11-23-container-2.txt). CPython 3.14.10 like Alpine's, standard library as a deflated zip with source and bytecode (Alpine installs source plus python3-pyc), ssl and hashlib built in with OpenSSL 3.5.9, sqlite3, ctypes, curses, readline; pip, venv and musllinux wheels work. Left out: gdbm modules and tkinter (Alpine splits tkinter out too) | [2026-11-30-lean-builds.txt](../bench/results/2026-11-30-lean-builds.txt), [2026-11-23-container-2.txt](../bench/results/2026-11-23-container-2.txt) |
+| installed size with nginx / openssh-server / git | 10.7 / 10.8 / 21.3 MB | **9.7 / 9.4 / 13.5 MB (Debian's: 44.3 / 72.5 / 148.6 MB; Debian slim: 93 / 113 / 184 MB)** | `du -skx /` / 1024 after installing, package indexes and caches removed, fresh container each. KwickOS: the amd64 rootfs built from main (VERSION 0.7.1; the base includes kwick-tls and the CA bundle) with `lean-builds = true`, so `apt install PKG` installs the KwickOS lean musl build (`kwick-PKG`, built from upstream source by scripts/build-musl-lean.sh from main) from a local copy of the repository. In parentheses: Debian's packages on KwickOS (`apt install --no-lean`) and Debian slim (2026-11-23-container-2.txt). nginx 1.30.8 static with LibreSSL 4.4.1 (HTTP/2, HTTP/3, TLS 1.3 with X25519MLKEM768), the modules of Alpine's nginx built in, no dynamic modules (Alpine ships those as separate packages); OpenSSH 10.6p2 sshd, sshd-session, sshd-auth, sftp-server and ssh-keygen as one static binary with LibreSSL's libcrypto (Alpine: 10.3p1 with OpenSSL), no PAM or moduli file, as in Alpine; git 2.56.1 as one static binary with HTTPS through libcurl and LibreSSL (Alpine: 2.54.1), without Perl, Tcl/Tk, git-daemon or scalar, as in Alpine | [2026-11-30-lean-builds.txt](../bench/results/2026-11-30-lean-builds.txt), [2026-11-23-container-2.txt](../bench/results/2026-11-23-container-2.txt) |
+| live ISO download, amd64 / arm64 / riscv64 | 70.3 / 93.5 / 58.3 MB | **54.5 / 56.0 / 40.7 MB** | file sizes. Alpine `virt` ISOs; riscv64 has only the `standard` ISO. KwickOS: built from main with the 0.7.1 release's `generic` 7.3.6 kernels (the 0.7.1 release files are 54.2 / 68.2 / 50.1 MB). They carry the `generic` kernel and all its modules; on arm64 and riscv64 the live root keeps only the compressed EFI kernel, not a second, raw copy | [2026-11-30-artifacts.txt](../bench/results/2026-11-30-artifacts.txt) |
+| memory of a `sh` in a container | 80-92 KiB | **56-60 KiB** | anon + page tables from the container's `memory.stat`, 5 runs. A real but trivial difference | [2026-11-30-container.txt](../bench/results/2026-11-30-container.txt) |
 <!-- /bench:summary -->
 
 ## Reading it honestly
 
 Where KwickOS is ahead:
 
-* **The smallest base image.** 21% smaller than Alpine uncompressed and 18% smaller as a pull. Part of that is that the KwickOS
-  base has no TLS library and no CA bundle (kpkg checks packages by their signatures; BusyBox has a small built-in TLS client),
-  while Alpine's image includes OpenSSL and `ca-certificates`. kpkg itself is 4.9 MB of the 6.6 MB.
+* **The smallest base image, with HTTPS.** 21% smaller than Alpine uncompressed and 15% smaller as a pull. Both verify HTTPS
+  out of the box: Alpine with OpenSSL, `ssl_client` and its CA bundle; KwickOS with the Mozilla CA bundle (`kwick-ca-bundle`)
+  and `kwick-tls`, a 0.32 MB mbedTLS client that BusyBox `wget` runs for `https://` URLs and kpkg uses when curl is not
+  installed. Adding them cost 0.55 MB (0.31 MB gzip). kpkg itself is 4.4 MB of the 6.7 MB.
+* **Smaller live ISOs on all three architectures.** 22% (amd64), 40% (arm64) and 30% (riscv64) smaller than Alpine's, while
+  carrying the `generic` kernel and all its modules for real hardware. The live root is LZMA-compressed EROFS, and on arm64 and
+  riscv64 it keeps only the compressed EFI kernel instead of a second, raw copy (`live_slim_kernels` in
+  `scripts/live-boot.sh`; the installer already copies the EFI kernel).
 * **Faster boot.** The live ISO reaches a shell about 2.3 times sooner than Alpine's `virt` ISO in the same VM. As a microVM
   (QEMU `microvm`, module-free `virt` kernel, whole OS in RAM) the guest is at a shell in about 0.3 s. Alpine has no microVM
   image, so that row has no Alpine number.
 * **Less memory after boot, mostly for one reason.** 15 MiB of Alpine's figure is its root file system, which Alpine's live
-  ISO keeps in RAM. Leave shmem out and the two are about even.
+  ISO keeps in RAM. Leave the RAM root out and KwickOS still uses about 7 MiB less.
+* **Smaller after installing software.** With KwickOS's lean musl builds (`kwick-curl`, `kwick-python3`, `kwick-nginx`,
+  `kwick-openssh-server`, `kwick-git`, built from upstream source by `scripts/build-musl-lean.sh`), which `apt install` picks
+  on headless systems, a system with curl is 29% smaller than Alpine's, with python3 41%, nginx 9%, openssh-server 13% and git
+  36%. The builds have no unwind tables and packed relocations, OpenSSH's five programs and git's programs are one binary each,
+  and nginx no longer exports symbols for modules it cannot load. curl and git use LibreSSL with the X25519MLKEM768
+  post-quantum key exchange, and curl has IDN, PSL, brotli and zstd like Alpine's. Left out compared with Alpine: SMB in curl,
+  PKCS#11 in `ssh-keygen`, gdbm and tkinter in Python, and dynamic modules in nginx (Alpine ships those as separate
+  packages) ([BASE.md](BASE.md#lean-builds)). Per-lever numbers: [2026-11-30-lean-builds.txt](../bench/results/2026-11-30-lean-builds.txt).
 * **The whole Debian archive with glibc.** About 2.4 times as many packages as Alpine main + community, and they are Debian's
   own binaries: vendor software built for glibc, CUDA, Steam and Electron apps run, and the systemd units Debian packages ship
   are started by kinit. Alpine's `apk` also works on KwickOS, but its packages are not counted here.
 
-Where Alpine is ahead:
+Where Alpine is still ahead, outside the table:
 
-* **Installed footprint with Debian's packages, and the margins of the lean builds.** The "installed size" rows use
-  KwickOS's lean musl builds (`kwick-curl`, `kwick-python3`, `kwick-nginx`, `kwick-openssh-server`, `kwick-git`, built from
-  upstream source by `scripts/build-musl-lean.sh`; main, not yet released). They win against Alpine by 39% (curl), 35%
-  (python3) and 21% (git), but only by 0.5 MB (nginx) and 0.2 MB (openssh-server), less than the 2.1 MB base difference:
-  those packages are larger than Alpine's because Alpine's base already carries musl and OpenSSL. The lean builds leave out
-  IDN, PSL, brotli and zstd in curl, dynamic modules in nginx, and gdbm and tkinter in Python ([BASE.md](BASE.md#lean-builds)).
-  With Debian's packages (`apt install --no-lean`) Alpine is 1.7 times (python3) to 6.8 times (git) smaller. Running Alpine's
-  own `apk add` on KwickOS loses by about 10.5 MB per tool (it downloads apk-tools-static, musl and OpenSSL first), and kpkg
-  shrank by 0.81 MB of the 2 MB aimed for. Per-lever numbers: [2026-11-23-lean-builds.txt](../bench/results/2026-11-23-lean-builds.txt).
-* **ISO size off amd64.** The amd64 ISOs are about the same size; on arm64 and riscv64 Alpine's are 26% and 32% smaller.
-  KwickOS ISOs carry the `generic` kernel and its modules for real hardware.
+* **Debian's own packages.** With `apt install --no-lean` (Debian's builds and their glibc dependencies) Alpine is 1.7 times
+  (python3) to 7 times (git) smaller, and the rest of Debian's archive has no lean build. Running Alpine's own `apk add` on
+  KwickOS loses by about 10.5 MB per tool (it downloads apk-tools-static, musl and OpenSSL first;
+  [2026-11-23-lean-builds.txt](../bench/results/2026-11-23-lean-builds.txt)).
 * **Security maintenance of the base.** Alpine's base has a dedicated security team. KwickOS's Debian packages get Debian's
   security updates, but the base (kernel, BusyBox, kinit, kpkg) is maintained by this project. A release is published only after
   its security check passes: the kernel must be the newest release of its stable branch, `govulncheck` must find nothing
@@ -85,7 +92,8 @@ uv run --with matplotlib bench/publish.py          # rewrites the tables in READ
 ## 1. Virtual machines
 
 [`bench/vm.sh`](../bench/vm.sh) boots each system under QEMU/KVM with the same settings (2 vCPU, 512 MiB, virtio-net, serial
-console) and logs in as a user would. The release files are used unchanged:
+console) and logs in as a user would. The 2026-11-30 runs boot the amd64 files built from main (`make rootfs images` with the
+0.7.1 release's kernels; checksums in the raw file); `bench/run.sh` boots release files unchanged:
 
 * **KwickOS live ISO**: `kwickos-amd64.iso` on virtio-scsi, q35, with the `generic` kernel taken from the ISO (`/kwick/vmlinuz`)
   and loaded by QEMU. That kernel has modules and is the one the ISO boots on real hardware.
@@ -95,33 +103,35 @@ console) and logs in as a user would. The release files are used unchanged:
   `kwickos-amd64-initramfs.cpio.zst`, so the whole OS runs from RAM.
 
 Measured at the prompt: wall time from QEMU start, `/proc/uptime`, `MemTotal - MemAvailable`, `Shmem`, and the number of user
-processes. Two sets of 5 runs: [vm-1](../bench/results/2026-11-23-vm-1.txt) and [vm-2](../bench/results/2026-11-23-vm-2.txt)
-(the kernel column of vm-1 is empty because of a script bug fixed before vm-2; the kernels are the same files).
+processes. 10 runs, interleaved: [vm](../bench/results/2026-11-30-vm.txt). The host was busier than on 2026-11-23
+([vm-3](../bench/results/2026-11-23-vm-3.txt): 1.4 s and 3.1 s), so every system took longer; the ratio is the same.
 
 | system (10 runs) | QEMU start to shell prompt | guest uptime at prompt | memory in use | of which shmem | user processes |
 |---|---:|---:|---:|---:|---:|
-| Alpine 3.24.4 live ISO (`virt` 6.18.60) | 4.00 s (3.63-6.35) | 3.45 s (3.09-5.41) | 64.3 MiB (61.9-71.1) | 15.3 MiB | 13 |
-| **KwickOS live ISO** (`generic` 7.3.5) | **1.74 s** (1.54-2.44) | **1.26 s** (1.02-1.68) | **51.0 MiB** (49.5-52.1) | 4.1 MiB | 10-11 |
-| **KwickOS microVM** (`virt` 7.3.5, in RAM) | **0.67 s** (0.47-1.02) | **0.32 s** (0.23-0.69) | 43.2 MiB (37.6-44.8) | 7.0 MiB | 8-11 |
+| Alpine 3.24.4 live ISO (`virt` 6.18.60) | 5.26 s (4.73-6.89) | 4.50 s (4.12-6.11) | 66.9 MiB (62.7-77.2) | 15.3 MiB | 13 |
+| **KwickOS live ISO** (`generic` 7.3.6) | **2.32 s** (2.06-4.56) | **1.63 s** (1.43-2.98) | **49.0 MiB** (46.0-50.8) | 4.2 MiB | 10 |
+| **KwickOS microVM** (`virt` 7.3.6, in RAM) | **0.72 s** (0.58-0.81) | **0.32 s** (0.27-0.38) | 42.6 MiB (38.1-46.7) | 7.1 MiB | 8 |
 
 Values are medians with the range in brackets. The q35 machines spend part of their wall time in SeaBIOS and option ROMs;
 `microvm` has neither, which is why it is the recommended target for agent sandboxes.
 
 ## 2. Containers
 
-[`bench/container.sh`](../bench/container.sh), raw output in [container](../bench/results/2026-11-23-container.txt). Image size is
-`docker image inspect`, pull size is `docker save | gzip`, and `sh` memory is anon + page tables from the container's
-`memory.stat` (5 runs).
+[`bench/container.sh`](../bench/container.sh), raw output in [container](../bench/results/2026-11-30-container.txt) (the KwickOS
+image is the rootfs built from main, imported with `docker import`). Image size is `docker image inspect`, pull size is
+`docker save | gzip`, and `sh` memory is anon + page tables from the container's `memory.stat` (5 runs).
 
 | image | uncompressed | gzip (pull size) | files | `sh` memory |
 |---|---:|---:|---:|---:|
-| **KwickOS 0.7.0** | **6.63 MB** | **3.06 MB** | 601 | **56 KiB** |
-| Alpine 3.24.4 | 8.43 MB | 3.72 MB | 518 | 84-92 KiB |
-| Debian 13 slim | 78.86 MB | 30.04 MB | 3274 | 324-336 KiB |
-| Ubuntu 26.04 | 101.54 MB | 39.54 MB | 6662 | 308-320 KiB |
+| **KwickOS main (0.7.1)** | **6.67 MB** | **3.18 MB** | 615 | **56-60 KiB** |
+| Alpine 3.24.4 | 8.43 MB | 3.72 MB | 518 | 80-92 KiB |
+| Debian 13 slim | 78.82 MB | 30.02 MB | 3272 | 320-332 KiB |
+| Ubuntu 26.04 | 101.54 MB | 39.54 MB | 6662 | 308-324 KiB |
 
-What is in the 6.63 MB: kpkg 4.94 MB, BusyBox 1.12 MB, kinit 129 KB, kfetch 9.9 KB, plus configuration. No shared libraries,
-no TLS library, no CA bundle.
+What is in the 6.67 MB: kpkg 4.41 MB, BusyBox 1.10 MB, the TLS client `kwick-tls` 0.32 MB, the Mozilla CA bundle 0.20 MB,
+kinit 149 KB, kfetch 9.9 KB, plus configuration. No shared libraries. The installs below are from 2026-11-23 (KwickOS 0.7.0 with
+Debian's packages); the lean-build installs are in the summary table and
+[2026-11-30-lean-builds.txt](../bench/results/2026-11-30-lean-builds.txt).
 
 ### Installing software
 
@@ -141,24 +151,25 @@ the network.
 
 ### Packages available
 
-Unique package names for amd64, counted in the containers above: Alpine 3.24 main + community (`apk search`) **28,661**;
+Unique package names for amd64, counted in the containers above: Alpine 3.24 main + community (`apk search`) **28,665**;
 Debian 13 trixie, trixie-updates and trixie-security `main` (`apt-cache dumpavail`), the same sources KwickOS's apt uses,
 **68,946**.
 
 ## 3. Release files
 
-From [artifacts](../bench/results/2026-11-23-artifacts.txt) ([`bench/artifacts.sh`](../bench/artifacts.sh)): the sizes listed by
-the GitHub release and by Alpine's `latest-releases.yaml`.
+From [artifacts](../bench/results/2026-11-30-artifacts.txt): the files `make rootfs images` builds from main (with the 0.7.1
+release's kernels) and Alpine's `latest-releases.yaml`. The 0.7.1 release files ([`bench/artifacts.sh`](../bench/artifacts.sh))
+were 54.2, 68.2 and 50.1 MB for the ISOs; 0.7.0's were 69.0, 125.9 and 85.6 MB.
 
 | file | amd64 | arm64 | riscv64 |
 |---|---:|---:|---:|
-| KwickOS live ISO (`generic` kernel and modules) | 69.0 MB | 125.9 MB | 85.6 MB |
+| **KwickOS live ISO** (`generic` kernel and modules) | **54.5 MB** | **56.0 MB** | **40.7 MB** |
 | Alpine live ISO (`virt`; riscv64: `standard`) | 70.3 MB | 93.5 MB | 58.3 MB |
-| KwickOS rootfs tarball (gzip) | 3.0 MB | 2.9 MB | 3.0 MB |
+| **KwickOS rootfs tarball** (gzip, with the TLS client and CA bundle) | **3.2 MB** | **3.0 MB** | **3.1 MB** |
 | Alpine minirootfs (gzip) | 3.7 MB | 4.0 MB | 3.5 MB |
-| KwickOS VM disk (qcow2) | 17.4 MB | 19.9 MB | 18.7 MB |
+| KwickOS VM disk (qcow2) | 17.6 MB | 20.1 MB | 18.9 MB |
 | KwickOS kernel as a UEFI app (`virt`, kinit embedded) | 6.8 MB | 5.1 MB | 4.7 MB |
-| KwickOS whole OS as initramfs (zstd) | 2.6 MB | 2.4 MB | 2.6 MB |
+| KwickOS whole OS as initramfs (zstd) | 2.7 MB | 2.6 MB | 2.7 MB |
 
 ## Withdrawn figures
 

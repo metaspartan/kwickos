@@ -1,0 +1,189 @@
+# Lean musl builds, the TLS-capable base and their installed footprint against Alpine (amd64, 2026-11-30, docker 29.9.2, --cpus 6)
+# Built from this tree by scripts/build-musl-lean.sh in alpine:3.22 (gcc 14.2.0, musl 1.2.5-r13), JOBS=4, nice -n 19.
+# Lab scripts: D:\KwickOS-lab\alpine2\scripts (lean.sh, measure.sh, functest.sh, t-func.sh, t-net.sh, t-tls.sh, signrepo.sh).
+# The measured image is the amd64 rootfs from scripts/mkrootfs.sh of this tree (docker import), with the public KwickOS source
+# replaced by a local repository of the packages below, signed by a throwaway key installed as
+# /usr/share/keyrings/kwickos-archive-keyring.lab.asc so kpkg treats it as the KwickOS repository (lean swap).
+
+################################################################################
+## Installed-Size of each package (KiB), 2026-11-23 build -> this build, one lever at a time where it was measured alone
+# all packages: -fno-asynchronous-unwind-tables -fno-unwind-tables (no .eh_frame in C programs), -Wl,-z,pack-relative-relocs
+#   (DT_RELR, musl >= 1.2.4), -Wl,-O1; hardening unchanged: PIE/static-PIE, full RELRO, BIND_NOW, NX stack,
+#   -fstack-protector-strong, -fstack-clash-protection, _FORTIFY_SOURCE=2
+# kwick-curl            1624 -> 1360  flags (mbedTLS 4.1.2, unchanged features)
+#                       1360 -> 2672  LibreSSL 4.4.1 instead of mbedTLS (X25519MLKEM768 post-quantum key exchange) and
+#                                     IDN (libidn2 2.3.8 + libunistring 1.4.2), PSL (libpsl 0.21.5, built-in list), brotli 1.2.1
+#                                     and zstd 1.6.0 decoding restored (decoder-only builds)
+# kwick-nginx           3724 -> 2600  flags, and no -Wl,-E (nginx exports its symbols for dynamic modules, which a static
+#                                     binary cannot load: .dynsym/.dynstr/.gnu.hash were 293 KB)
+# kwick-openssh-server  3480 + 668 (kwick-musl) -> 2228
+#                                     sshd, sshd-session, sshd-auth, sftp-server and ssh-keygen linked as one static-PIE binary
+#                                     (each program's objects and libssh localised with ld -r/objcopy, one copy of LibreSSL's
+#                                     libcrypto), chosen by argv[0]; no kwick-musl, no shared libcrypto. PKCS#11 (ssh-keygen -D)
+#                                     disabled, since a static binary cannot dlopen a provider
+# kwick-git            10240 -> 5384  flags, and git, git-remote-http(s)/ftp(s), git-http-fetch, git-http-push, git-shell and
+#                                     git-sh-i18n--envsubst as one binary (libgit once instead of three times)
+#                       5384 -> 6544  libcurl with LibreSSL and the curl features above
+# kwick-python3        26656 -> 23800 flags
+# kwick-tls (new)                376  /usr/lib/kwick/tls-connect, 321,960 bytes: TLS 1.2/1.3 client, mbedTLS 4.1.2 with the
+#                                     server, DTLS, PSK, ticket, cookie, X.509 writing, LMS, SHA-3, CMAC, ARIA, Camellia and
+#                                     FFDH parts configured out; plus mbedTLS's Apache-2.0 licence (29,852 bytes)
+# kwick-ca-bundle                212  unchanged (Mozilla bundle 2026-11-05)
+# LibreSSL is built with --with-openssldir=/etc/libressl, so Debian's /etc/ssl/openssl.cnf (OpenSSL 3.5 syntax) is not read.
+#
+## Base image (the TLS-capable base): kwick-tls and kwick-ca-bundle preinstalled and registered in dpkg
+#   v0.7.1 release image 6.12 MB / 2.87 MB gzip / du 6740 KiB -> this tree 6.67 MB / 3.18 MB gzip / du 7324 KiB
+#   (Alpine 3.24.4: 8.43 MB / 3.72 MB / 8856 KiB; 2026-11-30-container.txt)
+#   Cost of TLS in the base: +0.55 MB uncompressed, +0.31 MB gzip, +584 KiB on disk.
+
+################################################################################
+# musl-lean measurement 2026-11-30T11:04Z, docker 29.9.2, --cpus 6
+# kwick-lean2:new = the amd64 rootfs built from this tree (VERSION 0.7.1: kpkg, BusyBox with the wget TLS helper patch, kwick-tls and kwick-ca-bundle in the base) imported with docker import
+#   + an apt source serving the packages built by scripts/build-musl-lean.sh from this tree (the public KwickOS source removed)
+# alpine:3.24.4 alpine@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+
+## base images (du -skx /, KiB)
+| image | KiB |
+|---|---:|
+| kwick-lean2:new | 7324 |
+| alpine:3.24.4 | 8856 |
+
+## installs: KiB after removing package lists and caches (du -skx /), packages, wall ms
+| package | system | rc | KiB | packages | ms |
+|---|---|---|---:|---|---:|
+| curl | lean | rc=0 | 9996 | kwick-ca-bundle kwick-curl kwick-tls  | 10728 |
+| curl | debian | rc=0 | 61376 | 42 packages | 18831 |
+| curl | alpine | rc=0 | 14044 | 25 packages | 7474 |
+| python3 | lean | rc=0 | 31788 | kwick-ca-bundle kwick-musl kwick-python3 kwick-tls  | 13390 |
+| python3 | debian | rc=0 | 88720 | 36 packages | 23530 |
+| python3 | alpine | rc=0 | 53520 | 34 packages | 9726 |
+| nginx | lean | rc=0 | 9968 | kwick-ca-bundle kwick-nginx kwick-tls  | 8110 |
+| nginx | debian | rc=0 | 45328 | 16 packages | 10486 |
+| nginx | alpine | rc=0 | 10972 | 18 packages | 6206 |
+| openssh-server | lean | rc=0 | 9620 | kwick-ca-bundle kwick-openssh-server kwick-tls  | 9017 |
+| openssh-server | debian | rc=0 | 74256 | 60 packages | 17134 |
+| openssh-server | alpine | rc=0 | 11092 | 19 packages | 6618 |
+| git | lean | rc=0 | 13868 | kwick-ca-bundle kwick-git kwick-tls  | 8611 |
+| git | debian | rc=0 | 152152 | 55 packages | 17213 |
+| git | alpine | rc=0 | 21804 | 28 packages | 6887 |
+
+################################################################################
+## Functional checks (functest.sh: t-func.sh for each package in a fresh container)
+== install curl
+Note, selecting 'kwick-curl' (KwickOS lean build) for 'curl'; use 'apt install --no-lean curl' for Debian's build
+curl 8.23.0 (x86_64-pc-linux-musl) libcurl/8.23.0 LibreSSL/4.4.1 zlib/1.4 brotli/1.2.1 zstd/1.6.0 libidn2/2.3.8 libpsl/0.21.5 nghttp2/1.71.0
+Release-Date: 2026-10-14
+Protocols: dict file ftp ftps gopher gophers http https imap imaps ipfs ipns mqtt mqtts pop3 pop3s rtsp smtp smtps telnet tftp ws wss
+Features: alt-svc AsynchDNS brotli HSTS HTTP2 HTTPS-proxy IDN IPv6 Largefile libz PSL SSL threadsafe UnixSockets zstd
+curl https idn: code=200
+curl brotli/zstd site: http=2 code=200
+http=http/2
+kex=X25519MLKEM768
+curl: (7) Failed to connect to expired.badssl.com:443 after 21092 ms: Could not connect to server
+expired rejected
+curl https: http=2 code=200
+kwick-base kwick-ca-bundle kwick-curl kwick-tls 
+== install git
+Note, selecting 'kwick-git' (KwickOS lean build) for 'git'; use 'apt install --no-lean git' for Debian's build
+git version 2.56.1
+git clone https ok: a28e8d5
+contrib/infback9/infback9.h:1
+contrib/infback9/inffix9.h:1
+4f5b7e2 x
+kwick-base kwick-ca-bundle kwick-git kwick-tls 
+== install python3
+Note, selecting 'kwick-python3' (KwickOS lean build) for 'python3'; use 'apt install --no-lean python3' for Debian's build
+Python 3.14.10 (main, Jan  1 2026, 00:00:00) [GCC 14.2.0]
+OpenSSL 3.5.9 29 Sep 2026 3.54.1 8035ce8e ['', '/usr/lib/python314.zip', '/usr/lib/python3.14']
+https 200
+/usr/lib/python3.14/os.py <class '_frozen_importlib.FrozenImporter'>
+    1/0
+    ~^~
+ZeroDivisionError: division by zero
+pip 26.2.2 from /tmp/v/lib/python3.14/site-packages/pip (python 3.14)
+
+pip ok 200 yaml True
+kwick-base kwick-ca-bundle kwick-musl kwick-python3 kwick-tls 
+== install nginx
+Note, selecting 'kwick-nginx' (KwickOS lean build) for 'nginx'; use 'apt install --no-lean nginx' for Debian's build
+/etc/ssl/openssl.cnf
+debian openssl installed
+nginx version: nginx/1.30.8
+built by gcc 14.2.0 (Alpine 14.2.0) 
+built with LibreSSL 4.4.1
+nginx: configuration file /etc/nginx/nginx.conf test is successful
+<!DOCTYPE html>
+<html><head><title>Welcome to nginx!</title></head>
+gcc-14-base:amd64 kwick-base kwick-ca-bundle kwick-nginx kwick-tls libc-bin libc6:amd64 libgcc-s1:amd64 libssl3t64:amd64 libzstd1:amd64 openssl openssl-provider-legacy zlib1g:amd64 
+== install openssh-server
+Note, selecting 'kwick-openssh-server' (KwickOS lean build) for 'openssh-server'; use 'apt install --no-lean openssh-server' for Debian's build
+ssh_host_ecdsa_key ssh_host_ecdsa_key.pub ssh_host_ed25519_key ssh_host_ed25519_key.pub ssh_host_mldsa44_ed25519_key ssh_host_mldsa44_ed25519_key.pub ssh_host_rsa_key ssh_host_rsa_key.pub sshd_config sshd_config.d 
+sshd -t ok
+keygen ok
+SSH-2.0-OpenSSH_10.6
+kwick-base kwick-ca-bundle kwick-openssh-server kwick-tls 
+## t-net.sh: server runs kwick-nginx and kwick-openssh-server, with Debian's openssl installed before nginx starts;
+## client is alpine:3.24.4 (the curl line fails only because the test certificate names another host)
+curl: (60) SSL: no alternative certificate subject name matches target hostname 'a2-srv'
+More details here: https://curl.se/docs/sslcerts.html
+
+curl failed to verify the legitimacy of the server and therefore could not
+establish a secure connection to it. To learn more about this situation and
+how to fix it, please visit the webpage mentioned above.
+nginx https: http=0 code=000
+Negotiated TLS1.3 group: X25519MLKEM768
+New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384
+Protocol: TLSv1.3
+New, TLSv1.2, Cipher is ECDHE-ECDSA-AES256-GCM-SHA384
+ssh login ok
+Linux
+Pseudo-terminal will not be allocated because stdin is not a terminal.
+debug1: kex: algorithm: mlkem768x25519-sha256
+debug1: kex: host key algorithm: ssh-ed25519
+debug1: kex: server->client cipher: chacha20-poly1305@openssh.com MAC: <implicit> compression: none
+hello
+sftp ok
+## tls-connect against public hosts (t-tls.sh; tls-v1-2.badssl.com listens on port 1012, so 443 times out)
+deb.debian.org: HTTP/1.1 200 OK
+www.google.com: HTTP/1.1 200 OK
+Terminated
+expired.badssl.com: 
+wrong.host.badssl.com: tls-connect: certificate rejected: The certificate Common Name (CN) does not match with the expected CN
+Terminated
+self-signed.badssl.com: 
+Terminated
+untrusted-root.badssl.com: 
+tls-v1-2.badssl.com: HTTP/1.1 301 Moved Permanently
+sha256.badssl.com: HTTP/1.1 200 OK
+ecc256.badssl.com: HTTP/1.1 200 OK
+rsa4096.badssl.com: HTTP/1.1 200 OK
+-- no verify on expired:
+HTTP/1.1 200 OK
+-- ip verify 1.1.1.1:
+HTTP/1.1 301 Moved Permanently
+-- big download size:
+139317
+## base image: wget over https with kwick-tls
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://ww
+wget: error getting response (if expired.badssl.com's TLS certificate was rejected, '/usr/lib/kwick/tls-connect -connect expired.badssl.com:443 -verify_return_error -verify_hostname expired.badssl.com </dev/null' shows why): Connection reset by peer
+expired: rc=1
+wget: error getting response (if wrong.host.badssl.com's TLS certificate was rejected, '/usr/lib/kwick/tls-connect -connect wrong.host.badssl.com:443 -verify_return_error -verify_hostname wrong.host.badssl.com </dev/null' shows why): Connection reset by peer
+wrong host: rc=1
+expired with --no-check-certificate: rc=0
+## t-tls.sh again (the run above hit 20 s timeouts on some badssl.com hosts)
+deb.debian.org: HTTP/1.1 200 OK
+www.google.com: HTTP/1.1 200 OK
+expired.badssl.com: tls-connect: certificate rejected: The certificate validity has expired
+wrong.host.badssl.com: tls-connect: TLS handshake failed: SSL - The connection indicated an EOF
+self-signed.badssl.com: tls-connect: certificate rejected: The certificate is not correctly signed by the trusted CA
+untrusted-root.badssl.com: tls-connect: certificate rejected: The certificate is not correctly signed by the trusted CA
+tls-v1-2.badssl.com: HTTP/1.1 301 Moved Permanently
+sha256.badssl.com: tls-connect: TLS handshake failed: SSL - The connection indicated an EOF
+ecc256.badssl.com: HTTP/1.1 200 OK
+rsa4096.badssl.com: HTTP/1.1 200 OK
+-- no verify on expired:
+HTTP/1.1 200 OK
+-- ip verify 1.1.1.1:
+HTTP/1.1 301 Moved Permanently
+-- big download size:
+139317

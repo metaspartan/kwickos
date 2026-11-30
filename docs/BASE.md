@@ -52,8 +52,8 @@ build-essential and similar) in one step.
 |---|---|---|
 | network | DHCP and static IPv4 (`/etc/network/interfaces`, `ip`, `ifconfig`, `route`), IPv6 SLAAC and `udhcpc6`, DNS (`nslookup`, `/etc/resolv.conf`), `ping`, `ping6`, `traceroute`, `nc`, `telnet`, `netstat`, `brctl`, `rfkill`, NTP client (`ntpd`, `systemctl enable --now ntpd`) | `dnsutils` (`dig`, 44 MB), `iproute2` (`ss`), `tcpdump` (54 MB) |
 | Wi-Fi | `cfg80211`, `mac80211` and `iwlwifi` modules in the generic kernel, `rfkill` | `wpasupplicant` or `iwd` (20 MB), plus the card's firmware package (Debian's `non-free-firmware` component, which is not enabled by default) |
-| HTTPS downloads | none: `wget` refuses `https://` until it can verify certificates (see below) | `curl` (lean build, 1.8 MB with its CA bundle), or `ca-certificates` and `openssl` so `wget` verifies |
-| remote access | `nc`, `telnet`, `ssl_client` | `openssh-client` (61 MB), `openssh-server` (lean build, 4.1 MB), `rsync` (28 MB) |
+| HTTPS downloads | `wget` with certificate checks (`kwick-tls` and the Mozilla CA bundle, see below) | `curl` (lean build, 2.7 MB) |
+| remote access | `nc`, `telnet`, `ssl_client` | `openssh-client` (61 MB), `openssh-server` (lean build, 2.2 MB), `rsync` (28 MB) |
 | time zones and keymaps | `TZ=` with POSIX rules (`TZ=CET-1CEST,M3.5.0,M10.5.0/3`), clock via `hwclock` | `tzdata` (31 MB), `kbd` (18 MB) for `loadkeys` |
 | editors, pager, shell | `vi`, `less`, `ash` (history, line editing, coloured `user@host:dir$` prompt), `watch`, `kwick-shell` | `nano` (21 MB), `bash` (fetched when something needs it) and `bash-completion`, `zsh` (about 19 MB installed, 5 MB download), `fish` |
 | users and privilege | `adduser`, `addgroup`, `passwd`, `su`, `chpasswd` | `sudo` (51 MB) |
@@ -64,12 +64,16 @@ build-essential and similar) in one step.
 | containers | `unshare`, `nsenter`, `chroot` and a kernel with namespaces and cgroups | `podman` (197 MB), `docker.io` (see the compatibility matrix) |
 | installer | `kwick-install`, `kwick-installer` | fetches `fdisk`, `e2fsprogs`, GRUB and so on when needed |
 
-BusyBox `wget` in the base cannot verify TLS certificates on its own (the base carries no TLS library and no CA bundle), so it
-refuses `https://` URLs and says what to install: `apt install curl`, or `apt install ca-certificates openssl`, after which `wget`
-hands the connection to `openssl s_client` with certificate and host name verification against
-`/etc/ssl/certs/ca-certificates.crt` (or `$SSL_CERT_FILE`). `--no-check-certificate` fetches without verification when you ask
-for it. `apt` itself is unaffected: kpkg checks the repository signatures and hashes, so it fetches `https://` sources
-with `--no-check-certificate` when `curl` is missing. The base has no `sudo`: log in as root or install it. Enabling anything
+BusyBox `wget` in the base verifies `https://` downloads. The base carries the Mozilla CA bundle (`kwick-ca-bundle`, linked as
+`/etc/ssl/certs/ca-certificates.crt`) and `kwick-tls`, a 0.3 MB TLS 1.2/1.3 client built with mbedTLS
+(`/usr/lib/kwick/tls-connect`, source in `src/kwick-tls`). `wget` hands each `https://` connection to it, with certificate and
+host name verification against the bundle (or `$SSL_CERT_FILE`), the way Alpine's `wget` uses `ssl_client`. When Debian's
+`openssl` is installed, `wget` uses `openssl s_client` instead. A rejected certificate stops the download, and the message
+names the command that shows why. `--no-check-certificate` fetches without verification when you ask for it. Both are ordinary
+packages, so `apt upgrade` updates them and `apt remove kwick-tls` takes the helper out (then `wget` refuses `https://`
+again). kpkg fetches `https://` sources through `curl` when it is installed and through `wget` with verification otherwise; it
+also checks the repository signatures and hashes, so it falls back to `--no-check-certificate` only when there is neither
+a helper nor a CA bundle. The base has no `sudo`: log in as root or install it. Enabling anything
 at boot is left to you, so the base starts only `networking` and `syslog`.
 
 ## Lean builds
@@ -81,13 +85,14 @@ published, signed, in the KwickOS repository ([UPDATES](UPDATES.md#lean-musl-bui
 
 | package | what it is | installed (KiB) | left out, compared with Alpine's package |
 |---|---|---:|---|
-| `kwick-curl` | curl 8.23.0, static, mbedTLS 4.1.2 (TLS 1.2/1.3), nghttp2 (HTTP/2), zlib, threaded resolver | 1,624 | IDN, PSL, brotli and zstd decoding; no shared `libcurl` for other programs (Debian's `libcurl4t64` serves those). Neither build has NTLM |
-| `kwick-python3` | CPython 3.14.10, stdlib in `/usr/lib/python314.zip` (source and bytecode), `ssl`/`hashlib` built in with OpenSSL 3.5.9, sqlite3, ctypes, curses, readline, lzma, bz2, decimal, pip/venv/ensurepip | 26,656 | `dbm.gnu`/`dbm.ndbm` (gdbm), `tkinter`/IDLE (no Tk, as in Alpine's split); tests are the `kwick-python3-tests` extra |
-| `kwick-nginx` | nginx 1.30.7, static, LibreSSL 4.4.1 (TLS 1.3 with X25519MLKEM768, HTTP/2, HTTP/3), PCRE2 with JIT, zlib, Debian's `/etc/nginx` layout | 3,724 | dynamic modules (Alpine ships `stream`, `mail` and others as `nginx-mod-*`); `ssl_conf_command` and TLS 1.3 early data (LibreSSL) |
-| `kwick-openssh-server` | OpenSSH 10.6p2 `sshd`, `sftp-server`, `ssh-keygen` with LibreSSL 4.4.1 `libcrypto` kept in `/usr/lib/openssh` | 3,480 | PAM, Kerberos and the `moduli` file, like Alpine's `openssh-server`; DH group exchange uses OpenSSH's built-in groups |
-| `kwick-git` | git 2.56.1, static, HTTPS through libcurl/mbedTLS, PCRE2, expat; `git-remote-http`, `git-http-fetch` and `git-http-push` are one binary | 10,240 | like Alpine's `git`: no Perl, Tcl/Tk or Python parts; `git-daemon`, `http-backend`, `imap-send`, `scalar` and the Rust parts are left out |
+| `kwick-curl` | curl 8.23.0, static, LibreSSL 4.4.1 (TLS 1.2/1.3 with the X25519MLKEM768 post-quantum key exchange), nghttp2 (HTTP/2), IDN (libidn2), PSL (libpsl), gzip, brotli and zstd decoding, threaded resolver | 2,672 | no shared `libcurl` for other programs (Debian's `libcurl4t64` serves those); SMB. Neither build has NTLM |
+| `kwick-python3` | CPython 3.14.10, stdlib in `/usr/lib/python314.zip` (source and bytecode), `ssl`/`hashlib` built in with OpenSSL 3.5.9, sqlite3, ctypes, curses, readline, lzma, bz2, decimal, pip/venv/ensurepip | 23,800 | `dbm.gnu`/`dbm.ndbm` (gdbm), `tkinter`/IDLE (no Tk, as in Alpine's split); tests are the `kwick-python3-tests` extra |
+| `kwick-nginx` | nginx 1.30.8, static, LibreSSL 4.4.1 (TLS 1.3 with X25519MLKEM768, HTTP/2, HTTP/3), PCRE2 with JIT, zlib, Debian's `/etc/nginx` layout | 2,600 | dynamic modules (Alpine ships `stream`, `mail` and others as `nginx-mod-*`); `ssl_conf_command` and TLS 1.3 early data (LibreSSL) |
+| `kwick-openssh-server` | OpenSSH 10.6p2 `sshd`, `sshd-session`, `sshd-auth`, `sftp-server` and `ssh-keygen` as one static binary with LibreSSL 4.4.1 `libcrypto`, chosen by the name it is started as; each program is still a separate exec, so privilege separation and re-exec work as upstream | 2,228 | PAM, Kerberos and the `moduli` file, like Alpine's `openssh-server`; DH group exchange uses OpenSSH's built-in groups; PKCS#11 providers in `ssh-keygen -D` |
+| `kwick-git` | git 2.56.1, static, HTTPS through libcurl and LibreSSL (X25519MLKEM768), PCRE2, expat; `git`, its HTTP helpers, `git-shell` and `git-sh-i18n--envsubst` are one binary | 6,544 | like Alpine's `git`: no Perl, Tcl/Tk or Python parts; `git-daemon`, `http-backend`, `imap-send`, `scalar` and the Rust parts are left out |
 | `kwick-ca-bundle` | Mozilla CA bundle (curl.se `cacert-2026-11-05.pem`), linked as `/etc/ssl/certs/ca-certificates.crt` and `/etc/ssl/cert.pem` when those are missing | 212 | |
-| `kwick-musl` | musl libc at `/usr/lib/kwick/musl`, for Python and OpenSSH | 668 | |
+| `kwick-musl` | musl libc at `/usr/lib/kwick/musl`, for Python | 668 | |
+| `kwick-tls` | `/usr/lib/kwick/tls-connect`, the certificate-checking TLS client BusyBox `wget` uses (mbedTLS 4.1.2, client parts only); preinstalled in the base | 376 | |
 
 How they live next to Debian's packages:
 
@@ -109,8 +114,11 @@ How they live next to Debian's packages:
   distribution with C code needs a musl compiler, which KwickOS does not have; use Debian's Python for those.
 * The builds use Alpine's optimisation level (`-Os` from abuild's defaults; Python at `-O2` with a 1 MiB thread stack, as in
   Alpine's APKBUILD), with
-  `-fstack-protector-strong`, `-fstack-clash-protection`, `_FORTIFY_SOURCE=2`, full RELRO and PIE (static-PIE for the
-  static ones).
+  `-fstack-protector-strong`, `-fstack-clash-protection`, `_FORTIFY_SOURCE=2`, full RELRO with immediate binding, a
+  non-executable stack and PIE (static-PIE for the static ones). Relative relocations are packed (`DT_RELR`) and C code is
+  built without unwind tables, which removes about a fifth of each binary without changing what it does.
+* LibreSSL, used by curl, git, nginx and OpenSSH, reads its configuration from `/etc/libressl` (nothing is needed there), so
+  installing Debian's `openssl` with its OpenSSL 3.5 `/etc/ssl/openssl.cnf` does not affect the lean builds.
 
 ## Shells
 

@@ -94,38 +94,35 @@ Measured on amd64 with QEMU/KVM and Docker on one machine; the conditions and th
 [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 <!-- bench:summary -->
-| | Alpine 3.24.4 | KwickOS 0.7.0 |
+| | Alpine 3.24.4 | KwickOS 0.7.1 (main) |
 |---|---:|---:|
-| container image, uncompressed / gzip | 8.43 / 3.72 MB | **6.63 / 3.06 MB** |
-| live ISO boot to shell prompt | 3.1 s (2.9-4.9) | **1.4 s (1.3-1.6)** |
-| guest boot time at the shell prompt | 2.7 s (2.6-4.6) | **1.1 s (1.0-1.2)** |
-| microVM boot (`virt` kernel, whole OS in RAM) | no microVM image | 0.27 s guest, 0.49 s wall |
-| memory in use after boot (live ISO) | 63-74 MiB | **47-51 MiB** |
-| packages available (amd64) | 28,661 (musl) | **68,946 (Debian 13, glibc)** |
-| installed size with curl | 13.8 MB | **8.4 MB (Debian's: 48.6 MB; Debian slim: 97 MB)** |
-| installed size with python3 | 51.5 MB | **33.5 MB (Debian's: 86.1 MB; Debian slim: 120 MB)** |
-| installed size with nginx / openssh-server / git | 10.7 / 10.8 / 21.3 MB | **10.2 / 10.7 / 16.8 MB (Debian's: 43.7 / 71.9 / 144.6 MB; Debian slim: 93 / 113 / 184 MB)** |
-| live ISO download, amd64 / arm64 / riscv64 | 70.3 / 93.5 / 58.3 MB | 69.0 / 125.9 / 85.6 MB |
+| container image, uncompressed / gzip | 8.43 / 3.72 MB | **6.67 / 3.18 MB** |
+| live ISO boot to shell prompt | 5.3 s (4.7-6.9) | **2.3 s (2.1-4.6)** |
+| guest boot time at the shell prompt | 4.5 s (4.1-6.1) | **1.6 s (1.4-3.0)** |
+| microVM boot (`virt` kernel, whole OS in RAM) | no microVM image | 0.32 s guest, 0.72 s wall |
+| memory in use after boot (live ISO) | 63-77 MiB | **46-51 MiB** |
+| packages available (amd64) | 28,665 (musl) | **68,946 (Debian 13, glibc)** |
+| installed size with curl | 13.7 MB | **9.8 MB (Debian's: 59.9 MB; Debian slim: 97 MB)** |
+| installed size with python3 | 52.3 MB | **31.0 MB (Debian's: 86.6 MB; Debian slim: 120 MB)** |
+| installed size with nginx / openssh-server / git | 10.7 / 10.8 / 21.3 MB | **9.7 / 9.4 / 13.5 MB (Debian's: 44.3 / 72.5 / 148.6 MB; Debian slim: 93 / 113 / 184 MB)** |
+| live ISO download, amd64 / arm64 / riscv64 | 70.3 / 93.5 / 58.3 MB | **54.5 / 56.0 / 40.7 MB** |
 
-The better result of each row is in bold. Measured 2026-11-23.
+The better result of each row is in bold. Measured 2026-11-30.
 <!-- /bench:summary -->
 
-KwickOS leads on the base: a smaller image, a live ISO that reaches a shell in less than half Alpine's time, a microVM mode
-Alpine has no equivalent for, less memory after boot (mostly because Alpine's live ISO keeps its root in RAM), and the whole
-Debian archive with glibc, so vendor binaries, CUDA, Steam and Electron apps run unmodified.
+KwickOS leads on every row: a smaller image that still verifies HTTPS on its own (the Mozilla CA bundle and a 0.3 MB
+certificate-checking TLS client that BusyBox `wget` uses, as Alpine's `wget` uses `ssl_client`), live ISOs smaller than Alpine's
+on all three architectures, a live ISO that reaches a shell in less than half Alpine's time, a microVM mode Alpine has no
+equivalent for, less memory after boot (mostly because Alpine's live ISO keeps its root in RAM), a smaller system after
+installing curl, python3, nginx, openssh-server or git, and the whole Debian archive with glibc, so vendor binaries, CUDA, Steam
+and Electron apps run unmodified. The installed sizes use KwickOS's lean musl builds of those five tools, which `apt install`
+picks on headless systems; they match Alpine's packages feature for feature, with the few exceptions listed in
+[BASE.md](docs/BASE.md#lean-builds).
 
-Where Alpine is still ahead:
+Where Alpine is still ahead, outside the table:
 
-* **Installed footprint, narrowly, for some tools.** With KwickOS's lean musl builds (main, not yet released) a headless
-  system ends up smaller than Alpine after installing curl, python3, nginx, openssh-server or git, but the nginx and
-  openssh-server margins are only 0.5 and 0.2 MB: the packages themselves are larger than Alpine's, whose base already
-  carries musl and OpenSSL. They also leave a few things out (IDN, PSL, brotli and zstd in curl; dynamic modules in nginx;
-  see [BASE.md](docs/BASE.md#lean-builds)). With Debian's own packages (`apt install --no-lean`) Alpine is 1.7 to 6.8 times
-  smaller.
-* **ISO size off amd64.** The amd64 live ISOs are about the same size; on arm64 and riscv64 Alpine's are smaller.
-* **TLS in the base.** Alpine's image includes OpenSSL and a CA bundle, which is part of its size. The KwickOS base has no TLS
-  library and no CA bundle: kpkg checks packages by their signatures, and BusyBox has only its small built-in TLS client.
-  `apt install ca-certificates curl` adds both.
+* **Debian's own packages.** With `apt install --no-lean` (Debian's builds and their glibc dependencies) Alpine's installs are
+  1.7 (python3) to 7 (git) times smaller. Everything else from Debian's archive has no lean build.
 * **Security maintenance of the base.** Alpine's base has a dedicated security team. KwickOS's Debian packages get Debian's
   security updates, but its own base (kernel, BusyBox, kinit, kpkg) is maintained by this project; every release waits for a
   security check of the kernel, the Go modules and the container image, and BusyBox's open CVEs are reported.

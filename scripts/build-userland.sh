@@ -43,3 +43,8 @@ strip busybox
 cp busybox "$OUT/busybox"
 ./busybox --list-full > "$OUT/busybox.links"
 echo "busybox: $(stat -c %s "$OUT/busybox") bytes, $(wc -l < "$OUT/busybox.links") applets"
+
+apk add --no-cache bash curl >/dev/null
+rm -rf /tmp/lean "$OUT"/kwick-ca-bundle_*.deb "$OUT"/kwick-tls_*.deb
+PKGS="ca-bundle tls" OUT=/tmp/lean W=/tmp/lean-build CACHE="$CACHE" SRC="$SRC" bash "$SRC/scripts/build-musl-lean.sh" "$ARCH"
+cp /tmp/lean/repo/pool/main/kwick-ca-bundle_*_all.deb /tmp/lean/repo/pool/main/kwick-tls_*_"$ARCH".deb "$OUT/"

@@ -4,7 +4,7 @@ ARCH=${1:?arch}
 SRC=${SRC:-/src}; OUT=${OUT:-/out}; CACHE=${CACHE:-/cache}
 W=${W:-/build/musl-lean-$ARCH}
 JOBS=${JOBS:-4}
-PKGS=${PKGS:-ca-bundle musl curl git nginx openssh python}
+PKGS=${PKGS:-ca-bundle musl tls curl git nginx openssh python}
 export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-1767225600}
 export LC_ALL=C TZ=UTC
 case $ARCH in
@@ -18,22 +18,37 @@ POOL="$OUT/repo/pool/main"
 P="$W/prefix"
 STAGE="$W/stage"
 LR="$W/libressl"
+OS="$W/openssl"
 MUSL_LD=/usr/lib/kwick/musl/ld-musl-$MA.so.1
 mkdir -p "$W/src" "$P/lib" "$P/include" "$STAGE" "$POOL" "$CACHE/musl-lean" "$(dirname "$MUSL_LD")"
 ln -sf "/lib/ld-musl-$MA.so.1" "$MUSL_LD"
 
-apk add --no-cache build-base linux-headers perl bash coreutils findutils grep cmake pkgconf autoconf automake libtool dpkg tar xz bzip2 >/dev/null
+apk add --no-cache build-base linux-headers perl python3 bash coreutils findutils grep cmake pkgconf autoconf automake libtool dpkg tar xz bzip2 >/dev/null
 
 clash=$(gcc -fstack-clash-protection -x c -c -o /dev/null /dev/null 2>/dev/null && echo -fstack-clash-protection || true)
 HARD="-fstack-protector-strong $clash -D_FORTIFY_SOURCE=2"
-export CFLAGS="-Os -pipe -fPIC $HARD -ffunction-sections -fdata-sections -ffile-prefix-map=$W=."
+relr=$(printf 'int main(void){return 0;}\n' | gcc -x c -static-pie -Wl,--fatal-warnings -Wl,-z,pack-relative-relocs -o /tmp/relr-probe - 2>/dev/null && /tmp/relr-probe && echo "-Wl,-z,pack-relative-relocs" || true)
+export CFLAGS="-Os -pipe -fPIC $HARD -fno-asynchronous-unwind-tables -fno-unwind-tables -ffunction-sections -fdata-sections -ffile-prefix-map=$W=."
 export CXXFLAGS="$CFLAGS"
 export CPPFLAGS="-I$P/include"
-export LDFLAGS="-L$P/lib -Wl,--gc-sections -Wl,-z,relro,-z,now"
+export LDFLAGS="-L$P/lib -Wl,--gc-sections -Wl,-O1 -Wl,-z,relro,-z,now -Wl,-z,noexecstack $relr"
 export PKG_CONFIG_PATH="$P/lib/pkgconfig" PKG_CONFIG="pkg-config --static"
 STATIC_LD="$LDFLAGS -static-pie"
 LTO="-flto=auto -fno-builtin-fprintf -fno-builtin-fputs"
 FLAGS_ID=$(printf %s "$CFLAGS $LDFLAGS" | sha256sum | cut -c1-8)
+MBEDTLS_DROP="MBEDTLS_DEBUG_C MBEDTLS_NET_C MBEDTLS_TIMING_C MBEDTLS_VERSION_FEATURES MBEDTLS_SELF_TEST
+  MBEDTLS_KEY_EXCHANGE_PSK_ENABLED MBEDTLS_KEY_EXCHANGE_ECDHE_PSK_ENABLED MBEDTLS_SSL_TLS1_3_KEY_EXCHANGE_MODE_PSK_ENABLED
+  MBEDTLS_SSL_SRV_C MBEDTLS_SSL_CACHE_C MBEDTLS_SSL_TICKET_C MBEDTLS_SSL_COOKIE_C MBEDTLS_SSL_CONTEXT_SERIALIZATION
+  MBEDTLS_SSL_PROTO_DTLS MBEDTLS_SSL_DTLS_ANTI_REPLAY MBEDTLS_SSL_DTLS_CLIENT_PORT_REUSE MBEDTLS_SSL_DTLS_CONNECTION_ID
+  MBEDTLS_SSL_DTLS_HELLO_VERIFY MBEDTLS_PKCS7_C MBEDTLS_X509_CREATE_C MBEDTLS_X509_CRT_WRITE_C MBEDTLS_X509_CSR_PARSE_C
+  MBEDTLS_X509_CSR_WRITE_C MBEDTLS_LMS_C MBEDTLS_NIST_KW_C MBEDTLS_PEM_WRITE_C MBEDTLS_PSA_CRYPTO_STORAGE_C MBEDTLS_PSA_ITS_FILE_C
+  PSA_WANT_ALG_CCM_STAR_NO_TAG PSA_WANT_ALG_CMAC PSA_WANT_ALG_CFB PSA_WANT_ALG_OFB PSA_WANT_ALG_JPAKE
+  PSA_WANT_ALG_TLS12_ECJPAKE_TO_PMS PSA_WANT_ALG_TLS12_PSK_TO_MS PSA_WANT_ALG_PBKDF2_AES_CMAC_PRF_128 PSA_WANT_ALG_RIPEMD160
+  PSA_WANT_ALG_SHA3_224 PSA_WANT_ALG_SHA3_256 PSA_WANT_ALG_SHA3_384 PSA_WANT_ALG_SHA3_512 PSA_WANT_ALG_SHAKE128 PSA_WANT_ALG_SHAKE256
+  PSA_WANT_ALG_RSA_OAEP PSA_WANT_ALG_RSA_PKCS1V15_CRYPT PSA_WANT_ALG_FFDH PSA_WANT_DH_RFC7919_2048 PSA_WANT_DH_RFC7919_3072
+  PSA_WANT_DH_RFC7919_4096 PSA_WANT_DH_RFC7919_6144 PSA_WANT_DH_RFC7919_8192 PSA_WANT_KEY_TYPE_ARIA PSA_WANT_KEY_TYPE_CAMELLIA
+  PSA_WANT_KEY_TYPE_DH_PUBLIC_KEY PSA_WANT_KEY_TYPE_DH_KEY_PAIR_BASIC PSA_WANT_KEY_TYPE_DH_KEY_PAIR_IMPORT
+  PSA_WANT_KEY_TYPE_DH_KEY_PAIR_EXPORT PSA_WANT_KEY_TYPE_DH_KEY_PAIR_GENERATE PSA_WANT_KEY_TYPE_RSA_KEY_PAIR_GENERATE"
 
 pin() { awk -v n="$1" '$1==n {print $'"$2"'}' "$SOURCES"; }
 ver() { pin "$1" 2; }
@@ -69,11 +84,15 @@ unpack() {
 log() { local n=$1; shift; "$@" >"$W/$n.log" 2>&1 || { tail -60 "$W/$n.log"; echo "!! $n failed" >&2; exit 1; }; }
 key() {
   case $1 in
-    openssl) echo "$(ver openssl)+$(awk '$1 ~ /^openssl\+/ {print $3}' "$SOURCES" | sha256sum | cut -c1-12)" ;;
-    curl) echo "$(ver curl)-$(ver mbedtls)-$(ver nghttp2)-$(ver zlib)" ;;
-    git) echo "$(ver git)-multi-$(key curl)-$(ver pcre2)-$(ver expat)" ;;
-    nginx) echo "$(ver nginx)-$(ver libressl)-$(ver pcre2)-$(ver zlib)" ;;
-    openssh) echo "$(ver openssh)-lto-$(ver libressl)-$(ver zlib)" ;;
+    openssl) echo "$(ver openssl)-own+$(awk '$1 ~ /^openssl\+/ {print $3}' "$SOURCES" | sha256sum | cut -c1-12)" ;;
+    mbedtls) echo "$(ver mbedtls)-$(printf %s "$MBEDTLS_DROP" | sha256sum | cut -c1-8)" ;;
+    curl) echo "$(ver curl)-$(key libressl)-$(ver nghttp2)-$(ver zlib)-$(ver brotli)-$(ver zstd)-$(ver libpsl)-$(key libidn2)-ownssl" ;;
+    libressl) echo "$(ver libressl)-etclibressl-static" ;;
+    libidn2) echo "$(ver libidn2)-glrename" ;;
+    tls) echo "$(key mbedtls)-$(sha256sum "$SRC/src/kwick-tls/tls-connect.c" | cut -c1-8)" ;;
+    git) echo "$(ver git)-onebin-$(key curl)-$(ver pcre2)-$(ver expat)" ;;
+    nginx) echo "$(ver nginx)-$(key libressl)-$(ver pcre2)-$(ver zlib)" ;;
+    openssh) echo "$(ver openssh)-multi-$(key libressl)-$(ver zlib)" ;;
     python) echo "$(ver python)-stack1m-$(key openssl)-$(ver sqlite)-$(ver libffi)-$(ver xz)-$(ver ncurses)-$(ver readline)" ;;
     *) ver "$1" ;;
   esac
@@ -125,13 +144,13 @@ dep_openssl() {
     fetch "$n"
     patch -p1 -s < "$FILE" || { echo "openssl: $n does not apply" >&2; exit 1; }
   done
-  log openssl sh -c "./Configure $OSSL --prefix='$P' --libdir=lib --openssldir=/etc/ssl no-shared no-module no-docs no-tests no-apps no-legacy no-engine no-comp no-ssl3 no-srp no-idea no-mdc2 no-rc5 no-seed no-whirlpool no-sm2 no-sm3 no-sm4 $CFLAGS && make -j$JOBS build_libs && make install_dev"
+  log openssl sh -c "./Configure $OSSL --prefix='$OS' --libdir=lib --openssldir=/etc/ssl no-shared no-module no-docs no-tests no-apps no-legacy no-engine no-comp no-ssl3 no-srp no-idea no-mdc2 no-rc5 no-seed no-whirlpool no-sm2 no-sm3 no-sm4 $CFLAGS && make -j$JOBS build_libs && make install_dev"
   done_ openssl
 }
 dep_libressl() {
   built libressl && return; unpack libressl
   rm -rf "$LR"
-  log libressl sh -c "./configure --prefix='$LR' --libdir='$LR/lib' --disable-tests --enable-shared --enable-static --with-openssldir=/etc/ssl && make -j$JOBS -C crypto install && make -j$JOBS -C ssl install && make -C include install"
+  log libressl sh -c "./configure --prefix='$LR' --libdir='$LR/lib' --disable-tests --disable-shared --enable-static --with-openssldir=/etc/libressl && make -j$JOBS -C crypto install && make -j$JOBS -C ssl install && make -C include install"
   done_ libressl
 }
 dep_pcre2() {
@@ -150,6 +169,12 @@ dep_mbedtls() {
   c=$(grep -rl '^//#define MBEDTLS_THREADING_PTHREAD$' --include='*config.h' include tf-psa-crypto/include 2>/dev/null | head -1)
   [ -n "$c" ] || { echo "mbedtls: threading switch not found" >&2; exit 1; }
   sed -i -e 's|^//#define MBEDTLS_THREADING_C$|#define MBEDTLS_THREADING_C|' -e 's|^//#define MBEDTLS_THREADING_PTHREAD$|#define MBEDTLS_THREADING_PTHREAD|' "$c"
+  local cfgs n
+  cfgs=$(grep -rl '^#define MBEDTLS_SSL_SRV_C$\|^#define PSA_WANT_ALG_CMAC ' --include='*config.h' include tf-psa-crypto/include)
+  for n in $MBEDTLS_DROP; do
+    sed -i -e "s|^#define $n\$|//#define $n|" -e "s|^#define $n\([[:space:]]\)|//#define $n\1|" $cfgs
+    if grep -q "^#define $n\([[:space:]]\|\$\)" $cfgs; then echo "mbedtls: $n still enabled" >&2; exit 1; fi
+  done
   rm -rf "$P/include/mbedtls" "$P/include/psa" "$P/include/tf-psa-crypto" "$P"/lib/libmbed* "$P"/lib/libtfpsacrypto* "$P/lib/cmake/MbedTLS" "$P/lib/cmake/TF-PSA-Crypto"
   log mbedtls sh -c "cmake -S . -B build -DCMAKE_BUILD_TYPE=None -DCMAKE_C_FLAGS='$CFLAGS' -DCMAKE_INSTALL_PREFIX='$P' -DCMAKE_INSTALL_LIBDIR=lib \
     -DENABLE_PROGRAMS=OFF -DENABLE_TESTING=OFF -DGEN_FILES=OFF -DUSE_STATIC_MBEDTLS_LIBRARY=ON -DUSE_SHARED_MBEDTLS_LIBRARY=OFF \
@@ -161,12 +186,49 @@ dep_nghttp2() {
   log nghttp2 sh -c "./configure --prefix='$P' --enable-lib-only --disable-shared --enable-static && make -j$JOBS && make install"
   done_ nghttp2
 }
+dep_brotli() {
+  built brotli && return; unpack brotli
+  rm -f "$P"/lib/libbrotli* "$P"/lib/pkgconfig/libbrotli*; rm -rf "$P/include/brotli"
+  log brotli sh -c "cmake -S . -B build -DCMAKE_BUILD_TYPE=None -DCMAKE_C_FLAGS='$CFLAGS' -DCMAKE_INSTALL_PREFIX='$P' -DCMAKE_INSTALL_LIBDIR=lib \
+    -DBUILD_SHARED_LIBS=OFF -DBROTLI_DISABLE_TESTS=ON -DBROTLI_BUILD_TOOLS=OFF && cmake --build build -j$JOBS && cmake --install build"
+  done_ brotli
+}
+dep_zstd() {
+  built zstd && return; unpack zstd
+  log zstd make -C lib -j"$JOBS" libzstd.a ZSTD_LIB_COMPRESSION=0 ZSTD_LIB_DICTBUILDER=0 ZSTD_LIB_DEPRECATED=0 ZSTD_LEGACY_SUPPORT=0 \
+    ZSTD_LIB_MINIFY=1 ZSTD_NO_ASM=1 CFLAGS="$CFLAGS"
+  cp lib/libzstd.a "$P/lib/"; cp lib/zstd.h lib/zstd_errors.h "$P/include/"
+  done_ zstd
+}
+dep_libunistring() {
+  built libunistring && return; unpack libunistring
+  log libunistring sh -c "./configure --prefix='$P' --disable-shared --enable-static --disable-rpath && make -j$JOBS && make install"
+  done_ libunistring
+}
+dep_libidn2() {
+  dep_libunistring
+  built libidn2 && return; unpack libidn2
+  log libidn2 sh -c "./configure --prefix='$P' --disable-shared --enable-static --disable-doc --disable-nls --disable-rpath --with-libunistring-prefix='$P' && make -j$JOBS && make install"
+  local s
+  for s in error error_at_line error_message_count error_one_per_line error_print_progname; do
+    objcopy --redefine-sym "$s=kwick_idn2_$s" "$P/lib/libidn2.a"
+  done
+  done_ libidn2
+}
+dep_libpsl() {
+  dep_libidn2
+  built libpsl && return; unpack libpsl
+  log libpsl sh -c "./configure --prefix='$P' --disable-shared --enable-static --disable-man --disable-gtk-doc --disable-nls --disable-rpath \
+    --enable-builtin --enable-runtime=libidn2 && make -j$JOBS -C src && make -C src install && make -C include install && make install-pkgconfigDATA"
+  done_ libpsl
+}
+CURL_LIBS="-lcurl -lnghttp2 -lpsl -lidn2 -lunistring -lbrotlidec -lbrotlicommon -lzstd -L$LR/lib -lssl -lcrypto -lz"
 dep_curl() {
-  dep_zlib; dep_mbedtls; dep_nghttp2
+  dep_zlib; dep_libressl; dep_nghttp2; dep_brotli; dep_zstd; dep_libpsl
   built curl && return; unpack curl
   log curl-configure ./configure --prefix=/usr --disable-shared --enable-static \
-    --with-mbedtls="$P" --with-nghttp2="$P" --with-zlib="$P" \
-    --without-libpsl --without-libidn2 --without-brotli --without-zstd --without-libssh2 --without-libssh --without-librtmp \
+    --with-openssl="$LR" --with-nghttp2="$P" --with-zlib="$P" --with-brotli="$P" --with-zstd="$P" --with-libidn2="$P" --with-libpsl \
+    --without-libssh2 --without-libssh --without-librtmp \
     --without-gssapi --disable-ldap --disable-ldaps --disable-docs \
     --with-ca-bundle=/etc/ssl/certs/ca-certificates.crt --with-ca-path=/etc/ssl/certs \
     --enable-ipv6 --enable-threaded-resolver --enable-unix-sockets LDFLAGS="$STATIC_LD"
@@ -255,12 +317,33 @@ do_curl() {
   install -Dm0755 "$W/src/curl/src/curl" "$D/usr/bin/curl"
   strip_all "$D"
   install -Dm0644 "$W/src/curl/COPYING" "$D/usr/share/doc/kwick-curl/copyright"
-  control kwick-curl "$v-0kwick1" "$ARCH" "command line tool for transferring data with URL syntax (lean musl build)" \
-    "Depends: kwick-ca-bundle" "Provides: curl (= $v-0kwick1)" "Conflicts: curl" "Replaces: curl" "X-Kwick-Lean: curl" \
-    "X-Kwick-Upstream: curl $v, mbedTLS $(ver mbedtls), nghttp2 $(ver nghttp2), zlib $(ver zlib)"
-  printf ' %s\n' "curl $v linked statically against musl, mbedTLS $(ver mbedtls) (TLS 1.2 and 1.3," \
-    "certificate verification against /etc/ssl/certs), nghttp2 (HTTP/2) and zlib." \
-    "No IDN, PSL, brotli, zstd, LDAP, RTMP, SSH or GSSAPI. Debian's full build: apt install --no-lean curl" >> "$D/DEBIAN/control"
+  control kwick-curl "$v-0kwick2" "$ARCH" "command line tool for transferring data with URL syntax (lean musl build)" \
+    "Depends: kwick-ca-bundle" "Provides: curl (= $v-0kwick2)" "Conflicts: curl" "Replaces: curl" "X-Kwick-Lean: curl" \
+    "X-Kwick-Upstream: curl $v, LibreSSL $(ver libressl), nghttp2 $(ver nghttp2), zlib $(ver zlib), brotli $(ver brotli), zstd $(ver zstd), libpsl $(ver libpsl), libidn2 $(ver libidn2), libunistring $(ver libunistring)"
+  printf ' %s\n' "curl $v linked statically against musl, LibreSSL $(ver libressl) (TLS 1.2 and 1.3, the" \
+    "X25519MLKEM768 post-quantum hybrid group, certificate checks against /etc/ssl/certs)," \
+    "nghttp2 (HTTP/2), IDN (libidn2), the public suffix" \
+    "list (libpsl) and gzip, brotli and zstd decoding, like Alpine's curl. No LDAP, RTMP, SSH or GSSAPI." \
+    "Debian's full build: apt install --no-lean curl" >> "$D/DEBIAN/control"
+  build_deb
+}
+
+do_tls() {
+  dep_mbedtls
+  local v; v=$(ver mbedtls)
+  if ! built tls; then
+    log tls gcc $CFLAGS $CPPFLAGS -o "$W/tls-connect" "$SRC/src/kwick-tls/tls-connect.c" $STATIC_LD -lmbedtls -lmbedx509 -lmbedcrypto
+    done_ tls
+  fi
+  pkg_dir kwick-tls
+  install -Dm0755 "$W/tls-connect" "$D/usr/lib/kwick/tls-connect"
+  strip_all "$D"
+  install -Dm0644 "$W/src/mbedtls/LICENSE" "$D/usr/share/doc/kwick-tls/copyright"
+  control kwick-tls "$v-1" "$ARCH" "certificate-checking TLS client for BusyBox wget" \
+    "Depends: kwick-ca-bundle" "X-Kwick-Upstream: mbedTLS $v"
+  printf ' %s\n' "A small TLS 1.2/1.3 client built statically against musl and mbedTLS $v. BusyBox wget" \
+    "runs it for https:// URLs to check the server certificate against /etc/ssl/certs, so the" \
+    "base system can download securely without curl or OpenSSL (Alpine's ssl_client does the same)." >> "$D/DEBIAN/control"
   build_deb
 }
 
@@ -269,35 +352,47 @@ do_git() {
   local v; v=$(ver git)
   if ! built git; then
     unpack git
-    local curllibs="-lcurl -lnghttp2 -lmbedtls -lmbedx509 -lmbedcrypto -lz"
+    local curllibs="$CURL_LIBS"
     GITMAKE=(prefix=/usr gitexecdir=/usr/lib/git-core sysconfdir=/etc CC=gcc "CFLAGS=$CFLAGS $CPPFLAGS" "LDFLAGS=$STATIC_LD"
       NO_PERL=1 NO_TCLTK=1 NO_GETTEXT=1 NO_PYTHON=1 NO_RUST=1 NO_OPENSSL=1 NO_REGEX=YesPlease NO_INSTALL_HARDLINKS=1 INSTALL_SYMLINKS=1
       USE_LIBPCRE2=1 "LIBPCRE2DIR=$P" "CURLDIR=$P" "CURL_LDFLAGS=$curllibs"
       "EXPATDIR=$P" "ZLIB_PATH=$P" NO_SVN_TESTS=1 V=1)
     log git make -j"$JOBS" "${GITMAKE[@]}" all
-    for o in remote-curl http-fetch http-push; do objcopy --redefine-sym "cmd_main=kwick_${o//-/_}_main" "$o.o" "kwick-$o.o"; done
-    cat > kwick-http-multi.c <<'EOF'
+    for o in git remote-curl http-fetch http-push shell sh-i18n--envsubst; do objcopy --redefine-sym "cmd_main=kwick_${o//-/_}_main" "$o.o" "kwick-$o.o"; done
+    cat > kwick-git-multi.c <<'EOF'
 #include <string.h>
+int kwick_git_main(int argc, const char **argv);
 int kwick_remote_curl_main(int argc, const char **argv);
 int kwick_http_fetch_main(int argc, const char **argv);
 int kwick_http_push_main(int argc, const char **argv);
+int kwick_shell_main(int argc, const char **argv);
+int kwick_sh_i18n__envsubst_main(int argc, const char **argv);
 int cmd_main(int argc, const char **argv)
 {
 	const char *n = strrchr(argv[0], '/');
 	n = n ? n + 1 : argv[0];
+	if (*n == '-')
+		n++;
+	if (!strcmp(n, "git-remote-http") || !strcmp(n, "git-remote-https") || !strcmp(n, "git-remote-ftp") || !strcmp(n, "git-remote-ftps"))
+		return kwick_remote_curl_main(argc, argv);
 	if (!strcmp(n, "git-http-fetch"))
 		return kwick_http_fetch_main(argc, argv);
 	if (!strcmp(n, "git-http-push"))
 		return kwick_http_push_main(argc, argv);
-	return kwick_remote_curl_main(argc, argv);
+	if (!strcmp(n, "git-shell"))
+		return kwick_shell_main(argc, argv);
+	if (!strcmp(n, "git-sh-i18n--envsubst"))
+		return kwick_sh_i18n__envsubst_main(argc, argv);
+	return kwick_git_main(argc, argv);
 }
 EOF
-    log git-http-multi sh -c "gcc $CFLAGS -c kwick-http-multi.c -o kwick-http-multi.o && gcc $CFLAGS -o git-http-multi $STATIC_LD kwick-http-multi.o kwick-remote-curl.o kwick-http-fetch.o kwick-http-push.o http.o http-walker.o common-main.o -L$P/lib $curllibs -lexpat libgit.a -lpcre2-8 -lz -lpthread"
+    log git-multi sh -c "gcc $CFLAGS -c kwick-git-multi.c -o kwick-git-multi.o && gcc $CFLAGS -o git-multi $STATIC_LD kwick-git-multi.o kwick-git.o builtin/*.o kwick-remote-curl.o kwick-http-fetch.o kwick-http-push.o http.o http-walker.o kwick-shell.o kwick-sh-i18n--envsubst.o common-main.o libgit.a -L$P/lib $curllibs -lexpat -lpcre2-8 -lz -lpthread"
     rm -rf "$W/git-root"
     log git-install make "${GITMAKE[@]}" DESTDIR="$W/git-root" install
-    install -m0755 git-http-multi "$W/git-root/usr/lib/git-core/git-remote-http"
-    ln -sf git-remote-http "$W/git-root/usr/lib/git-core/git-http-fetch"
-    ln -sf git-remote-http "$W/git-root/usr/lib/git-core/git-http-push"
+    install -m0755 git-multi "$W/git-root/usr/bin/git"
+    for x in git-shell; do rm -f "$W/git-root/usr/bin/$x"; ln -s git "$W/git-root/usr/bin/$x"; done
+    for x in git git-shell git-sh-i18n--envsubst git-remote-http; do rm -f "$W/git-root/usr/lib/git-core/$x"; ln -s ../../bin/git "$W/git-root/usr/lib/git-core/$x"; done
+    for x in git-http-fetch git-http-push; do rm -f "$W/git-root/usr/lib/git-core/$x"; ln -s git-remote-http "$W/git-root/usr/lib/git-core/$x"; done
     done_ git
   fi
   pkg_dir kwick-git
@@ -307,10 +402,10 @@ EOF
   install -Dm0644 "$W/src/git/contrib/completion/git-completion.bash" "$D/usr/share/bash-completion/completions/git"
   strip_all "$D"
   install -Dm0644 "$W/src/git/COPYING" "$D/usr/share/doc/kwick-git/copyright"
-  control kwick-git "$v-0kwick1" "$ARCH" "fast, scalable, distributed revision control system (lean musl build)" \
-    "Depends: kwick-ca-bundle" "Provides: git (= 1:$v-0kwick1)" "Conflicts: git" "Replaces: git" "X-Kwick-Lean: git" \
-    "X-Kwick-Upstream: git $v, curl $(ver curl), mbedTLS $(ver mbedtls), PCRE2 $(ver pcre2), expat $(ver expat), zlib $(ver zlib)"
-  printf ' %s\n' "git $v linked statically against musl, with HTTPS (libcurl and mbedTLS), PCRE2 and expat." \
+  control kwick-git "$v-0kwick2" "$ARCH" "fast, scalable, distributed revision control system (lean musl build)" \
+    "Depends: kwick-ca-bundle" "Provides: git (= 1:$v-0kwick2)" "Conflicts: git" "Replaces: git" "X-Kwick-Lean: git" \
+    "X-Kwick-Upstream: git $v, curl $(ver curl), LibreSSL $(ver libressl), PCRE2 $(ver pcre2), expat $(ver expat), zlib $(ver zlib)"
+  printf ' %s\n' "git $v linked statically against musl, with HTTPS (libcurl and LibreSSL, X25519MLKEM768), PCRE2 and expat." \
     "Like Alpine's git it has no Perl, Tcl/Tk or Python parts (send-email, svn, gitk, git-gui)," \
     "and git-daemon, http-backend, imap-send and scalar are left out. Debian's full build: apt install --no-lean git" >> "$D/DEBIAN/control"
   build_deb
@@ -332,6 +427,7 @@ do_nginx() {
       --with-http_gzip_static_module --with-http_auth_request_module --with-http_random_index_module --with-http_secure_link_module \
       --with-http_degradation_module --with-http_slice_module --with-http_stub_status_module --with-pcre-jit \
       --with-cc-opt="-I$LR/include $CFLAGS $CPPFLAGS" --with-ld-opt="-L$LR/lib $STATIC_LD"
+    sed -i 's/^\t-Wl,-E$/\t/' objs/Makefile
     log nginx make -j"$JOBS"
     done_ nginx
   fi
@@ -430,8 +526,8 @@ set -e
 [ "$1" = remove ] && deb-systemd-invoke stop nginx.service >/dev/null 2>&1 || true
 EOF
   install -m0644 "$W/src/nginx/LICENSE" "$D/usr/share/doc/kwick-nginx/copyright"
-  control kwick-nginx "$v-0kwick1" "$ARCH" "small, powerful, scalable web/proxy server (lean musl build)" \
-    "Provides: nginx (= $v-0kwick1), httpd" "Conflicts: nginx, nginx-common, nginx-core, nginx-full, nginx-light, nginx-extras" \
+  control kwick-nginx "$v-0kwick2" "$ARCH" "small, powerful, scalable web/proxy server (lean musl build)" \
+    "Provides: nginx (= $v-0kwick2), httpd" "Conflicts: nginx, nginx-common, nginx-core, nginx-full, nginx-light, nginx-extras" \
     "Replaces: nginx, nginx-common, nginx-core" "X-Kwick-Lean: nginx" \
     "X-Kwick-Upstream: nginx $v, LibreSSL $(ver libressl), PCRE2 $(ver pcre2), zlib $(ver zlib)"
   printf ' %s\n' "nginx $v linked statically against musl, LibreSSL $(ver libressl) (TLS 1.2/1.3, HTTP/2, HTTP/3), PCRE2 and zlib," \
@@ -449,25 +545,68 @@ do_openssh() {
     export LD_LIBRARY_PATH="$LR/lib"
     log openssh-configure ./configure --prefix=/usr --sysconfdir=/etc/ssh --libexecdir=/usr/lib/openssh \
       --with-privsep-path=/run/sshd --with-privsep-user=sshd --with-ssl-dir="$LR" --with-zlib="$P" --with-pid-dir=/run \
-      --without-pam --without-kerberos5 --without-selinux --without-libedit --without-security-key-builtin --disable-strip \
-      --with-default-path=/usr/local/bin:/usr/bin:/bin --with-superuser-path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-      AR=gcc-ar RANLIB=gcc-ranlib CFLAGS="${CFLAGS/-fPIC/-fPIE} $LTO" \
-      LDFLAGS="-L$LR/lib $LDFLAGS $LTO -Wl,--dynamic-linker=$MUSL_LD -Wl,-rpath,/usr/lib/openssh"
-    log openssh make -j"$JOBS" sshd sshd-session sshd-auth sftp-server ssh-keygen
+      --without-pam --without-kerberos5 --without-selinux --without-libedit --without-security-key-builtin --disable-pkcs11 \
+      --disable-strip --with-default-path=/usr/local/bin:/usr/bin:/bin \
+      --with-superuser-path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+      CFLAGS="${CFLAGS/-fPIC/-fPIE}" LDFLAGS="-L$LR/lib $LDFLAGS"
+    cat > kwick-ld <<'EOF'
+#!/bin/sh
+set -e
+out=; objs=; libs=
+while [ $# -gt 0 ]; do
+  case $1 in
+    -o) out=$2; shift ;;
+    *.o) objs="$objs $1" ;;
+    -lssh|-lopenbsd-compat) ;;
+    -l*) libs="$libs $1" ;;
+  esac
+  shift
+done
+sym=kwick_$(printf %s "$out" | tr -- '-' '_')_main
+gcc -r -nostdlib -o "$out.r.o" $objs -L. -Lopenbsd-compat -Wl,--start-group -lssh -lopenbsd-compat -Wl,--end-group
+objcopy --redefine-sym "main=$sym" "$out.r.o"
+objcopy --keep-global-symbol="$sym" "$out.r.o"
+echo "$libs" > "$out.libs"
+: > "$out"
+EOF
+    chmod 0755 kwick-ld
+    cat > kwick-sshmulti.c <<'EOF'
+#include <string.h>
+int kwick_sshd_main(int argc, char **argv);
+int kwick_sshd_session_main(int argc, char **argv);
+int kwick_sshd_auth_main(int argc, char **argv);
+int kwick_sftp_server_main(int argc, char **argv);
+int kwick_ssh_keygen_main(int argc, char **argv);
+int main(int argc, char **argv)
+{
+	const char *n = argc > 0 && argv[0] ? argv[0] : "sshd";
+	const char *s = strrchr(n, '/');
+	n = s ? s + 1 : n;
+	if (*n == '-')
+		n++;
+	if (!strcmp(n, "sshd-session"))
+		return kwick_sshd_session_main(argc, argv);
+	if (!strcmp(n, "sshd-auth"))
+		return kwick_sshd_auth_main(argc, argv);
+	if (!strcmp(n, "sftp-server"))
+		return kwick_sftp_server_main(argc, argv);
+	if (!strcmp(n, "ssh-keygen"))
+		return kwick_ssh_keygen_main(argc, argv);
+	return kwick_sshd_main(argc, argv);
+}
+EOF
+    log openssh make -j"$JOBS" LD="$PWD/kwick-ld" sshd sshd-session sshd-auth sftp-server ssh-keygen
     unset LD_LIBRARY_PATH
+    log openssh-multi sh -c "gcc ${CFLAGS/-fPIC/-fPIE} -c kwick-sshmulti.c -o kwick-sshmulti.o && gcc ${CFLAGS/-fPIC/-fPIE} -o kwick-sshd kwick-sshmulti.o sshd.r.o sshd-session.r.o sshd-auth.r.o sftp-server.r.o ssh-keygen.r.o -L$LR/lib $STATIC_LD \$(cat sshd.libs sshd-session.libs sshd-auth.libs sftp-server.libs ssh-keygen.libs | tr ' ' '\n' | awk 'NF && !s[\$0]++') -lcrypto -lz"
     done_ openssh
   fi
   local s="$W/src/openssh"
   pkg_dir kwick-openssh-server
-  install -Dm0755 "$s/sshd" "$D/usr/sbin/sshd"
-  install -Dm0755 "$s/sshd-session" "$D/usr/lib/openssh/sshd-session"
-  install -Dm0755 "$s/sshd-auth" "$D/usr/lib/openssh/sshd-auth"
-  install -Dm0755 "$s/sftp-server" "$D/usr/lib/openssh/sftp-server"
-  install -Dm0755 "$s/ssh-keygen" "$D/usr/lib/kwick/openssh/ssh-keygen"
+  install -Dm0755 "$s/kwick-sshd" "$D/usr/sbin/sshd"
+  mkdir -p "$D/usr/lib/openssh" "$D/usr/lib/kwick/openssh"
+  for x in sshd-session sshd-auth sftp-server; do ln -s ../../sbin/sshd "$D/usr/lib/openssh/$x"; done
+  ln -s ../../../sbin/sshd "$D/usr/lib/kwick/openssh/ssh-keygen"
   strip_all "$D"
-  local so; so=$(objdump -p "$LR/lib/libcrypto.so" | awk '/SONAME/ {print $2}')
-  install -Dm0644 "$(readlink -f "$LR/lib/libcrypto.so")" "$D/usr/lib/openssh/$so"
-  strip --strip-unneeded "$D/usr/lib/openssh/$so"
   mkdir -p "$D/etc/ssh/sshd_config.d" "$D/usr/lib/systemd/system" "$D/usr/lib/sysusers.d" "$D/usr/share/doc/kwick-openssh-server"
   cat > "$D/etc/ssh/sshd_config" <<'EOF'
 Include /etc/ssh/sshd_config.d/*.conf
@@ -527,13 +666,15 @@ fi
 exit 0
 EOF
   install -m0644 "$s/LICENCE" "$D/usr/share/doc/kwick-openssh-server/copyright"
-  control kwick-openssh-server "$v-0kwick1" "$ARCH" "secure shell (SSH) server (lean musl build)" \
-    "Provides: openssh-server (= 1:$v-0kwick1), openssh-sftp-server (= 1:$v-0kwick1), ssh-server, sftp-server" \
+  control kwick-openssh-server "$v-0kwick2" "$ARCH" "secure shell (SSH) server (lean musl build)" \
+    "Provides: openssh-server (= 1:$v-0kwick2), openssh-sftp-server (= 1:$v-0kwick2), ssh-server, sftp-server" \
     "Conflicts: openssh-server, openssh-sftp-server" "Replaces: openssh-server, openssh-sftp-server" "X-Kwick-Lean: openssh-server" \
-    "Depends: kwick-musl" "X-Kwick-Upstream: OpenSSH $v, LibreSSL $(ver libressl), zlib $(ver zlib)"
-  printf ' %s\n' "OpenSSH $v sshd, sftp-server and ssh-keygen built against musl and LibreSSL $(ver libressl)" \
-    "libcrypto, kept private in /usr/lib/openssh. Like Alpine's openssh-server it has no PAM, Kerberos," \
-    "SELinux or moduli file; password logins check /etc/shadow. Debian's build: apt install --no-lean openssh-server" >> "$D/DEBIAN/control"
+    "X-Kwick-Upstream: OpenSSH $v, LibreSSL $(ver libressl), zlib $(ver zlib)"
+  printf ' %s\n' "OpenSSH $v sshd, sshd-session, sshd-auth, sftp-server and ssh-keygen as one static binary" \
+    "(musl, LibreSSL $(ver libressl) libcrypto), chosen by the name it is started as; each program is still a" \
+    "separate exec, so privilege separation and re-exec work as upstream. Like Alpine's openssh-server it" \
+    "has no PAM, Kerberos, SELinux or moduli file; password logins check /etc/shadow. ssh-keygen has no" \
+    "PKCS#11 support (-D). Debian's build: apt install --no-lean openssh-server" >> "$D/DEBIAN/control"
   build_deb
 }
 
@@ -545,12 +686,12 @@ do_python() {
     unpack python
     cat > Modules/Setup.local <<EOF
 *static*
-_ssl _ssl.c -I$P/include -L$P/lib -lssl -lcrypto
-_hashlib _hashopenssl.c -I$P/include -L$P/lib -lcrypto
+_ssl _ssl.c -I$OS/include -L$OS/lib -lssl -lcrypto
+_hashlib _hashopenssl.c -I$OS/include -L$OS/lib -lcrypto
 EOF
     log python-configure ./configure --prefix=/usr --disable-shared --without-static-libpython --with-ensurepip=no \
       --without-system-libmpdec --without-system-expat --with-dbmliborder= --enable-ipv6 --with-computed-gotos \
-      --with-openssl="$P" --with-readline=readline CFLAGS="${CFLAGS/-Os/-O2} -DTHREAD_STACK_SIZE=0x100000" \
+      --with-openssl="$OS" --with-readline=readline CFLAGS="${CFLAGS/-Os/-O2} -DTHREAD_STACK_SIZE=0x100000" \
       READLINE_CFLAGS="-I$P/include" READLINE_LIBS="-L$P/lib -lreadline -lncursesw" \
       CURSES_CFLAGS="-I$P/include/ncursesw -D_XOPEN_SOURCE_EXTENDED" CURSES_LIBS="-L$P/lib -lncursesw" \
       PANEL_CFLAGS="-I$P/include/ncursesw" PANEL_LIBS="-L$P/lib -lpanelw" \
@@ -620,7 +761,7 @@ PYEOF
   find "$D/$plib/lib-dynload" -name '*.so' -exec strip --strip-unneeded {} +
   printf '[externally-managed]\nError=This Python is managed by KwickOS (kwick-python3). Use a virtual environment:\n python3 -m venv .venv && . .venv/bin/activate && pip install PACKAGE\n' > "$D/$plib/EXTERNALLY-MANAGED"
   install -Dm0644 "$W/src/python/LICENSE" "$D/usr/share/doc/kwick-python3/copyright"
-  control kwick-python3 "$v-0kwick1" "$ARCH" "interactive high-level object-oriented language (lean musl build)" \
+  control kwick-python3 "$v-0kwick2" "$ARCH" "interactive high-level object-oriented language (lean musl build)" \
     "Depends: kwick-musl, kwick-ca-bundle" \
     "Conflicts: python3, python3-minimal, python$pv, python$pv-minimal, libpython$pv-stdlib, libpython$pv-minimal" \
     "X-Kwick-Lean: python3" \
@@ -636,8 +777,8 @@ PYEOF
   find "$D/$plib" -name __pycache__ -prune -exec rm -rf {} +
   cp -a "$STAGE/py-tests-dynload/." "$D/$plib/lib-dynload/"
   find "$D/$plib/lib-dynload" -name '*.so' -exec strip --strip-unneeded {} +
-  control kwick-python3-tests "$v-0kwick1" "$ARCH" "Python standard library test suite and IDLE/Tk sources (lean build extra)" \
-    "Depends: kwick-python3 (= $v-0kwick1)"
+  control kwick-python3-tests "$v-0kwick2" "$ARCH" "Python standard library test suite and IDLE/Tk sources (lean build extra)" \
+    "Depends: kwick-python3 (= $v-0kwick2)"
   printf ' %s\n' "The regression tests, their C helper modules, idlelib, tkinter and turtledemo, split out of" \
     "kwick-python3 the way Alpine splits python3-tests (Tk itself is not built)." >> "$D/DEBIAN/control"
   build_deb
@@ -647,6 +788,7 @@ for p in $PKGS; do
   case $p in
     ca-bundle) do_ca_bundle ;;
     musl) do_musl ;;
+    tls) do_tls ;;
     curl) do_curl ;;
     git) do_git ;;
     nginx) do_nginx ;;

@@ -1,0 +1,45 @@
+# bench/vm.sh 2026-11-30T11:16Z runs=10 mem=512MiB smp=2
+# host: 6.6.87.2-microsoft-standard-WSL2 32 threads; QEMU emulator version 10.0.13 (Debian 1:10.0.13+ds-0+deb13u1)
+# 84902e47309d990fc7d249538d63fd8059f146e54e9bb2b463c054506f0e4fe8  /rel/kwickos-amd64.iso
+# d2c8c557fac76aafe3e54e29b00d53427558849764c5f3140690733045554aeb  /rel/kwickos-amd64.efi
+# 661d6ede704d09a2de47e90067fca8f920892f235daa7d67d9353a7a69d6a145  /rel/kwickos-amd64-initramfs.cpio.zst
+# 157d353f8e54252cad2d9812a0d56bb7fa2231fc154a110e1d180d7480ef8b4f  /cache/alpine-virt-3.24.4-x86_64.iso
+# columns: system wall_ms_to_prompt guest_uptime_s mem_in_use_KiB shmem_KiB user_processes kernel
+run kwickos-iso-generic 4563 2.98 50816 4276 9 7.3.6-kwick
+run alpine-3.24.4-iso-virt 6889 6.00 64252 15672 13 6.18.60-0-virt
+run kwickos-microvm-virt 726 0.31 38964 7280 8 7.3.6-kwick-virt
+run kwickos-iso-generic 2511 1.79 51336 4264 10 7.3.6-kwick
+run alpine-3.24.4-iso-virt 4795 4.12 68480 15672 13 6.18.60-0-virt
+run kwickos-microvm-virt 733 0.34 43652 7280 9 7.3.6-kwick-virt
+run kwickos-iso-generic 3324 2.13 47500 4280 10 7.3.6-kwick
+run alpine-3.24.4-iso-virt 5302 4.50 65048 15676 13 6.18.60-0-virt
+run kwickos-microvm-virt 813 0.35 44180 7280 9 7.3.6-kwick-virt
+run kwickos-iso-generic 2270 1.56 52036 4264 10 7.3.6-kwick
+run alpine-3.24.4-iso-virt 6836 6.11 68848 15676 13 6.18.60-0-virt
+run kwickos-microvm-virt 710 0.29 44356 7228 8 7.3.6-kwick-virt
+run kwickos-iso-generic 2319 1.63 48464 1716 10 7.3.6-kwick
+run alpine-3.24.4-iso-virt 6680 5.74 65916 15672 13 6.18.60-0-virt
+run kwickos-microvm-virt 577 0.32 43396 7228 8 7.3.6-kwick-virt
+run kwickos-iso-generic 2675 1.95 47072 284 10 7.3.6-kwick
+run alpine-3.24.4-iso-virt 5726 4.91 66392 15672 13 6.18.60-0-virt
+run kwickos-microvm-virt 761 0.32 46700 7280 8 7.3.6-kwick-virt
+run kwickos-iso-generic 2973 2.12 51368 4268 10 7.3.6-kwick
+run alpine-3.24.4-iso-virt 5010 4.28 69236 15672 12 6.18.60-0-virt
+run kwickos-microvm-virt 715 0.38 43476 7280 9 7.3.6-kwick-virt
+run kwickos-iso-generic 2095 1.43 50144 4264 10 7.3.6-kwick
+run alpine-3.24.4-iso-virt 4727 4.19 71984 15676 13 6.18.60-0-virt
+run kwickos-microvm-virt 604 0.32 47816 7228 11 7.3.6-kwick-virt
+run kwickos-iso-generic 2062 1.54 49456 4264 10 7.3.6-kwick
+run alpine-3.24.4-iso-virt 4977 4.20 79024 15676 13 6.18.60-0-virt
+run kwickos-microvm-virt 597 0.27 42588 7228 8 7.3.6-kwick-virt
+run kwickos-iso-generic 2126 1.49 50756 4264 10 7.3.6-kwick
+run alpine-3.24.4-iso-virt 5257 4.59 69676 15676 13 6.18.60-0-virt
+run kwickos-microvm-virt 746 0.31 44824 7228 8 7.3.6-kwick-virt
+
+## Boot to login shell + memory (QEMU/KVM, 2 vCPU, 512 MiB, 10 runs: median [min-max])
+
+| system | QEMU start -> shell prompt | guest uptime at shell | memory in use | of which shmem (RAM-resident files) | user processes |
+|---|---|---|---|---|---|
+| alpine-3.24.4-iso-virt | 5257 [4727-6889] ms | 4.50 [4.12-6.11] s | 66.9 [62.7-77.2] MiB | 15.3 [15.3-15.3] MiB | 13 |
+| kwickos-iso-generic | 2319 [2062-4563] ms | 1.63 [1.43-2.98] s | 49.0 [46.0-50.8] MiB | 4.2 [0.3-4.2] MiB | 10 |
+| kwickos-microvm-virt | 715 [577-813] ms | 0.32 [0.27-0.38] s | 42.6 [38.1-46.7] MiB | 7.1 [7.1-7.1] MiB | 8 |
