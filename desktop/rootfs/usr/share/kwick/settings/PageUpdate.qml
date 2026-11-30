@@ -204,7 +204,7 @@ ColumnLayout {
     Sheet {
         id: autoSheet
         title: "Automatic Updates"
-        body: "KwickOS checks in the background about every " + (page.auto.interval || 12) + " hours. Updates are not installed while the computer runs on battery, and new kernels always start once before they become the default."
+        body: "KwickOS checks in the background about every " + (page.auto.interval || 12) + " hours and installs security updates on its own; everything else is listed here for you to install. Updates are not installed while the computer runs on battery, and new kernels always start once before they become the default."
         icon: "icons/obj-update.svg"
         cancelText: ""
         confirmText: "Done"

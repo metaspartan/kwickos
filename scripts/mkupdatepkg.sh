@@ -64,6 +64,7 @@ if awk '$2 == "/.snapshots" && $3 == "btrfs" { f = 1 } END { exit !f }' /proc/mo
 fi
 mkdir -p /var/lib/kwick/update /var/lib/kwick/kernel-state
 chmod 755 /var/lib/kwick /var/lib/kwick/update /var/lib/kwick/kernel-state
+[ -f /etc/kwick/update.conf ] || /usr/sbin/kwick-update auto init >/dev/null 2>&1 || true
 for f in add-shell remove-shell; do
   [ -e /usr/sbin/$f ] || [ -L /usr/sbin/$f ] || cp /usr/lib/kwick/base/$f /usr/sbin/$f
 done

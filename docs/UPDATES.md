@@ -94,7 +94,7 @@ On a Btrfs install `kwick-update upgrade` takes a `pre` snapshot before it start
 ## Automatic updates
 
 KwickOS's PID 1 (kinit) runs systemd services but has no timers, so automatic updates use BusyBox `crond`, which is already in
-the base. `kwick-update auto on` writes one line to root's crontab (`KWICK_JOB=update`, the same convention as
+the base. `kwick-update auto on`, or the image itself (see below), writes one line to root's crontab (`KWICK_JOB=update`, the same convention as
 `kwick-storage`), at a random minute of every hour, and enables `crond`. Each run exits at once unless the last check is older
 than the interval (12 hours by default), so a machine that was off at the usual time catches up within the hour. Nothing runs
 while automatic updates are off, and `crond` is stopped again when no crontab has any job left.
@@ -103,20 +103,39 @@ A scheduled run checks at lower priority (`renice 10`), then, when the check fou
 or app updates as configured (not while the computer runs on battery) or only downloads them, and finally notifies the
 desktop. The result of the check stays the last task when there was nothing to install.
 
-Automatic updates are off on a new system and no `/etc/kwick/update.conf` exists. `kwick-update auto` writes the file;
-after `kwick-update auto on` and `kwick-update auto set system on` it reads:
+Automatic updates are on by default for security fixes. A system without `/etc/kwick/update.conf` behaves as if it read
+
+```
+CHECK=1
+DOWNLOAD=0
+INSTALL_SYSTEM=0
+INSTALL_APPS=0
+INSTALL_SECURITY=1
+NOTIFY=1
+INTERVAL=12
+```
+
+so Debian security updates install on their own while everything else is only listed and announced to the desktop. The
+image ships the schedule itself: `mkrootfs.sh` enables `crond` and writes root's crontab line, so headless, desktop,
+Raspberry Pi and Apple images all start the checks on first boot, and a scheduled run waits a random few minutes so
+devices do not all contact the archive in the same second. Systems installed from an older image get the same schedule from
+the `kwick-update` package, whose postinst runs `kwick-update auto init` when no settings file exists. `auto init` only
+starts the default schedule; it does nothing once the user has chosen (`auto off` writes the file with everything off and
+that choice stays). `kwick-update auto` writes the file; after `kwick-update auto set system on` it reads:
 
 ```
 CHECK=1
 DOWNLOAD=0
 INSTALL_SYSTEM=1
 INSTALL_APPS=0
-INSTALL_SECURITY=0
+INSTALL_SECURITY=1
 NOTIFY=1
 INTERVAL=12
 ```
 
-Turning on any install or download option turns checking on; `auto off` turns everything off.
+Turning on any install or download option turns checking on; `auto off` turns everything off. Security updates are the
+packages the Debian security tracker marks as fixed in the archive; the pipeline in [SECURITY-UPDATES](SECURITY-UPDATES.md)
+covers the components KwickOS builds itself.
 
 ## Signatures
 

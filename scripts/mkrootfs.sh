@@ -136,7 +136,10 @@ t:1700000000
 p:busybox=1.38.0-r0 busybox-binsh=1.38.0-r0 /bin/sh cmd:sh alpine-baselayout=3.7.2-r1 alpine-baselayout-data=3.7.2-r1 alpine-release=3.24.4-r0 alpine-keys=2.6-r0 apk-tools=3.0.9-r0 ssl_client=1.38.0-r0
 
 EOF
-for u in networking syslog kwick-boot-ok kwick-kernel-confirm; do ln -sf /usr/lib/systemd/system/$u.service etc/systemd/system/multi-user.target.wants/$u.service; done
+for u in networking syslog crond kwick-boot-ok kwick-kernel-confirm; do ln -sf /usr/lib/systemd/system/$u.service etc/systemd/system/multi-user.target.wants/$u.service; done
+printf '17 * * * * KWICK_JOB=update /usr/sbin/kwick-update scheduled >/dev/null 2>&1\n' > var/spool/cron/crontabs/root
+chmod 600 var/spool/cron/crontabs/root
+echo root > var/spool/cron/crontabs/cron.update
 
 PROVIDES="base-files (= 13.8), base-passwd (= 3.6.7), bash (= 5.2.37-2), bsdutils (= 1:2.41-5), coreutils (= 9.7-3), \
 dash (= 0.5.12-12), debianutils (= 5.23.2), diffutils (= 1:3.10-4), dpkg (= $(grep -o 'dpkgCompatVersion = "[^"]*' $SRC/src/kpkg/main.go | cut -d'"' -f2)), \

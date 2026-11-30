@@ -3,7 +3,12 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: daily
+    labels:
+      - dependencies
+      - security
+    commit-message:
+      prefix: "security"
     groups:
       actions:
         patterns:
@@ -13,4 +18,13 @@ updates:
       - /src/kpkg
       - /src/kwick-agents
     schedule:
-      interval: weekly
+      interval: daily
+    labels:
+      - dependencies
+      - security
+    commit-message:
+      prefix: "security"
+    groups:
+      go-patch:
+        update-types:
+          - patch

@@ -14,11 +14,11 @@ RELEASE_PKGS="kwick-desktop kwick-essentials"
 SELF=/usr/sbin/kwick-update
 SESSIONS="plasmashell gnome-shell Hyprland sway"
 
-CHECK=0
+CHECK=1
 DOWNLOAD=0
 INSTALL_SYSTEM=0
 INSTALL_APPS=0
-INSTALL_SECURITY=0
+INSTALL_SECURITY=1
 NOTIFY=1
 INTERVAL=12
 [ -f "$CONF" ] && . "$CONF"
@@ -36,9 +36,10 @@ usage: kwick-update <command> [options]
                                  install updates; a new kernel is tried once before it becomes the default
   cve [--json]                   known CVEs of installed packages (Debian security tracker, Arch environment)
   download                       fetch system updates without installing them
-  auto [show|on|off]             automatic checks through crond
+  auto [show|on|off]             automatic checks through crond (on by default, security updates install on their own)
   auto set KEY on|off ...        check, download, system, apps, security, notify
   auto interval HOURS            hours between automatic checks (default 12)
+  auto init                      start the default schedule (security updates automatic) when no settings exist
   kernel ARGS...                 run kwick-kernel ARGS as a logged task (list, try, default, rollback ...)
   log [N]                        last N lines of the task log
   notify                         tell the desktop sessions about pending updates
@@ -525,6 +526,13 @@ cmd_auto() {
 		printf 'check %s\ndownload %s\nsystem %s\napps %s\nsecurity %s\nnotify %s\ninterval %sh\n' "$CHECK" "$DOWNLOAD" "$INSTALL_SYSTEM" "$INSTALL_APPS" "$INSTALL_SECURITY" "$NOTIFY" "$INTERVAL"
 		return 0
 		;;
+	init)
+		need_root "starting automatic updates"
+		[ "$CHECK" = 1 ] || return 0
+		grep -qs 'KWICK_JOB=update ' "$CRONTAB" && return 0
+		cron_apply
+		return 0
+		;;
 	on) CHECK=1 ;;
 	off) CHECK=0 DOWNLOAD=0 INSTALL_SYSTEM=0 INSTALL_APPS=0 INSTALL_SECURITY=0 ;;
 	interval)
@@ -549,7 +557,7 @@ cmd_auto() {
 			shift 2
 		done
 		;;
-	*) die "usage: kwick-update auto [show|on|off|set KEY on|off|interval HOURS]" ;;
+	*) die "usage: kwick-update auto [show|on|off|init|set KEY on|off|interval HOURS]" ;;
 	esac
 	need_root "changing automatic updates"
 	[ "$INSTALL_SYSTEM$INSTALL_APPS$INSTALL_SECURITY$DOWNLOAD" = 0000 ] || CHECK=1
@@ -577,6 +585,7 @@ cmd_scheduled() {
 	[ $(($(now) - ${last:-0})) -ge $((INTERVAL * 3600 - 300)) ] || return 0
 	QUIET=1
 	renice -n 10 -p $$ >/dev/null 2>&1
+	[ -z "${KWICK_JOB:-}" ] || sleep "$(awk 'BEGIN { srand(); print int(rand() * 1800) }')"
 	(cmd_check) || return 0
 	if ! on_battery && [ "$(count_of)" -gt 0 ]; then
 		if [ "$INSTALL_SYSTEM" = 1 ] || [ "$INSTALL_APPS" = 1 ]; then
