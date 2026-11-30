@@ -45,6 +45,12 @@
   layouts work on GNOME and Hyprland.
 * **Real installers.** A graphical installer, a text installer and a scriptable `kwick-install`, with GRUB, systemd-boot or
   the EFI stub, LUKS and ZFS root.
+* **Post-quantum by default.** SSH accepts only hybrid ML-KEM key exchange, TLS prefers `X25519MLKEM768` system-wide, and the
+  KwickOS repository is signed with ML-DSA-65 as well as OpenPGP. kpkg pins that signature, so it cannot be stripped
+  ([details](docs/POST-QUANTUM.md)).
+* **Security updates on autopilot.** A daily watcher checks every pinned upstream source and requires a valid upstream signature
+  before proposing a bump, and every install applies security updates automatically by default, checking every 12 hours
+  ([watcher](docs/SECURITY-UPDATES.md), [updates](docs/UPDATES.md)).
 
 ## Quick start
 
@@ -293,6 +299,7 @@ Cross builds, the source tree, releases and CI: [docs/BUILDING.md](docs/BUILDING
 | [HARDWARE](docs/HARDWARE.md) | kernel flavors, GPUs, Apple Silicon, GB10, riscv64 boards |
 | [KERNELS](docs/KERNELS.md) | `kwick-kernel`: install, switch, try once and roll back kernels |
 | [UPDATES](docs/UPDATES.md) | `kwick-update` and the Updates page: checks, updates, automatic updates, notifications |
+| [SECURITY-UPDATES](docs/SECURITY-UPDATES.md) | the daily upstream watcher: signature-verified pin bumps, Go modules, advisories and issues |
 | [POST-QUANTUM](docs/POST-QUANTUM.md) | hybrid post-quantum SSH and TLS key exchange by default, ML-DSA-65 signatures on the KwickOS repository |
 | [SNAPSHOTS](docs/SNAPSHOTS.md) | `kwick-snapshot` and the Snapshots page: Btrfs snapshots around every update and every hour, file restore, rollback, starting a snapshot from the boot menu |
 | [NEARBY](docs/NEARBY.md) | Send Nearby: sending files to phones and computers nearby, LocalSend compatible |

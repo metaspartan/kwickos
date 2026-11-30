@@ -40,7 +40,7 @@ request, and the required checks are the build, the CVE gate and `pins-gate`.
 |---|---|---|
 | signed pin, same series (`nginx 1.30.6 -> 1.30.8`), or a compatible series when an advisory is fixed there (`curl 8.x`) | `secwatch/pins-auto` | auto-merge once checks pass, when the `SECWATCH_TOKEN` secret exists |
 | Go modules (patch bumps, govulncheck fixes) | `secwatch/gomod` | auto-merge once checks pass |
-| upstream without signatures (SQLite, mbedTLS, libffi, the CA bundle) | `secwatch/pins-review` | never; a person reviews |
+| upstream without signatures (SQLite, mbedTLS, libffi, brotli, the CA bundle) | `secwatch/pins-review` | never; a person reviews |
 | a new minor or major series (`nginx 1.32`, `openssl 3.6`, `git 2.57`) | none | listed in the run summary only |
 
 Merging bumps `VERSION`, and `autorelease.yml` then ships it.

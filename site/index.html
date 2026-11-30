@@ -364,6 +364,12 @@ active
       <li class="reveal"><strong>No boot chain.</strong> The kernel is a UEFI app. Updating it copies one file and keeps the last one for rollback.</li>
     </ul>
 
+    <ul class="trio-points base-points">
+      <li class="reveal"><strong>Post-quantum by default.</strong> SSH accepts only hybrid ML-KEM key exchange, and TLS prefers <code>X25519MLKEM768</code> across the whole system.</li>
+      <li class="reveal"><strong>A repository that can&rsquo;t be stripped.</strong> Signed with ML-DSA-65 as well as OpenPGP, and kpkg pins it, so the extra signature can&rsquo;t be quietly removed.</li>
+      <li class="reveal"><strong>Security updates on autopilot.</strong> A daily watcher requires a valid upstream signature before it proposes a bump, and every install applies security updates by default, checking every 12&nbsp;hours.</li>
+    </ul>
+
     <details class="more reveal">
       <summary><span>What else is in the base</span></summary>
       <div class="more-body">

@@ -716,6 +716,7 @@ details > summary::-webkit-details-marker { display: none; }
 .stat-grid small { font-size: .46em; font-weight: 600; letter-spacing: -.01em; }
 .stat-grid span { font-size: 14px; line-height: 1.4; color: var(--ink-2); max-width: 19ch; }
 .base-points { margin-top: clamp(56px, 7vw, 88px); }
+.base-points + .base-points { margin-top: clamp(36px, 4.5vw, 56px); }
 
 .bar-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(48px, 5vw, 72px) clamp(40px, 7vw, 104px); max-width: 1060px; margin-inline: auto; }
 .bars figcaption { display: flex; flex-direction: column; gap: 3px; margin-bottom: 18px; }
