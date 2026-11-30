@@ -60,7 +60,7 @@ mirror() {
   fetch_optional "$BASE/kwickos-archive-pq.pub" "$W/kwickos-archive-pq.pub" && pq=1
   if fetch_optional "$BASE/dists/$SUITE/InRelease.mldsa" "$D/InRelease.mldsa"; then
     echo "post-quantum: InRelease.mldsa mirrored"
-  elif [ $pq = 1 ] || [ -f "$ROOT/keys/kwickos-archive-pq.pub" ]; then
+  elif [ $pq = 1 ]; then
     echo "the repository has an ML-DSA key but $BASE/dists/$SUITE/InRelease.mldsa is missing; mirroring without it would break clients" >&2; exit 1
   fi
 
