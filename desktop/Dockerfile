@@ -36,6 +36,10 @@ FROM debian:trixie AS osk
 COPY --from=kwickscripts mkkeyboardpkg.sh kwin-plugin.sh /osk/scripts/
 RUN bash /osk/scripts/mkkeyboardpkg.sh /osk/out
 
+FROM debian:trixie AS polkit
+COPY --from=kwickscripts mkpolkitpkg.sh kwin-plugin.sh /polkit/scripts/
+RUN bash /polkit/scripts/mkpolkitpkg.sh /polkit/out
+
 FROM ${BASE}
 SHELL ["/bin/sh", "-c"]
 ENV DEBIAN_FRONTEND=noninteractive
@@ -58,6 +62,7 @@ COPY --from=spotlight /spot/out/ /
 COPY --from=settingsapp /sapp/out/ /
 COPY --from=native /native/out/ /
 COPY --from=osk /osk/out/ /
+COPY --from=polkit /polkit/out/ /
 RUN sed -i 's/^# *en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen && grep -q '^en_US.UTF-8 UTF-8' /etc/locale.gen || echo 'en_US.UTF-8 UTF-8' >> /etc/locale.gen; locale-gen && update-locale LANG=en_US.UTF-8
 RUN chmod 755 /usr/lib/kwick/fetch-fonts /usr/lib/kwick/fetch-effects && /usr/lib/kwick/fetch-fonts / all && fc-cache -f && /usr/lib/kwick/fetch-effects / all && glib-compile-schemas /usr/share/glib-2.0/schemas
 RUN set -e; \
@@ -87,6 +92,7 @@ RUN (for t in KwickOS KwickOS-Fluent KwickOS-Linux hicolor; do gtk-update-icon-c
  && for l in macos windows linux; do [ -e /usr/share/plasma/look-and-feel/org.kwickos.$l/contents/systemdialog ] || cp -r /usr/share/plasma/look-and-feel/org.kde.breeze.desktop/contents/systemdialog /usr/share/plasma/look-and-feel/org.kwickos.$l/contents/; done \
  && rm -rf /usr/share/plasma/look-and-feel/org.kde.breeze.desktop /usr/share/plasma/look-and-feel/org.kde.breezedark.desktop /usr/share/plasma/look-and-feel/org.kde.breezetwilight.desktop /usr/share/plasma/look-and-feel/org.debian.desktop \
  && for l in macos windows linux; do cp /usr/share/kwick/plasma/$l.js /usr/share/plasma/look-and-feel/org.kwickos.$l/contents/layouts/org.kde.plasma.desktop-layout.js; done \
+ && sh /usr/lib/kwick/plasma-overlay && cmp -s /usr/share/kwick/overlay/plasma/shells/org.kde.plasma.desktop/contents/osd/Osd.qml /usr/local/share/plasma/shells/org.kde.plasma.desktop/contents/osd/Osd.qml && test -f /usr/local/share/plasma/plasmoids/org.kde.kscreen/contents/ui/main.qml \
  && T=/usr/share/kwick/tiling K=/etc/skel/.config \
  && mkdir -p $K/hypr $K/sway \
  && cp $T/common/hyprland.conf $K/hypr/hyprland.conf && cp $T/macos/hyprland.conf $K/hypr/kwick-layout.conf \

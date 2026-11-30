@@ -325,7 +325,7 @@ QtObject {
             if (!(effectivePopupLocation & (Qt.AlignLeft | Qt.AlignHCenter | Qt.AlignRight))) {
                 const iconHCenter = visualParent.mapToItem(null /*mapToScene*/, 0, 0).x + visualParent.width / 2;
 
-                if (iconHCenter < visualParentWindow.width / 2) {
+                if (visualParent.visible && iconHCenter < visualParentWindow.width / 2) {
                     effectivePopupLocation |= Qt.AlignLeft;
                 } else {
                     effectivePopupLocation |= Qt.AlignRight;

@@ -478,6 +478,17 @@ gtk4css() {
 
 gtk4controls() { awk '{ b = b $0 "\n" } /^}/ { if (b ~ /windowcontrols[^{]*\{/) printf "\n%s", b; b = "" }'; }
 
+gtk4nocontrols() { awk '{ b = b $0 "\n" } /^}/ { if (b !~ /windowcontrols[^{]*\{/) printf "%s", b; b = "" } END { printf "%s", b }'; }
+
+gtk4gnome() {
+  gtk4css "$want" | gtk4nocontrols
+  gtk4css macos | gtk4controls
+  gtk4css linux | gtk4controls
+  gtk4css windows | gtk4controls | sed 's/^windowcontrols\.end button/windowcontrols.end > image.icon ~ button/'
+  [ "$want" = windows ] && gtk4css windows | gtk4controls | sed -n '/^windowcontrols\.end button/,/^}/p' | sed 's/^windowcontrols\.end button/windowcontrols.end > button:only-child/'
+  printf '\nwindowcontrols > image.icon {\n  -gtk-icon-size: 0;\n  min-width: 0;\n  min-height: 0;\n  margin: 0;\n  padding: 0;\n  opacity: 0;\n}\n'
+}
+
 gtk4other() {
   if [ "$want" = macos ]; then
     o=$(cat "$cfg/gtk-end" 2>/dev/null)
@@ -497,6 +508,8 @@ gtkstyle() {
     if [ -f "$t" ] && [ "$v" = gtk-3.0 ] && [ -f "${t%/*}/palette-$MODE" ]; then
       gtk3themes
       sed -e "s/@RADIUS@/$rad/g" -e "$(symbolic "${t%/*}")" "$t" > "$GC/$v/gtk.css"
+    elif [ -f "$t" ] && [ "$v" = gtk-4.0 ] && case $de in *gnome*) true ;; *) false ;; esac; then
+      gtk4gnome > "$GC/$v/gtk.css"
     elif [ -f "$t" ] && [ "$v" = gtk-4.0 ]; then
       gtk4css "$want" > "$GC/$v/gtk.css"
       gtk4css "$(gtk4other)" | gtk4controls >> "$GC/$v/gtk.css"

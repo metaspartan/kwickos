@@ -115,7 +115,7 @@ ColumnLayout {
     }
 
     Rectangle {
-        visible: Sys.backend === "kde" && Sys.compositor !== "gpu"
+        visible: Sys.backend === "kde" && Sys.compositor !== "" && Sys.compositor !== "gpu"
         Layout.fillWidth: true
         implicitHeight: warnRow.implicitHeight + 28
         radius: 12

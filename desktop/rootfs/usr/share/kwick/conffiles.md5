@@ -56,3 +56,4 @@ ccf366ec92502f5a25c5ab72f61e03ee  /etc/xdg/plasma-workspace/env/10-kwick.sh
 5a062f765c3545b63ad90d07901fdd3b  /etc/xdg/plasma-workspace/env/20-kwick-session-init.sh
 7aeb8064dfafca456885f3f2c8a78b87  /etc/xdg/plasmakeyboardrc
 30f2f9b0ce87d530fd9500f972e9e2da  /etc/xdg/plasmarc
+de08bfe8b1fef439b122c25cd98114ce  /etc/xdg/kded5rc

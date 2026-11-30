@@ -18,7 +18,7 @@ QtObject {
     property var openCloseList: []
     property string openClose: "scale"
     property int openCloseDuration: 0
-    property string compositor: "none"
+    property string compositor: ""
     property string compositorType: ""
     property string gpuInfo: ""
     property var sessions: ({})

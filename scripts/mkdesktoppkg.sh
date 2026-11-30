@@ -38,6 +38,7 @@ kwin_plugin macstyle mkmacstylepkg.sh
 kwin_plugin spotlight mkspotlightpkg.sh
 kwin_plugin native mknativepkg.sh
 kwin_plugin keyboard mkkeyboardpkg.sh
+kwin_plugin polkit mkpolkitpkg.sh
 kwin_plugin settings mksettingspkg.sh
 chmod 755 "$P/usr/lib/kwick/fetch-effects"
 "$P/usr/lib/kwick/fetch-effects" "$P" all
@@ -51,9 +52,14 @@ Description: KwickOS Desktop (KDE Plasma 6, Wayland)
  Turns a headless KwickOS into the desktop edition: Plasma, SDDM, PipeWire,
  NetworkManager, Mesa/GPU firmware, Flatpak, window effects and gaming tools.
 EOF
+printf 'interest-noawait %s\n' /usr/share/plasma/shells/org.kde.plasma.desktop /usr/share/plasma/plasmoids/org.kde.kscreen > "$P/DEBIAN/triggers"
 deb_script "$P" postinst <<'EOF'
 #!/bin/sh
 set -e
+if [ "$1" = triggered ]; then
+  /usr/lib/kwick/plasma-overlay || true
+  exit 0
+fi
 [ "$1" = configure ] || exit 0
 FIRST=0; ADOPT=0
 if [ -z "${2:-}" ]; then
@@ -75,6 +81,7 @@ if [ $FIRST = 1 ] && [ -f /etc/network/interfaces ] && grep -E '^[[:space:]]*ifa
   printf 'auto lo\niface lo inet loopback\n\nsource-directory /etc/network/interfaces.d\n' > /etc/network/interfaces
 fi
 /usr/lib/kwick/desktop-units enable >/dev/null
+/usr/lib/kwick/plasma-overlay || true
 install -d -m 1733 /var/lib/kwick/cores
 [ -w /proc/sys/kernel/core_pattern ] && sed -n 's/^kernel.core_pattern = //p' /usr/lib/sysctl.d/60-kwick-cores.conf > /proc/sys/kernel/core_pattern 2>/dev/null || true
 touch -r /usr /etc/.updated /var/.updated
@@ -140,6 +147,7 @@ set -e
 case "$1" in remove|purge) ;; *) exit 0 ;; esac
 W=/etc/systemd/system/multi-user.target.wants
 rm -f /etc/systemd/system/display-manager.service /etc/kinit/no-getty /etc/kwick-edition
+rm -rf /usr/local/share/plasma/shells/org.kde.plasma.desktop /usr/local/share/plasma/plasmoids/org.kde.kscreen
 if [ -f /etc/network/interfaces.kwick-headless ] && ! grep -E '^[[:space:]]*iface[[:space:]]' /etc/network/interfaces 2>/dev/null | grep -qvE '^[[:space:]]*iface[[:space:]]+lo[[:space:]]'; then
   mv /etc/network/interfaces.kwick-headless /etc/network/interfaces
 fi

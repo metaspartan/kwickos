@@ -36,9 +36,13 @@ PlasmoidItem {
         || Plasmoid.location === PlasmaCore.Types.BottomEdge
         || Plasmoid.location === PlasmaCore.Types.LeftEdge)
 
+    readonly property bool standalone: inPanel && !!Plasmoid.containment
+        && Plasmoid.containment.pluginName !== "org.kde.plasma.private.systemtray"
+
     readonly property int effectiveStatus: historyModel.activeJobsCount > 0
                      || historyModel.unreadNotificationsCount > 0
                      || Globals.inhibited ? PlasmaCore.Types.ActiveStatus
+                     : standalone && historyModel.count === 0 && !root.expanded ? PlasmaCore.Types.HiddenStatus
                                           : PlasmaCore.Types.PassiveStatus
     onEffectiveStatusChanged: {
         if (effectiveStatus === PlasmaCore.Types.PassiveStatus) {

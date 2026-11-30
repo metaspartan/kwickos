@@ -92,8 +92,19 @@ be=$(backend)
 b() { [ "$1" = 1 ] && echo true || echo false; }
 q() { qdbus6 "$@" 2>/dev/null; }
 kw() { kwriteconfig6 --file "$1" --group "$2" --key "$3" "$4"; }
-plug() { kwriteconfig6 --file kwinrc --group Plugins --key "$1Enabled" "$(b "$2")"; }
-isplug() { [ "$(kreadconfig6 --file kwinrc --group Plugins --key "$1Enabled" --default "$2")" = true ]; }
+plugs=
+plug() { kwriteconfig6 --file kwinrc --group Plugins --key "$1Enabled" "$(b "$2")"; plugs=; }
+plugsread() {
+  for d in $(printf '%s\n' "${XDG_CONFIG_DIRS:-/etc/xdg}" | tr ':' '\n' | sed -n '1!G;h;$p') "${XDG_CONFIG_HOME:-$HOME/.config}"; do
+    [ -f "$d/kwinrc" ] && awk '/^\[/ { p = ($0 == "[Plugins]") } p && /^[A-Za-z0-9_]+Enabled=/' "$d/kwinrc"
+  done
+  echo .
+}
+isplug() {
+  [ -n "$plugs" ] || plugs=$(plugsread)
+  v=$(printf '%s\n' "$plugs" | sed -n "s/^$1Enabled=//p" | tail -n 1)
+  [ "${v:-$2}" = true ]
+}
 touched=""
 pl() { plug "$1" "$2"; touched="$touched $1"; }
 
@@ -524,6 +535,7 @@ preset_tiling() {
 oc_cur() { case $be in kde) oc_now ;; gnome) gnome_oc_now ;; *) echo na ;; esac; }
 oc_state() { case $be in kde) oc_state_kde "$1" "$2" ;; gnome) oc_state_gnome "$1" "$2" ;; *) echo na ;; esac; }
 oc_list() {
+  [ "$be" = kde ] && { kde_have -; [ -n "$plugs" ] || plugs=$(plugsread); }
   cur=$(oc_cur)
   printf '%s\n' "$OC_TABLE" | while IFS='|' read -r n k g l d; do echo "$n|$(oc_state "$n" "$cur")|$l|$d"; done
 }

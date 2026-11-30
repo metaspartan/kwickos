@@ -1,0 +1,29 @@
+#!/bin/sh
+set -u
+root=${1:-}
+ours=/usr/share/kwick/overlay
+for kind in shells plasmoids; do
+  for m in "$root$ours/plasma/$kind"/*; do
+    [ -d "$m" ] || continue
+    id=${m##*/}
+    stock=$root/usr/share/plasma/$kind/$id
+    dst=$root/usr/local/share/plasma/$kind/$id
+    if [ ! -f "$stock/metadata.json" ]; then
+      rm -rf "$dst"
+      continue
+    fi
+    tmp=$dst.new.$$
+    rm -rf "$tmp"
+    mkdir -p "$tmp" || continue
+    if ! cp -R "$stock/." "$tmp/" || ! cp -R "$m/." "$tmp/"; then
+      rm -rf "$tmp"
+      continue
+    fi
+    chmod -R a+rX,go-w "$tmp"
+    rm -rf "$dst.old"
+    [ -e "$dst" ] && mv "$dst" "$dst.old"
+    mv "$tmp" "$dst" || { [ -e "$dst.old" ] && mv "$dst.old" "$dst"; rm -rf "$tmp"; continue; }
+    rm -rf "$dst.old"
+  done
+done
+exit 0

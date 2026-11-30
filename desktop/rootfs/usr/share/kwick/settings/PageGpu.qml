@@ -15,8 +15,10 @@ ColumnLayout {
             title: "Compositor"
             subtitle: Sys.compositor === "gpu" ? "Hardware OpenGL: window effects can animate"
                     : Sys.compositor === "software" ? "Software OpenGL (llvmpipe): KWin turns animations off"
+                    : Sys.compositor === "" ? "Checking the compositor…"
                     : "No OpenGL compositor running"
             Rectangle {
+                visible: Sys.compositor !== ""
                 implicitWidth: cl.implicitWidth + 20
                 implicitHeight: 24
                 radius: 12

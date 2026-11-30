@@ -1,15 +1,9 @@
 #!/bin/sh
 me=$(id -u)
-for p in /proc/[0-9]*; do
-  [ "$(stat -c %u "$p" 2>/dev/null)" = "$me" ] || continue
-  for fd in "$p"/fd/*; do
-    case $(readlink "$fd" 2>/dev/null) in
-      /dev/video*)
-        c=$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null | cut -d' ' -f1)
-        echo "camera|$(basename "${c:-$(cat "$p/comm")}")|${p#/proc/}"
-        break ;;
-    esac
-  done
+ls -l /proc/[0-9]*/fd/ 2>/dev/null | awk '/^\/proc\/[0-9]+\/fd:$/ { split($0, a, "/"); p = a[3]; next } / -> \/dev\/video/ && p != "" { print p; p = "" }' | while read -r pid; do
+  [ "$(stat -c %u "/proc/$pid" 2>/dev/null)" = "$me" ] || continue
+  c=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | cut -d' ' -f1)
+  echo "camera|$(basename "${c:-$(cat "/proc/$pid/comm")}")|$pid"
 done | sort -u -t'|' -k2,2
 command -v pw-dump >/dev/null 2>&1 && pw-dump 2>/dev/null | awk '
 function val(s) { sub(/^[^:]*: */, "", s); sub(/,$/, "", s); gsub(/"/, "", s); return s }
@@ -52,7 +46,5 @@ fi
 root=$(findmnt -n -o SOURCE / 2>/dev/null)
 if lsblk -s -n -o TYPE "$root" 2>/dev/null | grep -q crypt; then echo "encryption|on"; else echo "encryption|off"; fi
 command -v fwupdmgr >/dev/null 2>&1 && echo "fwupd|yes" || echo "fwupd|no"
-command -v flatpak >/dev/null 2>&1 && for t in devices location screenshot background notifications; do
-  flatpak permissions "$t" 2>/dev/null | awk -F'\t' -v t="$t" 'NF>=4 && $1==t {gsub(/^ +| +$/,"",$2); gsub(/^ +| +$/,"",$3); gsub(/^ +| +$/,"",$4); print "perm|" t "|" $2 "|" $3 "|" $4}'
-done
+command -v flatpak >/dev/null 2>&1 && flatpak permissions 2>/dev/null | awk -F'\t' 'NF>=4 { t = $1; gsub(/^ +| +$/,"",t); if (t !~ /^(devices|location|screenshot|background|notifications)$/) next; gsub(/^ +| +$/,"",$2); gsub(/^ +| +$/,"",$3); gsub(/^ +| +$/,"",$4); print "perm|" t "|" $2 "|" $3 "|" $4}'
 [ -x /usr/libexec/geoclue ] && echo "location|yes" || echo "location|no"

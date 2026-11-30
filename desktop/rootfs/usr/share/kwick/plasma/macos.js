@@ -64,6 +64,23 @@ if (trayInner) {
     trayInner.currentConfigGroup = ["General"];
     trayInner.writeConfig("iconSpacing", "3");
 }
+if (trayInner) {
+    var asList = function (v) {
+        if (!v) { return []; }
+        if (typeof v === "string") { return v.split(",").filter(function (s) { return s.length > 0; }); }
+        return Array.prototype.slice.call(v);
+    };
+    var outOfTray = ["org.kde.plasma.notifications"];
+    if (knownWidgetTypes.indexOf("org.kwickos.controlcenter") >= 0) {
+        outOfTray.push("org.kde.plasma.volume", "org.kde.plasma.brightness");
+    }
+    trayInner.currentConfigGroup = ["General"];
+    var known = asList(trayInner.readConfig("knownItems", []));
+    outOfTray.forEach(function (s) { if (known.indexOf(s) < 0) { known.push(s); } });
+    trayInner.writeConfig("knownItems", known);
+    trayInner.writeConfig("extraItems", asList(trayInner.readConfig("extraItems", [])).filter(function (s) { return outOfTray.indexOf(s) < 0; }));
+}
+top.addWidget("org.kde.plasma.notifications");
 var sep3 = top.addWidget("org.kde.plasma.marginsseparator");
 sep3.currentConfigGroup = ["General"];
 sep3.writeConfig("margin", "6");

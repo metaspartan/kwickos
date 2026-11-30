@@ -1,0 +1,11 @@
+[Module-donationmessage]
+autoload=false
+
+[Module-remotenotifier]
+autoload=false
+
+[Module-smbwatcher]
+autoload=false
+
+[Module-wpad-detector]
+autoload=false
