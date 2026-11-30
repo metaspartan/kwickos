@@ -12,9 +12,12 @@ jobs:
     permissions:
       contents: write
       actions: write
+      pull-requests: write
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ secrets.SECWATCH_TOKEN || github.token }}
       - name: Latest stable
         id: k
         run: |
@@ -38,6 +41,7 @@ jobs:
         if: steps.k.outputs.bump == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          HAS_PAT: ${{ secrets.SECWATCH_TOKEN != '' }}
           CURRENT: ${{ steps.k.outputs.current }}
           LATEST: ${{ steps.k.outputs.latest }}
         run: |
@@ -48,5 +52,10 @@ jobs:
           git config user.name "kwickos-bot"; git config user.email "bot@users.noreply.github.com"
           git add KERNEL_VERSION
           git commit -m "kernel: bump $CURRENT -> $LATEST"
-          git push origin HEAD:main
-          gh workflow run release.yml --ref main
+          if [ "$HAS_PAT" = true ]; then
+            git push origin HEAD:main
+          else
+            b="kernel/$LATEST"
+            git push -f origin "HEAD:refs/heads/$b"
+            gh pr view "$b" >/dev/null 2>&1 || gh pr create --head "$b" --base main --title "kernel: bump $CURRENT -> $LATEST" --body "Kernel $LATEST is the latest stable release on kernel.org. Merging this publishes a release. Add the SECWATCH_TOKEN secret to let kernel bumps land on main by themselves."
+          fi
