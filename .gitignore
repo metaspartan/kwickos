@@ -8,6 +8,7 @@
 src/kpkg/kpkg
 build/overlay/
 
-/keys/
+/keys/*
+!/keys/*.pub
 __pycache__/
 /.claude/
