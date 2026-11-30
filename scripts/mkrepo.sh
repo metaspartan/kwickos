@@ -45,7 +45,7 @@ if [ -z "${KWICK_PQ_SIGNING_KEY:-}" ] && [ "$DEVKEY" = 1 ] && [ "${CI:-}" != tru
   PQGEN=1
 fi
 if [ -n "${KWICK_PQ_SIGNING_KEY:-}" ] || [ "${PQGEN:-0}" = 1 ]; then
-  (cd /src/tools/kwick-pqsign && GOTOOLCHAIN=${GOTOOLCHAIN:-auto} CGO_ENABLED=0 go build -trimpath -o "$PQDIR/kwick-pqsign" .)
+  (cd /src/tools/kwick-pqsign && GOTOOLCHAIN=${GOTOOLCHAIN:-auto} CGO_ENABLED=0 go build -trimpath -buildvcs=false -o "$PQDIR/kwick-pqsign" .)
   if [ "${PQGEN:-0}" = 1 ]; then
     "$PQDIR/kwick-pqsign" keygen "$PQDIR/key" >/dev/null
     KWICK_PQ_SIGNING_KEY=$(cat "$PQDIR/key/kwickos-archive-pq.seed")
