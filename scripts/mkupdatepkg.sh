@@ -26,6 +26,16 @@ for f in usr/share/kwick/shell/prompt.sh usr/share/kwick/shell/starship.toml usr
   etc/xonsh/rc.d/kwick.xsh etc/ashrc etc/profile.d/30-kwick-shells.sh etc/skel/.zshrc etc/skel/.config/elvish/rc.elv; do
   mkdir -p "$P/$(dirname "$f")"; sed 's/\r$//' "$SRC/rootfs/$f" > "$P/$f"; chmod 644 "$P/$f"
 done
+PQCONF="etc/ssh/sshd_config.d/40-kwick-pq.conf etc/ssh/ssh_config.d/40-kwick-pq.conf etc/ssl/openssl.cnf.d/kwick-pq.cnf etc/apt/apt.conf.d/80kwick-openssl-pq"
+for f in $PQCONF usr/share/kwick/ssh/kex-compat.conf; do
+  mkdir -p "$P/$(dirname "$f")"; sed 's/\r$//' "$SRC/rootfs/$f" > "$P/$f"; chmod 644 "$P/$f"
+done
+sed 's/\r$//' "$SRC/rootfs/usr/lib/kwick/openssl-pq" > "$P/usr/lib/kwick/openssl-pq"; chmod 755 "$P/usr/lib/kwick/openssl-pq"
+if [ -f "$SRC/keys/kwickos-archive-pq.pub" ]; then
+  grep -q '^Format: kwickos-pq-public-key-v1$' "$SRC/keys/kwickos-archive-pq.pub" || { echo "mkupdatepkg: keys/kwickos-archive-pq.pub is not a KwickOS ML-DSA public key" >&2; exit 1; }
+  mkdir -p "$P/usr/share/keyrings"; sed 's/\r$//' "$SRC/keys/kwickos-archive-pq.pub" > "$P/usr/share/keyrings/kwickos-archive-pq.pub"; chmod 644 "$P/usr/share/keyrings/kwickos-archive-pq.pub"
+fi
+for f in $PQCONF; do echo "/$f"; done > "$P/DEBIAN/conffiles"
 find "$P" -type d -exec chmod 755 {} +
 deb_control "$P" kwick-update "$VER" all admin <<EOT
 Replaces: kwick-base
@@ -61,6 +71,7 @@ if [ -f /etc/profile ] && ! grep -q ashrc /etc/profile; then
   printf '%s\n' 'if [ -z "${BASH_VERSION:-}${ZSH_VERSION:-}" ]; then ENV=/etc/ashrc; export ENV; fi' \
     'case $- in *i*) [ -z "${ZSH_VERSION:-}" ] && [ -r /etc/ashrc ] && . /etc/ashrc ;; esac' >> /etc/profile
 fi
+/usr/lib/kwick/openssl-pq || true
 if [ -d /usr/share/kwick/settings ] && grep -qs Desktop /etc/kwick-edition; then
   case $(dpkg-query -W -f='${Status}' kwick-desktop 2>/dev/null) in
     *" installed") ;;
@@ -70,6 +81,12 @@ if [ -d /usr/share/kwick/settings ] && grep -qs Desktop /etc/kwick-edition; then
       ;;
   esac
 fi
+exit 0
+EOT
+deb_script "$P" prerm <<'EOT'
+#!/bin/sh
+set -e
+case "$1" in remove) [ -x /usr/lib/kwick/openssl-pq ] && /usr/lib/kwick/openssl-pq off || true ;; esac
 exit 0
 EOT
 deb_build "$P" kwick-update "$VER" all

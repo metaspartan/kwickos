@@ -35,4 +35,33 @@ done
 gpg --batch --yes --local-user "$KEYID" --pinentry-mode loopback --passphrase-fd 3 --clearsign -o "dists/$SUITE/InRelease" "dists/$SUITE/Release" 3< <(printf '%s' "${KWICK_SIGNING_PASSPHRASE:-}")
 gpg --batch --yes --local-user "$KEYID" --pinentry-mode loopback --passphrase-fd 3 -abs -o "dists/$SUITE/Release.gpg" "dists/$SUITE/Release" 3< <(printf '%s' "${KWICK_SIGNING_PASSPHRASE:-}")
 rm -rf "$GNUPGHOME"
+PQPUB=${KWICK_PQ_PUBLIC_KEY:-/src/keys/kwickos-archive-pq.pub}
+PQDIR=$(mktemp -d)
+if [ -z "${KWICK_PQ_SIGNING_KEY:-}" ] && [ "$DEVKEY" = 1 ] && [ "${CI:-}" != true ] && [ -z "${GITHUB_ACTIONS:-}" ]; then
+  echo "mkrepo: signing InRelease with a throwaway ML-DSA-65 dev key (--dev-key); clients need this repo's kwickos-archive-pq.pub" >&2
+  PQGEN=1
+fi
+if [ -n "${KWICK_PQ_SIGNING_KEY:-}" ] || [ "${PQGEN:-0}" = 1 ]; then
+  (cd /src/tools/kwick-pqsign && GOTOOLCHAIN=${GOTOOLCHAIN:-auto} CGO_ENABLED=0 go build -trimpath -o "$PQDIR/kwick-pqsign" .)
+  if [ "${PQGEN:-0}" = 1 ]; then
+    "$PQDIR/kwick-pqsign" keygen "$PQDIR/key" >/dev/null
+    KWICK_PQ_SIGNING_KEY=$(cat "$PQDIR/key/kwickos-archive-pq.seed")
+    PQPUB=/dev/null
+  fi
+  export KWICK_PQ_SIGNING_KEY
+  "$PQDIR/kwick-pqsign" pub > kwickos-archive-pq.pub
+  if [ -f "$PQPUB" ] && ! cmp -s kwickos-archive-pq.pub "$PQPUB"; then
+    echo "mkrepo: KWICK_PQ_SIGNING_KEY does not match $PQPUB" >&2
+    rm -rf "$PQDIR"; exit 1
+  fi
+  "$PQDIR/kwick-pqsign" sign "dists/$SUITE/InRelease" "dists/$SUITE/InRelease.mldsa"
+  "$PQDIR/kwick-pqsign" verify kwickos-archive-pq.pub "dists/$SUITE/InRelease" "dists/$SUITE/InRelease.mldsa"
+  unset KWICK_PQ_SIGNING_KEY
+elif [ -f "$PQPUB" ]; then
+  echo "mkrepo: $PQPUB ships to clients, so InRelease must carry an ML-DSA signature, but KWICK_PQ_SIGNING_KEY is empty" >&2
+  rm -rf "$PQDIR"; exit 1
+else
+  rm -f "dists/$SUITE/InRelease.mldsa" kwickos-archive-pq.pub
+fi
+rm -rf "$PQDIR"
 echo "repo ready: $R (key $KEYID)"

@@ -39,6 +39,7 @@ jobs:
           done
           n=$(find _site/pool -name '*.deb' | wc -l)
           test "$n" -gt 0 || { echo "no packages in pool"; exit 1; }
+          if [ -s _site/kwickos-archive-pq.pub ]; then test -s _site/dists/stable/InRelease.mldsa || { echo "missing InRelease.mldsa"; exit 1; }; fi
           du -sh _site
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

@@ -48,6 +48,20 @@ jobs:
           echo test > t.txt
           printf '%s' "${KWICK_SIGNING_PASSPHRASE:-}" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --clearsign t.txt
           gpg --batch --list-secret-keys --keyid-format long | grep -E '^(sec|uid)' | sed 's/^\(sec *\)\([^ ]*\)/\1[key]/'
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      - name: ML-DSA signing key must load and match keys/
+        env:
+          KWICK_PQ_SIGNING_KEY: ${{ secrets.KWICK_PQ_SIGNING_KEY }}
+          GOTOOLCHAIN: auto
+        run: |
+          if [ -z "$KWICK_PQ_SIGNING_KEY" ]; then
+            [ ! -f keys/kwickos-archive-pq.pub ] || { echo "keys/kwickos-archive-pq.pub is committed but KWICK_PQ_SIGNING_KEY is empty"; exit 1; }
+            exit 0
+          fi
+          (cd tools/kwick-pqsign && go run . pub) > "$RUNNER_TEMP/pq.pub"
+          [ ! -f keys/kwickos-archive-pq.pub ] || cmp keys/kwickos-archive-pq.pub "$RUNNER_TEMP/pq.pub"
 
   security:
     permissions:
@@ -282,6 +296,7 @@ jobs:
         env:
           KWICK_SIGNING_KEY: ${{ secrets.KWICK_SIGNING_KEY }}
           KWICK_SIGNING_PASSPHRASE: ${{ secrets.KWICK_SIGNING_PASSPHRASE }}
+          KWICK_PQ_SIGNING_KEY: ${{ secrets.KWICK_PQ_SIGNING_KEY }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           docker build -t kwick-builder -f docker/Dockerfile.builder docker
@@ -313,7 +328,7 @@ jobs:
           find dl/kwickos-arm64-rpi -name "*.deb" -exec cp {} out/repo/pool/main/ \; 2>/dev/null || true
           . config/darling.env; mkdir -p out/repo/pool/main
           gh release download "darling-${DARLING_TAG#v}-${DARLING_PKG_REVISION}" -p 'kwick-darling_*.deb' -D out/repo/pool/main || true
-          docker run --rm -e KWICK_SIGNING_KEY -e KWICK_SIGNING_PASSPHRASE -v "$PWD:/src" -v "$PWD/out:/out" kwick-builder bash /src/scripts/mkrepo.sh stable
+          docker run --rm -e KWICK_SIGNING_KEY -e KWICK_SIGNING_PASSPHRASE -e KWICK_PQ_SIGNING_KEY -v "$PWD:/src" -v "$PWD/out:/out" kwick-builder bash /src/scripts/mkrepo.sh stable
           cp -r out/repo _site
           bash scripts/mksite.sh _site
 

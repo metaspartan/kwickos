@@ -1,0 +1,30 @@
+#!/bin/sh
+set -e
+CNF=${KWICK_OPENSSL_CNF:-/etc/ssl/openssl.cnf}
+SNIP=${KWICK_OPENSSL_PQ:-/etc/ssl/openssl.cnf.d/kwick-pq.cnf}
+LINE=".include $SNIP"
+{ [ -f "$CNF" ] && [ ! -L "$CNF" ]; } || exit 0
+want=1
+[ "${1:-}" = off ] && want=0
+[ -f "$SNIP" ] || want=0
+tmp="$CNF.kwick-new"
+if grep -qxF "$LINE" "$CNF"; then
+  [ "$want" = 0 ] || exit 0
+  grep -vxF "$LINE" "$CNF" > "$tmp" || true
+  chmod 644 "$tmp"
+  mv -f "$tmp" "$CNF"
+  exit 0
+fi
+[ "$want" = 1 ] || exit 0
+grep -Eq '^[[:space:]]*openssl_conf[[:space:]]*=[[:space:]]*openssl_init[[:space:]]*$' "$CNF" || exit 0
+if grep -Eq '^[[:space:]]*ssl_conf[[:space:]]*=' "$CNF"; then
+  echo "kwick: $CNF already sets ssl_conf, so it is left alone (OpenSSL still prefers X25519MLKEM768 by default)" >&2
+  exit 0
+fi
+{
+  cat "$CNF"
+  [ -z "$(tail -c1 "$CNF")" ] || echo
+  echo "$LINE"
+} > "$tmp"
+chmod 644 "$tmp"
+mv -f "$tmp" "$CNF"

@@ -228,6 +228,9 @@ cmd_import() {
   if nm_ok && [ "$kind" = openvpn ]; then name=${f##*/}; name=${name%.*}; fi
   profile_exists "$name" && die "a VPN named $name already exists"
   if nm_ok; then nm_import; else direct_import; fi
+  if [ "$kind" = wireguard ] && ! grep -qiE '^[[:space:]]*presharedkey[[:space:]]*=' "$f"; then
+    echo "note: this WireGuard profile has no PresharedKey, so its key exchange is classical only; a PresharedKey from your provider (or Rosenpass) adds post-quantum protection" >&2
+  fi
   printf 'imported %s as %s (%s)\n' "${f##*/}" "$name" "$label"
   refresh_bar
 }

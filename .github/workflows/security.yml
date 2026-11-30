@@ -34,7 +34,7 @@ jobs:
         env:
           GOTOOLCHAIN: auto
         run: |
-          for f in FuzzRSAVerify FuzzModExp FuzzDNSParse FuzzXZDifferential FuzzXZRoundTrip FuzzXZ FuzzXZChunks FuzzGzipRoundTrip FuzzHostOf FuzzParseRFC1123 FuzzParseRSASPKI; do
+          for f in FuzzRSAVerify FuzzModExp FuzzDNSParse FuzzXZDifferential FuzzXZRoundTrip FuzzXZ FuzzXZChunks FuzzGzipRoundTrip FuzzHostOf FuzzParseRFC1123 FuzzParseRSASPKI FuzzPQSigParse; do
             go test -run '^$' -fuzz "^$f\$" -fuzztime 20s . || { ls testdata/fuzz/$f 2>/dev/null; exit 1; }
           done
 

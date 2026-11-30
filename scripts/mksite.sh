@@ -23,6 +23,16 @@ fetch() {
   curl -fsSL --retry 4 --retry-delay 3 --connect-timeout 20 -o "$2" "$1"
 }
 
+fetch_optional() {
+  local code
+  code=$(curl -sSL --retry 4 --retry-delay 3 --connect-timeout 20 -o "$2.part" -w '%{http_code}' "$1") || code=err
+  case "$code" in
+    200) mv -f "$2.part" "$2"; return 0 ;;
+    404) rm -f "$2.part"; return 1 ;;
+    *) rm -f "$2.part"; echo "fetching $1 failed ($code)" >&2; exit 1 ;;
+  esac
+}
+
 sha() { sha256sum "$1" | cut -d' ' -f1; }
 
 safe_path() {
@@ -46,6 +56,13 @@ mirror() {
   fetch "$BASE/kwickos-archive-keyring.asc" "$W/kwickos-archive-keyring.asc"
   grep -q 'BEGIN PGP PUBLIC KEY BLOCK' "$W/kwickos-archive-keyring.asc" || { echo "keyring is not an armored public key" >&2; exit 1; }
   for f in InRelease Release Release.gpg; do fetch "$BASE/dists/$SUITE/$f" "$D/$f"; done
+  local pq=0
+  fetch_optional "$BASE/kwickos-archive-pq.pub" "$W/kwickos-archive-pq.pub" && pq=1
+  if fetch_optional "$BASE/dists/$SUITE/InRelease.mldsa" "$D/InRelease.mldsa"; then
+    echo "post-quantum: InRelease.mldsa mirrored"
+  elif [ $pq = 1 ] || [ -f "$ROOT/keys/kwickos-archive-pq.pub" ]; then
+    echo "the repository has an ML-DSA key but $BASE/dists/$SUITE/InRelease.mldsa is missing; mirroring without it would break clients" >&2; exit 1
+  fi
 
   command -v gpg >/dev/null || { echo "gpg is required to verify the repository signatures" >&2; exit 1; }
   local G; G=$(mktemp -d)

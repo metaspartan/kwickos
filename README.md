@@ -296,6 +296,7 @@ Cross builds, the source tree, releases and CI: [docs/BUILDING.md](docs/BUILDING
 | [HARDWARE](docs/HARDWARE.md) | kernel flavors, GPUs, Apple Silicon, GB10, riscv64 boards |
 | [KERNELS](docs/KERNELS.md) | `kwick-kernel`: install, switch, try once and roll back kernels |
 | [UPDATES](docs/UPDATES.md) | `kwick-update` and the Updates page: checks, updates, automatic updates, notifications |
+| [POST-QUANTUM](docs/POST-QUANTUM.md) | hybrid post-quantum SSH and TLS key exchange by default, ML-DSA-65 signatures on the KwickOS repository |
 | [SNAPSHOTS](docs/SNAPSHOTS.md) | `kwick-snapshot` and the Snapshots page: Btrfs snapshots around every update and every hour, file restore, rollback, starting a snapshot from the boot menu |
 | [NEARBY](docs/NEARBY.md) | Send Nearby: sending files to phones and computers nearby, LocalSend compatible |
 | [SHELLS](docs/SHELLS.md) | `kwick-shell` and `kwick-desktop shell`: terminal shells, prompt presets and desktop shells |

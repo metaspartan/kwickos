@@ -42,7 +42,7 @@ for l in apt apt-get apt-cache apt-mark dpkg dpkg-query dpkg-deb dpkg-trigger dp
 
 cp -r --no-preserve=mode,ownership,timestamps "$SRC/rootfs/." "$R/"
 find "$R/etc" "$R/usr/lib/systemd" "$R/usr/share/udhcpc" "$R/usr/lib/kwick" "$R/usr/sbin/kwick-install" "$R/usr/sbin/kwick-installer-tui" "$R/usr/bin/kwick-installer" "$R/usr/sbin/kwick-kernel" "$R/usr/sbin/kwick-update" "$R/usr/sbin/kwick-snapshot" "$R/usr/bin/kwick-vpn" "$R/usr/bin/kwick-shell" "$R/usr/sbin/add-shell" "$R/usr/sbin/remove-shell" "$R/usr/share/kwick/zsh" "$R/usr/share/kwick/shell" "$R/usr/share/fish" "$R/usr/share/nushell" "$R/usr/share/elvish" -type f -exec sed -i 's/\r$//' {} +
-chmod 0755 usr/bin/kwick-shell usr/sbin/add-shell usr/sbin/remove-shell usr/share/udhcpc/default.script usr/lib/kwick/autologin usr/sbin/kwick-kernel-install usr/sbin/kwick-kernel usr/sbin/kwick-gpu usr/lib/kwick/bash-on-demand usr/bin/kwick-brew usr/bin/kfetch usr/sbin/kwick-install usr/sbin/kwick-installer-tui usr/bin/kwick-installer usr/lib/kwick/zram-setup usr/sbin/kwick-bootctl usr/bin/setpriv usr/lib/kwick/boot-ok usr/lib/kwick/init-crumb usr/lib/kwick/debsec usr/sbin/kwick-update usr/sbin/kwick-snapshot usr/bin/kwick-vpn usr/lib/kwick/shell-helper usr/lib/kwick/shell-env
+chmod 0755 usr/bin/kwick-shell usr/sbin/add-shell usr/sbin/remove-shell usr/share/udhcpc/default.script usr/lib/kwick/autologin usr/sbin/kwick-kernel-install usr/sbin/kwick-kernel usr/sbin/kwick-gpu usr/lib/kwick/bash-on-demand usr/bin/kwick-brew usr/bin/kfetch usr/sbin/kwick-install usr/sbin/kwick-installer-tui usr/bin/kwick-installer usr/lib/kwick/zram-setup usr/sbin/kwick-bootctl usr/bin/setpriv usr/lib/kwick/boot-ok usr/lib/kwick/init-crumb usr/lib/kwick/debsec usr/sbin/kwick-update usr/sbin/kwick-snapshot usr/bin/kwick-vpn usr/lib/kwick/shell-helper usr/lib/kwick/shell-env usr/lib/kwick/openssl-pq
 rm -f usr/bin/bash && cp usr/lib/kwick/bash-on-demand usr/bin/bash && chmod 0755 usr/bin/bash
 
 sed 's/\r$//' /usr/share/base-passwd/passwd.master > etc/passwd
@@ -92,6 +92,11 @@ if [ -n "$KWICK_REPO_URL" ] && [ -f "$KWICK_REPO_KEY" ]; then
   mkdir -p usr/share/keyrings
   cp "$KWICK_REPO_KEY" usr/share/keyrings/kwickos-archive-keyring.asc
   printf 'Types: deb\nURIs: %s\nSuites: stable\nComponents: main\nSigned-By: /usr/share/keyrings/kwickos-archive-keyring.asc\n' "$KWICK_REPO_URL" > etc/apt/sources.list.d/kwickos.sources
+  KWICK_REPO_PQ_KEY=${KWICK_REPO_PQ_KEY:-$SRC/keys/kwickos-archive-pq.pub}
+  if [ -f "$KWICK_REPO_PQ_KEY" ]; then
+    grep -q '^Format: kwickos-pq-public-key-v1$' "$KWICK_REPO_PQ_KEY" || { echo "mkrootfs: $KWICK_REPO_PQ_KEY is not a KwickOS ML-DSA public key" >&2; exit 1; }
+    install -m 0644 "$KWICK_REPO_PQ_KEY" usr/share/keyrings/kwickos-archive-pq.pub
+  fi
 fi
 NCB=ncurses-base_6.5+20250216-2_all.deb
 NCB_SHA256=190e775260a38973c415a36ae99f33ad1b37ea6ca99929d7c5d53843fc23e914

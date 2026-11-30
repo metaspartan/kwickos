@@ -278,6 +278,10 @@ func updateSuite(ss []*Source, pr *progress) (int64, error) {
 			fmt.Printf("Err:%d %s InRelease\n", pr.next(), s0.label())
 			return fetched, fmt.Errorf("the repository '%s' is not signed by a trusted key: %v", s0.label(), err)
 		}
+		if err := pqCheck(s0, base, raw); err != nil {
+			fmt.Printf("Err:%d %s %s\n", pr.next(), s0.label(), pqSigName)
+			return fetched, err
+		}
 	}
 	var rel *Paragraph
 	ParseParagraphs(strings.NewReader(text), nil, func(p *Paragraph) error { rel = p; return io.EOF })

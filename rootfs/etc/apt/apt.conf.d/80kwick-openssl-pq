@@ -1,0 +1,1 @@
+DPkg::Post-Invoke { "if [ -x /usr/lib/kwick/openssl-pq ]; then /usr/lib/kwick/openssl-pq; fi || true"; };

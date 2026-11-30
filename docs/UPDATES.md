@@ -118,6 +118,15 @@ INTERVAL=12
 
 Turning on any install or download option turns checking on; `auto off` turns everything off.
 
+## Signatures
+
+The KwickOS repository is signed twice: the usual OpenPGP signature on `InRelease` (and `Release.gpg`), which every apt
+understands, and an ML-DSA-65 (FIPS 204, post-quantum) signature over the exact `InRelease` bytes in `InRelease.mldsa`. Once
+`/usr/share/keyrings/kwickos-archive-pq.pub` is installed, kpkg refuses a KwickOS `InRelease` that lacks a valid ML-DSA
+signature, and any repository that has published one once is pinned and cannot be downgraded to OpenPGP only. SSH and TLS
+prefer hybrid post-quantum key exchange by default. Details, the opt-outs and what is not covered yet:
+[POST-QUANTUM](POST-QUANTUM.md).
+
 ## Systems installed from an older image
 
 `kwick-update`, `kwick-kernel`, `kwick-kernel-install`, `kwick-bootctl`, `kwick-snapshot`, `kwick-kernel-confirm.service`,

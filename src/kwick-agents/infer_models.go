@@ -324,7 +324,7 @@ func fileSHA256(p string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-var modelHTTP = &http.Client{Timeout: 0, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, TLSHandshakeTimeout: 30 * time.Second, ResponseHeaderTimeout: 90 * time.Second}, CheckRedirect: dropForeignAuth}
+var modelHTTP = &http.Client{Timeout: 0, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, TLSClientConfig: pqTLSConfig(), ForceAttemptHTTP2: true, TLSHandshakeTimeout: 30 * time.Second, ResponseHeaderTimeout: 90 * time.Second}, CheckRedirect: dropForeignAuth}
 
 func resumeDownload(u string, want string, size int64, dest string, tr *pullTracker) error {
 	want = strings.ToLower(want)
