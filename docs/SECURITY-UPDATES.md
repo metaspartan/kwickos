@@ -38,7 +38,7 @@ request, and the required checks are the build, the CVE gate and `pins-gate`.
 
 | class | branch | automatic |
 |---|---|---|
-| signed pin, same series (`nginx 1.30.6 -> 1.30.8`), or a compatible series when an advisory is fixed there (`curl 8.x`) | `secwatch/pins-auto` | auto-merge once checks pass, when the `SECWATCH_TOKEN` secret exists |
+| signed pin, same series (`nginx 1.30.6 -> 1.30.8`), or a compatible series when an advisory is fixed there (`curl 8.x`) | `secwatch/pins-auto` | auto-merge once checks pass |
 | Go modules (patch bumps, govulncheck fixes) | `secwatch/gomod` | auto-merge once checks pass |
 | upstream without signatures (SQLite, mbedTLS, libffi, brotli, the CA bundle) | `secwatch/pins-review` | never; a person reviews |
 | a new minor or major series (`nginx 1.32`, `openssl 3.6`, `git 2.57`) | none | listed in the run summary only |
@@ -96,11 +96,11 @@ the trust anchor.
 
 * Settings > Actions > General > allow GitHub Actions to create and approve pull requests.
 * Settings > General > allow auto-merge.
-* A ruleset or branch protection on `main` that requires the status checks `build`, `security` and `pins-gate`. Auto-merge only
+* A ruleset or branch protection on `main` that requires the status checks `amd64`, `arm64`, `riscv64`, `kpkg-fuzz`, `cve` and `pins-gate`. Auto-merge only
   waits for checks that are required.
-* Secret `SECWATCH_TOKEN`: a fine-grained personal access token (or GitHub App token) limited to this repository with Contents,
-  Pull requests and Issues read and write. Pull requests opened with the default token do not start the other workflows, so
-  without this secret the pull requests are opened but never get their checks, and auto-merge stays off.
+* No personal access token. Pushes and pull requests made with the workflow's own token do not start other workflows, so the
+  watchers start `build`, `pins` and `security` on their branch themselves, and `autorelease` also runs hourly to release
+  merges that a push event never announced.
 
 ## Running it by hand
 

@@ -56,11 +56,12 @@ close_stale() {
 }
 
 publish() {
-	local branch=$1 title=$2 body=$3 merge=$4 n rt new
+	local branch=$1 title=$2 body=$3 merge=$4 n rt new pushed=false
 	new=$(git rev-parse 'HEAD^{tree}')
 	rt=$(remote_tree "$branch" || true)
 	if [ "$new" != "$rt" ]; then
 		run git push --force origin "HEAD:refs/heads/$branch" || { log "push of $branch failed"; return 1; }
+		pushed=true
 	else
 		log "$branch is already up to date"
 	fi
@@ -70,6 +71,11 @@ publish() {
 	else
 		run gh pr create --repo "$REPO" --base main --head "$branch" --title "$title" --body-file "$body" --label security --label dependencies > /dev/null || { log "pr create for $branch failed"; return 1; }
 		n=$(pr_number "$branch")
+	fi
+	if [ "$pushed" = true ]; then
+		for w in build.yml pins.yml security.yml; do
+			run gh workflow run "$w" --repo "$REPO" --ref "$branch" > /dev/null 2>&1 || log "could not start $w on $branch"
+		done
 	fi
 	if [ "$merge" = true ] && [ "$AUTOMERGE" = true ] && [ -n "$n" ]; then
 		run gh pr merge "$n" --repo "$REPO" --auto --squash > /dev/null 2>&1 || log "auto-merge could not be enabled on #$n (needs allow-auto-merge and required checks on main)"

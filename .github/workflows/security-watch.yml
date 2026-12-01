@@ -98,12 +98,13 @@ jobs:
       contents: write
       pull-requests: write
       issues: write
+      actions: write
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      SECWATCH_AUTOMERGE: ${{ secrets.SECWATCH_TOKEN != '' && 'true' || 'false' }}
+      SECWATCH_AUTOMERGE: 'true'
       SECWATCH_DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
-      GH_TOKEN: ${{ secrets.SECWATCH_TOKEN || github.token }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

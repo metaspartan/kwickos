@@ -16,8 +16,6 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          token: ${{ secrets.SECWATCH_TOKEN || github.token }}
       - name: Latest stable
         id: k
         run: |
@@ -37,11 +35,10 @@ jobs:
             echo "current=$current"
             echo "bump=$bump"
           } >> "$GITHUB_OUTPUT"
-      - name: Commit bump to main and release
+      - name: Open the bump pull request
         if: steps.k.outputs.bump == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          HAS_PAT: ${{ secrets.SECWATCH_TOKEN != '' }}
           CURRENT: ${{ steps.k.outputs.current }}
           LATEST: ${{ steps.k.outputs.latest }}
         run: |
@@ -52,10 +49,9 @@ jobs:
           git config user.name "kwickos-bot"; git config user.email "bot@users.noreply.github.com"
           git add KERNEL_VERSION
           git commit -m "kernel: bump $CURRENT -> $LATEST"
-          if [ "$HAS_PAT" = true ]; then
-            git push origin HEAD:main
-          else
-            b="kernel/$LATEST"
-            git push -f origin "HEAD:refs/heads/$b"
-            gh pr view "$b" >/dev/null 2>&1 || gh pr create --head "$b" --base main --title "kernel: bump $CURRENT -> $LATEST" --body "Kernel $LATEST is the latest stable release on kernel.org. Merging this publishes a release. Add the SECWATCH_TOKEN secret to let kernel bumps land on main by themselves."
-          fi
+          b="kernel/$LATEST"
+          if [ "$(gh pr view "$b" --json state --jq .state 2>/dev/null)" = OPEN ]; then echo "$b is already open"; exit 0; fi
+          git push -f origin "HEAD:refs/heads/$b"
+          gh pr create --head "$b" --base main --title "kernel: bump $CURRENT -> $LATEST" --body "Kernel $LATEST is the latest stable release on kernel.org. It merges by itself once the required checks pass, and the next autorelease run publishes the release."
+          for w in build.yml pins.yml security.yml; do gh workflow run "$w" --ref "$b"; done
+          gh pr merge "$b" --auto --squash
