@@ -2,7 +2,7 @@
 Description=NTP time synchronisation (busybox ntpd)
 
 [Service]
-ExecStart=/usr/sbin/ntpd -n -p pool.ntp.org
+ExecStart=/usr/sbin/ntpd -n -p pool.ntp.org -S /usr/lib/kwick/ntp-event
 Restart=on-failure
 
 [Install]

@@ -7,10 +7,10 @@ P=$(mktemp -d); mkdir -p "$P/DEBIAN" "$P/usr/sbin" "$P/usr/lib/systemd/system" "
 for f in kwick-update kwick-kernel kwick-kernel-install kwick-bootctl kwick-snapshot; do
   sed 's/\r$//' "$SRC/rootfs/usr/sbin/$f" > "$P/usr/sbin/$f"; chmod 755 "$P/usr/sbin/$f"
 done
-for u in kwick-kernel-confirm crond kwick-boot-ok kwick-snapshot-boot; do
+for u in kwick-kernel-confirm crond ntpd kwick-boot-ok kwick-snapshot-boot; do
   sed 's/\r$//' "$SRC/rootfs/usr/lib/systemd/system/$u.service" > "$P/usr/lib/systemd/system/$u.service"; chmod 644 "$P/usr/lib/systemd/system/$u.service"
 done
-for f in boot-ok debsec; do
+for f in boot-ok debsec ntp-event; do
   sed 's/\r$//' "$SRC/rootfs/usr/lib/kwick/$f" > "$P/usr/lib/kwick/$f"; chmod 755 "$P/usr/lib/kwick/$f"
 done
 sed 's/\r$//' "$SRC/rootfs/etc/apt/apt.conf.d/80kwick-snapshot" > "$P/etc/apt/apt.conf.d/80kwick-snapshot"; chmod 644 "$P/etc/apt/apt.conf.d/80kwick-snapshot"
@@ -64,6 +64,17 @@ if awk '$2 == "/.snapshots" && $3 == "btrfs" { f = 1 } END { exit !f }' /proc/mo
 fi
 mkdir -p /var/lib/kwick/update /var/lib/kwick/kernel-state
 chmod 755 /var/lib/kwick /var/lib/kwick/update /var/lib/kwick/kernel-state
+if [ ! -e /var/lib/kwick/update/ntpd-enabled ]; then
+  other=
+  for t in chrony chronyd systemd-timesyncd ntpsec ntp openntpd; do
+    [ -e "/etc/systemd/system/multi-user.target.wants/$t.service" ] && other=$t
+  done
+  if [ -z "$other" ] && [ -x /usr/sbin/ntpd ]; then
+    [ -e /etc/systemd/system/multi-user.target.wants/ntpd.service ] || ln -s /usr/lib/systemd/system/ntpd.service /etc/systemd/system/multi-user.target.wants/ntpd.service
+    systemctl start ntpd >/dev/null 2>&1 || true
+  fi
+  : > /var/lib/kwick/update/ntpd-enabled
+fi
 [ -f /etc/kwick/update.conf ] || /usr/sbin/kwick-update auto init >/dev/null 2>&1 || true
 for f in add-shell remove-shell; do
   [ -e /usr/sbin/$f ] || [ -L /usr/sbin/$f ] || cp /usr/lib/kwick/base/$f /usr/sbin/$f

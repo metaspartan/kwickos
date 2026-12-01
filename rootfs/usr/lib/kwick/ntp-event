@@ -1,0 +1,5 @@
+#!/bin/sh
+case $1 in
+step|stratum|periodic) [ -e /dev/rtc0 ] || [ -e /dev/rtc ] && hwclock -w -u >/dev/null 2>&1 ;;
+esac
+exit 0
