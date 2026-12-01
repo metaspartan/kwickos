@@ -49,7 +49,7 @@
   KwickOS repository is signed with ML-DSA-65 as well as OpenPGP. kpkg pins that signature, so it cannot be stripped
   ([details](docs/POST-QUANTUM.md)).
 * **Security updates on autopilot.** A daily watcher checks every pinned upstream source and requires a valid upstream signature
-  before proposing a bump, and every install applies security updates automatically by default, checking every 12 hours
+  before proposing a bump, and every install applies security updates and KwickOS releases automatically by default, checking every 12 hours
   ([watcher](docs/SECURITY-UPDATES.md), [updates](docs/UPDATES.md)).
 
 ## Quick start

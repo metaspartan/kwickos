@@ -115,7 +115,7 @@ NOTIFY=1
 INTERVAL=12
 ```
 
-so Debian security updates install on their own while everything else is only listed and announced to the desktop. The
+so Debian security updates and KwickOS releases (the `KwickOS` archive, which carries the watcher's security bumps and kernel updates) install on their own while everything else is only listed and announced to the desktop. A new kernel from a KwickOS release is still tried once before it becomes the default. The
 image ships the schedule itself: `mkrootfs.sh` enables `crond` and writes root's crontab line, so headless, desktop,
 Raspberry Pi and Apple images all start the checks on first boot, and a scheduled run waits a random few minutes so
 devices do not all contact the archive in the same second. Systems installed from an older image get the same schedule from

@@ -36,10 +36,10 @@ usage: kwick-update <command> [options]
                                  install updates; a new kernel is tried once before it becomes the default
   cve [--json]                   known CVEs of installed packages (Debian security tracker, Arch environment)
   download                       fetch system updates without installing them
-  auto [show|on|off]             automatic checks through crond (on by default, security updates install on their own)
+  auto [show|on|off]             automatic checks through crond (on by default, security and KwickOS updates install on their own)
   auto set KEY on|off ...        check, download, system, apps, security, notify
   auto interval HOURS            hours between automatic checks (default 12)
-  auto init                      start the default schedule (security updates automatic) when no settings exist
+  auto init                      start the default schedule (security and KwickOS updates automatic) when no settings exist
   kernel ARGS...                 run kwick-kernel ARGS as a logged task (list, try, default, rollback ...)
   log [N]                        last N lines of the task log
   notify                         tell the desktop sessions about pending updates
@@ -207,7 +207,7 @@ collect_apt() {
 		desc=${info#*	}
 		[ "$desc" = "$info" ] && desc=""
 		sec=0
-		case $origin in *ecurity*) sec=1 ;; esac
+		case $origin in *ecurity* | KwickOS:*) sec=1 ;; esac
 		printf 'system\t%s\t%s\t%s\t%s\t%s\t%s\n' "$n" "${from:--}" "$to" "$size" "${desc:--}" "$sec"
 	done <"$VAR/apt.plan"
 	rm -f "$VAR/apt.plan" "$VAR/apt.show" "$VAR/apt.have"
