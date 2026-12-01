@@ -9,6 +9,7 @@ CONF=${KWICK_UPDATE_CONF:-/etc/kwick/update.conf}
 CRONTAB=${KWICK_CRONTAB:-/var/spool/cron/crontabs/root}
 KEEPFLAG=${KWICK_KEEPFLAG:-/run/kwick-kernel.keep}
 KSTATE=${KWICK_KSTATE:-/var/lib/kwick/kernel-state}
+PSU=${KWICK_POWER_SUPPLY:-/sys/class/power_supply}
 RELEASE_FILE=/etc/kwick-release
 RELEASE_PKGS="kwick-desktop kwick-essentials"
 SELF=/usr/sbin/kwick-update
@@ -99,7 +100,7 @@ current_release() {
 
 job_pid() {
 	set -- $(cat "$VAR/job" 2>/dev/null)
-	[ -n "${1:-}" ] && [ -d "/proc/$1" ] && echo "$1"
+	[ -n "${1:-}" ] && [ -d "/proc/$1" ] && tr '\0' ' ' <"/proc/$1/cmdline" 2>/dev/null | grep -q kwick-update && echo "$1"
 }
 
 job_begin() {
@@ -163,9 +164,9 @@ run_fed() {
 		"$@" </dev/null 2>&1
 		echo "__rc $?"
 	} | feed "$from" "$span" "$total"
-	rc=$(cat "$VAR/rc" 2>/dev/null)
+	fed_rc=$(cat "$VAR/rc" 2>/dev/null)
 	rm -f "$VAR/rc"
-	return "${rc:-1}"
+	return "${fed_rc:-1}"
 }
 
 last_error() {
@@ -184,7 +185,7 @@ to_bytes() {
 
 collect_apt() {
 	rp=$(release_pkg)
-	apt-get -s upgrade 2>/dev/null | awk '/^Inst / { s = $0; sub(/^[^(]*\(/, "", s); sub(/\)$/, "", s); split(s, a, " "); print $2 "\t" a[1] "\t" a[2] }' >"$VAR/apt.plan"
+	apt-get -s upgrade 2>/dev/null | awk '/^Inst / { s = $0; sub(/^[^(]*\(/, "", s); sub(/\)[^)]*$/, "", s); sub(/ \[[^]]*\]$/, "", s); v = s; sub(/ .*/, "", v); print $2 "\t" v "\t" substr(s, length(v) + 2) }' >"$VAR/apt.plan"
 	specs=$(awk -F'\t' '{ print $1 "=" $2 }' "$VAR/apt.plan")
 	apt-cache show $specs "$rp" 2>/dev/null | awk '
 		/^Package: / { p = $2 }
@@ -207,7 +208,7 @@ collect_apt() {
 		desc=${info#*	}
 		[ "$desc" = "$info" ] && desc=""
 		sec=0
-		case $origin in *ecurity* | KwickOS:*) sec=1 ;; esac
+		case $origin in *ecurity* | KwickOS:* | *", KwickOS:"*) sec=1 ;; esac
 		printf 'system\t%s\t%s\t%s\t%s\t%s\t%s\n' "$n" "${from:--}" "$to" "$size" "${desc:--}" "$sec"
 	done <"$VAR/apt.plan"
 	rm -f "$VAR/apt.plan" "$VAR/apt.show" "$VAR/apt.have"
@@ -568,10 +569,11 @@ cmd_auto() {
 }
 
 on_battery() {
-	for s in /sys/class/power_supply/*; do
+	for s in "$PSU"/*; do
 		[ "$(cat "$s/type" 2>/dev/null)" = Mains ] && [ "$(cat "$s/online" 2>/dev/null)" = 1 ] && return 1
 	done
-	for s in /sys/class/power_supply/*; do
+	for s in "$PSU"/*; do
+		[ "$(cat "$s/scope" 2>/dev/null)" = Device ] && continue
 		[ "$(cat "$s/type" 2>/dev/null)" = Battery ] && return 0
 	done
 	return 1
