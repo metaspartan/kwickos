@@ -15,6 +15,10 @@ while [ $i -lt 300 ]; do
 	i=$((i + 1))
 	sleep 1
 done
+if ! ls /sys/class/drm/card*-*/status >/dev/null 2>&1; then
+	say "KWICK-DESKTOP-HEADLESS: no display output, so no desktop session to start"
+	exit 0
+fi
 say "KWICK-DESKTOP-TIMEOUT: plasma session did not start; see journalctl -u sddm"
 ps -eo pid,user,args | grep -E 'sddm|kwin|plasma|elogind|dbus|udev' > /dev/console 2>/dev/null
 exit 1
