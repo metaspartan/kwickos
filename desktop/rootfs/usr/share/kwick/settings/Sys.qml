@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import QtCore
 import org.kde.plasma.plasma5support as P5
 
 QtObject {
@@ -203,6 +204,34 @@ QtObject {
 
     function refresh() {
         run("sh " + dir + "helpers/state.sh", parseState)
+    }
+
+    property string seenLayout: ""
+
+    function layoutFile() {
+        const req = new XMLHttpRequest()
+        req.open("GET", StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kwick/layout", false)
+        try {
+            req.send()
+            return req.responseText.trim()
+        } catch (e) {
+            return ""
+        }
+    }
+
+    property Timer layoutWatcher: Timer {
+        interval: 1500
+        repeat: true
+        running: true
+        onTriggered: {
+            const l = sys.layoutFile()
+            if (l !== sys.seenLayout) {
+                const first = sys.seenLayout === ""
+                sys.seenLayout = l
+                if (!first && l !== sys.layout)
+                    sys.refresh()
+            }
+        }
     }
 
     function refreshAll() {
