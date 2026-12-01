@@ -46,7 +46,7 @@ func TestSettingsSchemaIsComplete(t *testing.T) {
 		"effects.preset", "effects.wobbly", "effects.open_close", "desktop.default_session", "desktop.shell", "shell.login", "shell.prompt",
 		"display.night_light", "display.brightness", "display.scale", "sound.volume", "sound.mute", "notifications.do_not_disturb",
 		"network.wifi", "bluetooth.enabled", "nearby.visibility", "power.profile", "updates.check", "updates.install_security", "updates.interval_hours",
-		"touch.tablet_mode"} {
+		"touch.tablet_mode", "hotcorners.top_left", "hotcorners.top_right", "hotcorners.bottom_left", "hotcorners.bottom_right"} {
 		if !seen[k] {
 			t.Fatalf("missing setting %s", k)
 		}

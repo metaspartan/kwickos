@@ -179,6 +179,123 @@ ColumnLayout {
         }
     }
 
+    RowLayout {
+        visible: Sys.hotSupported
+        Layout.fillWidth: true
+        Layout.topMargin: 4
+        Item { Layout.fillWidth: true }
+        Btn { text: "Hot Corners…"; onClicked: { Sys.refreshHot(); hotSheet.open() } }
+    }
+
+    Sheet {
+        id: hotSheet
+        title: "Hot Corners"
+        icon: ""
+        cancelText: ""
+        confirmText: "Done"
+        compact: true
+        width: 660
+        RowLayout {
+            Layout.alignment: Qt.AlignHCenter
+            Layout.topMargin: 8
+            Layout.bottomMargin: 4
+            spacing: 14
+            ColumnLayout {
+                Layout.fillHeight: true
+                spacing: 0
+                HotPick { corner: "top-left" }
+                Item { Layout.fillHeight: true }
+                HotPick { corner: "bottom-left" }
+            }
+            Rectangle {
+                id: hotScreen
+                implicitWidth: 224
+                implicitHeight: 144
+                radius: 10
+                color: Theme.light ? "#2a2a2a" : "#101010"
+                border.width: 1
+                border.color: Theme.lineStrong
+                Rectangle {
+                    id: hotWall
+                    anchors.fill: parent
+                    anchors.margins: 5
+                    radius: 6
+                    clip: true
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0; color: "#1a1440" }
+                        GradientStop { position: 0.55; color: "#2b1d6b" }
+                        GradientStop { position: 1; color: "#0f6b78" }
+                    }
+                    Rectangle {
+                        visible: Sys.layout === "macos"
+                        width: parent.width
+                        height: 7
+                        color: "#40ffffff"
+                    }
+                    Rectangle {
+                        x: parent.width * 0.24
+                        y: parent.height * 0.22
+                        width: parent.width * 0.48
+                        height: parent.height * 0.5
+                        radius: 4
+                        color: "#323232"
+                        border.width: 1
+                        border.color: "#26ffffff"
+                    }
+                    Repeater {
+                        model: ["top-left", "top-right", "bottom-left", "bottom-right"]
+                        delegate: Rectangle {
+                            required property string modelData
+                            readonly property bool atRight: modelData.indexOf("right") >= 0
+                            readonly property bool atBottom: modelData.indexOf("bottom") === 0
+                            readonly property bool active: (Sys.hotCorners[modelData] || "none") !== "none"
+                            width: 28
+                            height: 28
+                            radius: 14
+                            x: atRight ? parent.width - 14 : -14
+                            y: atBottom ? parent.height - 14 : -14
+                            color: Theme.accent
+                            opacity: active ? 0.9 : 0
+                            Behavior on opacity { NumberAnimation { duration: 150 } }
+                        }
+                    }
+                }
+            }
+            ColumnLayout {
+                Layout.fillHeight: true
+                spacing: 0
+                HotPick { corner: "top-right" }
+                Item { Layout.fillHeight: true }
+                HotPick { corner: "bottom-right" }
+            }
+        }
+    }
+
+    component HotPick: Pick {
+        id: hp
+        property string corner
+        readonly property var ids: Sys.hotValues[corner] || ["none"]
+        readonly property string now: Sys.hotCorners[corner] || "none"
+        implicitWidth: 180
+        menuWidth: 220
+        enabled: ids.length > 1
+        opacity: enabled ? 1 : 0.5
+        current: now
+        options: {
+            var order = ["mission-control", "app-windows", "all-windows", "desktop", "launcher", "spotlight", "lock", "none"]
+            var out = []
+            order.forEach(function (a) {
+                if (hp.ids.indexOf(a) >= 0)
+                    out.push({ id: a, label: Sys.hotLabel(a) })
+            })
+            if (hp.ids.indexOf(hp.now) < 0)
+                out.push({ id: hp.now, label: Sys.hotLabel(hp.now) })
+            return out
+        }
+        onPicked: (id) => { if (id !== hp.now && id !== "other") Sys.setHotCorner(hp.corner, id) }
+    }
+
     Popup {
         id: picker
         parent: Overlay.overlay

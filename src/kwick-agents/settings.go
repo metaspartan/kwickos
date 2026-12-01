@@ -1023,6 +1023,27 @@ func settingsTable() []*setting {
 			get: func(c *setCtx) (any, error) { return keyFile(kwickConfPath("touch"), "rotation", "auto"), nil },
 			set: func(c *setCtx, v any) error { return c.run(60*time.Second, "kwick-touch", "rotation", v.(string)) }},
 	}
+	for _, k := range []struct{ key, corner, title string }{
+		{"hotcorners.top_left", "top-left", "Hot corner: top left"},
+		{"hotcorners.top_right", "top-right", "Hot corner: top right"},
+		{"hotcorners.bottom_left", "bottom-left", "Hot corner: bottom left"},
+		{"hotcorners.bottom_right", "bottom-right", "Hot corner: bottom right"},
+	} {
+		k := k
+		ss = append(ss, &setting{Key: k.key, Group: "hotcorners", Title: k.title, Type: "enum", Values: hotCornerActions, Desktops: []string{"kde", "gnome"}, Needs: []string{"kwick-hotcorners"},
+			Description: "What happens when the pointer is pushed into this screen corner (kwick-hotcorners). mission-control: Overview; app-windows and all-windows: Window View; desktop: show the desktop; launcher: application launcher; lock: lock the screen; spotlight: Search. GNOME only has the top-left corner, as none or mission-control (Activities). Reads 'other' for a corner set to something else in KWin.",
+			get: func(c *setCtx) (any, error) {
+				m := jsonOf(c, "kwick-hotcorners", "--json")
+				if m == nil {
+					return nil, fmt.Errorf("kwick-hotcorners --json failed")
+				}
+				cs, _ := m["corners"].(map[string]any)
+				return cs[k.corner], nil
+			},
+			set: func(c *setCtx, v any) error {
+				return c.run(30*time.Second, "kwick-hotcorners", "set", k.corner, v.(string))
+			}})
+	}
 	for _, k := range []struct{ key, cli, title string }{
 		{"updates.check", "check", "Check for updates automatically"},
 		{"updates.download", "download", "Download new updates when available"},
@@ -1089,6 +1110,8 @@ func sessionMatches(c *setCtx, sess string) bool {
 	}
 	return false
 }
+
+var hotCornerActions = []string{"none", "mission-control", "app-windows", "all-windows", "desktop", "launcher", "lock", "spotlight"}
 
 func dockSet(cmd string) func(c *setCtx, v any) error {
 	return func(c *setCtx, v any) error {

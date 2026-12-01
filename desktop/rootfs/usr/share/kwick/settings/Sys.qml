@@ -40,6 +40,11 @@ QtObject {
     property bool dockMagnify: true
     property var pinned: []
 
+    property bool hotSupported: false
+    property var hotCorners: ({})
+    property var hotValues: ({})
+    property var hotLabels: ({})
+
     property var accents: []
     property string highlightName: "accent"
     property string sidebarIcons: "neutral"
@@ -173,6 +178,37 @@ QtObject {
         sys.pinned = ids ? ids : []
     }
 
+    function parseHot(text) {
+        try {
+            var h = JSON.parse(text)
+            sys.hotSupported = h.supported === true
+            sys.hotCorners = h.corners || {}
+            sys.hotValues = h.values || {}
+            sys.hotLabels = h.labels || {}
+        } catch (e) {
+            sys.hotSupported = false
+        }
+    }
+
+    function refreshHot() {
+        run("kwick-hotcorners --json", parseHot)
+    }
+
+    function hotLabel(a) {
+        if (a === "launcher")
+            return sys.layout === "windows" ? "Start Menu" : sys.layout === "macos" ? "Launchpad" : "Application Launcher"
+        if (a === "mission-control" && sys.layout === "windows" && sys.hotLabels[a] === "Mission Control")
+            return "Task View"
+        return sys.hotLabels[a] || a
+    }
+
+    function setHotCorner(corner, action) {
+        var c = Object.assign({}, sys.hotCorners)
+        c[corner] = action
+        sys.hotCorners = c
+        run("kwick-hotcorners set " + corner + " " + action, refreshHot)
+    }
+
     function parseApps(text) {
         var out = []
         text.split("\n").forEach(function (l) {
@@ -237,6 +273,7 @@ QtObject {
     function refreshAll() {
         refresh()
         run("sh " + dir + "helpers/dock.sh", parseDock)
+        refreshHot()
         run("sh " + dir + "helpers/apps.sh", parseApps)
         run("sh " + dir + "helpers/fonts.sh", parseFonts)
         run("sh " + dir + "helpers/gaming.sh", parseGaming)

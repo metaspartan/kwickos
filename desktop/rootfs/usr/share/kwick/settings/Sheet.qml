@@ -8,6 +8,7 @@ Popup {
     property string body
     property string confirmText: "OK"
     property string cancelText: "Cancel"
+    property bool compact: false
     property bool danger: false
     property string icon: "icons/app.svg"
     default property alias extra: slot.data
@@ -78,9 +79,14 @@ Popup {
                 text: sheet.cancelText
                 onClicked: sheet.close()
             }
-            Btn {
+            Item {
+                visible: sheet.compact
                 Layout.fillWidth: true
-                Layout.preferredWidth: 1
+            }
+            Btn {
+                Layout.fillWidth: !sheet.compact
+                Layout.preferredWidth: sheet.compact ? implicitWidth : 1
+                Layout.minimumWidth: sheet.compact ? 80 : 0
                 text: sheet.confirmText
                 primary: !sheet.danger
                 danger: sheet.danger

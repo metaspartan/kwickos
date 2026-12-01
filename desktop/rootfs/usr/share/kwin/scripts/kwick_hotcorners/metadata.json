@@ -1,0 +1,18 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "KwickOS"
+            }
+        ],
+        "Description": "Hot corners that open Search (set with kwick-hotcorners)",
+        "EnabledByDefault": false,
+        "Icon": "edit-find",
+        "Id": "kwick_hotcorners",
+        "License": "MIT",
+        "Name": "Hot Corner Search"
+    },
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js"
+}

@@ -1,0 +1,265 @@
+#!/bin/sh
+set -u
+usage() {
+  cat <<'USAGE'
+usage: kwick-hotcorners [show|--json]        what each screen corner does
+       kwick-hotcorners set CORNER ACTION    CORNER: top-left top-right bottom-left bottom-right
+       kwick-hotcorners reset                every corner back to none
+actions (KDE): none mission-control app-windows all-windows desktop launcher lock spotlight
+actions (GNOME): top-left none or mission-control (Activities); the other corners stay none
+USAGE
+}
+
+cfg=${XDG_CONFIG_HOME:-$HOME/.config}
+CORNERS="top-left top-right bottom-left bottom-right"
+KDE_ACTIONS="none mission-control app-windows all-windows desktop launcher lock spotlight"
+SCRIPT=kwick_hotcorners
+
+session() {
+  if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then echo hyprland
+  elif [ -n "${SWAYSOCK:-}" ]; then echo sway
+  else
+    case $(printf '%s' "${XDG_CURRENT_DESKTOP:-}" | tr 'A-Z' 'a-z') in
+      *kde*) echo kde ;; *gnome*) echo gnome ;; *hyprland*) echo hyprland ;; *sway*) echo sway ;; *) echo none ;;
+    esac
+  fi
+}
+de=$(session)
+
+label() {
+  case $1 in
+    none) echo "-" ;;
+    mission-control) [ "$de" = gnome ] && echo "Activities" || echo "Mission Control" ;;
+    app-windows) echo "Application Windows" ;;
+    all-windows) echo "All Windows" ;;
+    desktop) echo "Desktop" ;;
+    launcher) echo "Launchpad" ;;
+    lock) echo "Lock Screen" ;;
+    spotlight) echo "Search" ;;
+    *) echo "Other" ;;
+  esac
+}
+
+num() {
+  case $1 in top-left) echo 7 ;; top-right) echo 1 ;; bottom-left) echo 5 ;; bottom-right) echo 3 ;; esac
+}
+edge() {
+  case $1 in top-left) echo TopLeft ;; top-right) echo TopRight ;; bottom-left) echo BottomLeft ;; bottom-right) echo BottomRight ;; esac
+}
+
+iscorner() { case " $CORNERS " in *" $1 "*) [ -n "$1" ] ;; *) false ;; esac; }
+
+values() {
+  case $de in
+    kde) echo "$KDE_ACTIONS" ;;
+    gnome) [ "$1" = top-left ] && echo "none mission-control" || echo none ;;
+    *) echo none ;;
+  esac
+}
+
+supported() { [ "$de" = kde ] || [ "$de" = gnome ]; }
+
+reason() {
+  case $de in
+    sway|hyprland) echo "$de has no hot corners" ;;
+    none) echo "no desktop session" ;;
+    *) echo "" ;;
+  esac
+}
+
+kfiles() {
+  printf '%s
+' "$cfg/kwinrc"
+  printf '%s
+' "${XDG_CONFIG_DIRS:-/etc/xdg}" | tr ':' '
+' | sed '/^$/d; s|$|/kwinrc|'
+}
+
+readkey() {
+  kfiles | {
+    while IFS= read -r file; do
+      [ -f "$file" ] || continue
+      awk -v g="[$1]" -v k="$2" '
+        /^[ \t]*\[/ { sub(/[ \t]+$/, ""); cur = $0; next }
+        cur == g {
+          i = index($0, "=")
+          if (i == 0) next
+          key = substr($0, 1, i - 1); gsub(/^[ \t]+|[ \t]+$/, "", key); sub(/\[\$[a-z]+\]$/, "", key)
+          if (key == k) { val = substr($0, i + 1); gsub(/^[ \t]+|[ \t]+$/, "", val); found = 1; out = val }
+        }
+        END { if (found) print out; else exit 1 }' "$file" && exit 0
+    done
+    exit 1
+  }
+}
+
+lread() {
+  readkey "$1" "$2" && return 0
+  [ "$1:$2" = Effect-overview:BorderActivate ] && echo 7
+  true
+}
+
+inlist() {
+  l=$(printf '%s' "$1" | tr -d ' ')
+  case ",$l," in *",$2,"*) true ;; *) false ;; esac
+}
+
+without() {
+  printf '%s' "$1" | awk -v n="$2" 'BEGIN { RS = "," } { gsub(/[ \t\n]/, "") } $0 != "" && $0 != n && $0 != "9" { o = o (o == "" ? "" : ",") $0 } END { print o }'
+}
+
+LISTS="Effect-overview:BorderActivate:mission-control Effect-overview:GridBorderActivate:- Effect-windowview:BorderActivateClass:app-windows Effect-windowview:BorderActivateAll:all-windows Effect-windowview:BorderActivate:- Effect-windowview:BorderActivateClassCurrentDesktop:- Script-$SCRIPT:Search:spotlight"
+
+kde_get() {
+  n=$(num "$1")
+  for spec in $LISTS; do
+    g=${spec%%:*}; r=${spec#*:}; k=${r%%:*}; a=${r#*:}
+    v=$(lread "$g" "$k")
+    if inlist "$v" "$n"; then
+      [ "$a" = spotlight ] && [ "$(readkey Plugins "${SCRIPT}Enabled" || echo false)" != true ] && continue
+      [ "$a" = - ] && echo other || echo "$a"
+      return
+    fi
+  done
+  v=$(readkey ElectricBorders "$(edge "$1")" | tr 'A-Z' 'a-z')
+  case $v in
+    showdesktop) echo desktop ;;
+    applicationlauncher) echo launcher ;;
+    lockscreen) echo lock ;;
+    ""|none) echo none ;;
+    *) echo other ;;
+  esac
+}
+
+gnome_get() {
+  if [ "$1" = top-left ] && [ "$(gsettings get org.gnome.desktop.interface enable-hot-corners 2>/dev/null)" = true ]; then
+    echo mission-control
+  else
+    echo none
+  fi
+}
+
+get() {
+  case $de in
+    kde) kde_get "$1" ;;
+    gnome) gnome_get "$1" ;;
+    *) echo none ;;
+  esac
+}
+
+kw() { kwriteconfig6 --notify --file kwinrc --group "$1" --key "$2" "$3"; }
+qd() {
+  q=$(command -v qdbus6 || command -v qdbus || true)
+  [ -n "$q" ] && "$q" "$@" >/dev/null 2>&1
+}
+
+kde_write() {
+  n=$(num "$1"); a=$2
+  for spec in $LISTS; do
+    g=${spec%%:*}; r=${spec#*:}; k=${r%%:*}; act=${r#*:}
+    cur=$(lread "$g" "$k")
+    new=$(without "$cur" "$n")
+    [ "$act" = "$a" ] && new=${new:+$new,}$n
+    [ "$new" = "$(without "$cur" 9)" ] && continue
+    kw "$g" "$k" "${new:-9}"
+  done
+  case $a in
+    desktop) e=ShowDesktop ;;
+    launcher) e=ApplicationLauncher ;;
+    lock) e=LockScreen ;;
+    *) e=None ;;
+  esac
+  [ "$(readkey ElectricBorders "$(edge "$1")" || echo None)" = "$e" ] || kw ElectricBorders "$(edge "$1")" "$e"
+}
+
+kde_apply() {
+  s=$(readkey "Script-$SCRIPT" Search || true)
+  on=false
+  [ -n "$(without "$s" 9)" ] && on=true
+  [ "$(readkey Plugins "${SCRIPT}Enabled" || true)" = "$on" ] || kw Plugins "${SCRIPT}Enabled" "$on"
+  qd org.kde.KWin /KWin reconfigure
+  qd org.kde.KWin /Effects org.kde.kwin.Effects.reconfigureEffect overview
+  qd org.kde.KWin /Effects org.kde.kwin.Effects.reconfigureEffect windowview
+  qd org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript "$SCRIPT"
+  qd org.kde.KWin /Scripting org.kde.kwin.Scripting.start
+  true
+}
+
+set_corner() {
+  c=$1; a=$2
+  iscorner "$c" || { echo "kwick-hotcorners: unknown corner '$c' (top-left, top-right, bottom-left, bottom-right)" >&2; return 2; }
+  if ! supported; then
+    echo "kwick-hotcorners: hot corners are not supported here: $(reason)" >&2
+    return 3
+  fi
+  case " $(values "$c") " in
+    *" $a "*) [ -n "$a" ] ;;
+    *) false ;;
+  esac || {
+    case " $KDE_ACTIONS " in
+      *" $a "*) echo "kwick-hotcorners: $a is not available for $c on $de (choose: $(values "$c"))" >&2 ;;
+      *) echo "kwick-hotcorners: unknown action '$a' (choose: $(values "$c"))" >&2 ;;
+    esac
+    return 2
+  }
+  case $de in
+    kde) kde_write "$c" "$a" ;;
+    gnome)
+      if [ "$c" = top-left ]; then
+        gsettings set org.gnome.desktop.interface enable-hot-corners "$([ "$a" = mission-control ] && echo true || echo false)"
+        mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/kwick" && : > "${XDG_CONFIG_HOME:-$HOME/.config}/kwick/hotcorners-chosen"
+      fi ;;
+  esac
+}
+
+jsonlist() {
+  o=
+  for x in $1; do o="$o${o:+,}\"$x\""; done
+  printf '[%s]' "$o"
+}
+
+show_json() {
+  if supported; then sup=true; else sup=false; fi
+  printf '{"desktop":"%s","supported":%s,"reason":"%s","actions":%s,"corners":{' "$de" "$sup" "$(reason)" "$(jsonlist "$KDE_ACTIONS")"
+  sep=
+  for c in $CORNERS; do printf '%s"%s":"%s"' "$sep" "$c" "$(get "$c")"; sep=,; done
+  printf '},"values":{'
+  sep=
+  for c in $CORNERS; do printf '%s"%s":%s' "$sep" "$c" "$(jsonlist "$(values "$c")")"; sep=,; done
+  printf '},"labels":{'
+  sep=
+  for a in $KDE_ACTIONS other; do printf '%s"%s":"%s"' "$sep" "$a" "$(label "$a")"; sep=,; done
+  printf '}}\n'
+}
+
+show() {
+  if ! supported; then
+    echo "Hot corners are not supported here: $(reason)."
+    return 0
+  fi
+  for c in $CORNERS; do
+    a=$(get "$c")
+    printf '%-13s %-16s %s\n' "$c" "$a" "$(label "$a")"
+  done
+  [ "$de" = gnome ] && echo "GNOME has one hot corner: top-left opens Activities."
+  true
+}
+
+cmd=${1:-show}
+case $cmd in
+  show|status|"") show ;;
+  --json|json) show_json ;;
+  set)
+    [ $# -eq 3 ] || { usage >&2; exit 2; }
+    set_corner "$2" "$3" || exit $?
+    [ "$de" = kde ] && kde_apply
+    exit 0 ;;
+  reset)
+    supported || { echo "kwick-hotcorners: hot corners are not supported here: $(reason)" >&2; exit 3; }
+    for c in $CORNERS; do set_corner "$c" none || exit $?; done
+    rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/kwick/hotcorners-chosen"
+    [ "$de" = kde ] && kde_apply
+    exit 0 ;;
+  -h|--help|help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac

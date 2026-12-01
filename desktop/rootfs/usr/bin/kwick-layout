@@ -943,6 +943,7 @@ gnome() {
     while read -r schema key val; do
       [ -n "$schema" ] || continue
       if [ "$schema $key" = "org.gnome.shell enabled-extensions" ]; then exts=$val; continue; fi
+      [ "$schema $key" = "org.gnome.desktop.interface enable-hot-corners" ] && [ -e "$cfg/hotcorners-chosen" ] && continue
       gsetonce "$schema" "$key" "$val"
     done < "$f"
   done
