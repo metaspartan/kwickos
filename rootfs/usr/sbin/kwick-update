@@ -372,7 +372,15 @@ cmd_upgrade() {
 	if [ "$sys" -gt 0 ] && have apt-get; then
 		kernel_guard_on
 		if [ "$what" = security ]; then
-			run_fed 2 "$split" "$sys" apt-get install -y --only-upgrade $(security_pkgs) || rc=1
+			sp=$(security_pkgs)
+			man=$(apt-mark showmanual 2>/dev/null) || man=""
+			run_fed 2 "$split" "$sys" apt-get install -y --only-upgrade $sp || rc=1
+			if [ -n "$man" ]; then
+				printf '%s\n' "$man" >"$VAR/manual"
+				au=$(printf '%s\n' $sp | grep -vxF -f "$VAR/manual")
+				rm -f "$VAR/manual"
+				[ -z "$au" ] || apt-mark auto $au >>"$VAR/log" 2>&1
+			fi
 		else
 			run_fed 2 "$split" "$sys" apt-get upgrade -y || rc=1
 		fi

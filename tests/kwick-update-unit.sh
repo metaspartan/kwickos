@@ -67,6 +67,24 @@ rm -f "$VAR/updates" "$VAR/job"
 r=$?
 [ "$r" = 0 ] && grep -q '^upgrade 0 ' "$VAR/result" && ok "a working update reports success" || bad "upgrade exit $r, result: $(cat "$VAR/result")"
 
+cat >"$T/bin/apt-mark" <<'EOS'
+#!/bin/sh
+case $1 in
+showmanual) printf 'firefox-esr\nbar\n' ;;
+*) echo "$*" >>"$MARKLOG" ;;
+esac
+EOS
+chmod 755 "$T/bin/apt-mark"
+MARKLOG=$T/mark.log
+export MARKLOG
+PLAN='Inst libc6 [2.41-11] (2.41-12 Debian-Security:13/stable-security [amd64])
+Inst bar [1.0] (1.1 KwickOS:stable [amd64])
+Inst libnew (1.0 KwickOS:stable [amd64])
+Inst foo [1.0] (1.1 Debian:13.2/stable [amd64])'
+rm -f "$VAR/updates" "$VAR/job" "$MARKLOG"
+(cmd_upgrade security) >/dev/null 2>&1
+[ "$(cat "$MARKLOG" 2>/dev/null)" = "auto libc6 libnew" ] && ok "security updates keep automatically installed packages automatic" || bad "apt-mark calls: $(cat "$MARKLOG" 2>/dev/null)"
+
 mkdir -p "$T/psu/hidpp_battery_0"
 echo Battery >"$T/psu/hidpp_battery_0/type"
 echo Device >"$T/psu/hidpp_battery_0/scope"
