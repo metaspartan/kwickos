@@ -3,6 +3,7 @@ import QtQuick
 import QtCore
 
 QtObject {
+    id: theme
     property var colors: ({})
     readonly property var scheme: colors[light ? "light" : "dark"] || ({})
     readonly property color accent: scheme.accent || (light ? "#ff9500" : "#ff9f0a")
@@ -46,17 +47,42 @@ QtObject {
     readonly property string sans: "Inter"
     readonly property string mono: "JetBrains Mono"
 
-    Component.onCompleted: {
+    property string seenAppearance: ""
+    property string seenColors: ""
+
+    function readConfig(name) {
         const req = new XMLHttpRequest()
-        req.open("GET", StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kwick/appearance", false)
-        req.send()
-        light = req.responseText.trim() === "light"
-        const cr = new XMLHttpRequest()
-        cr.open("GET", StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kwick/colors.json", false)
+        req.open("GET", StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kwick/" + name, false)
         try {
-            cr.send()
-            colors = JSON.parse(cr.responseText)
+            req.send()
+            return req.responseText
         } catch (e) {
+            return ""
         }
     }
+
+    function reload() {
+        const a = readConfig("appearance").trim()
+        if (a !== seenAppearance) {
+            seenAppearance = a
+            light = a === "light"
+        }
+        const c = readConfig("colors.json")
+        if (c !== seenColors) {
+            seenColors = c
+            try {
+                colors = JSON.parse(c)
+            } catch (e) {
+            }
+        }
+    }
+
+    property Timer watcher: Timer {
+        interval: 1500
+        repeat: true
+        running: true
+        onTriggered: theme.reload()
+    }
+
+    Component.onCompleted: reload()
 }

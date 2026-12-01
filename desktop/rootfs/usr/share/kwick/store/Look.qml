@@ -85,9 +85,22 @@ QtObject {
         }
     }
 
-    Component.onCompleted: {
+    function reload() {
         const l = readCfg("layout")
-        layout = ["macos", "windows", "linux"].indexOf(l) >= 0 ? l : "macos"
-        light = readCfg("appearance") === "light"
+        const nl = ["macos", "windows", "linux"].indexOf(l) >= 0 ? l : "macos"
+        if (nl !== layout)
+            layout = nl
+        const lt = readCfg("appearance") === "light"
+        if (lt !== light)
+            light = lt
     }
+
+    property Timer watcher: Timer {
+        interval: 1500
+        repeat: true
+        running: true
+        onTriggered: look.reload()
+    }
+
+    Component.onCompleted: reload()
 }

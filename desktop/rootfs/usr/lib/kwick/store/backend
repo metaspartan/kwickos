@@ -19,7 +19,7 @@ DATA = os.environ.get("KWICK_STORE_DATA", "/usr/share/kwick/store")
 STATE = os.environ.get("KWICK_STORE_STATE", "/var/lib/kwick/store")
 UPDATE = os.environ.get("KWICK_UPDATE_DIR", "/var/lib/kwick/update")
 DPKG = os.environ.get("KWICK_DPKG_DIR", "/var/lib/dpkg")
-INDEX = os.path.join(CACHE, "index-4.json")
+INDEX = os.path.join(CACHE, "index-5.json")
 LANG_ATTR = "{http://www.w3.org/XML/1998/namespace}lang"
 APP_TYPES = ("desktop-application", "desktop", "console-application")
 SYSTEM_META = ("kwick-desktop", "kwick-essentials", "kwick-base", "kwick-gpu", "kwick-gaming", "kwick-update", "kwick-hyprland")
@@ -264,6 +264,7 @@ def dep11_entries(path, local_icons):
             text = f.read()
     except OSError:
         return []
+    text = re.sub(r"\A(?:%[^\n]*\n)+", "", text)
     docs = text.split("\n---\n")
     media = ""
     origin = ""
@@ -585,7 +586,7 @@ def refresh_dep11(force=False):
     pd = os.path.join(CACHE, "pkgs")
     os.makedirs(d, exist_ok=True)
     os.makedirs(pd, exist_ok=True)
-    stamp = os.path.join(d, ".stamp")
+    stamp = os.path.join(d, ".stamp-live")
     if not force and os.path.isfile(stamp) and time.time() - os.path.getmtime(stamp) < REFRESH_AGE and (files or kind == "system"):
         build_pkgs()
         return {"dep11": "cached" if kind != "system" else "system", "files": len(files)}
@@ -604,7 +605,11 @@ def refresh_dep11(force=False):
             fetch("%s/dists/%s/%s/binary-%s/Packages.xz" % (uri.rstrip("/"), suite, comp, arch), os.path.join(pd, name + ".xz"))
         if kind == "system" or "security" in uri or "security" in suite or ("debian" not in uri and "debian" not in host):
             continue
-        if fetch("%s/dists/%s/%s/dep11/Components-%s.yml.gz" % (uri.rstrip("/"), suite, comp, arch), os.path.join(d, name + ".yml.gz")):
+        dest = os.path.join(d, name + ".yml.gz")
+        live = "https://appstream.debian.org/data/%s/%s/Components-%s.yml.gz" % (suite, comp, arch)
+        if (host == "deb.debian.org" or host.endswith(".debian.org")) and re.match(r"^[a-z0-9-]+$", suite) and re.match(r"^[a-z0-9-]+$", comp) and fetch(live, dest):
+            got += 1
+        elif fetch("%s/dists/%s/%s/dep11/Components-%s.yml.gz" % (uri.rstrip("/"), suite, comp, arch), dest):
             got += 1
     open(stamp, "w").close()
     build_pkgs(True)
@@ -728,7 +733,7 @@ def input_state():
     files, _, _ = dep11_sources()
     for p in files:
         st[p] = os.path.getmtime(p)
-    st["format"] = 4
+    st["format"] = 5
     return st
 
 
