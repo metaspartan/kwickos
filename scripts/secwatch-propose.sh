@@ -41,6 +41,18 @@ ensure_labels() {
 	run gh label create dependencies --repo "$REPO" --color 0366D6 --description "Dependency updates" --force > /dev/null 2>&1
 }
 
+version_gt() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]; }
+
+next_version() {
+	local v
+	v=$(SRC=$SRC "$SW" bump-version) || return 1
+	while [ -s "$TMP/claimed" ] && ! version_gt "$v" "$(cat "$TMP/claimed")"; do
+		v=$(SRC=$SRC "$SW" bump-version) || return 1
+	done
+	echo "$v" > "$TMP/claimed"
+	echo "$v"
+}
+
 pr_number() { gh pr list --repo "$REPO" --head "$1" --state open --json number --jq '.[0].number // empty' 2> /dev/null; }
 
 remote_tree() {
@@ -96,7 +108,7 @@ pins_class() {
 	"$SW" validate "$sub" || { log "plan for $cls failed validation"; return 1; }
 	SRC=$SRC "$SW" apply "$sub" || { log "plan for $cls could not be applied"; git reset -q --hard origin/main; return 1; }
 	local ver
-	ver=$(SRC=$SRC "$SW" bump-version) || return 1
+	ver=$(next_version) || return 1
 	local body=$TMP/body.$cls.md
 	{
 		echo "Automated by the security watcher (scripts/secwatch.sh). Merging this releases KwickOS $ver."
@@ -138,7 +150,7 @@ gomod_class() {
 		n=$((n + 1))
 	done < "$plan"
 	[ "$n" -gt 0 ] || return 0
-	ver=$(SRC=$SRC "$SW" bump-version) || return 1
+	ver=$(next_version) || return 1
 	{
 		echo "Automated by the security watcher. Merging this releases KwickOS $ver."
 		echo
