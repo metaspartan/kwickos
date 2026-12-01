@@ -67,7 +67,9 @@ chmod 755 /var/lib/kwick /var/lib/kwick/update /var/lib/kwick/kernel-state
 if [ ! -e /var/lib/kwick/update/ntpd-enabled ]; then
   other=
   for t in chrony chronyd systemd-timesyncd ntpsec ntp openntpd; do
-    [ -e "/etc/systemd/system/multi-user.target.wants/$t.service" ] && other=$t
+    for w in /etc/systemd/system/*.wants/"$t".service; do
+      [ -e "$w" ] && other=$t
+    done
   done
   if [ -z "$other" ] && [ -x /usr/sbin/ntpd ]; then
     [ -e /etc/systemd/system/multi-user.target.wants/ntpd.service ] || ln -s /usr/lib/systemd/system/ntpd.service /etc/systemd/system/multi-user.target.wants/ntpd.service
