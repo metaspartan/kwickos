@@ -101,7 +101,11 @@ func TestKidxFormats(t *testing.T) {
 	dir := t.TempDir()
 	data := strings.Repeat("Package: p\nVersion: 1\n\n", 5000)
 	z := filepath.Join(dir, "z.kidx")
-	if err := writeKidx(z, []byte(data)); err != nil {
+	enc, err := buildKidx(strings.NewReader(data), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFileAtomic(z, enc, 0644, true); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(z); !strings.HasPrefix(string(b), string(zstdMagic)) {

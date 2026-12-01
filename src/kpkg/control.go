@@ -4,6 +4,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unsafe"
 )
 
@@ -13,6 +14,7 @@ type Paragraph struct {
 	raw  string
 	lazy bool
 	once sync.Once
+	done atomic.Bool
 }
 
 func NewParagraph() *Paragraph { return &Paragraph{M: map[string]string{}} }
@@ -29,6 +31,20 @@ func (p *Paragraph) expand() {
 	p.Keys = make([]string, 0, 16)
 	p.M = make(map[string]string, 16)
 	scanParagraphs(p.raw, nil, p.set, nil)
+	p.done.Store(true)
+}
+
+func (p *Paragraph) Peek(k string) string {
+	if !p.lazy || p.done.Load() {
+		return p.Get(k)
+	}
+	var v string
+	scanParagraphs(p.raw, nil, func(f, x string) {
+		if f == k {
+			v = x
+		}
+	}, nil)
+	return v
 }
 
 func (p *Paragraph) Fields() []string {

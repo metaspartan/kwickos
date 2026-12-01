@@ -9,11 +9,16 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unsafe"
+
+	"github.com/klauspost/compress/zstd"
 )
 
 type Source struct {
@@ -405,13 +410,20 @@ type hashingReader struct {
 		io.Writer
 		Sum([]byte) []byte
 	}
-	n int64
+	n   int64
+	err error
 }
 
 func (h *hashingReader) Read(p []byte) (int, error) {
+	if h.err != nil {
+		return 0, h.err
+	}
 	n, err := h.r.Read(p)
 	h.h.Write(p[:n])
 	h.n += int64(n)
+	if err != nil && err != io.EOF {
+		h.err = err
+	}
 	return n, err
 }
 
@@ -473,15 +485,40 @@ func fetchIndex(s *Source, arch, base string, hashes map[string]relEntry, byHash
 		limit = ent.size
 	}
 	os.MkdirAll(filepath.Dir(s.indexPath(arch)), 0755)
-	tmp, err := os.CreateTemp(filepath.Dir(s.indexPath(arch)), ".dl-")
-	if err != nil {
-		return 0, err
-	}
-	defer os.Remove(tmp.Name())
-	defer tmp.Close()
 	hr := &hashingReader{r: &capReader{r: resp.Body, left: limit, what: url}, h: sha256.New()}
-	if _, err := io.Copy(tmp, hr); err != nil {
-		return hr.n, fmt.Errorf("%s: %v", url, err)
+	var src io.Reader = hr
+	if ent.size <= 0 {
+		tmp, err := os.CreateTemp(filepath.Dir(s.indexPath(arch)), ".dl-")
+		if err != nil {
+			return 0, err
+		}
+		defer os.Remove(tmp.Name())
+		defer tmp.Close()
+		if _, err := io.Copy(tmp, hr); err != nil {
+			return hr.n, fmt.Errorf("%s: %v", url, err)
+		}
+		if _, err := tmp.Seek(0, io.SeekStart); err != nil {
+			return hr.n, err
+		}
+		src = tmp
+	}
+	var hint int64
+	if e, ok := hashes[s.Comp+"/binary-"+arch+"/Packages"]; ok {
+		hint = e.size
+	}
+	expand := indexExpandLimit(hashes, s, arch, max(ent.size, hr.n))
+	kept, ferr := func() ([]byte, error) {
+		dr, err := decompressor(name, src)
+		if err != nil {
+			return nil, err
+		}
+		return buildKidx(&capReader{r: dr, left: expand, what: url + " (uncompressed)"}, hint)
+	}()
+	if hr.err == nil {
+		io.Copy(io.Discard, hr)
+	}
+	if hr.err != nil {
+		return hr.n, fmt.Errorf("%s: %v", url, hr.err)
 	}
 	if ent.size > 0 && hr.n != ent.size {
 		return hr.n, fmt.Errorf("size mismatch for %s (%d != %d)", url, hr.n, ent.size)
@@ -491,27 +528,119 @@ func fetchIndex(s *Source, arch, base string, hashes map[string]relEntry, byHash
 			return hr.n, fmt.Errorf("hash sum mismatch for %s", url)
 		}
 	}
-	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
-		return hr.n, err
+	if ferr != nil {
+		return hr.n, fmt.Errorf("%s: %v", url, ferr)
 	}
-	dr, err := decompressor(name, tmp)
-	if err != nil {
-		return hr.n, fmt.Errorf("%s: %v", url, err)
-	}
-	var buf bytes.Buffer
-	err = ParseParagraphs(&capReader{r: dr, left: indexExpandLimit(hashes, s, arch, hr.n), what: url + " (uncompressed)"}, indexKeep, func(p *Paragraph) error {
-		p.Write822(&buf)
-		buf.WriteString("\n")
-		return nil
-	})
-	if err != nil {
-		return hr.n, fmt.Errorf("%s: %v", url, err)
-	}
-	if err := writeKidx(s.indexPath(arch), buf.Bytes()); err != nil {
+	if err := writeFileAtomic(s.indexPath(arch), kept, 0644, true); err != nil {
 		return hr.n, err
 	}
 	fmt.Printf("Get:%d %s/%s %s Packages [%s]\n", pr.next(), s.label(), s.Comp, arch, human(hr.n))
 	return hr.n, nil
+}
+
+const maxIndexPrealloc = 256 << 20
+
+const kidxChunk = 4 << 20
+
+func buildKidx(r io.Reader, sizeHint int64) ([]byte, error) {
+	workers := runtime.GOMAXPROCS(0)
+	enc, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedDefault), zstd.WithEncoderCRC(true), zstd.WithEncoderConcurrency(workers))
+	if err != nil {
+		return nil, err
+	}
+	defer enc.Close()
+	var parts []*[]byte
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, workers)
+	submit := func(seg []byte) {
+		p := new([]byte)
+		parts = append(parts, p)
+		s := unsafe.String(unsafe.SliceData(seg), len(seg))
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer func() { <-sem; wg.Done() }()
+			if kept := filterIndexString(s); len(kept) > 0 {
+				*p = enc.EncodeAll(kept, make([]byte, 0, len(kept)/4))
+			}
+		}()
+	}
+	size := 1 << 20
+	if sizeHint > 0 && sizeHint <= maxIndexPrealloc {
+		size = int(sizeHint) + 1
+	}
+	buf := make([]byte, 0, size)
+	done, scanned := 0, 0
+	for {
+		if len(buf) == cap(buf) {
+			buf = slices.Grow(buf, max(1<<20, len(buf)/2))
+		}
+		n, rerr := r.Read(buf[len(buf):cap(buf)])
+		buf = buf[:len(buf)+n]
+		for len(buf)-done >= kidxChunk {
+			from := max(done+kidxChunk, scanned) - 1
+			j := bytes.Index(buf[from:], []byte("\n\n"))
+			if j < 0 {
+				scanned = len(buf)
+				break
+			}
+			submit(buf[done : from+j+2])
+			done = from + j + 2
+		}
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			wg.Wait()
+			return nil, rerr
+		}
+	}
+	if done < len(buf) {
+		submit(buf[done:])
+	}
+	wg.Wait()
+	total := 0
+	for _, p := range parts {
+		total += len(*p)
+	}
+	if total == 0 {
+		return enc.EncodeAll(nil, nil), nil
+	}
+	out := make([]byte, 0, total)
+	for _, p := range parts {
+		out = append(out, *p...)
+	}
+	return out, nil
+}
+
+type indexField struct{ k, v string }
+
+func filterIndexString(s string) []byte {
+	out := make([]byte, 0, len(s))
+	fields := make([]indexField, 0, len(indexKeep))
+	scanParagraphs(s, indexKeep, func(k, v string) {
+		for i := range fields {
+			if fields[i].k == k {
+				fields[i].v = v
+				return
+			}
+		}
+		fields = append(fields, indexField{k, v})
+	}, func(int, int) error {
+		for _, f := range fields {
+			out = append(out, f.k...)
+			out = append(out, ':')
+			if f.v != "" && f.v[0] != '\n' {
+				out = append(out, ' ')
+			}
+			out = append(out, f.v...)
+			out = append(out, '\n')
+		}
+		out = append(out, '\n')
+		fields = fields[:0]
+		return nil
+	})
+	return out
 }
 
 func contains(xs []string, x string) bool {

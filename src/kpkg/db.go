@@ -257,6 +257,9 @@ func readKidx(path string) (string, error) {
 }
 
 func decodeZstdIndex(data []byte) (string, error) {
+	if frames, total, ok := kidxFrames(data); ok && len(frames) > 1 {
+		return decodeZstdFrames(frames, total)
+	}
 	var h zstd.Header
 	var dst []byte
 	if h.Decode(data) == nil && h.HasFCS && h.FrameContentSize < maxIndexSize {
@@ -277,14 +280,94 @@ func decodeZstdIndex(data []byte) (string, error) {
 	return unsafe.String(unsafe.SliceData(out), len(out)), nil
 }
 
-func writeKidx(path string, data []byte) error {
-	enc, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedDefault), zstd.WithEncoderCRC(true))
-	if err != nil {
-		return err
-	}
-	defer enc.Close()
-	return writeFileAtomic(path, enc.EncodeAll(data, make([]byte, 0, len(data)/4)), 0644, true)
+type zstdFrame struct {
+	data      []byte
+	off, size int
 }
+
+func kidxFrames(data []byte) ([]zstdFrame, int, bool) {
+	var frames []zstdFrame
+	total := 0
+	for len(data) > 0 {
+		var h zstd.Header
+		if h.Decode(data) != nil || h.Skippable || !h.HasFCS || h.DictionaryID != 0 || h.FrameContentSize >= maxIndexSize {
+			return nil, 0, false
+		}
+		pos := h.HeaderSize
+		for {
+			if pos+3 > len(data) {
+				return nil, 0, false
+			}
+			bh := int(data[pos]) | int(data[pos+1])<<8 | int(data[pos+2])<<16
+			pos += 3
+			n := bh >> 3
+			switch (bh >> 1) & 3 {
+			case 1:
+				n = 1
+			case 3:
+				return nil, 0, false
+			}
+			pos += n
+			if pos > len(data) {
+				return nil, 0, false
+			}
+			if bh&1 == 1 {
+				break
+			}
+		}
+		if h.HasCheckSum {
+			pos += 4
+		}
+		if pos > len(data) {
+			return nil, 0, false
+		}
+		size := int(h.FrameContentSize)
+		if total+size >= maxIndexSize {
+			return nil, 0, false
+		}
+		frames = append(frames, zstdFrame{data: data[:pos], off: total, size: size})
+		total += size
+		data = data[pos:]
+	}
+	return frames, total, true
+}
+
+func decodeZstdFrames(frames []zstdFrame, total int) (string, error) {
+	workers := min(len(frames), runtime.GOMAXPROCS(0))
+	dec, err := zstd.NewReader(nil, zstd.WithDecoderConcurrency(workers), zstd.WithDecoderMaxMemory(maxIndexSize))
+	if err != nil {
+		return "", err
+	}
+	defer dec.Close()
+	out := make([]byte, total)
+	errs := make([]error, len(frames))
+	sem := make(chan struct{}, workers)
+	var wg sync.WaitGroup
+	for i, f := range frames {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer func() { <-sem; wg.Done() }()
+			dst := out[f.off : f.off : f.off+f.size]
+			got, err := dec.DecodeAll(f.data, dst)
+			if err == nil && (len(got) != f.size || f.size > 0 && &got[0] != &out[f.off]) {
+				err = fmt.Errorf("zstd frame %d: size mismatch", i)
+			}
+			errs[i] = err
+		}()
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return "", err
+		}
+	}
+	if total == 0 {
+		return "", nil
+	}
+	return unsafe.String(unsafe.SliceData(out), len(out)), nil
+}
+
 
 func mapFile(path string) ([]byte, error) {
 	f, err := os.Open(path)
@@ -416,13 +499,24 @@ func (db *DB) LoadAvailable() error {
 		}
 		db.Avail = make(map[string][]*Pkg, total)
 	}
+	if len(db.provAvail) == 0 {
+		nprov := 0
+		for _, j := range jobs {
+			for _, pk := range j.pkgs {
+				nprov += len(pk.provides)
+			}
+		}
+		db.provAvail = make(map[string][]provider, nprov)
+	}
 	for _, j := range jobs {
 		for _, pk := range j.pkgs {
 			db.addAvail(pk)
 		}
 	}
 	for _, vs := range db.Avail {
-		sort.SliceStable(vs, func(i, j int) bool { return CompareVersions(vs[i].Version, vs[j].Version) > 0 })
+		if len(vs) > 1 {
+			sort.SliceStable(vs, func(i, j int) bool { return CompareVersions(vs[i].Version, vs[j].Version) > 0 })
+		}
 	}
 	if missing == len(srcs) && len(srcs) > 0 {
 		warn("package lists are missing; run 'apt update'")
@@ -433,7 +527,8 @@ func (db *DB) LoadAvailable() error {
 func (db *DB) addAvail(pk *Pkg) {
 	key := pk.Key()
 	db.cand = nil
-	for _, x := range db.Avail[key] {
+	vs := db.Avail[key]
+	for _, x := range vs {
 		if x.Version == pk.Version && x.Arch == pk.Arch {
 			if pk.Src != nil && x.Src != nil && x.Src != pk.Src {
 				x.Also = append(x.Also, pk.Src)
@@ -441,7 +536,7 @@ func (db *DB) addAvail(pk *Pkg) {
 			return
 		}
 	}
-	db.Avail[key] = append(db.Avail[key], pk)
+	db.Avail[key] = append(vs, pk)
 	if pk.provides != nil || pk.Field("Provides") != "" {
 		for _, pv := range pk.Provides() {
 			db.provAvail[pv.Name] = append(db.provAvail[pv.Name], provider{pk, pv.Ver})

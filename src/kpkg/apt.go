@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 )
@@ -622,20 +621,29 @@ func mainAptCache(args []string) int {
 	switch cmd {
 	case "search":
 		db := mustDB(true)
-		var res []*regexp.Regexp
+		var res []*searchTerm
 		for _, a := range args {
-			re, err := regexp.Compile("(?i)" + a)
+			st, err := newSearchTerm(a)
 			if err != nil {
 				die(err)
 			}
-			res = append(res, re)
+			res = append(res, st)
+		}
+		var low []byte
+		needLow := false
+		for _, st := range res {
+			needLow = needLow || st.lit != nil
 		}
 		for _, n := range sortedKeys(db.Avail) {
 			p := db.Newest(n)
-			text := n + " " + p.Field("Description")
+			text := n + " " + p.P.Peek("Description")
+			ascii := needLow && isASCII(text)
+			if ascii {
+				low = appendLowerASCII(low[:0], text)
+			}
 			ok := true
-			for _, re := range res {
-				if !re.MatchString(text) {
+			for _, st := range res {
+				if !st.match(text, ascii, low) {
 					ok = false
 					break
 				}
