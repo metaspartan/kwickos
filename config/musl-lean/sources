@@ -8,6 +8,8 @@ openssl+CVE-2026-88823 - a945077c0a978dbfe5af5e4f7174a2151466547f8fb94562f395baa
 openssl+CVE-2026-95691 - 93d8e82fdc995172a6d5cc6952491658106191bd5ac221d34596adbddfcd1afe https://gitlab.alpinelinux.org/alpine/aports/-/raw/0f4c7e8d0f5f7cebbdc2156eca4391080b732bf2/main/openssl/CVE-2026-95691.patch
 openssl+CVE-2026-95692 - 0e328604c0038de6629a29322ae5f02d2f5f5128c2625b57ca64262efab99e05 https://gitlab.alpinelinux.org/alpine/aports/-/raw/0f4c7e8d0f5f7cebbdc2156eca4391080b732bf2/main/openssl/CVE-2026-95692.patch
 openssl+CVE-2026-107496 - 77d3759d279c71af59629c4a0fa82d8272a099762f2fa9e3f66d7ca5ed544157 https://gitlab.alpinelinux.org/alpine/aports/-/raw/0f4c7e8d0f5f7cebbdc2156eca4391080b732bf2/main/openssl/CVE-2026-107496.patch
+openssl+CVE-2026-107493 - 6176d694ac38251bfa4e11198d002d8720f9efb05deffb35703adb93be6173e1 https://github.com/openssl/openssl/commit/c8f6d04f8e6d40b1bf83334e4a2ec9daf5943a3d.patch
+openssl+CVE-2026-124709 - d52a6af23bc966daaa9eded816a392d429a67bb76faafd922f4c4cf35a9349f4 https://github.com/openssl/openssl/commit/f3acb0a3328046741479482c51cec815839e1b05.patch
 libressl 4.4.1 290cdf1b53c086255dc302f118b98602a444e9ae6d11e9bfdd8c9b1b60aa3a22 https://cdn.openbsd.org/pub/OpenBSD/LibreSSL/libressl-4.4.1.tar.gz
 pcre2 10.49 53c156e1ba416a20da8e65395daa132da0d80e76910424caca3fcdae7831d384 https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.49/pcre2-10.49.tar.bz2
 expat 2.11.0 61e7614b602201c28a189dafee78f5bceaee192bbde46a930752ff09cf5542fa https://github.com/libexpat/libexpat/releases/download/R_2_11_0/expat-2.11.0.tar.xz
