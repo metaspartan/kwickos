@@ -1,0 +1,28 @@
+[Desktop Entry]
+Type=Service
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
+MimeType=image/*;
+X-KDE-Protocols=file
+X-KDE-Submenu=Quick Actions
+X-KDE-Priority=TopLevel
+Actions=rotateLeft;rotateRight;convertImage;removeMetadata;
+
+[Desktop Action rotateLeft]
+Name=Rotate Left
+Icon=object-rotate-left
+Exec=kwick-quick-action rotate-left -- %F
+
+[Desktop Action rotateRight]
+Name=Rotate Right
+Icon=object-rotate-right
+Exec=kwick-quick-action rotate-right -- %F
+
+[Desktop Action convertImage]
+Name=Convert Image…
+Icon=image-x-generic
+Exec=kwick-quick-action convert -- %F
+
+[Desktop Action removeMetadata]
+Name=Remove Location & Metadata
+Icon=edit-clear-history
+Exec=kwick-quick-action remove-metadata -- %F

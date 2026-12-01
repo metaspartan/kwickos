@@ -71,8 +71,8 @@ PlasmoidItem {
         }
         PlasmaExtras.MenuItem { separator: true }
         PlasmaExtras.MenuItem {
-            text: "Force Quit…\tMeta+Ctrl+Esc"
-            onClicked: root.run("qdbus6 org.kde.KWin /KWin org.kde.KWin.killWindow")
+            text: "Force Quit…\tMeta+Alt+Esc"
+            onClicked: root.run("kwick-force-quit")
         }
         PlasmaExtras.MenuItem { separator: true }
         PlasmaExtras.MenuItem {

@@ -127,6 +127,15 @@ check("Spotlight on GNOME Windows keeps Super+S for the overview", [str(c) for c
 check("launcher only on tiling", not km.by_id["launcher"].available("kde", "macos") and km.by_id["launcher"].available("sway", "linux"))
 check("snap layouts only in the Windows layout", km.by_id["snaplayouts"].available("kde", "windows") and not km.by_id["snaplayouts"].available("kde", "macos"))
 check("agent stop is reserved", km.by_id["agents.stop"].fixed and not kk.runnable(km.by_id["agents.stop"], "kde", "macos"))
+check("Force Quit is Cmd+Option+Esc on macOS", all([str(c) for c in km.chords(km.by_id["forcequit"], s, "macos")] == ["Meta+Alt+Esc"] for s in kk.SESSIONS))
+check("Force Quit has no default outside macOS", all(not km.chords(km.by_id["forcequit"], s, l) for s in kk.SESSIONS for l in ("windows", "linux")))
+check("Force Quit shares the agent stop chord", km.by_id["forcequit"].raw.get("shares") == "agents.stop" and km.by_id["forcequit"].command == "kwick-force-quit --hotkey")
+check("Force Quit hotkey runs the dispatcher on tiling", kk.hypr_lines(km, "macos").count("bind = SUPER ALT, Escape, exec, kwick-force-quit --hotkey") == 1
+      and "bindsym Mod4+Mod1+Escape exec kwick-force-quit --hotkey" in kk.sway_conf(km, "macos").splitlines())
+check("no Escape dispatcher outside macOS", not any("Escape" in l for l in kk.hypr_lines(km, "windows") + kk.sway_conf(km, "linux").splitlines()))
+check("Emoji & Symbols is Ctrl+Cmd+Space on macOS", all([str(c) for c in km.chords(km.by_id["emoji"], s, "macos")] == ["Meta+Ctrl+Space"] for s in kk.SESSIONS))
+check("Emoji & Symbols is Win+. on Windows", all([str(c) for c in km.chords(km.by_id["emoji"], s, "windows")] == ["Meta+."] for s in kk.SESSIONS))
+check("Emoji & Symbols on Plasma edits the Emoji Selector shortcut", km.by_id["emoji"].raw["kde"]["service"] == "org.kde.plasma.emojier.desktop")
 
 km.overrides = {"spotlight": [kk.parse("Meta+W")]}
 found = kk.conflicts(km, "kde", "macos")
@@ -174,6 +183,10 @@ check("KDE: our own targets are not foreign", not any(x["with"].startswith("Togg
 check("KDE: Klipper on Meta+K clashes with the cheat sheet", any(x["action"] == "keys" and "Clipboard" in x["with"] for x in found), found)
 check("KDE: a calculator on Meta+E clashes with Files", any(x["action"] == "files" and x["target"] == ["kde", "org.kde.kcalc.desktop", "_launch"] for x in found), found)
 check("KDE: unrelated shortcuts are ignored", not any(x["chord"] == "Ctrl+F9" for x in found))
+agent_rc = rc.replace("_k_friendly_name=KWin\n", "_k_friendly_name=KWin\nKwickAgentsStop=Meta+Alt+Esc,Meta+Alt+Esc,Stop AI agent control (KwickOS)\n")
+check("rc reads the kwick-agents stop key", kk.read_kde_rc(text=agent_rc)[0][("kwin", "KwickAgentsStop")][0] == ["Meta+Alt+Esc"])
+found = kk.conflicts(km, "kde", "macos", kk.foreign_bindings(km, "kde", "macos", kde_text=agent_rc))
+check("KDE: the kwick-agents stop key is not a Force Quit conflict", not any(x["chord"] == "Meta+Alt+Esc" for x in found), found)
 
 gv = {
     ("org.gnome.desktop.wm.keybindings", "close"): ["<Alt>F4"],
@@ -199,6 +212,10 @@ found = kk.conflicts(km, "hyprland", "linux", kk.foreign_bindings(km, "hyprland"
 check("Hyprland: generated binds are not conflicts", not any(x["chord"] in ("Meta+Space", "Meta+W") for x in found), found)
 check("Hyprland: user bind on Super+K clashes", any(x["action"] == "keys" and x["chord"] == "Meta+K" for x in found), found)
 check("Hyprland: unrelated user bind is fine", not any(x["chord"] == "Meta+N" for x in found))
+found = kk.conflicts(km, "hyprland", "macos", kk.foreign_bindings(km, "hyprland", "macos", hypr_binds=[{"modmask": 72, "key": "Escape", "dispatcher": "exec", "arg": "/usr/bin/kwick-agents control stop"}]))
+check("Hyprland: the live kwick-agents stop bind is not a Force Quit conflict", not found, found)
+found = kk.conflicts(km, "hyprland", "macos", kk.foreign_bindings(km, "hyprland", "macos", hypr_binds=[{"modmask": 72, "key": "Escape", "dispatcher": "exec", "arg": "xkill"}]))
+check("Hyprland: another bind on Super+Alt+Escape still clashes with Force Quit", any(x["action"] == "forcequit" for x in found), found)
 
 sway = """set $mod Mod4
 bindsym $mod+Return exec foot

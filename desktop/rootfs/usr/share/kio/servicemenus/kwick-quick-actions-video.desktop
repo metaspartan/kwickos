@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Service
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
+MimeType=video/*;
+X-KDE-Protocols=file
+X-KDE-Submenu=Quick Actions
+X-KDE-Priority=TopLevel
+Actions=encode;makeGif;
+
+[Desktop Action encode]
+Name=Encode for Sharing…
+Icon=video-x-generic
+Exec=kwick-quick-action encode -- %F
+
+[Desktop Action makeGif]
+Name=Make GIF
+Icon=image-gif
+Exec=kwick-quick-action make-gif -- %F

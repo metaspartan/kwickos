@@ -12,6 +12,7 @@ case $role in
   calculator)      kde="kcalc"; gnome="gnome-calculator"; any="gnome-calculator kcalc" ;;
   system-monitor)  kde="plasma-systemmonitor"; gnome="gnome-system-monitor"; any="gnome-system-monitor plasma-systemmonitor" ;;
   files)           kde="dolphin"; gnome="nautilus"; any="nautilus thunar pcmanfm dolphin" ;;
+  emoji)           kde="plasma-emojier"; gnome="gnome-characters plasma-emojier"; any="plasma-emojier gnome-characters" ;;
   *) echo "kwick-app: unknown role $role" >&2; exit 2 ;;
 esac
 case $de in

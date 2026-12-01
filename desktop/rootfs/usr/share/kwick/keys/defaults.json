@@ -31,6 +31,16 @@
       "keys": { "*": ["Meta+V"] }
     },
     {
+      "id": "emoji",
+      "title": "Emoji & Symbols",
+      "subtitle": "Pick an emoji or symbol and copy it",
+      "category": "search",
+      "keywords": "emoji symbols characters smiley picker emojier character viewer",
+      "command": "kwick-app emoji",
+      "kde": { "service": "org.kde.plasma.emojier.desktop", "friendly": "Emoji Selector" },
+      "keys": { "macos": ["Meta+Ctrl+Space"], "*": ["Meta+."] }
+    },
+    {
       "id": "keys",
       "title": "Keyboard Shortcuts",
       "subtitle": "Show the shortcut cheat sheet",
@@ -363,6 +373,17 @@
       "hyprland": "exit,",
       "sway": "exit",
       "keys": { "*": ["Ctrl+Alt+Del"], "tiling": ["Meta+Shift+E"] }
+    },
+    {
+      "id": "forcequit",
+      "title": "Force Quit Applications",
+      "subtitle": "Quit an app that stopped responding",
+      "category": "system",
+      "keywords": "force quit kill task manager not responding frozen hung relaunch",
+      "command": "kwick-force-quit --hotkey",
+      "kde": { "service": "kwick-force-quit-hotkey.desktop", "friendly": "Force Quit Applications" },
+      "shares": "agents.stop",
+      "keys": { "macos": ["Meta+Alt+Esc"] }
     },
     {
       "id": "reload",

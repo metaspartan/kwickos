@@ -814,6 +814,16 @@ def sway_config_text():
     return text
 
 
+def shared(a, b):
+    return a.raw.get("shares") == b.id or b.raw.get("shares") == a.id
+
+
+def agent_stop_binding(target, text):
+    if target and target[0] == "kde":
+        return target[1:] == ["kwin", "KwickAgentsStop"]
+    return "kwick-agents" in text and "control stop" in text
+
+
 def conflicts(km, session, layout, foreign=None, overrides=None, only=None):
     saved = km.overrides
     if overrides is not None:
@@ -833,11 +843,13 @@ def conflicts(km, session, layout, foreign=None, overrides=None, only=None):
                     if only and a.id != only:
                         continue
                     for b, w in ids:
-                        if b.id != a.id:
+                        if b.id != a.id and not shared(a, b):
                             found.append({"action": a.id, "chord": str(c), "with": b.title, "withId": b.id, "kind": "kwick", "session": session, "layout": layout})
         for fc, raw, who, target in (foreign or []):
             for a, v in table.get(fc, []):
                 if only and a.id != only:
+                    continue
+                if "agents.stop" in (a.id, a.raw.get("shares")) and agent_stop_binding(target, who):
                     continue
                 found.append({"action": a.id, "chord": str(fc), "with": who, "kind": session, "native": raw, "target": target, "session": session, "layout": layout})
         return found

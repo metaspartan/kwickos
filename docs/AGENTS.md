@@ -283,7 +283,7 @@ The `computer.control` tools let an agent use the desktop like a person. How the
 | Screens | KWin `workspace.screens` | portal streams | `swaymsg -t get_outputs` | `hyprctl monitors` |
 | Screenshot | KWin `ScreenShot2.CaptureWorkspace` (allowed by `org.kwickos.agents.desktop`), Spectacle as fallback | `gnome-screenshot` | `grim` | `grim` |
 | Clipboard | Klipper over D-Bus | wl-clipboard | wl-clipboard | wl-clipboard |
-| Stop hotkey | Meta+Alt+Escape (KWin script shortcut) | the system's screen sharing indicator | Meta+Alt+Escape (`bindsym`) | Meta+Alt+Escape (`bind`) |
+| Stop hotkey | Meta+Alt+Escape (KWin script shortcut, or the Force Quit dispatcher in the macOS layout) | the system's screen sharing indicator (Meta+Alt+Escape in the macOS layout) | Meta+Alt+Escape (`bindsym`, or the dispatcher in `kwick-keys.conf`) | Meta+Alt+Escape (`bind`, or the dispatcher in `kwick-keys.conf`) |
 
 `screenshot` scales the capture to fit `max_width` x `max_height` (default 1280x800, area-averaged) and returns PNG or JPEG with the
 mapping to desktop coordinates; it can capture a `region`. Pointer tools take coordinates in the pixels of the last screenshot by
@@ -307,7 +307,10 @@ Safety design:
   it. Where layer-shell is missing (GNOME) a resident notification with a Stop action is shown instead; the portal adds its own
   screen sharing indicator. When the session ends a notification says why.
 * **Revoke at any time.** The Stop button of the indicator, Meta+Alt+Escape (stops every session; Meta+Shift+Escape is taken by
-  Plasma's "Disable Active Input Capture"), `kwick-agents control stop [ID|NAME]`, Stop in
+  Plasma's "Disable Active Input Capture"; in the macOS layout the same keys are Force Quit, Cmd+Option+Esc, and run
+  `kwick-force-quit --hotkey`, which stops every session and opens nothing while a session file exists, so the stop always wins.
+  sway and Hyprland then skip their temporary `bindsym`/`bind`; on Plasma the KWin script is reloaded at every session so the
+  keys go back to it when Force Quit does not hold them), `kwick-agents control stop [ID|NAME]`, Stop in
   Settings > Agents, or closing the portal's screen sharing session. Each session is a file in `$XDG_RUNTIME_DIR/kwick-agents/control`
   that the broker checks twice a second; removing it ends the session. Typing and key sequences are checked again every 32
   characters and before each key, so a stopped session stops typing at once. After a stop by the user or the time or idle limit

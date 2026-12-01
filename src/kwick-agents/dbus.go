@@ -27,7 +27,7 @@ func (b *bus) kwinHotkey() {
 	}
 	var loaded bool
 	if b.conn.Object("org.kde.KWin", "/Scripting").Call("org.kde.kwin.Scripting.isScriptLoaded", 0, hotkeyPlugin).Store(&loaded) == nil && loaded {
-		return
+		b.conn.Object("org.kde.KWin", "/Scripting").Call("org.kde.kwin.Scripting.unloadScript", 0, hotkeyPlugin)
 	}
 	js := "registerShortcut(\"KwickAgentsStop\", \"Stop AI agent control (KwickOS)\", \"Meta+Alt+Escape\", function () {\n  callDBus(" +
 		jsString(controlBusName) + ", " + jsString(string(bridgePath)) + ", " + jsString(bridgeIface) + ", \"Stop\", \"hotkey\");\n});\n"

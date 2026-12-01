@@ -249,6 +249,38 @@ Each layout has its own UI and monospace fonts, applied by `kwick-layout`:
 Fontconfig aliases map the familiar names (Segoe UI, Calibri, Consolas, SF Pro, Helvetica Neue, Ubuntu) to these.
 `kwick-fonts msfonts` fetches the real Microsoft core fonts after you accept the EULA.
 
+## Force Quit Applications
+
+**Cmd+Option+Esc** in the macOS layout, **Force Quit…** in the KwickOS menu, or "Force Quit" in Search opens a small window like
+macOS's (`kwick-force-quit`, `/usr/share/kwick/force-quit/ForceQuit.qml`): one row per running app with its icon and name, red
+"(Not Responding)" when KWin reports the app as unresponsive (its `unresponsive` flag or the caption suffix) or the process is
+stopped or stuck in the kernel, and a Force Quit button with a confirmation sheet ("Do you want to force “Kate” to quit? You will
+lose any unsaved changes."). Ctrl- or Cmd-click and Shift-click select several apps, the arrows and type-ahead move, Return asks,
+Esc closes. Files (Dolphin or Nautilus) gets **Relaunch** instead, like Finder, and on Plasma a "Desktop & Dock" row (Taskbar,
+Panel in the other layouts) relaunches plasmashell. Quitting sends SIGTERM, waits three seconds and sends SIGKILL, only to your
+own processes, and never to the compositor, the session or the window itself; each process is named by PID and start time, so a
+reused PID is never hit. The list comes from KWin (a short script over D-Bus) on Plasma, `hyprctl clients` and `swaymsg -t get_tree`
+on the tiling sessions, and running processes with a Wayland or X11 connection that match an app on GNOME. It follows the layout,
+light or dark and the accent colour. While an AI agent controls the computer the same keys stop the agent instead ([KEYS](KEYS.md)).
+
+## Quick Actions
+
+Right-click images, PDFs, videos or audio in Files (Dolphin) and open **Quick Actions**, like Finder. Images: Rotate Left and Rotate
+Right (edit in place), Convert Image (JPEG, PNG, HEIF, WebP; Small 640, Medium 1280, Large 2560 px or Actual Size; keep or remove
+metadata) and Remove Location & Metadata (keeps the colour profile). Create PDF joins the selected images and PDFs into one PDF in
+name order. Videos: Encode for Sharing (H.264 and AAC MP4, 720p or 1080p, never upscaled) and Make GIF. Audio: Convert Audio to M4A
+(AAC) or MP3, keeping tags and cover art. New files are saved next to the original ("name copy.png", "name copy 2.png") and never
+overwrite anything. Choices use kdialog on Plasma and zenity elsewhere; results and errors appear as notifications. The menus are
+`/usr/share/kio/servicemenus/kwick-quick-actions-*.desktop`, all backed by `kwick-quick-action`, which also works from a terminal
+(`kwick-quick-action convert --format png --size medium -- *.heic`). In GNOME Files the same actions are under Scripts > Quick
+Actions for accounts created after install (`/etc/skel/.local/share/nautilus/scripts`).
+
+## Emoji & Symbols
+
+**Ctrl+Cmd+Space** in the macOS layout and **Win+.** in the Windows layout (Super+. on Linux) open the emoji and symbol picker:
+Plasma's Emoji Selector, GNOME Characters on GNOME, and the Emoji Selector window on Hyprland and sway. Pick a character and it is
+copied, ready to paste.
+
 ## Files and Terminal
 
 Apps show neutral names: **Files** (Dolphin), **Terminal** (Konsole), **Text Editor** and **Software** (Discover). This is done with

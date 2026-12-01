@@ -36,6 +36,7 @@ Meta is Cmd (⌘) in the macOS layout, Win in the Windows layout and Super on Li
 |---|---|---|---|---|
 | Search | Meta+Space | Meta+S or Meta+Space (Plasma), Meta+Space (GNOME) | Meta+Space | Meta+Space |
 | Clipboard History | Meta+V | Meta+V | Meta+V | Meta+V |
+| Emoji & Symbols | Meta+Ctrl+Space | Meta+. | Meta+. | Meta+Ctrl+Space in the macOS layout, Meta+. otherwise |
 | Keyboard Shortcuts (cheat sheet) | Meta+/ | Meta+K | Meta+K | Meta+K or Meta+/ |
 | App Launcher (fuzzel) | | | | Meta+D |
 | Terminal | Ctrl+Alt+T | Ctrl+Alt+T | Ctrl+Alt+T | Meta+Return |
@@ -61,7 +62,18 @@ Meta is Cmd (⌘) in the macOS layout, Win in the Windows layout and Super on Li
 | Next Keyboard Layout (Plasma) | Meta+Alt+K | Meta+Alt+K | Meta+Alt+K | |
 | On-Screen Keyboard | | Meta+Ctrl+O | | |
 | Reload sway | | | | Meta+Shift+C (sway) |
+| Force Quit Applications | Meta+Alt+Esc | | | Meta+Alt+Esc in the macOS layout |
 | Take Back Control from an AI Agent | Meta+Alt+Esc (reserved) | same | same | Meta+Alt+Esc |
+
+**Cmd+Option+Esc** is Force Quit in the macOS layout and also the reserved key that takes control back from an AI agent. Both
+run `kwick-force-quit --hotkey`: while a file exists in `$XDG_RUNTIME_DIR/kwick-agents/control/` (an agent controls the computer)
+it stops every agent session and opens nothing; otherwise it opens Force Quit Applications. The two actions share the keys on
+purpose (`"shares": "agents.stop"` in `defaults.json`), so they are not reported as a conflict, and neither is the kwick-agents KWin
+or Hyprland binding for the same keys. In the Windows and Linux layouts Force Quit has no shortcut (Ctrl+Shift+Esc stays with the
+Windows layout's own behaviour) and opens from Search. **Emoji & Symbols** is Plasma's Emoji Selector (`plasma-emojier`, its
+own shortcut is changed in place), GNOME Characters on GNOME, and the Emoji Selector window on Hyprland and sway (`kwick-app emoji`);
+it copies the character to the clipboard. Ctrl+Cmd+Space does not clash with the input source keys (Meta+Alt+K on Plasma, Search
+holds Meta+Space).
 
 Settings, Quick Settings (Plasma), Send Nearby, Web Browser outside the tiling sessions, the On-Screen Keyboard outside the
 Windows layout and Next Desktop Layout (macOS, Windows and Linux in turn) have no default and can be given one. The defaults never

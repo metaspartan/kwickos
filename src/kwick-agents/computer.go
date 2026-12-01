@@ -354,7 +354,11 @@ func (c *ctlSession) showIndicator(s *Server) {
 	if err != nil {
 		self = selfPath
 	}
-	switch desktopKind() {
+	kind := desktopKind()
+	if staticStopKey(kind) {
+		return
+	}
+	switch kind {
 	case "sway":
 		if exec.Command("swaymsg", "bindsym", "--no-warn", "Mod4+Mod1+Escape", "exec", self, "control", "stop").Run() == nil {
 			prev := c.hotkey
@@ -367,9 +371,37 @@ func (c *ctlSession) showIndicator(s *Server) {
 		}
 	case "hyprland":
 		if exec.Command("hyprctl", "keyword", "bind", "SUPER ALT,Escape,exec,"+self+" control stop").Run() == nil {
-			c.hotkey = func() { exec.Command("hyprctl", "keyword", "unbind", "SUPER ALT,Escape").Run() }
+			prev := c.hotkey
+			c.hotkey = func() {
+				exec.Command("hyprctl", "keyword", "unbind", "SUPER ALT,Escape").Run()
+				if prev != nil {
+					prev()
+				}
+			}
 		}
 	}
+}
+
+var staticStopLines = map[string][2]string{
+	"sway":     {"sway", "bindsym Mod4+Mod1+Escape exec kwick-force-quit --hotkey"},
+	"hyprland": {"hypr", "bind = SUPER ALT, Escape, exec, kwick-force-quit --hotkey"},
+}
+
+func staticStopKey(kind string) bool {
+	want, ok := staticStopLines[kind]
+	if !ok || lookPath("kwick-force-quit") == "" {
+		return false
+	}
+	b, err := os.ReadFile(filepath.Join(xdg("XDG_CONFIG_HOME", ".config"), want[0], "kwick-keys.conf"))
+	if err != nil {
+		return false
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		if strings.TrimSpace(l) == want[1] {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *ctlSession) notifyFallback(b *bus, title, body string) {

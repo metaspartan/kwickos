@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Service
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
+MimeType=image/*;application/pdf;
+X-KDE-Protocols=file
+X-KDE-Submenu=Quick Actions
+X-KDE-Priority=TopLevel
+Actions=createPdf;
+
+[Desktop Action createPdf]
+Name=Create PDF
+Icon=application-pdf
+Exec=kwick-quick-action create-pdf -- %F

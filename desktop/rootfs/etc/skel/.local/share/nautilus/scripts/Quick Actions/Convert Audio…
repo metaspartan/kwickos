@@ -1,0 +1,2 @@
+#!/bin/sh
+exec kwick-quick-action convert-audio -- "$@"

@@ -5,7 +5,7 @@ ARCH=${1:?arch}; SRC=${SRC:-/src}; OUT=${OUT:-/out}
 VER=$(kwick_version)
 P=$(mktemp -d); mkdir -p "$P/DEBIAN"
 cp -r --no-preserve=ownership "$SRC/desktop/rootfs/." "$P/"
-find "$P" -type f \( -path '*/usr/lib/kwick/*' -o -path '*/usr/bin/kwick-*' \) -exec chmod 755 {} +
+find "$P" -type f \( -path '*/usr/lib/kwick/*' -o -path '*/usr/bin/kwick-*' -o -path '*/etc/skel/.local/share/nautilus/scripts/*' \) -exec chmod 755 {} +
 T="$P/usr/share/kwick/tiling"; K="$P/etc/skel/.config"
 mkdir -p "$K/hypr" "$K/sway"
 cp "$T/common/hyprland.conf" "$K/hypr/hyprland.conf"

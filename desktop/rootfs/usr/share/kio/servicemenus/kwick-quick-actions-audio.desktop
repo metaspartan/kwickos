@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Service
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
+MimeType=audio/*;
+X-KDE-Protocols=file
+X-KDE-Submenu=Quick Actions
+X-KDE-Priority=TopLevel
+Actions=convertAudio;
+
+[Desktop Action convertAudio]
+Name=Convert Audio…
+Icon=audio-x-generic
+Exec=kwick-quick-action convert-audio -- %F

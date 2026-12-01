@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Force Quit Applications
+Comment=Stops AI agent control while an agent controls the computer, otherwise opens Force Quit Applications
+Icon=kwick-force-quit
+Exec=kwick-force-quit --hotkey
+Terminal=false
+NoDisplay=true
+StartupNotify=false
