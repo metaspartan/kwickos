@@ -10,6 +10,10 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: autorelease
+  cancel-in-progress: false
+
 jobs:
   plan:
     permissions:
@@ -27,6 +31,11 @@ jobs:
           tag="v$(cat VERSION)-k$(cat KERNEL_VERSION)"
           if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
             echo "$tag already released - bump VERSION for a new release"
+          elif ! active=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow release.yml --limit 20 --json status --jq '[.[] | select(.status != "completed")] | length'); then
+            echo "::error::could not list release runs"
+            exit 1
+          elif [ "$active" != 0 ]; then
+            echo "a release run is queued or in progress - the next run releases $tag if it is still missing"
           else
             gh workflow run release.yml --ref main
             echo "dispatched release $tag"
