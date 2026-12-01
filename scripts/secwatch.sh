@@ -112,8 +112,13 @@ verify_pgp() {
 	else
 		st=$(gpg --homedir "$h" --batch --no-auto-key-retrieve --no-auto-key-locate --trust-model always --status-fd 1 --verify "$sig" "$file" 2>/dev/null)
 	fi
-	printf '%s\n' "$st" | grep -qE '^\[GNUPG:\] (BADSIG|EXPSIG|EXPKEYSIG|REVKEYSIG|ERRSIG|NO_PUBKEY|NODATA)' && return 1
-	printf '%s\n' "$st" | grep -q '^\[GNUPG:\] GOODSIG ' || return 1
+	if [ "$PINNED_RECHECK" = 1 ]; then
+		printf '%s\n' "$st" | grep -qE '^\[GNUPG:\] (BADSIG|EXPSIG|REVKEYSIG|ERRSIG|NO_PUBKEY|NODATA)' && return 1
+		printf '%s\n' "$st" | grep -qE '^\[GNUPG:\] (GOODSIG|EXPKEYSIG) ' || return 1
+	else
+		printf '%s\n' "$st" | grep -qE '^\[GNUPG:\] (BADSIG|EXPSIG|EXPKEYSIG|REVKEYSIG|ERRSIG|NO_PUBKEY|NODATA)' && return 1
+		printf '%s\n' "$st" | grep -q '^\[GNUPG:\] GOODSIG ' || return 1
+	fi
 	[ "$(printf '%s\n' "$st" | grep -c '^\[GNUPG:\] VALIDSIG ')" = 1 ] || return 1
 	fp=$(printf '%s\n' "$st" | awk '$1 == "[GNUPG:]" && $2 == "VALIDSIG" { print $12 }')
 	allowed=$(signers_of "$grp")
@@ -212,6 +217,7 @@ discover() {
 }
 
 SIGNER=""
+PINNED_RECHECK=0
 fetch_verify() {
 	local name=$1 v=$2 t=$3 x=$4 urlt=$5 sk=$6 sigt=$7 grp=$8 extra=$9
 	local url file sigfile rc
@@ -389,7 +395,7 @@ scan_keys() {
 		if [ "$exp" -lt "$now" ]; then
 			finding "key:$fp" high "pinned signing key $fp has expired" "$(gpg --batch --show-keys --with-colons "$f" 2>/dev/null | awk -F: '$1 == "uid" { print $10; exit }'): refresh config/secwatch/keys/$fp.asc from the upstream project"
 		elif [ "$exp" -lt $((now + 45 * 86400)) ]; then
-			finding "key:$fp" medium "pinned signing key $fp expires soon" "$(gpg --batch --show-keys --with-colons "$f" 2>/dev/null | awk -F: '$1 == "uid" { print $10; exit }'): refresh config/secwatch/keys/$fp.asc from the upstream project"
+			summary "- pinned signing key $fp expires on $(date -u -d "@$exp" +%F); refresh config/secwatch/keys/$fp.asc once upstream extends it"
 		fi
 	done
 }
@@ -428,6 +434,7 @@ cmd_scan() {
 
 cmd_verify_pins() {
 	local row f name cur sha t rc bad=0 pins=0
+	PINNED_RECHECK=1
 	mkdir -p "$OUT"
 	[ -f "$OUT/findings.tsv" ] || : > "$OUT/findings.tsv"
 	while IFS= read -r row; do

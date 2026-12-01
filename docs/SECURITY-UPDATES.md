@@ -51,7 +51,7 @@ Verification is mandatory and never trust-on-first-use. For each signed componen
 allowed signers and `config/secwatch/keys/<fingerprint>.asc` holds the public key; the script checks that every key file is
 exactly one key with exactly that fingerprint, imports only those into an empty keyring, and accepts a download only when
 `gpg --status-fd` reports `GOODSIG` and one `VALIDSIG` whose primary fingerprint is a pinned signer, with no expired,
-revoked or unknown key. No keyserver is ever contacted. The sha256 recorded in `sources` is computed from the file that
+revoked or unknown key. The daily recheck of sources already pinned (`verify-pins`) also accepts a key that expired after it signed, since the file must still match the sha256 recorded while the key was valid; a new version always needs a current key. No keyserver is ever contacted. The sha256 recorded in `sources` is computed from the file that
 passed. Python 3.14 and later are signed with Sigstore only (PEP 761), so Python is verified with `cosign verify-blob`
 against the release manager's pinned identity and OIDC issuer for that series. Git's `.sign` covers the decompressed tar and
 is checked that way. A bad or unverifiable signature never produces a pull request: it produces a high severity issue.
@@ -80,7 +80,7 @@ removed from `sources` and `config/musl-lean/patches`, and if neither works no p
 ### Issues
 
 When something cannot be fixed automatically (an advisory without a verifiable release in policy, a bad signature, a failing
-Go bump, remaining reachable Go vulnerabilities, an expiring signing key, an OSV advisory in an agent pin or lockfile) the
+Go bump, remaining reachable Go vulnerabilities, an expired signing key, an OSV advisory in an agent pin or lockfile) the
 watcher opens an issue labelled `security` and `secwatch`. Each issue carries a key in a hidden comment, so the same finding
 updates one issue instead of opening another, and the watcher closes the issue when the finding is gone. Titles and details
 are escaped, so upstream text cannot mention users or break the formatting.
