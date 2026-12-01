@@ -58,6 +58,15 @@ class Pure(unittest.TestCase):
         self.assertEqual(self.fq.desktop_label("windows"), "Desktop & Taskbar")
         self.assertEqual(self.fq.desktop_label("linux"), "Desktop & Panel")
 
+    def test_relaunched_apps_do_not_inherit_the_window_environment(self):
+        window = {"PATH": "/usr/bin", "QT_QUICK_CONTROLS_STYLE": "Basic", "KWICK_FORCE_QUIT_STYLE": "", "KWICK_APP_ID": "kwick-force-quit",
+                  "KWICK_APP_NAME": "Force Quit Applications", "KWICK_APP_ICON": "kwick-force-quit", "KWICK_APP_QML": "/x/ForceQuit.qml"}
+        self.assertEqual(self.fq.child_env(window), {"PATH": "/usr/bin"})
+        window["KWICK_FORCE_QUIT_STYLE"] = "org.kde.desktop"
+        self.assertEqual(self.fq.child_env(window), {"PATH": "/usr/bin", "QT_QUICK_CONTROLS_STYLE": "org.kde.desktop"})
+        other = {"PATH": "/usr/bin", "QT_QUICK_CONTROLS_STYLE": "Fusion", "KWICK_APP_ID": "kwick-settings"}
+        self.assertEqual(self.fq.child_env(other), other)
+
     def test_window_files_exist(self):
         self.assertTrue(os.path.isfile(os.path.join(DATA, "ForceQuit.qml")))
         apps = os.path.join(ROOT, "usr", "share", "applications")

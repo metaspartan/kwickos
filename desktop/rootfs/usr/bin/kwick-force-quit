@@ -608,8 +608,22 @@ def terminate(procs, wait=None):
     return [p for p in procs if alive(p)], killed
 
 
+def child_env(base=None):
+    env = dict(os.environ if base is None else base)
+    if env.get("KWICK_APP_ID") == APP_ID:
+        for k in ("KWICK_APP_ID", "KWICK_APP_NAME", "KWICK_APP_ICON", "KWICK_APP_QML"):
+            env.pop(k, None)
+    if "KWICK_FORCE_QUIT_STYLE" in env:
+        style = env.pop("KWICK_FORCE_QUIT_STYLE")
+        if style:
+            env["QT_QUICK_CONTROLS_STYLE"] = style
+        else:
+            env.pop("QT_QUICK_CONTROLS_STYLE", None)
+    return env
+
+
 def spawn(argv):
-    subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    subprocess.Popen(argv, env=child_env(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
 def cmd_quit(args):
@@ -721,6 +735,7 @@ def open_window():
             print("%-8s %s%s" % (",".join(str(p) for p in a["pids"]), a["name"], "  (Not Responding)" if a["hung"] else ""))
         return 0
     env = dict(os.environ)
+    env.setdefault("KWICK_FORCE_QUIT_STYLE", env.get("QT_QUICK_CONTROLS_STYLE", ""))
     env["QT_QUICK_CONTROLS_STYLE"] = "Basic"
     cfg = json.dumps(window_config(), ensure_ascii=False, separators=(",", ":"))
     if os.access(APP, os.X_OK):
