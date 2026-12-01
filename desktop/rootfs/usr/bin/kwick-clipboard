@@ -12,8 +12,9 @@ case ${1:-show} in
     t=$(mktemp "$D/.new.XXXXXX") || exit 0
     head -c 1048576 > "$t"
     if ! grep -q '[^[:space:]]' "$t" 2>/dev/null; then rm -f "$t"; exit 0; fi
-    for f in "$D"/history/*.txt; do
-      [ -f "$f" ] && cmp -s "$f" "$t" && rm -f "$f"
+    n=$(wc -c < "$t")
+    find "$D/history" -maxdepth 1 -type f -name '*.txt' ! -name '.*' -size "$((n))c" | while read -r f; do
+      cmp -s "$f" "$t" && rm -f "$f"
     done
     mv "$t" "$D/history/$(stamp).txt"
     ls -1 "$D/history" | sort -r | tail -n +201 | while read -r f; do rm -f "$D/history/$f"; done
