@@ -43,29 +43,29 @@ ForegroundVisited=191,90,242
 
 [Colors:Complementary]
 BackgroundAlternate=40,40,40
-BackgroundNormal=50,50,50
+BackgroundNormal=40,40,40
 DecorationFocus=255,159,10
 DecorationHover=255,159,10
-ForegroundActive=224,224,224
-ForegroundInactive=163,163,163
+ForegroundActive=222,222,222
+ForegroundInactive=158,158,158
 ForegroundLink=65,156,255
 ForegroundNegative=255,69,58
 ForegroundNeutral=255,159,10
-ForegroundNormal=224,224,224
+ForegroundNormal=222,222,222
 ForegroundPositive=50,215,75
 ForegroundVisited=191,90,242
 
 [Colors:Header]
-BackgroundAlternate=50,50,50
-BackgroundNormal=50,50,50
+BackgroundAlternate=40,40,40
+BackgroundNormal=40,40,40
 DecorationFocus=255,159,10
 DecorationHover=255,159,10
-ForegroundActive=224,224,224
-ForegroundInactive=163,163,163
+ForegroundActive=222,222,222
+ForegroundInactive=158,158,158
 ForegroundLink=65,156,255
 ForegroundNegative=255,69,58
 ForegroundNeutral=255,159,10
-ForegroundNormal=224,224,224
+ForegroundNormal=222,222,222
 ForegroundPositive=50,215,75
 ForegroundVisited=191,90,242
 
@@ -99,15 +99,15 @@ ForegroundVisited=255,255,255
 
 [Colors:Tooltip]
 BackgroundAlternate=40,40,40
-BackgroundNormal=50,50,50
+BackgroundNormal=40,40,40
 DecorationFocus=255,159,10
 DecorationHover=255,159,10
-ForegroundActive=224,224,224
-ForegroundInactive=163,163,163
+ForegroundActive=222,222,222
+ForegroundInactive=158,158,158
 ForegroundLink=65,156,255
 ForegroundNegative=255,69,58
 ForegroundNeutral=255,159,10
-ForegroundNormal=224,224,224
+ForegroundNormal=222,222,222
 ForegroundPositive=50,215,75
 ForegroundVisited=191,90,242
 
@@ -126,16 +126,16 @@ ForegroundPositive=50,215,75
 ForegroundVisited=191,90,242
 
 [Colors:Window]
-BackgroundAlternate=60,60,60
-BackgroundNormal=50,50,50
+BackgroundAlternate=50,50,50
+BackgroundNormal=40,40,40
 DecorationFocus=255,159,10
 DecorationHover=255,159,10
-ForegroundActive=224,224,224
-ForegroundInactive=163,163,163
+ForegroundActive=222,222,222
+ForegroundInactive=158,158,158
 ForegroundLink=65,156,255
 ForegroundNegative=255,69,58
 ForegroundNeutral=255,159,10
-ForegroundNormal=224,224,224
+ForegroundNormal=222,222,222
 ForegroundPositive=50,215,75
 ForegroundVisited=191,90,242
 
@@ -202,9 +202,9 @@ shadeSortColumn=true
 contrast=4
 
 [WM]
-activeBackground=50,50,50
-activeBlend=224,224,224
-activeForeground=224,224,224
+activeBackground=40,40,40
+activeBlend=222,222,222
+activeForeground=222,222,222
 inactiveBackground=40,40,40
 inactiveBlend=93,93,93
 inactiveForeground=93,93,93

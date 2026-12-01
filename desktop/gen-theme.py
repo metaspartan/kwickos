@@ -59,7 +59,7 @@ def grey(v):
     return f"{v},{v},{v}"
 
 
-MAC = {"window": 50, "under": 40, "control_bg": 30, "alt_row": over(0.047, 30), "button": over(0.247, 50),
+MAC = {"window": 40, "under": 40, "control_bg": 30, "alt_row": over(0.047, 30), "button": over(0.247, 50),
        "label": 0.847, "secondary": 0.549, "tertiary": 0.247,
        "accent": "255,159,10", "selected": "208,111,0", "link": "65,156,255", "purple": "191,90,242", "red": "255,69,58",
        "orange": "255,159,10", "green": "50,215,75", "ink": 255, "fill": 0.047, "button_alt": 0.098}
@@ -293,7 +293,7 @@ def win_buttons(kind, st, light=False):
     return f'{bg}<path d="{g}" stroke="{fg}" stroke-width="1" fill="none" stroke-linecap="square"/>'
 
 
-aurorae("KwickGlass", 34, 1, 10, ("#323232", 1), ("#282828", 1), ("#323232", 1),
+aurorae("KwickGlass", 34, 1, 10, ("#282828", 1), ("#282828", 1), ("#282828", 1),
         mac_buttons, 14, 14, 5, 7, "Center", grey(over(MAC["label"], MAC["window"])),
         grey(over(MAC["tertiary"], MAC["under"])), 28, shadow=(30, 46, 64, 0.40, 0.20), cr=10)
 aurorae("KwickGlassLight", 34, 1, 10, ("#ececec", 1), ("#f6f6f6", 1), ("#ececec", 1),

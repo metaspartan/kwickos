@@ -227,7 +227,7 @@ function deepen(r, g, b, dark,    sh, t, d) {
 BEGIN {
   dark = mode != "light"
   W = 1
-  win = dark ? lum(50, 50, 50) : lum(236, 236, 236)
+  win = dark ? lum(40, 40, 40) : lum(236, 236, 236)
   split(accent, a, ",")
   if (custom) {
     if (dark && con(lum(a[1], a[2], a[3]), lum(30, 30, 30)) < 2.5) accent = lighten(a[1], a[2], a[3], lum(30, 30, 30), 2.5)

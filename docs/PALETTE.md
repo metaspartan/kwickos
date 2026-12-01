@@ -11,13 +11,13 @@ KDE colour schemes only take opaque colours, so Apple's translucent label colour
 
 | NSColor (dark appearance) | Value | KwickOS use |
 |---|---|---|
-| `windowBackgroundColor` | `#323232` (50, 50, 50) | KDE Window, Header (toolbars), Tooltip; KwickGlass title bar (active); GTK `window_bg_color`, `headerbar_bg_color`, popovers and dialogs; menus |
+| `windowBackgroundColor` | `#323232` (50, 50, 50) | the nominal value; Sonoma draws title bars, toolbars and sidebars darker (vibrancy over the desktop measures about 40, 40, 40), so KwickOS uses `#282828` for KDE Window, Header (toolbars), Tooltip, the KwickGlass title bar (active and inactive), GTK `window_bg_color` and `headerbar_bg_color` and the Hyprland/sway title; `#323232` stays for popovers, menus and dialogs |
 | `underPageBackgroundColor` | `#282828` (40, 40, 40) | KwickGlass title bar and KDE Header when inactive; GTK `headerbar_backdrop_color`; sidebars (stands in for sidebar vibrancy); Settings sidebar |
 | `controlBackgroundColor` | `#1E1E1E` (30, 30, 30) | KDE View (file lists, editors); GTK `view_bg_color`; Settings and installer page background; Terminal background |
 | `textBackgroundColor` | `#1E1E1E` (30, 30, 30) | same surfaces as above |
 | `alternatingContentBackgroundColors[1]` | white at 0.047 | KDE View alternate row `over(0.047, 30)` = `#292929`; Settings cards; GTK `card_bg_color` |
-| `labelColor` | white at 0.847 | text: `over(0.847, 50)` = `#E0E0E0` on windows, `over(0.847, 30)` = `#DDDDDD` on views; `#D8FFFFFF` in QML; GTK fg colours |
-| `secondaryLabelColor` | white at 0.549 | inactive text: `#A3A3A3` on windows, `#9A9A9A` on views; `#8CFFFFFF` in QML |
+| `labelColor` | white at 0.847 | text: `over(0.847, 40)` = `#DEDEDE` on windows, `over(0.847, 30)` = `#DDDDDD` on views; `#D8FFFFFF` in QML; GTK fg colours |
+| `secondaryLabelColor` | white at 0.549 | inactive text: `#9E9E9E` on windows, `#9A9A9A` on views; `#8CFFFFFF` in QML |
 | `tertiaryLabelColor` | white at 0.247 | inactive title text `over(0.247, 40)` = `#5D5D5D`; faint text `#3FFFFFFF` |
 | `quaternaryLabelColor` | white at 0.098 | hover fills in Settings |
 | `separatorColor` | white at 0.098 | borders and separators (`#19FFFFFF`), GTK `borders` |
