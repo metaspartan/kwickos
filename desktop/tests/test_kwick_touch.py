@@ -1,0 +1,271 @@
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "rootfs"))
+SCRIPT = os.path.join(ROOT, "usr", "bin", "kwick-touch")
+KWICK = os.path.join(ROOT, "usr", "share", "kwick")
+PLASMOIDS = os.path.join(ROOT, "usr", "share", "plasma", "plasmoids")
+STYLE = os.path.abspath(os.path.join(ROOT, "..", "..", "src", "kwick-macstyle", "kwickmacstyle.cpp"))
+TOUCH_IMPORT = 'import "file:///usr/share/kwick/qml/touch"'
+
+
+def read(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+QDBUS = r"""#!/bin/sh
+printf 'qdbus6 %s\n' "$*" >> "$KWICK_TEST_LOG"
+case "$*" in
+  *TabletModeManager\ tabletMode*) echo "${KWICK_TEST_TABLET:-false}" ;;
+  *InputDeviceManager.devicesSysNames*) printf 'event5\nevent9\n' ;;
+  */InputDevice/event5*Get*InputDevice\ touchpad) echo true ;;
+  */InputDevice/event9*Get*InputDevice\ touchpad) echo false ;;
+  *Get*InputDevice\ tapToClick) echo "${KWICK_TEST_TAP:-false}" ;;
+esac
+exit 0
+"""
+
+KREAD = r"""#!/bin/sh
+printf 'kreadconfig6 %s\n' "$*" >> "$KWICK_TEST_LOG"
+case "$*" in
+  *--key\ theme*) echo "${KWICK_TEST_THEME:-}" ;;
+  *--key\ ButtonSize*) echo "${KWICK_TEST_BUTTONS:-}" ;;
+esac
+exit 0
+"""
+
+
+@unittest.skipUnless(os.name == "posix" and shutil.which("sh"), "needs a posix shell")
+class TouchCli(unittest.TestCase):
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="kwick-touch-test-")
+        self.bin = os.path.join(self.home, "bin")
+        os.makedirs(self.bin)
+        self.log = os.path.join(self.home, "calls.log")
+        for name in ("kwriteconfig6", "gsettings", "hyprctl", "swaymsg", "pkill", "dbus-send"):
+            self.stub(name, '#!/bin/sh\nprintf "%%s %%s\\n" "%s" "$*" >> "$KWICK_TEST_LOG"\nexit 0\n' % name)
+        self.stub("kwick-layout", "#!/bin/sh\necho macos\n")
+        self.stub("qdbus6", QDBUS)
+        self.stub("kreadconfig6", KREAD)
+        self.config = os.path.join(self.home, "config")
+        self.udev = os.path.join(self.home, "udev")
+        os.makedirs(self.udev)
+        self.env = dict(os.environ, HOME=self.home, XDG_CONFIG_HOME=self.config, XDG_RUNTIME_DIR=self.home, XDG_CURRENT_DESKTOP="KDE",
+                        KWICK_TEST_LOG=self.log, KWICK_UDEV_DATA=self.udev, PATH=self.bin + ":/usr/bin:/bin")
+        for k in ("SWAYSOCK", "HYPRLAND_INSTANCE_SIGNATURE", "WAYLAND_DISPLAY"):
+            self.env.pop(k, None)
+
+    def tearDown(self):
+        shutil.rmtree(self.home, ignore_errors=True)
+
+    def stub(self, name, text):
+        path = os.path.join(self.bin, name)
+        with open(path, "w") as f:
+            f.write(text)
+        os.chmod(path, 0o755)
+
+    def device(self, kind):
+        with open(os.path.join(self.udev, "c13:%d" % (64 + len(os.listdir(self.udev)))), "w") as f:
+            f.write("E:ID_INPUT=1\nE:ID_INPUT_%s=1\n" % kind)
+
+    def run_touch(self, *args, **env):
+        e = dict(self.env, **env)
+        p = subprocess.run(["sh", SCRIPT] + list(args), capture_output=True, env=e, cwd=self.home, timeout=60)
+        return p.returncode, p.stdout.decode(), p.stderr.decode()
+
+    def conf(self):
+        try:
+            with open(os.path.join(self.config, "kwick", "touch")) as f:
+                return dict(l.strip().split("=", 1) for l in f if "=" in l)
+        except OSError:
+            return {}
+
+    def calls(self):
+        try:
+            with open(self.log) as f:
+                return f.read()
+        except OSError:
+            return ""
+
+    def status(self, **env):
+        code, out, err = self.run_touch("status", **env)
+        self.assertEqual(code, 0, err)
+        return dict(l.split("|", 1) for l in out.splitlines() if l.count("|") == 1)
+
+    def test_status_defaults(self):
+        st = self.status()
+        self.assertEqual(st["targets"], "auto")
+        self.assertEqual(st["size"], "standard")
+        self.assertEqual(st["hold"], "on")
+        self.assertEqual(st["edges"], "on")
+        self.assertEqual(st["tap"], "on")
+        self.assertEqual(st["large"], "no")
+
+    def test_settings_are_stored_and_validated(self):
+        for key, value in (("targets", "on"), ("size", "large"), ("hold", "off"), ("edges", "off"), ("tap", "off")):
+            code, out, err = self.run_touch(key, value)
+            self.assertEqual(code, 0, err)
+            self.assertEqual(self.conf()[key], value)
+        for key, value in (("targets", "yes"), ("size", "huge"), ("hold", "1"), ("edges", ""), ("tap", "$(touch pwned)"), ("targets", "on\nsize=large")):
+            before = self.conf()
+            code, out, err = self.run_touch(key, value)
+            self.assertNotEqual(code, 0, (key, value))
+            self.assertEqual(self.conf(), before)
+        self.assertFalse(os.path.exists(os.path.join(self.home, "pwned")))
+        st = self.status()
+        self.assertEqual((st["targets"], st["size"], st["hold"], st["edges"], st["tap"]), ("on", "large", "off", "off", "off"))
+
+    def test_large_follows_targets_and_tablet_mode(self):
+        self.assertEqual(self.run_touch("large")[1].strip(), "no")
+        self.assertEqual(self.run_touch("large", KWICK_TEST_TABLET="true")[1].strip(), "yes")
+        self.run_touch("targets", "on")
+        self.assertEqual(self.run_touch("large")[:2], (0, "yes\n"))
+        self.run_touch("targets", "off")
+        code, out, err = self.run_touch("large", KWICK_TEST_TABLET="true")
+        self.assertEqual((code, out), (1, "no\n"))
+        self.assertEqual(self.status(KWICK_TEST_TABLET="true")["large"], "no")
+
+    def test_edges_off_clears_touch_edges(self):
+        self.run_touch("edges", "off")
+        log = self.calls()
+        self.assertIn("--group TouchEdges --key Left None", log)
+        self.assertIn("--group TouchEdges --key Bottom None", log)
+        self.assertRegex(log, r"--group Effect-overview --key TouchBorderActivate\s*$|--group Effect-overview --key TouchBorderActivate \n")
+        self.assertIn("--key kwick_touchsearchEnabled false", log)
+        open(self.log, "w").close()
+        self.run_touch("edges", "on")
+        log = self.calls()
+        self.assertIn("--group Effect-overview --key TouchBorderActivate 4", log)
+        self.assertIn("--key kwick_touchsearchEnabled true", log)
+
+    def test_tap_to_click_on_kde_touchpads(self):
+        self.device("TOUCHPAD")
+        self.run_touch("tap", "on")
+        log = self.calls()
+        self.assertIn("/org/kde/KWin/InputDevice/event5 org.freedesktop.DBus.Properties.Set org.kde.KWin.InputDevice tapToClick true", log)
+        self.assertNotIn("event9 org.freedesktop.DBus.Properties.Set", log)
+        open(self.log, "w").close()
+        self.run_touch("tap", "on", KWICK_TEST_TAP="true")
+        self.assertNotIn("Properties.Set org.kde.KWin.InputDevice tapToClick", self.calls())
+        open(self.log, "w").close()
+        self.run_touch("tap", "off", KWICK_TEST_TAP="true")
+        self.assertIn("event5 org.freedesktop.DBus.Properties.Set org.kde.KWin.InputDevice tapToClick false", self.calls())
+
+    def test_no_touchpad_no_dbus_device_walk(self):
+        self.run_touch("tap", "off")
+        self.assertNotIn("devicesSysNames", self.calls())
+
+    def test_gnome_tap_to_click(self):
+        self.run_touch("tap", "off", XDG_CURRENT_DESKTOP="GNOME")
+        self.assertIn("gsettings set org.gnome.desktop.peripherals.touchpad tap-to-click false", self.calls())
+
+    def test_hyprland_config(self):
+        self.run_touch("edges", "off", HYPRLAND_INSTANCE_SIGNATURE="x")
+        self.run_touch("tap", "off", HYPRLAND_INSTANCE_SIGNATURE="x")
+        with open(os.path.join(self.config, "hypr", "kwick-touch.conf")) as f:
+            text = f.read()
+        self.assertIn("workspace_swipe_touch = false", text)
+        self.assertIn("tap-to-click = false", text)
+        self.assertIn("keyword input:touchpad:tap-to-click false", self.calls())
+        hypr = read(os.path.join(KWICK, "tiling", "common", "hyprland.conf"))
+        self.assertGreater(hypr.index("source = ~/.config/hypr/kwick-touch.conf"), hypr.index("tap-to-click = true"))
+
+    def test_window_buttons_grow_with_touch_targets(self):
+        self.run_touch("targets", "on", KWICK_TEST_THEME="__aurorae__svg__KwickGlass")
+        self.assertIn("kwriteconfig6 --file auroraerc --group KwickGlass --key ButtonSize 4", self.calls())
+        self.assertIn("org.kde.KWin /KWin reconfigure", self.calls())
+        open(self.log, "w").close()
+        self.run_touch("size", "large", KWICK_TEST_THEME="__aurorae__svg__KwickGlassLight", KWICK_TEST_BUTTONS="4")
+        self.assertIn("--file auroraerc --group KwickGlassLight --key ButtonSize 5", self.calls())
+        open(self.log, "w").close()
+        self.run_touch("targets", "off", KWICK_TEST_THEME="Breeze", KWICK_TEST_BUTTONS="ButtonLarge")
+        self.assertIn("kwriteconfig6 --file breezerc --group Windeco --key ButtonSize --delete", self.calls())
+        open(self.log, "w").close()
+        self.run_touch("targets", "off", KWICK_TEST_THEME="__aurorae__svg__KwickFluent")
+        self.assertNotIn("ButtonSize", self.calls().replace("kreadconfig6", ""))
+
+    def test_session_start_skips_window_buttons_without_touchscreen(self):
+        self.run_touch("session", KWICK_TEST_THEME="__aurorae__svg__KwickGlass")
+        self.assertNotIn("--key theme", self.calls())
+        self.assertNotIn("TabletModeManager", self.calls())
+
+
+class TouchQml(unittest.TestCase):
+    def qml_files(self):
+        for base in (KWICK, PLASMOIDS):
+            for dirpath, _, names in os.walk(base):
+                if os.path.basename(dirpath) == "touch" and dirpath.endswith(os.path.join("qml", "touch")):
+                    continue
+                for n in names:
+                    if n.endswith(".qml"):
+                        yield os.path.join(dirpath, n)
+
+    def test_module(self):
+        d = os.path.join(KWICK, "qml", "touch")
+        with open(os.path.join(d, "qmldir")) as f:
+            qmldir = f.read()
+        self.assertIn("singleton Touch 1.0 Touch.qml", qmldir)
+        self.assertIn("Hold 1.0 Hold.qml", qmldir)
+        touch = read(os.path.join(d, "Touch.qml"))
+        for needle in ("pragma Singleton", "Kirigami.Settings.tabletMode", '"targets"', '"size"', '"hold"', "FolderListModel"):
+            self.assertIn(needle, touch)
+        hold = read(os.path.join(d, "Hold.qml"))
+        self.assertIn("PointerDevice.TouchScreen", hold)
+        self.assertNotIn("PointerDevice.Mouse", hold)
+
+    def test_users_import_the_module(self):
+        users = 0
+        for path in self.qml_files():
+            text = read(path)
+            if re.search(r"\bTouch\.(active|hit|pick|grow|gap|knob|target|hold|row)\b", text) or re.search(r"^\s*Hold\s*\{", text, re.M):
+                users += 1
+                self.assertIn(TOUCH_IMPORT, text, path)
+        self.assertGreater(users, 40)
+
+    def test_hold_suppresses_the_click(self):
+        for path in self.qml_files():
+            text = read(path)
+            for m in re.finditer(r"Hold\s*\{\s*id:\s*(\w+)", text):
+                self.assertIn(m.group(1) + ".fired", text, path)
+
+    def test_settings_page_has_controls(self):
+        page = read(os.path.join(KWICK, "settings", "PageTouch.qml"))
+        for key in ('page.set("targets"', 'page.set("size"', 'page.set("hold"', 'page.set("edges"', 'page.set("tap"', "Touch.active"):
+            self.assertIn(key, page)
+
+
+class TouchStyle(unittest.TestCase):
+    def setUp(self):
+        with open(STYLE, encoding="utf-8") as f:
+            self.src = f.read()
+
+    def test_pointer_metrics_are_kept(self):
+        for name, pointer in (("SwitchWidth", 32), ("SwitchHeight", 18), ("CheckSize", 14), ("RadioSize", 16), ("StepperWidth", 13), ("KnobSize", 20)):
+            m = re.search(r"int %s\(\)\s*\{\s*return touchPick\((\d+)," % name, self.src)
+            self.assertIsNotNone(m, name)
+            self.assertEqual(int(m.group(1)), pointer, name)
+        self.assertIn("touchOn() ? touchSize(type, option, size, widget) : size", self.src)
+        self.assertIn("const qreal thick = touchOn() ? (pressed ? 12.0 : 10.0) : hover ? 8.0 : 6.0;", self.src)
+
+    def test_reads_the_shared_setting(self):
+        for needle in ('"/kwick"', '"/touch"', '"targets"', '"size"', '"hold"', "org.kde.KWin.TabletModeManager", "tabletModeChanged", "QFileSystemWatcher"):
+            self.assertIn(needle, self.src)
+
+    def test_places_sidebar_rows_grow_only_in_touch_mode(self):
+        self.assertIn("class TouchRows : public QAbstractItemDelegate", self.src)
+        self.assertIn("if (touchOn() && !rows && view->itemDelegate())", self.src)
+        self.assertIn("view->setItemDelegate(inner);", self.src)
+        self.assertEqual(self.src.count("updateSidebarRows(widget);"), 2)
+
+    def test_long_press_only_for_touch(self):
+        self.assertIn("QInputDevice::DeviceType::TouchScreen", self.src)
+        self.assertIn("QContextMenuEvent::Mouse", self.src)
+        self.assertNotIn("DeviceType::Mouse", self.src)
+
+
+if __name__ == "__main__":
+    unittest.main()

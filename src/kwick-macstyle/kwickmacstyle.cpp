@@ -12,10 +12,16 @@
 #include <QComboBox>
 #include <QDateTime>
 #include <QDialog>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusVariant>
 #include <QDialogButtonBox>
 #include <QEvent>
+#include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QGraphicsView>
 #include <QGroupBox>
+#include <QHelpEvent>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
@@ -23,16 +29,20 @@
 #include <QMainWindow>
 #include <QMenu>
 #include <QMenuBar>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPaintEvent>
 #include <QPainterPath>
 #include <QPlainTextEdit>
 #include <QPlatformSurfaceEvent>
+#include <QPointer>
 #include <QProgressBar>
 #include <QProxyStyle>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScrollArea>
 #include <QScrollBar>
+#include <QScroller>
 #include <QSettings>
 #include <QSlider>
 #include <QStandardPaths>
@@ -605,16 +615,485 @@ private:
     Look m_look;
 };
 
+struct TouchState {
+    bool on = false;
+    int target = 44;
+    bool hold = true;
+};
+
+TouchState &touchState()
+{
+    static TouchState state;
+    return state;
+}
+
+bool touchOn()
+{
+    return touchState().on;
+}
+
+int touchTarget()
+{
+    return touchState().target;
+}
+
+int touchPick(int pointer, int touch)
+{
+    return touchOn() ? touch : pointer;
+}
+
+class TouchWatcher : public QObject
+{
+    Q_OBJECT
+
+public:
+    static TouchWatcher *instance()
+    {
+        static QPointer<TouchWatcher> watcher;
+        if (!watcher) {
+            watcher = new TouchWatcher(qApp);
+        }
+        return watcher;
+    }
+
+Q_SIGNALS:
+    void changed();
+
+public Q_SLOTS:
+    void setTablet(bool tablet)
+    {
+        m_tablet = tablet;
+        apply();
+    }
+
+private:
+    explicit TouchWatcher(QObject *parent)
+        : QObject(parent)
+        , m_dir(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/kwick"))
+        , m_watcher(new QFileSystemWatcher(this))
+    {
+        m_forced = qEnvironmentVariable("KWICK_TOUCH");
+        if (m_forced != QLatin1String("on") && m_forced != QLatin1String("off") && m_forced != QLatin1String("large")) {
+            m_forced.clear();
+            connect(m_watcher, &QFileSystemWatcher::fileChanged, this, &TouchWatcher::reload);
+            connect(m_watcher, &QFileSystemWatcher::directoryChanged, this, &TouchWatcher::reload);
+            QDBusConnection::sessionBus().connect(QStringLiteral("org.kde.KWin"), QStringLiteral("/org/kde/KWin"), QStringLiteral("org.kde.KWin.TabletModeManager"),
+                                                  QStringLiteral("tabletModeChanged"), this, SLOT(setTablet(bool)));
+        }
+        read();
+        apply();
+    }
+
+    void watch()
+    {
+        const QString file = m_dir + QStringLiteral("/touch");
+        QStringList want;
+        if (QFileInfo::exists(file)) {
+            want = {m_dir, file};
+        } else if (QFileInfo::exists(m_dir)) {
+            want = {m_dir};
+        } else {
+            want = {QFileInfo(m_dir).path()};
+        }
+        const QStringList have = m_watcher->files() + m_watcher->directories();
+        for (const QString &path : have) {
+            if (!want.contains(path)) {
+                m_watcher->removePath(path);
+            }
+        }
+        for (const QString &path : want) {
+            if (!have.contains(path)) {
+                m_watcher->addPath(path);
+            }
+        }
+    }
+
+    void read()
+    {
+        if (!m_forced.isEmpty()) {
+            m_mode = m_forced == QLatin1String("off") ? QStringLiteral("off") : QStringLiteral("on");
+            m_large = m_forced == QLatin1String("large");
+            return;
+        }
+        watch();
+        const QFileInfo info(m_dir + QStringLiteral("/touch"));
+        const QString stamp = info.exists() ? QString::number(info.lastModified().toMSecsSinceEpoch()) + QLatin1Char(':') + QString::number(info.size()) + QLatin1Char(':')
+                + QString::number(info.metadataChangeTime().toMSecsSinceEpoch())
+                                            : QString();
+        if (m_read && stamp == m_stamp) {
+            return;
+        }
+        m_read = true;
+        m_stamp = stamp;
+        QSettings settings(info.filePath(), QSettings::IniFormat);
+        const QString mode = settings.value(QStringLiteral("targets"), QStringLiteral("auto")).toString();
+        m_mode = mode == QLatin1String("on") || mode == QLatin1String("off") ? mode : QStringLiteral("auto");
+        m_large = settings.value(QStringLiteral("size")).toString() == QLatin1String("large");
+        m_hold = settings.value(QStringLiteral("hold"), QStringLiteral("on")).toString() != QLatin1String("off");
+        if (m_mode == QLatin1String("auto") && !m_asked) {
+            m_asked = true;
+            QDBusMessage call = QDBusMessage::createMethodCall(QStringLiteral("org.kde.KWin"), QStringLiteral("/org/kde/KWin"), QStringLiteral("org.freedesktop.DBus.Properties"),
+                                                               QStringLiteral("Get"));
+            call << QStringLiteral("org.kde.KWin.TabletModeManager") << QStringLiteral("tabletMode");
+            const QDBusMessage reply = QDBusConnection::sessionBus().call(call, QDBus::Block, 400);
+            if (reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty()) {
+                m_tablet = qvariant_cast<QDBusVariant>(reply.arguments().constFirst()).variant().toBool();
+            }
+        }
+    }
+
+    void reload()
+    {
+        read();
+        apply();
+    }
+
+    void apply()
+    {
+        TouchState next;
+        next.on = m_mode == QLatin1String("on") || (m_mode == QLatin1String("auto") && m_tablet);
+        next.target = m_large ? 52 : 44;
+        next.hold = m_hold;
+        TouchState &now = touchState();
+        const bool resized = next.on != now.on || (next.on && next.target != now.target);
+        now = next;
+        if (resized && m_ready) {
+            Q_EMIT changed();
+        }
+        m_ready = true;
+    }
+
+    QString m_dir;
+    QFileSystemWatcher *m_watcher;
+    QString m_forced;
+    QString m_mode = QStringLiteral("auto");
+    QString m_stamp;
+    bool m_large = false;
+    bool m_hold = true;
+    bool m_tablet = false;
+    bool m_asked = false;
+    bool m_read = false;
+    bool m_ready = false;
+};
+
+class HoldFilter : public QObject
+{
+public:
+    explicit HoldFilter(QObject *parent)
+        : QObject(parent)
+    {
+        m_timer.setSingleShot(true);
+        m_timer.setInterval(500);
+        connect(&m_timer, &QTimer::timeout, this, &HoldFilter::fire);
+    }
+
+    static void install()
+    {
+        static QPointer<HoldFilter> filter;
+        if (!filter && qApp) {
+            filter = new HoldFilter(qApp);
+            qApp->installEventFilter(filter);
+        }
+    }
+
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (!object->isWidgetType()) {
+            return false;
+        }
+        switch (event->type()) {
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseButtonDblClick: {
+            const auto mouse = static_cast<QMouseEvent *>(event);
+            if (m_timer.isActive() && mouse->timestamp() == m_stamp) {
+                break;
+            }
+            cancel();
+            m_fired = nullptr;
+            if (mouse->button() != Qt::LeftButton || !fromTouch(mouse) || !touchState().hold) {
+                break;
+            }
+            auto widget = static_cast<QWidget *>(object);
+            if (qobject_cast<QAbstractSlider *>(widget) || qobject_cast<QMenu *>(widget) || qobject_cast<QMenuBar *>(widget)
+                || widget->contextMenuPolicy() == Qt::PreventContextMenu) {
+                break;
+            }
+            if (auto tool = qobject_cast<QToolButton *>(widget); tool && tool->menu()) {
+                break;
+            }
+            m_target = widget;
+            m_pos = mouse->position().toPoint();
+            m_global = mouse->globalPosition().toPoint();
+            m_stamp = mouse->timestamp();
+            m_timer.start();
+            break;
+        }
+        case QEvent::MouseMove:
+            if (m_timer.isActive()
+                && (static_cast<QMouseEvent *>(event)->globalPosition().toPoint() - m_global).manhattanLength() > QApplication::startDragDistance()) {
+                cancel();
+            }
+            break;
+        case QEvent::MouseButtonRelease:
+            cancel();
+            if (m_sending) {
+                break;
+            }
+            if (m_fired && object == m_fired) {
+                const auto mouse = static_cast<QMouseEvent *>(event);
+                const QPointF away(-100000, -100000);
+                QMouseEvent release(QEvent::MouseButtonRelease, away, away, mouse->button(), mouse->buttons(), mouse->modifiers(), mouse->pointingDevice());
+                m_fired = nullptr;
+                m_sending = true;
+                QApplication::sendEvent(object, &release);
+                m_sending = false;
+                return true;
+            }
+            m_fired = nullptr;
+            break;
+        case QEvent::TouchCancel:
+            cancel();
+            break;
+        default:
+            break;
+        }
+        return false;
+    }
+
+private:
+    static bool fromTouch(const QMouseEvent *mouse)
+    {
+        const QInputDevice *device = mouse->device();
+        return device && device->type() == QInputDevice::DeviceType::TouchScreen;
+    }
+
+    void cancel()
+    {
+        m_timer.stop();
+        m_target = nullptr;
+    }
+
+    void fire()
+    {
+        QPointer<QWidget> target = m_target;
+        m_target = nullptr;
+        if (!target || !target->isVisible()) {
+            return;
+        }
+        m_fired = target.data();
+        QContextMenuEvent menu(QContextMenuEvent::Mouse, m_pos, m_global, QGuiApplication::keyboardModifiers());
+        QApplication::sendEvent(target, &menu);
+    }
+
+    QTimer m_timer;
+    QPointer<QWidget> m_target;
+    QPointer<QObject> m_fired;
+    QPoint m_pos;
+    QPoint m_global;
+    quint64 m_stamp = 0;
+    bool m_sending = false;
+};
+
+class TouchRows : public QAbstractItemDelegate
+{
+public:
+    TouchRows(QAbstractItemDelegate *inner, QObject *parent)
+        : QAbstractItemDelegate(parent)
+        , m_inner(inner)
+    {
+        connect(inner, &QAbstractItemDelegate::sizeHintChanged, this, &QAbstractItemDelegate::sizeHintChanged);
+        connect(inner, &QAbstractItemDelegate::commitData, this, &QAbstractItemDelegate::commitData);
+        connect(inner, &QAbstractItemDelegate::closeEditor, this, &QAbstractItemDelegate::closeEditor);
+    }
+
+    QAbstractItemDelegate *inner() const
+    {
+        return m_inner;
+    }
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        if (m_inner) {
+            m_inner->paint(painter, option, index);
+        }
+    }
+
+    QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        QSize size = m_inner ? m_inner->sizeHint(option, index) : QSize();
+        if (touchOn() && size.isValid()) {
+            const int row = std::max(option.decorationSize.height(), option.fontMetrics.height()) + 4;
+            size.setHeight(std::max(size.height() + std::max(0, touchTarget() - row), touchTarget()));
+        }
+        return size;
+    }
+
+    QWidget *createEditor(QWidget *parent, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        return m_inner ? m_inner->createEditor(parent, option, index) : nullptr;
+    }
+
+    void destroyEditor(QWidget *editor, const QModelIndex &index) const override
+    {
+        if (m_inner) {
+            m_inner->destroyEditor(editor, index);
+        } else {
+            QAbstractItemDelegate::destroyEditor(editor, index);
+        }
+    }
+
+    void setEditorData(QWidget *editor, const QModelIndex &index) const override
+    {
+        if (m_inner) {
+            m_inner->setEditorData(editor, index);
+        }
+    }
+
+    void setModelData(QWidget *editor, QAbstractItemModel *model, const QModelIndex &index) const override
+    {
+        if (m_inner) {
+            m_inner->setModelData(editor, model, index);
+        }
+    }
+
+    void updateEditorGeometry(QWidget *editor, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        if (m_inner) {
+            m_inner->updateEditorGeometry(editor, option, index);
+        }
+    }
+
+    bool editorEvent(QEvent *event, QAbstractItemModel *model, const QStyleOptionViewItem &option, const QModelIndex &index) override
+    {
+        return m_inner && m_inner->editorEvent(event, model, option, index);
+    }
+
+    bool helpEvent(QHelpEvent *event, QAbstractItemView *view, const QStyleOptionViewItem &option, const QModelIndex &index) override
+    {
+        return m_inner && m_inner->helpEvent(event, view, option, index);
+    }
+
+    QList<int> paintingRoles() const override
+    {
+        return m_inner ? m_inner->paintingRoles() : QList<int>();
+    }
+
+    void relayout()
+    {
+        Q_EMIT sizeHintChanged(QModelIndex());
+    }
+
+private:
+    QPointer<QAbstractItemDelegate> m_inner;
+};
+
+void updateSidebarRows(QWidget *widget)
+{
+    auto view = qobject_cast<QAbstractItemView *>(widget);
+    if (!view || !isSidebarView(view)) {
+        return;
+    }
+    auto rows = dynamic_cast<TouchRows *>(view->itemDelegate());
+    if (touchOn() && !rows && view->itemDelegate()) {
+        view->setItemDelegate(new TouchRows(view->itemDelegate(), view));
+    } else if (!touchOn() && rows) {
+        QAbstractItemDelegate *inner = rows->inner();
+        view->setItemDelegate(inner);
+        rows->deleteLater();
+    } else if (rows) {
+        rows->relayout();
+    }
+}
+
+bool flicks(const QWidget *widget)
+{
+    const auto area = widget ? qobject_cast<const QAbstractScrollArea *>(widget->parentWidget()) : nullptr;
+    if (!area || area->viewport() != widget) {
+        return false;
+    }
+    return qobject_cast<const QAbstractItemView *>(area) || qobject_cast<const QScrollArea *>(area) || qobject_cast<const QTextEdit *>(area)
+        || qobject_cast<const QPlainTextEdit *>(area);
+}
+
+void updateFlick(QWidget *viewport)
+{
+    if (!flicks(viewport)) {
+        return;
+    }
+    const QVariant mark = viewport->property("_kwick_flick");
+    const bool ours = mark.toBool();
+    if (touchOn() && !ours) {
+        if (!mark.isValid() && QScroller::hasScroller(viewport)) {
+            return;
+        }
+        viewport->setProperty("_kwick_flick", true);
+        if (auto view = qobject_cast<QAbstractItemView *>(viewport->parentWidget())) {
+            viewport->setProperty("_kwick_flick_modes", QPoint(view->horizontalScrollMode(), view->verticalScrollMode()));
+            view->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+            view->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        }
+        QScroller::grabGesture(viewport, QScroller::TouchGesture);
+        QScroller *scroller = QScroller::scroller(viewport);
+        QScrollerProperties props = scroller->scrollerProperties();
+        props.setScrollMetric(QScrollerProperties::VerticalOvershootPolicy, QVariant::fromValue(QScrollerProperties::OvershootWhenScrollable));
+        props.setScrollMetric(QScrollerProperties::HorizontalOvershootPolicy, QVariant::fromValue(QScrollerProperties::OvershootWhenScrollable));
+        scroller->setScrollerProperties(props);
+    } else if (!touchOn() && ours) {
+        viewport->setProperty("_kwick_flick", false);
+        QScroller::ungrabGesture(viewport);
+        const QVariant modes = viewport->property("_kwick_flick_modes");
+        auto view = qobject_cast<QAbstractItemView *>(viewport->parentWidget());
+        if (view && modes.isValid()) {
+            view->setHorizontalScrollMode(QAbstractItemView::ScrollMode(modes.toPoint().x()));
+            view->setVerticalScrollMode(QAbstractItemView::ScrollMode(modes.toPoint().y()));
+        }
+        viewport->setProperty("_kwick_flick_modes", QVariant());
+    }
+}
+
 constexpr int Ring = 3;
 constexpr int ControlHeight = 22;
-constexpr int SwitchWidth = 32;
-constexpr int SwitchHeight = 18;
-constexpr int CheckSize = 14;
-constexpr int RadioSize = 16;
 constexpr int ArrowBox = 16;
-constexpr int StepperWidth = 13;
-constexpr int TabHeight = 24;
-constexpr int KnobSize = 20;
+
+int SwitchWidth()
+{
+    return touchPick(32, 46);
+}
+
+int SwitchHeight()
+{
+    return touchPick(18, 26);
+}
+
+int CheckSize()
+{
+    return touchPick(14, 20);
+}
+
+int RadioSize()
+{
+    return touchPick(16, 22);
+}
+
+int StepperWidth()
+{
+    return touchPick(13, 22);
+}
+
+int TabHeight()
+{
+    return touchPick(24, touchTarget());
+}
+
+int KnobSize()
+{
+    return touchPick(20, touchTarget() >= 52 ? 32 : 28);
+}
+
+int SliderBand()
+{
+    return touchPick(ControlHeight, touchTarget());
+}
 constexpr int TipRadius = 5;
 
 QColor withAlpha(QColor color, qreal alpha)
@@ -863,10 +1342,36 @@ public:
         , m_sidebar(new SidebarDecorator(look, this))
         , m_tint(new TintDecorator(this))
     {
+        connect(TouchWatcher::instance(), &TouchWatcher::changed, this, &KwickMacStyle::touchChanged);
+    }
+
+    void polish(QApplication *app) override
+    {
+        QProxyStyle::polish(app);
+        HoldFilter::install();
+    }
+
+    void touchChanged()
+    {
+        const auto widgets = QApplication::allWidgets();
+        for (QWidget *widget : widgets) {
+            if (widget->style() != this) {
+                continue;
+            }
+            updateFlick(widget);
+            updateSidebarRows(widget);
+            QEvent change(QEvent::StyleChange);
+            QApplication::sendEvent(widget, &change);
+            widget->updateGeometry();
+            widget->update();
+        }
     }
 
     void polish(QWidget *widget) override
     {
+        if (widget && (touchOn() || widget->property("_kwick_flick").toBool())) {
+            updateFlick(widget);
+        }
         if (TintDecorator::wanted(widget)) {
             m_tint->install(widget);
         }
@@ -874,6 +1379,7 @@ public:
             widget->removeEventFilter(m_sidebar);
             widget->installEventFilter(m_sidebar);
             m_sidebar->apply(widget);
+            updateSidebarRows(widget);
         }
         if (auto menu = qobject_cast<QMenu *>(widget)) {
             menu->setAttribute(Qt::WA_TranslucentBackground);
@@ -1006,6 +1512,30 @@ public:
 
     int pixelMetric(PixelMetric metric, const QStyleOption *option, const QWidget *widget) const override
     {
+        if (touchOn()) {
+            switch (metric) {
+            case PM_ScrollBarExtent:
+                return std::max(QProxyStyle::pixelMetric(metric, option, widget), touchTarget() >= 52 ? 24 : 20);
+            case PM_ScrollBarSliderMin:
+                return 48;
+            case PM_IndicatorWidth:
+            case PM_IndicatorHeight:
+                if (!m_look.fluent && !isSwitch(widget)) {
+                    return 24;
+                }
+                break;
+            case PM_ExclusiveIndicatorWidth:
+            case PM_ExclusiveIndicatorHeight:
+                if (!m_look.fluent) {
+                    return 24;
+                }
+                break;
+            case PM_SplitterWidth:
+                return std::max(QProxyStyle::pixelMetric(metric, option, widget), 8);
+            default:
+                break;
+            }
+        }
         switch (metric) {
         case PM_MenuHMargin:
             return 0;
@@ -1021,18 +1551,18 @@ public:
         if (!m_look.fluent) {
             switch (metric) {
             case PM_IndicatorWidth:
-                return isSwitch(widget) ? SwitchWidth + 2 * Ring : QProxyStyle::pixelMetric(metric, option, widget);
+                return isSwitch(widget) ? SwitchWidth() + 2 * Ring : QProxyStyle::pixelMetric(metric, option, widget);
             case PM_IndicatorHeight:
-                return isSwitch(widget) ? SwitchHeight + 2 * Ring : QProxyStyle::pixelMetric(metric, option, widget);
+                return isSwitch(widget) ? SwitchHeight() + 2 * Ring : QProxyStyle::pixelMetric(metric, option, widget);
             case PM_ScrollBarExtent:
                 return 14;
             case PM_ScrollBarSliderMin:
                 return 32;
             case PM_SliderThickness:
-                return ControlHeight;
+                return SliderBand();
             case PM_SliderLength:
             case PM_SliderControlThickness:
-                return KnobSize;
+                return KnobSize();
             case PM_SliderTickmarkOffset:
                 return 5;
             case PM_TabBarTabHSpace:
@@ -1103,6 +1633,55 @@ public:
     }
 
     QSize sizeFromContents(ContentsType type, const QStyleOption *option, const QSize &contentsSize, const QWidget *widget) const override
+    {
+        const QSize size = baseSize(type, option, contentsSize, widget);
+        return touchOn() ? touchSize(type, option, size, widget) : size;
+    }
+
+    static QSize touchSize(ContentsType type, const QStyleOption *option, const QSize &size, const QWidget *widget)
+    {
+        const int target = touchTarget();
+        switch (type) {
+        case CT_MenuItem:
+            if (const auto item = qstyleoption_cast<const QStyleOptionMenuItem *>(option); item && item->menuItemType == QStyleOptionMenuItem::Separator) {
+                return item->text.isEmpty() ? size : QSize(size.width(), std::max(size.height(), target * 2 / 3));
+            }
+            return QSize(size.width() + 16, std::max(size.height(), target));
+        case CT_MenuBarItem:
+            return QSize(size.width() + 8, std::max(size.height(), target));
+        case CT_ToolButton:
+            return QSize(std::max(size.width(), target), std::max(size.height(), target));
+        case CT_HeaderSection:
+            return QSize(size.width(), std::max(size.height(), target * 3 / 4));
+        case CT_Slider:
+            if (const auto slider = qstyleoption_cast<const QStyleOptionSlider *>(option); slider && slider->orientation == Qt::Vertical) {
+                return QSize(std::max(size.width(), target), size.height());
+            }
+            return QSize(size.width(), std::max(size.height(), target));
+        case CT_TabBarTab:
+            if (const auto tab = qstyleoption_cast<const QStyleOptionTab *>(option);
+                tab && (tab->shape == QTabBar::RoundedWest || tab->shape == QTabBar::RoundedEast || tab->shape == QTabBar::TriangularWest || tab->shape == QTabBar::TriangularEast)) {
+                return QSize(std::max(size.width(), target), size.height());
+            }
+            return QSize(size.width(), std::max(size.height(), target));
+        case CT_LineEdit:
+            if (widget && (qobject_cast<const QAbstractSpinBox *>(widget->parentWidget()) || qobject_cast<const QComboBox *>(widget->parentWidget()))) {
+                return size;
+            }
+            return QSize(size.width(), std::max(size.height(), target));
+        case CT_PushButton:
+        case CT_ComboBox:
+        case CT_SpinBox:
+        case CT_CheckBox:
+        case CT_RadioButton:
+        case CT_ItemViewItem:
+            return QSize(size.width(), std::max(size.height(), target));
+        default:
+            return size;
+        }
+    }
+
+    QSize baseSize(ContentsType type, const QStyleOption *option, const QSize &contentsSize, const QWidget *widget) const
     {
         if (type == CT_MenuItem) {
             if (const auto item = qstyleoption_cast<const QStyleOptionMenuItem *>(option)) {
@@ -1333,8 +1912,8 @@ private:
 
     QRectF switchTrack(const QRect &area) const
     {
-        return QRectF(area.left() + std::floor((area.width() - SwitchWidth) / 2.0), area.top() + std::floor((area.height() - SwitchHeight) / 2.0), SwitchWidth,
-                      SwitchHeight);
+        return QRectF(area.left() + std::floor((area.width() - SwitchWidth()) / 2.0), area.top() + std::floor((area.height() - SwitchHeight()) / 2.0), SwitchWidth(),
+                      SwitchHeight());
     }
 
     void drawSwitch(QPainter *painter, const QRect &area, const QStyleOption *option, const QWidget *widget) const
@@ -1350,7 +1929,7 @@ private:
             }
         }
         const QRectF track = switchTrack(area);
-        const qreal radius = SwitchHeight / 2.0;
+        const qreal radius = SwitchHeight() / 2.0;
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing, true);
         if (!enabled) {
@@ -1368,8 +1947,8 @@ private:
             painter->setPen(QPen(withAlpha(k.dark ? QColor(255, 255, 255) : QColor(0, 0, 0), (k.dark ? 0.06 : 0.05) * (1.0 - t)), 1.0));
             painter->drawRoundedRect(track.adjusted(0.5, 0.5, -0.5, -0.5), radius - 0.5, radius - 0.5);
         }
-        const qreal d = SwitchHeight - 2.0;
-        const QRectF knob(track.left() + 1.0 + t * (SwitchWidth - 2.0 - d), track.top() + 1.0, d, d);
+        const qreal d = SwitchHeight() - 2.0;
+        const QRectF knob(track.left() + 1.0 + t * (SwitchWidth() - 2.0 - d), track.top() + 1.0, d, d);
         painter->setPen(Qt::NoPen);
         painter->setBrush(QColor(0, 0, 0, k.dark ? 70 : 40));
         painter->drawEllipse(knob.translated(0, 0.5).adjusted(-0.5, -0.5, 0.5, 0.5));
@@ -1384,13 +1963,14 @@ private:
     void drawCheck(QPainter *painter, const QRect &area, const QStyleOption *option, bool radio) const
     {
         const Ink k = inkOf(option->palette);
-        const int size = radio ? RadioSize : CheckSize;
+        const int size = radio ? RadioSize() : CheckSize();
         const QRectF box(area.left() + std::floor((area.width() - size) / 2.0), area.top() + std::floor((area.height() - size) / 2.0), size, size);
         const bool on = option->state & State_On;
         const bool mixed = option->state & State_NoChange;
         const bool enabled = option->state & State_Enabled;
         const bool sunken = option->state & State_Sunken;
-        const qreal radius = radio ? size / 2.0 : 3.5;
+        const qreal scale = size / (radio ? 16.0 : 14.0);
+        const qreal radius = radio ? size / 2.0 : 3.5 * scale;
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing, true);
         if (!enabled) {
@@ -1402,18 +1982,18 @@ private:
             painter->drawRoundedRect(box, radius, radius);
             if (radio) {
                 painter->setBrush(QColor(255, 255, 255));
-                painter->drawEllipse(box.center(), 3.0, 3.0);
+                painter->drawEllipse(box.center(), 3.0 * scale, 3.0 * scale);
             } else {
-                painter->setPen(QPen(QColor(255, 255, 255), 1.75, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                painter->setPen(QPen(QColor(255, 255, 255), 1.75 * scale, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
                 painter->setBrush(Qt::NoBrush);
                 QPainterPath mark;
                 if (mixed) {
-                    mark.moveTo(box.left() + 4.0, box.top() + 7.0);
-                    mark.lineTo(box.left() + 10.0, box.top() + 7.0);
+                    mark.moveTo(box.left() + 4.0 * scale, box.top() + 7.0 * scale);
+                    mark.lineTo(box.left() + 10.0 * scale, box.top() + 7.0 * scale);
                 } else {
-                    mark.moveTo(box.left() + 3.6, box.top() + 7.4);
-                    mark.lineTo(box.left() + 6.0, box.top() + 9.8);
-                    mark.lineTo(box.left() + 10.6, box.top() + 4.4);
+                    mark.moveTo(box.left() + 3.6 * scale, box.top() + 7.4 * scale);
+                    mark.lineTo(box.left() + 6.0 * scale, box.top() + 9.8 * scale);
+                    mark.lineTo(box.left() + 10.6 * scale, box.top() + 4.4 * scale);
                 }
                 painter->drawPath(mark);
             }
@@ -1511,13 +2091,14 @@ private:
         if (spin->buttonSymbols == QAbstractSpinBox::NoButtons) {
             return r.adjusted(Ring, Ring, -Ring, -Ring);
         }
-        return r.adjusted(Ring, Ring, -(Ring + StepperWidth + 4), -Ring);
+        return r.adjusted(Ring, Ring, -(Ring + StepperWidth() + 4), -Ring);
     }
 
     QRect spinStepper(const QStyleOptionSpinBox *spin) const
     {
         const QRect r = spin->rect;
-        return QRect(r.right() - Ring - StepperWidth + 1, r.top() + (r.height() - ControlHeight) / 2, StepperWidth, ControlHeight);
+        const int height = touchOn() ? r.height() - 2 * Ring : ControlHeight;
+        return QRect(r.right() - Ring - StepperWidth() + 1, r.top() + (r.height() - height) / 2, StepperWidth(), height);
     }
 
     QFont titleFont(const QWidget *widget) const
@@ -1552,7 +2133,7 @@ private:
         case CT_CheckBox:
             if (isSwitch(widget)) {
                 const int text = size.width() > 0 ? size.width() + 8 : 0;
-                return QSize(text + SwitchWidth + 2 * Ring, std::max(size.height(), SwitchHeight + 2 * Ring));
+                return QSize(text + SwitchWidth() + 2 * Ring, std::max(size.height(), SwitchHeight() + 2 * Ring));
             }
             return QSize();
         case CT_LineEdit: {
@@ -1566,14 +2147,14 @@ private:
             return QSize(size.width() + 2 * Ring + 10 + ArrowBox + 10, std::max(ControlHeight + 2 * Ring, size.height() + 2 * Ring + 4));
         case CT_SpinBox: {
             const auto spin = qstyleoption_cast<const QStyleOptionSpinBox *>(option);
-            const int stepper = spin && spin->buttonSymbols == QAbstractSpinBox::NoButtons ? 0 : StepperWidth + 4;
+            const int stepper = spin && spin->buttonSymbols == QAbstractSpinBox::NoButtons ? 0 : StepperWidth() + 4;
             return QSize(size.width() + 2 * Ring + 10 + stepper, std::max(ControlHeight + 2 * Ring, size.height() + 2 * Ring + 2));
         }
         case CT_Slider:
             return size;
         case CT_TabBarTab:
             if (segmentedTab(option, widget)) {
-                return QSize(size.width(), TabHeight);
+                return QSize(size.width(), TabHeight());
             }
             return QSize();
         default:
@@ -1592,15 +2173,15 @@ private:
             return QRect();
         case SE_CheckBoxIndicator:
             if (isSwitch(widget)) {
-                const int w = SwitchWidth + 2 * Ring;
-                const int h = SwitchHeight + 2 * Ring;
+                const int w = SwitchWidth() + 2 * Ring;
+                const int h = SwitchHeight() + 2 * Ring;
                 const int x = switchTrails(r, widget) ? r.right() - w + 1 : r.left();
                 return visualRect(option->direction, r, QRect(x, r.top() + (r.height() - h) / 2, w, h));
             }
             return QRect();
         case SE_CheckBoxContents:
             if (isSwitch(widget)) {
-                const int w = SwitchWidth + 2 * Ring;
+                const int w = SwitchWidth() + 2 * Ring;
                 if (switchTrails(r, widget)) {
                     return visualRect(option->direction, r, QRect(r.left(), r.top(), std::max(0, r.width() - w - 12), r.height()));
                 }
@@ -1720,13 +2301,13 @@ private:
             const bool horizontal = slider->orientation == Qt::Horizontal;
             const int tickOffset = (slider->tickPosition & QSlider::TicksAbove) ? 5 : 0;
             if (horizontal) {
-                const QRect band(r.left(), r.top() + tickOffset, r.width(), ControlHeight);
+                const QRect band(r.left(), r.top() + tickOffset, r.width(), SliderBand());
                 switch (sub) {
                 case SC_SliderGroove:
                     return band;
                 case SC_SliderHandle: {
-                    const int pos = sliderPositionFromValue(slider->minimum, slider->maximum, slider->sliderPosition, r.width() - KnobSize, slider->upsideDown);
-                    return visualRect(option->direction, r, QRect(r.left() + pos, band.top() + (ControlHeight - KnobSize) / 2, KnobSize, KnobSize));
+                    const int pos = sliderPositionFromValue(slider->minimum, slider->maximum, slider->sliderPosition, r.width() - KnobSize(), slider->upsideDown);
+                    return visualRect(option->direction, r, QRect(r.left() + pos, band.top() + (SliderBand() - KnobSize()) / 2, KnobSize(), KnobSize()));
                 }
                 case SC_SliderTickmarks:
                     return r;
@@ -1734,13 +2315,13 @@ private:
                     return QRect();
                 }
             }
-            const QRect band(r.left() + tickOffset, r.top(), ControlHeight, r.height());
+            const QRect band(r.left() + tickOffset, r.top(), SliderBand(), r.height());
             switch (sub) {
             case SC_SliderGroove:
                 return band;
             case SC_SliderHandle: {
-                const int pos = sliderPositionFromValue(slider->minimum, slider->maximum, slider->sliderPosition, r.height() - KnobSize, !slider->upsideDown);
-                return QRect(band.left() + (ControlHeight - KnobSize) / 2, r.top() + pos, KnobSize, KnobSize);
+                const int pos = sliderPositionFromValue(slider->minimum, slider->maximum, slider->sliderPosition, r.height() - KnobSize(), !slider->upsideDown);
+                return QRect(band.left() + (SliderBand() - KnobSize()) / 2, r.top() + pos, KnobSize(), KnobSize());
             }
             case SC_SliderTickmarks:
                 return r;
@@ -1756,8 +2337,8 @@ private:
             const QFontMetrics fm(titleFont(widget));
             const bool checkable = group->subControls & SC_GroupBoxCheckBox;
             const bool titled = !group->text.isEmpty() || checkable;
-            const int titleHeight = titled ? std::max(fm.height(), checkable ? CheckSize + 4 : 0) : 0;
-            const QRect check = checkable ? QRect(r.left() + 2, r.top() + (titleHeight - CheckSize) / 2, CheckSize, CheckSize) : QRect();
+            const int titleHeight = titled ? std::max(fm.height(), checkable ? CheckSize() + 4 : 0) : 0;
+            const QRect check = checkable ? QRect(r.left() + 2, r.top() + (titleHeight - CheckSize()) / 2, CheckSize(), CheckSize()) : QRect();
             const int labelX = checkable ? check.right() + 7 : r.left() + 2;
             const QRect label(labelX, r.top(), fm.horizontalAdvance(group->text) + 2, titleHeight);
             const int frameTop = titled ? r.top() + titleHeight + 5 : r.top();
@@ -2428,16 +3009,16 @@ private:
                 painter->setOpacity(0.45);
             }
             painter->setPen(Qt::NoPen);
-            const qreal half = KnobSize / 2.0;
+            const qreal half = KnobSize() / 2.0;
             QRectF track;
             QRectF filled;
             if (horizontal) {
-                track = QRectF(groove.left() + half - 2, QRectF(handle).center().y() - 2, groove.width() - KnobSize + 4, 4);
+                track = QRectF(groove.left() + half - 2, QRectF(handle).center().y() - 2, groove.width() - KnobSize() + 4, 4);
                 const qreal cx = QRectF(handle).center().x();
                 const bool fromRight = slider->upsideDown != (slider->direction == Qt::RightToLeft);
                 filled = fromRight ? QRectF(cx, track.top(), track.right() - cx, 4) : QRectF(track.left(), track.top(), cx - track.left(), 4);
             } else {
-                track = QRectF(QRectF(handle).center().x() - 2, groove.top() + half - 2, 4, groove.height() - KnobSize + 4);
+                track = QRectF(QRectF(handle).center().x() - 2, groove.top() + half - 2, 4, groove.height() - KnobSize() + 4);
                 const qreal cy = QRectF(handle).center().y();
                 filled = slider->upsideDown ? QRectF(track.left(), track.top(), 4, cy - track.top()) : QRectF(track.left(), cy, 4, track.bottom() - cy);
             }
@@ -2448,7 +3029,7 @@ private:
             if (slider->tickPosition != QSlider::NoTicks && (slider->subControls & SC_SliderTickmarks)) {
                 const int interval = slider->tickInterval > 0 ? slider->tickInterval : std::max(1, slider->pageStep);
                 painter->setBrush(withAlpha(k.text, 0.35));
-                const int span = (horizontal ? groove.width() : groove.height()) - KnobSize;
+                const int span = (horizontal ? groove.width() : groove.height()) - KnobSize();
                 for (int v = slider->minimum; v <= slider->maximum; v += interval) {
                     const int pos = sliderPositionFromValue(slider->minimum, slider->maximum, v, span, horizontal ? slider->upsideDown : !slider->upsideDown);
                     if (horizontal) {
@@ -2484,7 +3065,7 @@ private:
             painter->drawEllipse(knob.adjusted(0.5, 0.5, -0.5, -0.5));
             painter->restore();
             if ((slider->state & State_Enabled) && keyboardFocus(option)) {
-                drawRing(painter, knob, KnobSize / 2.0, m_accent);
+                drawRing(painter, knob, KnobSize() / 2.0, m_accent);
             }
             return true;
         }
@@ -2510,7 +3091,7 @@ private:
                 painter->drawRect(horizontal ? QRectF(r.left(), r.top(), r.width(), 1) : QRectF(r.left(), r.top(), 1, r.height()));
             }
             if ((bar->state & State_Enabled) && bar->maximum > bar->minimum && slider.isValid()) {
-                const qreal thick = hover ? 8.0 : 6.0;
+                const qreal thick = touchOn() ? (pressed ? 12.0 : 10.0) : hover ? 8.0 : 6.0;
                 QRectF thumb;
                 if (horizontal) {
                     thumb = QRectF(slider.left() + 2, r.top() + (r.height() - thick) / 2.0, slider.width() - 4, thick);

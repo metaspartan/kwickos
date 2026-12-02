@@ -5,6 +5,12 @@ usage: kwick-touch [status]                   current settings, devices and gest
        kwick-touch tablet auto|on|off         tablet mode (auto follows the keyboard and touchscreen)
        kwick-touch osk on|off                 on-screen keyboard when a text field is touched
        kwick-touch rotation auto|locked       screen rotation from the accelerometer
+       kwick-touch targets auto|on|off        larger touch targets in KwickOS apps, panels and menus (auto follows tablet mode)
+       kwick-touch size standard|large        touch target size, 44 or 52 pixels
+       kwick-touch hold on|off                touch and hold to right-click in Qt apps
+       kwick-touch edges on|off               swipe in from the screen edges
+       kwick-touch tap on|off                 tap the touchpad to click
+       kwick-touch large                      yes when larger touch targets are in effect now
        kwick-touch keyboard show|hide|toggle  show or hide the on-screen keyboard now
        kwick-touch apply                      apply the settings to the running session
 USAGE
@@ -24,6 +30,11 @@ put() {
 tablet=$(get tablet auto)
 osk=$(get osk on)
 rotation=$(get rotation auto)
+targets=$(get targets auto)
+size=$(get size standard)
+hold=$(get hold on)
+edges_on=$(get edges on)
+tap=$(get tap on)
 layout=$(kwick-layout 2>/dev/null || echo macos)
 
 session() {
@@ -37,8 +48,9 @@ session() {
 }
 de=$(session)
 
-hasdev() { grep -qs "^E:ID_INPUT_$1=1" /run/udev/data/c13:* 2>/dev/null; }
-hassensor() { ls /sys/bus/iio/devices/*/in_accel_x_raw >/dev/null 2>&1 || grep -qs '^E:ID_INPUT_ACCELEROMETER=1' /run/udev/data/c13:* 2>/dev/null; }
+udev=${KWICK_UDEV_DATA:-/run/udev/data}
+hasdev() { grep -qs "^E:ID_INPUT_$1=1" "$udev"/c13:* 2>/dev/null; }
+hassensor() { ls /sys/bus/iio/devices/*/in_accel_x_raw >/dev/null 2>&1 || grep -qs '^E:ID_INPUT_ACCELEROMETER=1' "$udev"/c13:* 2>/dev/null; }
 yn() { if "$@"; then echo yes; else echo no; fi; }
 
 kw() { kwriteconfig6 --notify --file kwinrc --group "$1" --key "$2" "$3"; }
@@ -61,6 +73,7 @@ tabletactive() {
 }
 
 edges() {
+  [ "$edges_on" = off ] && { echo "- None None None"; return; }
   case $layout in
     macos) echo "4 None None None search" ;;
     windows) echo "6 None None ApplicationLauncher" ;;
@@ -114,6 +127,26 @@ gestures() {
 
 hyprfingers() { [ "$layout" = windows ] && echo 4 || echo 3; }
 
+large() {
+  case $targets in
+    on) true ;;
+    off) false ;;
+    *) tabletactive ;;
+  esac
+}
+
+tap_kde() {
+  hasdev TOUCHPAD || return 0
+  v=$([ "$tap" = off ] && echo false || echo true)
+  for d in $(qdbus6 org.kde.KWin /org/kde/KWin/InputDevice org.kde.KWin.InputDeviceManager.devicesSysNames 2>/dev/null); do
+    case $d in *[!A-Za-z0-9_]*|'') continue ;; esac
+    p=/org/kde/KWin/InputDevice/$d
+    [ "$(qdbus6 org.kde.KWin "$p" org.freedesktop.DBus.Properties.Get org.kde.KWin.InputDevice touchpad 2>/dev/null)" = true ] || continue
+    [ "$(qdbus6 org.kde.KWin "$p" org.freedesktop.DBus.Properties.Get org.kde.KWin.InputDevice tapToClick 2>/dev/null)" = "$v" ] && continue
+    kwq org.kde.KWin "$p" org.freedesktop.DBus.Properties.Set org.kde.KWin.InputDevice tapToClick "$v"
+  done
+}
+
 pad_actions() {
   case $layout in
     macos) echo "overview exposeclass search desktop" ;;
@@ -134,7 +167,36 @@ do_action() {
 touchpads() {
   for s in /sys/class/input/event*; do
     n=$(cat "$s/dev" 2>/dev/null) || continue
-    grep -qs '^E:ID_INPUT_TOUCHPAD=1' "/run/udev/data/c$n" && [ -r "/dev/input/${s##*/}" ] && echo "--device /dev/input/${s##*/}"
+    grep -qs '^E:ID_INPUT_TOUCHPAD=1' "$udev/c$n" && [ -r "/dev/input/${s##*/}" ] && echo "--device /dev/input/${s##*/}"
+  done
+}
+
+deco_kde() {
+  big=$1
+  theme=$(kreadconfig6 --file kwinrc --group org.kde.kdecoration2 --key theme 2>/dev/null)
+  case $theme in
+    __aurorae__svg__KwickGlass*)
+      f=auroraerc g=${theme#__aurorae__svg__} k=ButtonSize
+      if [ "$big" = yes ]; then v=$([ "$size" = large ] && echo 5 || echo 4); else v=; fi ;;
+    Breeze)
+      f=breezerc g=Windeco k=ButtonSize
+      if [ "$big" = yes ]; then v=$([ "$size" = large ] && echo ButtonVeryLarge || echo ButtonLarge); else v=; fi ;;
+    *) return 0 ;;
+  esac
+  [ "$(kreadconfig6 --file "$f" --group "$g" --key "$k" 2>/dev/null)" = "$v" ] && return 0
+  if [ -n "$v" ]; then kwriteconfig6 --file "$f" --group "$g" --key "$k" "$v"; else kwriteconfig6 --file "$f" --group "$g" --key "$k" --delete; fi
+  kwq org.kde.KWin /KWin reconfigure
+}
+
+tabletd() {
+  echo $$ > "$(pidf tabletd)"
+  command -v dbus-monitor >/dev/null 2>&1 || exit 0
+  watch_session
+  dbus-monitor --session "type='signal',interface='org.kde.KWin.TabletModeManager',member='tabletModeChanged'" 2>/dev/null | while read -r l; do
+    case $l in
+      *boolean\ true*) deco_kde yes ;;
+      *boolean\ false*) deco_kde no ;;
+    esac
   done
 }
 
@@ -273,6 +335,7 @@ kde_rotation() {
 }
 
 apply_kde() {
+  how=${1:-}
   vk=false
   [ "$osk" = on ] && [ -f "$osk_desktop" ] && { hasdev TOUCHSCREEN || [ "$tablet" = on ]; } && vk=true
   stamp=$cfg/kwick/kde-touch.applied
@@ -288,7 +351,7 @@ apply_kde() {
     fi
     kwq org.kde.KWin /VirtualKeyboard org.freedesktop.DBus.Properties.Set org.kde.kwin.VirtualKeyboard enabled "$vk"
     set -- $(edges)
-    kw Effect-overview TouchBorderActivate "$1"
+    kw Effect-overview TouchBorderActivate "${1#-}"
     kw TouchEdges Left "$2"
     kw TouchEdges Top "$3"
     kw TouchEdges Bottom "$4"
@@ -297,33 +360,49 @@ apply_kde() {
     changed=1
   fi
   kde_rotation && changed=1
+  tap_kde
   [ -n "$changed" ] && { kwq org.kde.KWin /KWin reconfigure; kwq org.kde.KWin /Effects org.kde.kwin.Effects.reconfigureEffect overview; kwq org.kde.KWin /Scripting org.kde.kwin.Scripting.start; }
   [ -n "$changed" ] && { mkdir -p "${stamp%/*}"; echo "$state" > "$stamp"; }
   g=on
   [ "$(pad_actions)" = "- - - -" ] && g=off
   command -v libinput >/dev/null 2>&1 || g=off
   daemon gestured "$g"
+  { [ "$targets" != auto ] || [ "$how" != session ] || hasdev TOUCHSCREEN; } && deco_kde "$(yn large)"
+  t=off
+  [ "$targets" = auto ] && hasdev TOUCHSCREEN && command -v dbus-monitor >/dev/null 2>&1 && t=on
+  daemon tabletd "$t"
 }
 
 apply_gnome() {
   gsettings set org.gnome.settings-daemon.peripherals.touchscreen orientation-lock "$([ "$rotation" = locked ] && echo true || echo false)" 2>/dev/null
+  gsettings set org.gnome.desktop.peripherals.touchpad tap-to-click "$([ "$tap" = off ] && echo false || echo true)" 2>/dev/null
   true
 }
 
 apply_tiling() {
   f=$(hyprfingers)
+  st=$([ "$edges_on" = off ] && echo false || echo true)
+  tc=$([ "$tap" = off ] && echo false || echo true)
   h=$cfg/hypr; mkdir -p "$h"
   cat > "$h/kwick-touch.conf" <<CONF
 gestures {
   workspace_swipe = true
   workspace_swipe_fingers = $f
-  workspace_swipe_touch = true
+  workspace_swipe_touch = $st
   workspace_swipe_cancel_ratio = 0.2
   workspace_swipe_create_new = false
 }
+input {
+  touchpad {
+    tap-to-click = $tc
+  }
+}
 CONF
+  if [ "$de" = sway ] && command -v swaymsg >/dev/null 2>&1; then
+    swaymsg "input type:touchpad tap $([ "$tap" = off ] && echo disabled || echo enabled)" >/dev/null 2>&1
+  fi
   if [ "$de" = hyprland ] && command -v hyprctl >/dev/null 2>&1; then
-    hyprctl --batch "keyword gestures:workspace_swipe_fingers $f ; keyword gestures:workspace_swipe_touch true" >/dev/null 2>&1
+    hyprctl --batch "keyword gestures:workspace_swipe_fingers $f ; keyword gestures:workspace_swipe_touch $st ; keyword input:touchpad:tap-to-click $tc" >/dev/null 2>&1
     daemon rotated "$([ "$rotation" = auto ] && echo on || echo off)"
   fi
   if [ "$osk" = on ] && { hasdev TOUCHSCREEN || [ "$tablet" = on ]; }; then live && { pkill -x "$wvkbd" 2>/dev/null; sleep 0.2; wvkbd_start; }; else pkill -x "$wvkbd" 2>/dev/null; fi
@@ -345,6 +424,12 @@ status() {
   echo "osk|$osk"
   echo "oskhave|$(yn oskhave)"
   echo "rotation|$rotation"
+  echo "targets|$targets"
+  echo "large|$(yn large)"
+  echo "size|$size"
+  echo "hold|$hold"
+  echo "edges|$edges_on"
+  echo "tap|$tap"
   echo "touchscreen|$(yn hasdev TOUCHSCREEN)"
   echo "touchpad|$(yn hasdev TOUCHPAD)"
   echo "pen|$(yn hasdev TABLET)"
@@ -363,10 +448,17 @@ case ${1:-status} in
   osk) case ${2:-} in on|off) put osk "$2"; osk=$2; apply ;; *) usage >&2; exit 1 ;; esac ;;
   rotation) case ${2:-} in auto|locked) put rotation "$2"; rotation=$2; apply ;; *) usage >&2; exit 1 ;; esac ;;
   keyboard) case ${2:-} in show|hide|toggle) keyboard "$2" ;; *) usage >&2; exit 1 ;; esac ;;
+  targets) case ${2:-} in auto|on|off) put targets "$2"; targets=$2; apply ;; *) usage >&2; exit 1 ;; esac ;;
+  size) case ${2:-} in standard|large) put size "$2"; size=$2; apply ;; *) usage >&2; exit 1 ;; esac ;;
+  hold) case ${2:-} in on|off) put hold "$2" ;; *) usage >&2; exit 1 ;; esac ;;
+  edges) case ${2:-} in on|off) put edges "$2"; edges_on=$2; apply ;; *) usage >&2; exit 1 ;; esac ;;
+  tap) case ${2:-} in on|off) put tap "$2"; tap=$2; apply ;; *) usage >&2; exit 1 ;; esac ;;
+  large) if large; then echo yes; else echo no; exit 1; fi ;;
   apply) apply ;;
   session) apply session ;;
   do) do_action "${2:-}" ;;
   gestured) gestured ;;
+  tabletd) tabletd ;;
   rotated) rotated ;;
   bar) bar ;;
   -h|--help|help) usage ;;

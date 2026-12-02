@@ -42,8 +42,28 @@ KDE: `kwick-touch tablet auto|on|off` writes `[Input] TabletMode` in `kwinrc` (t
 Automatic follows the hardware tablet-mode switch of 2-in-1s and turns tablet mode off when a touchpad or keyboard is attached. In
 tablet mode Plasma and Kirigami apps use larger controls and spacing and KWin rotates the screen.
 
-Larger hit targets that cost nothing: the switches, segmented controls and buttons in Settings and the installer accept taps up to
-44 px tall without changing how they look.
+## Larger touch targets
+
+One setting decides whether KwickOS is sized for a finger or for a pointer: `targets` in `~/.config/kwick/touch`
+(`kwick-touch targets auto|on|off`, Settings > Touch & Tablet > Larger touch targets). Automatic follows KWin's tablet mode, so a
+2-in-1 grows when the keyboard folds away; Always suits touchscreen laptops and all-in-ones; Off keeps pointer sizes. `size` picks
+44 px (Standard, the iPadOS minimum) or 52 px (Large). Everything reads the same file and KWin's `tabletModeChanged` signal and
+switches live, without restarting apps. With touch targets off every surface stays pixel-identical to the pointer layout.
+
+| Reader | How it follows the setting | What grows |
+| --- | --- | --- |
+| KwickOS QML apps and panels | the `Touch` singleton in `/usr/share/kwick/qml/touch` (`import "file:///usr/share/kwick/qml/touch"`): `Kirigami.Settings.tabletMode` for Automatic, the file through `QtCore.Settings` and a `FolderListModel` watch (no polling) | rows, buttons, fields, switches, sliders, segmented controls, sidebar items, menu rows and popups reach 44 px (52 px); small glyph buttons keep their look and get a 44 px tap area; anything that only appeared on hover is shown |
+| Qt Widgets apps with the KwickMac and KwickFluent styles (macOS and Windows layouts) | `QFileSystemWatcher` on the file and the KWin D-Bus signal inside the style plugin | menu and context menu rows 44 px, push buttons, combo boxes, fields, spin boxes (wider steppers), check boxes, radio buttons, tabs, tool buttons and item view rows at least 44 px, switches 46x26, slider knobs 28 px (32 px), scroll bars 20 px (24 px) with a wider thumb and a 48 px minimum, wider splitter handles |
+| Window title bars | `kwick-touch` (and a `dbus-monitor` watcher on touchscreen devices in Automatic) | the macOS traffic lights (`auroraerc` `ButtonSize`) and Breeze title bar buttons (`breezerc` `[Windeco] ButtonSize`) get larger |
+
+`Touch` API for QML: `Touch.active`, `Touch.target` (0, 44 or 52), `Touch.hit(n)` (at least the target when active),
+`Touch.pick(pointer, touch)`, `Touch.grow(n, extra)`, `Touch.gap`, `Touch.knob`, `Touch.hold`. `Hold { }` is a `TapHandler` for
+touchscreens and pens only that fires after half a second; KwickOS components use it next to their right-click handler.
+`KWICK_TOUCH=on|large|off` in the environment forces the Qt style for testing.
+
+In touch mode lists in Qt Widgets apps (item views, scroll areas, text views) follow the finger with kinetic scrolling through
+`QScroller`; item views switch to per-pixel scrolling while it is active. Apps that bring their own touch handling (Dolphin,
+Okular, Konsole) keep it.
 
 ## Gestures
 
@@ -69,8 +89,15 @@ swipes in `~/.config/hypr/kwick-touch.conf`, sourced by the Hyprland config. The
 touchscreen is present or tablet mode is on) toggles `wvkbd`, which starts hidden with the same key colors as the Plasma keyboard
 and picks light or dark from `org.gnome.desktop.interface color-scheme`.
 
-Touch and hold opens context menus in Qt Quick, Kirigami and GTK apps; a pen's lower barrel button right-clicks. There is no
-system-wide long-press for Qt Widgets apps on Plasma 6.3.
+Touch and hold opens context menus in Qt Quick, Kirigami and GTK apps; a pen's lower barrel button right-clicks. In Qt Widgets
+apps with the KwickMac or KwickFluent style (and in the KwickOS dock and Start menu) a finger held for
+half a second opens the context menu; the lift that follows does not click. Mouse presses are never affected. Turn it off with
+`kwick-touch hold off` (Settings > Touch & Tablet > Touch and hold to right-click).
+
+Edge swipes can be turned off (`kwick-touch edges off`): KWin's `TouchEdges` and the Overview border are cleared, Hyprland gets
+`workspace_swipe_touch = false`. Tap to click (`kwick-touch tap on|off`, on by default) is applied to every touchpad KWin knows
+through its `org.kde.KWin.InputDevice` D-Bus interface (KWin saves it per device), to GNOME's
+`org.gnome.desktop.peripherals.touchpad tap-to-click`, to Hyprland through `kwick-touch.conf` and to sway through `swaymsg`.
 
 ## Rotation
 
@@ -93,6 +120,12 @@ kwick-touch [status]                   current settings, devices and gestures (S
 kwick-touch tablet auto|on|off
 kwick-touch osk on|off
 kwick-touch rotation auto|locked
+kwick-touch targets auto|on|off        larger touch targets (auto follows tablet mode)
+kwick-touch size standard|large        44 or 52 px
+kwick-touch hold on|off                touch and hold to right-click in Qt apps and KwickOS
+kwick-touch edges on|off               edge swipes
+kwick-touch tap on|off                 tap the touchpad to click
+kwick-touch large                      prints yes when touch targets are in effect now
 kwick-touch keyboard show|hide|toggle
 kwick-touch apply                      apply to the running session
 ```
