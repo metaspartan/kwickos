@@ -989,7 +989,12 @@ tiling() {
   colorscheme
   gsettings set org.gnome.desktop.wm.preferences button-layout "$(gtklayout)" 2>/dev/null || true
   mkdir -p "$C/hypr" "$C/sway" "$C/waybar" "$C/mako" "$C/fuzzel" "$C/foot" "$C/swaylock"
-  ln -sf "/usr/share/wallpapers/$wp/contents/images/2560x1440.png" "$cfg/wallpaper"
+  live=$(readlink "$cfg/wallpaper" 2>/dev/null)
+  case $live in
+    /usr/share/wallpapers/KwickLive-*/contents/*) live="${live%%/contents/*}/contents/$(light && echo images || echo images_dark)/2560x1440.png"; [ -f "$live" ] || live= ;;
+    *) live= ;;
+  esac
+  ln -sf "${live:-/usr/share/wallpapers/$wp/contents/images/2560x1440.png}" "$cfg/wallpaper"
   sub hyprland "$T/common/hyprland.conf" > "$C/hypr/hyprland.conf"
   cp "$T/$want/hyprland.conf" "$C/hypr/kwick-layout.conf"
   [ -n "$(curradius)" ] && printf 'decoration {

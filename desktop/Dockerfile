@@ -40,6 +40,11 @@ FROM debian:trixie AS polkit
 COPY --from=kwickscripts mkpolkitpkg.sh kwin-plugin.sh /polkit/scripts/
 RUN bash /polkit/scripts/mkpolkitpkg.sh /polkit/out
 
+FROM debian:trixie AS livewalls
+COPY --from=wallsrc . /walls/wallpapers
+COPY --from=kwickscripts wallpaper-catalogue.py mkwallpapers.sh /walls/scripts/
+RUN WALLPAPERS_SRC=/walls/wallpapers bash /walls/scripts/mkwallpapers.sh /walls/out
+
 FROM ${BASE}
 SHELL ["/bin/sh", "-c"]
 ENV DEBIAN_FRONTEND=noninteractive
@@ -63,6 +68,7 @@ COPY --from=settingsapp /sapp/out/ /
 COPY --from=native /native/out/ /
 COPY --from=osk /osk/out/ /
 COPY --from=polkit /polkit/out/ /
+COPY --from=livewalls /walls/out/ /
 RUN sed -i 's/^# *en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen && grep -q '^en_US.UTF-8 UTF-8' /etc/locale.gen || echo 'en_US.UTF-8 UTF-8' >> /etc/locale.gen; locale-gen && update-locale LANG=en_US.UTF-8
 RUN chmod 755 /usr/lib/kwick/fetch-fonts /usr/lib/kwick/fetch-effects && /usr/lib/kwick/fetch-fonts / all && fc-cache -f && /usr/lib/kwick/fetch-effects / all && glib-compile-schemas /usr/share/glib-2.0/schemas
 RUN set -e; \

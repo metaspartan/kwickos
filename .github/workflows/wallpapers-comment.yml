@@ -1,0 +1,31 @@
+name: wallpapers-comment
+
+on:
+  workflow_run:
+    workflows: [wallpapers]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  comment:
+    if: github.event.workflow_run.event == 'pull_request'
+    permissions:
+      actions: read
+      pull-requests: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Post the wallpaper check on the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+          HEAD: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          gh run download "$RUN" -R "$REPO" -n wallpaper-report -D report || { echo "no report"; exit 0; }
+          pr=$(head -n 1 report/pr 2>/dev/null | tr -cd '0-9' | cut -c1-10)
+          [ -n "$pr" ] || { echo "no pull request number"; exit 0; }
+          [ "$(gh pr view "$pr" -R "$REPO" --json headRefOid -q .headRefOid)" = "$HEAD" ] || { echo "pull request $pr is not at $HEAD"; exit 0; }
+          { head -c 60000 report/report.md; printf '\nPreviews and the full log are attached to [the workflow run](https://github.com/%s/actions/runs/%s).\n' "$REPO" "$RUN"; } > body.md
+          gh pr comment "$pr" -R "$REPO" --body-file body.md --edit-last --create-if-none 2>/dev/null || gh pr comment "$pr" -R "$REPO" --body-file body.md

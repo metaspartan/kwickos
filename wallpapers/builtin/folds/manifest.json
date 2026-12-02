@@ -1,0 +1,24 @@
+{
+  "id": "folds",
+  "name": "Folds",
+  "description": "Translucent sheets of color folding over each other",
+  "author": "KwickOS",
+  "license": "CC0-1.0",
+  "tags": [
+    "abstract",
+    "accent",
+    "gradient"
+  ],
+  "parameters": {
+    "speed": {
+      "min": 0.2,
+      "max": 3.0,
+      "default": 1.0
+    },
+    "intensity": {
+      "min": 0.1,
+      "max": 1.0,
+      "default": 0.6
+    }
+  }
+}

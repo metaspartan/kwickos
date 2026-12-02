@@ -64,7 +64,7 @@ jobs:
           make container ARCH=$ARCH ROOTFS_TAR="$RUNNER_TEMP/desktop-base-$ARCH.tar.gz"
 
       - name: Desktop rootfs (Plasma, drivers, firmware, effects)
-        run: docker build --progress=plain --build-context kwinflipsrc=src/kwin-flip --build-context kwinglasssrc=src/kwin-liquidglass --build-context macstylesrc=src/kwick-macstyle --build-context spotlightsrc=src/kwick-spotlight --build-context settingssrc=src/kwick-settings --build-context nativesrc=src --build-context kwickscripts=scripts --build-arg BASE=kwickos:$(cat VERSION)-$ARCH -t kwickos-desktop:ci desktop/
+        run: docker build --progress=plain --build-context kwinflipsrc=src/kwin-flip --build-context kwinglasssrc=src/kwin-liquidglass --build-context macstylesrc=src/kwick-macstyle --build-context spotlightsrc=src/kwick-spotlight --build-context settingssrc=src/kwick-settings --build-context nativesrc=src --build-context kwickscripts=scripts --build-context wallsrc=wallpapers --build-arg BASE=kwickos:$(cat VERSION)-$ARCH -t kwickos-desktop:ci desktop/
 
       - name: KwickOS packages the image registers (kwick-desktop and what it depends on)
         run: |

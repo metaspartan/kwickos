@@ -18,6 +18,7 @@ for wm in hyprland sway; do
   KWICK_KEYS_DATA="$P/usr/share/kwick/keys" python3 -I "$P/usr/bin/kwick-keys" generate --session $wm --layout macos > "$out" 2>/dev/null || : > "$out"
 done
 for l in macos windows linux; do cp "$P/usr/share/kwick/plasma/$l.js" "$P/usr/share/plasma/look-and-feel/org.kwickos.$l/contents/layouts/org.kde.plasma.desktop-layout.js"; done
+OUT="$OUT" WALLPAPERS_SRC="$SRC/wallpapers" bash "$SRC/scripts/mkwallpapers.sh" "$P"
 chmod 755 "$P/usr/lib/kwick/fetch-fonts"
 "$P/usr/lib/kwick/fetch-fonts" "$P" all
 kwin_plugin() {

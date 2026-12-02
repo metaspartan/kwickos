@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0
+      http://www.kde.org/standards/kcfg/1.0/kcfg.xsd" >
+  <kcfgfile name=""/>
+
+  <group name="General">
+    <entry name="Wallpaper" type="String">
+      <label>Identifier of the live wallpaper</label>
+      <default>aurora</default>
+    </entry>
+    <entry name="Speed" type="Double">
+      <label>Animation speed, 0 to 1, where 0.5 is the wallpaper's own default</label>
+      <default>0.5</default>
+      <min>0</min>
+      <max>1</max>
+    </entry>
+    <entry name="Intensity" type="Double">
+      <label>Effect intensity, 0 to 1, where 0.5 is the wallpaper's own default</label>
+      <default>0.5</default>
+      <min>0</min>
+      <max>1</max>
+    </entry>
+    <entry name="Animate" type="Bool">
+      <label>Animate slowly</label>
+      <default>true</default>
+    </entry>
+    <entry name="Interactive" type="Bool">
+      <label>Follow the pointer with a gentle parallax</label>
+      <default>true</default>
+    </entry>
+    <entry name="FollowTimeOfDay" type="Bool">
+      <label>Shift toward dusk and night colors with the clock</label>
+      <default>true</default>
+    </entry>
+    <entry name="Fps" type="Int">
+      <label>Frame rate limit</label>
+      <default>30</default>
+      <min>15</min>
+      <max>60</max>
+    </entry>
+    <entry name="Scale" type="Double">
+      <label>Internal resolution as a fraction of the screen</label>
+      <default>0.5</default>
+      <min>0.25</min>
+      <max>1</max>
+    </entry>
+    <entry name="PauseCovered" type="Bool">
+      <label>Hold a still frame while a maximized or full screen window covers the desktop</label>
+      <default>true</default>
+    </entry>
+    <entry name="PauseOnBattery" type="Bool">
+      <label>Hold a still frame on battery power</label>
+      <default>true</default>
+    </entry>
+    <entry name="PauseIdle" type="Bool">
+      <label>Hold a still frame while the session is idle or locked</label>
+      <default>true</default>
+    </entry>
+    <entry name="IdleMinutes" type="Int">
+      <label>Minutes without input before the session counts as idle</label>
+      <default>5</default>
+      <min>1</min>
+      <max>120</max>
+    </entry>
+    <entry name="LockScreen" type="Bool">
+      <label>Use the still image of the chosen wallpaper on the lock screen</label>
+      <default>true</default>
+    </entry>
+  </group>
+
+</kcfg>

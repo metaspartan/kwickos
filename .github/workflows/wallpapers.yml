@@ -1,0 +1,70 @@
+name: wallpapers
+
+on:
+  pull_request:
+    paths:
+      - 'wallpapers/**'
+      - 'scripts/wallpaper-catalogue.py'
+      - 'scripts/mkwallpapers.sh'
+      - 'desktop/rootfs/usr/share/plasma/wallpapers/org.kwickos.procedural/**'
+  push:
+    branches: [main]
+    paths:
+      - 'wallpapers/**'
+      - 'scripts/wallpaper-catalogue.py'
+      - 'scripts/mkwallpapers.sh'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  validate:
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 60
+    steps:
+      - name: Tools (Python, Qt shader baker, Qt Quick test runner, Xvfb, Mesa)
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git python3 \
+            qt6-shader-baker qt6-declarative-dev-tools qml6-module-qtquick qml6-module-qttest xvfb xauth libgl1-mesa-dri
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Changed files
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          if [ -n "$BASE" ]; then git diff --name-only "$BASE"...HEAD > "$RUNNER_TEMP/changed.txt"; else : > "$RUNNER_TEMP/changed.txt"; fi
+          cat "$RUNNER_TEMP/changed.txt"
+      - name: Validate, compile, render and time the submissions
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          LP_NUM_THREADS: '4'
+        run: |
+          mkdir -p report
+          if [ -s "$RUNNER_TEMP/changed.txt" ] && ! grep -qv '^wallpapers/' "$RUNNER_TEMP/changed.txt"; then
+            set -- --changed "$RUNNER_TEMP/changed.txt"
+          else
+            set --
+          fi
+          status=0
+          python3 -B scripts/wallpaper-catalogue.py validate "$@" --render report/render --report report/report.md || status=1
+          python3 -B scripts/wallpaper-catalogue.py validate || status=1
+          printf '%s\n' "$PR" | tr -cd '0-9\n' > report/pr
+          echo "$status" > report/status
+          cat report/report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Catalogue builds with every wallpaper
+        run: python3 -B scripts/wallpaper-catalogue.py build --dest "$RUNNER_TEMP/catalogue" --no-render
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: wallpaper-report
+          path: report/
+          retention-days: 14
+      - name: Result
+        run: exit "$(cat report/status)"
