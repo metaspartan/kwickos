@@ -118,7 +118,46 @@ func LoadSources() ([]*Source, error) {
 			}
 		}
 	}
-	return out, nil
+	return dedupeSources(out), nil
+}
+
+func (s *Source) ident() string {
+	return strings.TrimRight(s.URI, "/") + "|" + s.Suite
+}
+
+func dedupeSources(in []*Source) []*Source {
+	seen := map[string]*Source{}
+	var out []*Source
+	for _, s := range in {
+		k := s.ident() + "|" + s.Comp
+		p, ok := seen[k]
+		if !ok {
+			seen[k] = s
+			out = append(out, s)
+			continue
+		}
+		switch {
+		case len(p.SignedBy) == 0:
+			p.SignedBy = s.SignedBy
+		case len(s.SignedBy) > 0:
+			for _, x := range s.SignedBy {
+				if !contains(p.SignedBy, x) {
+					p.SignedBy = append(p.SignedBy, x)
+				}
+			}
+		}
+		p.Trusted = p.Trusted && s.Trusted
+		if len(p.Arches) == 0 || len(s.Arches) == 0 {
+			p.Arches = nil
+		} else {
+			for _, a := range s.Arches {
+				if !contains(p.Arches, a) {
+					p.Arches = append(p.Arches, a)
+				}
+			}
+		}
+	}
+	return out
 }
 
 func loadKeyring(paths []string) Keyring {
@@ -165,7 +204,7 @@ func Update() error {
 	groups := map[string][]*Source{}
 	var order []string
 	for _, s := range srcs {
-		k := s.URI + "|" + s.Suite
+		k := s.ident()
 		if _, ok := groups[k]; !ok {
 			order = append(order, k)
 		}

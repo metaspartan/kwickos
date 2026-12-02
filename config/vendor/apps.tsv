@@ -1,0 +1,9 @@
+chrome	chrome	google-chrome-stable	amd64,arm64	com.google.Chrome	google-chrome.desktop	yes	Google Chrome	Google's web browser, with sync and updates straight from Google	Network,WebBrowser	-	https://www.google.com/chrome/	-
+docker	docker	docker-ce,docker-ce-cli,containerd.io,docker-buildx-plugin,docker-compose-plugin	amd64,arm64	-	-	yes	Docker Engine	The latest Docker Engine with the docker CLI, Buildx and Compose, from Docker	Development	containerd,docker	https://docs.docker.com/engine/	To use docker without sudo, run: sudo usermod -aG docker $USER (this gives that account root-level access), then sign out and back in.
+vscode	vscode	code	amd64,arm64	com.visualstudio.code	code.desktop	yes	Visual Studio Code	Microsoft's code editor with extensions, debugging and Git	Development,TextEditor,IDE	-	https://code.visualstudio.com/	-
+edge	edge	microsoft-edge-stable	amd64	com.microsoft.Edge	microsoft-edge.desktop	yes	Microsoft Edge	Microsoft's web browser, with sync and updates from Microsoft	Network,WebBrowser	-	https://www.microsoft.com/edge	-
+brave	brave	brave-browser	amd64,arm64	com.brave.Browser	brave-browser.desktop	yes	Brave	A fast browser that blocks ads and trackers	Network,WebBrowser	-	https://brave.com/	-
+spotify	spotify	spotify-client	amd64	com.spotify.Client	spotify.desktop	no	Spotify	Music and podcasts	AudioVideo,Audio,Player	-	https://www.spotify.com/	-
+tailscale	tailscale	tailscale	amd64,arm64,riscv64	-	-	yes	Tailscale	A private WireGuard network between your devices	Network	tailscaled	https://tailscale.com/	Connect with: sudo tailscale up, or in KwickOS Settings, VPN.
+1password	1password	1password	amd64	-	1password.desktop	yes	1Password	Password manager with browser and SSH agent integration	Utility,Security	-	https://1password.com/	-
+signal	signal	signal-desktop	amd64	org.signal.Signal	signal-desktop.desktop	no	Signal	Private messenger with end-to-end encryption	Network,InstantMessaging,Chat	-	https://signal.org/	-

@@ -1,0 +1,453 @@
+#!/bin/sh
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ROOT=${KWICK_VENDOR_ROOT:-}
+[ -n "$ROOT" ] && [ -n "${KWICK_VENDOR_PATH:-}" ] && PATH=$KWICK_VENDOR_PATH:$PATH
+export PATH
+set -f
+
+CAT=${KWICK_VENDOR_DIR:-/usr/lib/kwick/vendor}
+SOURCES=$ROOT/etc/apt/sources.list.d
+KEYRINGS=$ROOT/etc/apt/keyrings
+DPKG_STATUS=${KWICK_VENDOR_DPKG_STATUS:-$ROOT/var/lib/dpkg/status}
+TAB=$(printf '\t')
+
+usage() {
+	cat <<'EOF'
+usage: kwick-vendor COMMAND [ARGS]
+
+Official vendor apt repositories (Google, Docker, Microsoft, ...), pinned by KwickOS.
+A repository is added only when one of its apps is installed.
+
+  list [--all] [--json]         apps from vendor repositories (--all: every architecture)
+  repos [--json]                the pinned repositories and whether each is on
+  status [--json]               repositories that are on and vendor apps that are installed
+  install APP                   add the app's repository, then install it with apt
+  remove APP [--keep-repo]      remove the app, and its repository unless another app needs it
+  update APP                    upgrade the app's packages
+  add-repo REPO                 add a repository without installing anything
+  remove-repo REPO [--force]    remove a repository (--force: even if an installed app uses it)
+  verify [--json]               check that the keys of every added repository match the pins
+EOF
+}
+
+die() { printf 'kwick-vendor: %s\n' "$*" >&2; exit 1; }
+note() { printf '%s\n' "$*"; }
+
+native_arch() {
+	if [ -n "${KWICK_VENDOR_ARCH:-}" ]; then echo "$KWICK_VENDOR_ARCH"; return; fi
+	dpkg --print-architecture 2>/dev/null || case $(uname -m) in x86_64) echo amd64 ;; aarch64) echo arm64 ;; riscv64) echo riscv64 ;; *) uname -m ;; esac
+}
+
+rows() { grep -v '^#' "$CAT/$1" 2>/dev/null | grep -v '^[[:space:]]*$'; }
+row_of() { rows "$1" | awk -F'\t' -v k="$2" '$1 == k { print; exit }'; }
+field() { printf '%s\n' "$1" | cut -d"$TAB" -f"$2"; }
+has_word() { case ",$1," in *",$2,"*) return 0 ;; esac; return 1; }
+commas() { printf '%s' "$1" | tr ',' ' '; }
+
+need_root() { [ "$(id -u)" = 0 ] || [ -n "$ROOT" ] || die "this needs root: sudo kwick-vendor $*"; }
+
+valid_id() { printf '%s' "$1" | grep -Eq '^[a-z0-9][a-z0-9-]{0,31}$'; }
+
+app_row() {
+	valid_id "$1" || die "invalid app name '$1'"
+	r=$(row_of apps.tsv "$1")
+	[ -n "$r" ] || die "unknown app '$1' (see kwick-vendor list --all)"
+	printf '%s\n' "$r"
+}
+
+repo_row() {
+	valid_id "$1" || die "invalid repository name '$1'"
+	r=$(row_of repos.tsv "$1")
+	[ -n "$r" ] || die "unknown repository '$1' (see kwick-vendor repos)"
+	printf '%s\n' "$r"
+}
+
+source_file() { echo "$SOURCES/kwick-vendor-$1.sources"; }
+repo_on() { [ -f "$(source_file "$1")" ]; }
+
+pkg_installed() {
+	awk -v p="$1" 'BEGIN { RS = ""; FS = "\n" } { n = ""; s = ""; for (i = 1; i <= NF; i++) { if ($i ~ /^Package: /) n = substr($i, 10); if ($i ~ /^Status: /) s = $i } if (n == p && s ~ / installed$/) { f = 1; exit } } END { exit !f }' "$DPKG_STATUS" 2>/dev/null
+}
+
+pkg_present() {
+	awk -v p="$1" 'BEGIN { RS = ""; FS = "\n" } { n = ""; s = ""; for (i = 1; i <= NF; i++) { if ($i ~ /^Package: /) n = substr($i, 10); if ($i ~ /^Status: /) s = $i } if (n == p && s !~ / (not-installed|config-files)$/) { f = 1; exit } } END { exit !f }' "$DPKG_STATUS" 2>/dev/null
+}
+
+pkg_version() {
+	awk -v p="$1" 'BEGIN { RS = ""; FS = "\n" } { n = ""; s = ""; v = ""; for (i = 1; i <= NF; i++) { if ($i ~ /^Package: /) n = substr($i, 10); if ($i ~ /^Status: /) s = $i; if ($i ~ /^Version: /) v = substr($i, 10) } if (n == p && s ~ / installed$/) { print v; exit } }' "$DPKG_STATUS" 2>/dev/null
+}
+
+app_installed() { pkg_installed "$(commas "$(field "$1" 3)" | cut -d' ' -f1)"; }
+
+repo_uri() {
+	u=$(field "$1" 3)
+	printf '%s\n' "$u" | sed "s/{arch}/$(native_arch)/g"
+}
+
+uri_key() { printf '%s\n' "$1" | sed -e 's|^[a-z+]*://||' -e 's|/*$||'; }
+
+sha256_of() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
+
+json_str() { printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr -d '\n\r\t')"; }
+
+json_list() {
+	first=1
+	printf '['
+	for x in $(commas "$1"); do
+		[ "$x" = - ] && continue
+		[ $first = 1 ] || printf ','
+		first=0
+		json_str "$x"
+	done
+	printf ']'
+}
+
+verify_catalog_keys() {
+	r=$1
+	keys=$(commas "$(field "$r" 7)")
+	sums=$(commas "$(field "$r" 8)")
+	set -- $sums
+	for k in $keys; do
+		[ $# -gt 0 ] || die "no pinned sha256 for $k"
+		f=$CAT/keys/$k
+		[ -f "$f" ] || die "the pinned key $k is missing from $CAT/keys"
+		got=$(sha256_of "$f")
+		[ "$got" = "$1" ] || die "the key $k does not match its pin (expected $1, got ${got:-nothing}); refusing to trust it"
+		shift
+	done
+}
+
+foreign_cleanup() {
+	r=$1
+	id=$(field "$r" 1)
+	uk=$(uri_key "$(repo_uri "$r")")
+	for f in $(commas "$(field "$r" 10)"); do
+		[ "$f" = - ] && continue
+		p=$SOURCES/$f
+		[ -f "$p" ] || continue
+		if grep -qF "$uk" "$p"; then
+			rm -f "$p" && note "Replaced $p with the pinned $(field "$r" 2) repository ($(source_file "$id"))"
+		fi
+	done
+}
+
+configured_elsewhere() {
+	uk=$(uri_key "$(repo_uri "$1")")
+	mine=$(source_file "$(field "$1" 1)")
+	set +f
+	for p in "$ROOT/etc/apt/sources.list" "$SOURCES"/*.list "$SOURCES"/*.sources; do
+		[ -f "$p" ] && [ "$p" != "$mine" ] || continue
+		if grep -v '^[[:space:]]*#' "$p" | grep -qF "$uk"; then
+			set -f
+			echo "$p"
+			return 0
+		fi
+	done
+	set -f
+	return 1
+}
+
+write_repo() {
+	r=$1
+	id=$(field "$r" 1)
+	arch=$(native_arch)
+	has_word "$(field "$r" 6)" "$arch" || die "$(field "$r" 2) publishes no $arch packages in the $id repository"
+	verify_catalog_keys "$r"
+	foreign_cleanup "$r"
+	if repo_on "$id"; then
+		note "The $(field "$r" 2) repository ($id) is already on"
+		return 0
+	fi
+	if other=$(configured_elsewhere "$r"); then
+		note "The $(field "$r" 2) repository is already configured in $other; using it"
+		return 0
+	fi
+	mkdir -p "$KEYRINGS" "$SOURCES" || die "cannot create $KEYRINGS"
+	chmod 755 "$KEYRINGS"
+	signed=
+	for k in $(commas "$(field "$r" 7)"); do
+		dst=$KEYRINGS/kwick-vendor-$id-$k
+		cp "$CAT/keys/$k" "$dst.new" && chmod 644 "$dst.new" && mv -f "$dst.new" "$dst" || die "cannot write $dst"
+		signed="$signed ${dst#"$ROOT"}"
+	done
+	tmp=$(source_file "$id").new
+	{
+		printf '# %s repository for KwickOS, pinned in %s/repos.tsv. Remove with: sudo kwick-vendor remove-repo %s\n' "$(field "$r" 2)" "$CAT" "$id"
+		printf 'Types: deb\n'
+		printf 'URIs: %s\n' "$(repo_uri "$r")"
+		printf 'Suites: %s\n' "$(field "$r" 4)"
+		printf 'Components: %s\n' "$(commas "$(field "$r" 5)")"
+		printf 'Architectures: %s\n' "$arch"
+		printf 'Signed-By:%s\n' "$signed"
+	} >"$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$(source_file "$id")" || die "cannot write $(source_file "$id")"
+	note "Added the $(field "$r" 2) repository: $(source_file "$id")"
+}
+
+drop_repo() {
+	id=$1
+	f=$(source_file "$id")
+	[ -f "$f" ] || { note "The $id repository is not on"; return 0; }
+	rm -f "$f"
+	set +f
+	for k in "$KEYRINGS"/kwick-vendor-"$id"-*; do
+		[ -e "$k" ] && rm -f "$k"
+	done
+	set -f
+	note "Removed the $id repository ($f)"
+}
+
+repo_users() {
+	rows apps.tsv | while IFS="$TAB" read -r a repo pkgs rest; do
+		[ "$repo" = "$1" ] || continue
+		main=$(commas "$pkgs" | cut -d' ' -f1)
+		pkg_present "$main" && echo "$a"
+	done
+}
+
+quirks_before() {
+	case $1 in
+	chrome) defaults_off google-chrome ;;
+	edge) defaults_off microsoft-edge ;;
+	vscode) command -v debconf-set-selections >/dev/null 2>&1 && echo "code code/add-microsoft-repo boolean false" | debconf-set-selections 2>/dev/null ;;
+	esac
+	return 0
+}
+
+defaults_off() {
+	f=$ROOT/etc/default/$1
+	[ -e "$f" ] && return 0
+	mkdir -p "$ROOT/etc/default"
+	printf 'repo_add_once="false"\nrepo_reenable_on_distupgrade="false"\n' >"$f"
+}
+
+services_on() {
+	for s in $(commas "$1"); do
+		[ "$s" = - ] && continue
+		if [ -n "$ROOT" ] || ! command -v systemctl >/dev/null 2>&1; then
+			note "Start $s with: sudo systemctl enable --now $s"
+			continue
+		fi
+		systemctl enable "$s" >/dev/null 2>&1 || note "Could not enable $s"
+		systemctl start "$s" >/dev/null 2>&1 || note "Could not start $s yet: see journalctl -u $s"
+	done
+}
+
+apt_run() {
+	command -v apt-get >/dev/null 2>&1 || die "apt-get is not available"
+	DEBIAN_FRONTEND=noninteractive apt-get "$@"
+}
+
+cmd_install() {
+	[ $# = 1 ] || die "usage: kwick-vendor install APP"
+	need_root install "$1"
+	a=$(app_row "$1")
+	arch=$(native_arch)
+	has_word "$(field "$a" 4)" "$arch" || die "$(field "$a" 8) is not published for $arch"
+	r=$(repo_row "$(field "$a" 2)")
+	quirks_before "$1"
+	write_repo "$r"
+	apt_run update || die "apt-get update failed"
+	apt_run install -y $(commas "$(field "$a" 3)") || die "installing $(field "$a" 8) failed"
+	foreign_cleanup "$r"
+	services_on "$(field "$a" 11)"
+	n=$(field "$a" 13)
+	[ "$n" = - ] || note "$n"
+	note "Installed $(field "$a" 8) from $(field "$r" 2)"
+}
+
+cmd_remove() {
+	keep=0
+	app=
+	for x; do
+		case $x in --keep-repo) keep=1 ;; -*) die "unknown option $x" ;; *) [ -z "$app" ] || die "usage: kwick-vendor remove APP [--keep-repo]"; app=$x ;; esac
+	done
+	[ -n "$app" ] || die "usage: kwick-vendor remove APP [--keep-repo]"
+	need_root remove "$app"
+	a=$(app_row "$app")
+	inst=
+	for p in $(commas "$(field "$a" 3)"); do pkg_present "$p" && inst="$inst $p"; done
+	if [ -n "$inst" ]; then
+		apt_run remove -y $inst || die "removing $(field "$a" 8) failed"
+	else
+		note "$(field "$a" 8) is not installed"
+	fi
+	repo=$(field "$a" 2)
+	[ $keep = 1 ] && return 0
+	users=$(repo_users "$repo" | tr '\n' ' ')
+	if [ -n "$users" ]; then
+		note "Keeping the $repo repository: still used by $users"
+		return 0
+	fi
+	drop_repo "$repo"
+}
+
+cmd_update() {
+	[ $# = 1 ] || die "usage: kwick-vendor update APP"
+	need_root update "$1"
+	a=$(app_row "$1")
+	inst=
+	for p in $(commas "$(field "$a" 3)"); do pkg_installed "$p" && inst="$inst $p"; done
+	[ -n "$inst" ] || die "$(field "$a" 8) is not installed"
+	apt_run install -y --only-upgrade $inst
+}
+
+cmd_add_repo() {
+	[ $# = 1 ] || die "usage: kwick-vendor add-repo REPO"
+	need_root add-repo "$1"
+	write_repo "$(repo_row "$1")"
+}
+
+cmd_remove_repo() {
+	force=0
+	id=
+	for x; do
+		case $x in --force) force=1 ;; -*) die "unknown option $x" ;; *) id=$x ;; esac
+	done
+	[ -n "$id" ] || die "usage: kwick-vendor remove-repo REPO [--force]"
+	repo_row "$id" >/dev/null
+	need_root remove-repo "$id"
+	users=$(repo_users "$id" | tr '\n' ' ')
+	[ -z "$users" ] || [ $force = 1 ] || die "$users still use the $id repository (remove them first, or pass --force)"
+	drop_repo "$id"
+}
+
+cmd_list() {
+	json=0
+	all=0
+	for x; do case $x in --json) json=1 ;; --all) all=1 ;; *) die "unknown option $x" ;; esac; done
+	arch=$(native_arch)
+	first=1
+	[ $json = 1 ] && printf '{"arch":"%s","apps":[' "$arch"
+	rows apps.tsv | while IFS="$TAB" read -r app repo pkgs arches flathub desktop prefer name summary cats services home note_; do
+		ok=0
+		has_word "$arches" "$arch" && ok=1
+		[ $ok = 1 ] || [ $all = 1 ] || continue
+		r=$(row_of repos.tsv "$repo")
+		vendor=$(field "$r" 2)
+		main=$(commas "$pkgs" | cut -d' ' -f1)
+		inst=false
+		ver=
+		if pkg_installed "$main"; then inst=true; ver=$(pkg_version "$main"); fi
+		on=false
+		repo_on "$repo" && on=true
+		if [ $json = 1 ]; then
+			[ $first = 1 ] || printf ','
+			first=0
+			printf '{"app":%s,"vendor":%s,"name":%s,"summary":%s,"repo":%s,"packages":%s,"arches":%s,"available":%s,"flathub":%s,"desktop":%s,"prefer":%s,"categories":%s,"services":%s,"home":%s,"note":%s,"installed":%s,"version":%s,"repo_on":%s}' \
+				"$(json_str "$app")" "$(json_str "$vendor")" "$(json_str "$name")" "$(json_str "$summary")" "$(json_str "$repo")" "$(json_list "$pkgs")" "$(json_list "$arches")" \
+				"$([ $ok = 1 ] && echo true || echo false)" "$(json_str "$([ "$flathub" = - ] || echo "$flathub")")" "$(json_list "$desktop")" "$([ "$prefer" = yes ] && echo true || echo false)" \
+				"$(json_list "$cats")" "$(json_list "$services")" "$(json_str "$home")" "$(json_str "$([ "$note_" = - ] || echo "$note_")")" "$inst" "$(json_str "$ver")" "$on"
+		else
+			printf '%-10s %-10s %-20s %-10s %s\n' "$app" "$vendor" "$name" "$([ "$inst" = true ] && echo installed || { [ $ok = 1 ] && echo available || echo "not $arch"; })" "$summary"
+		fi
+	done
+	[ $json = 1 ] && printf ']}\n'
+	return 0
+}
+
+key_state() {
+	r=$1
+	id=$(field "$r" 1)
+	keys=$(commas "$(field "$r" 7)")
+	set -- $(commas "$(field "$r" 8)")
+	for k in $keys; do
+		got=$(sha256_of "$KEYRINGS/kwick-vendor-$id-$k")
+		[ "$got" = "${1:-}" ] || { echo bad; return; }
+		shift
+	done
+	echo ok
+}
+
+cmd_repos() {
+	json=0
+	for x; do case $x in --json) json=1 ;; *) die "unknown option $x" ;; esac; done
+	arch=$(native_arch)
+	first=1
+	[ $json = 1 ] && printf '{"arch":"%s","repos":[' "$arch"
+	rows repos.tsv | while IFS="$TAB" read -r id vendor uri suite comps arches keys sums fprs foreign; do
+		r=$(row_of repos.tsv "$id")
+		on=false
+		repo_on "$id" && on=true
+		ks=-
+		[ $on = true ] && ks=$(key_state "$r")
+		if [ $json = 1 ]; then
+			[ $first = 1 ] || printf ','
+			first=0
+			printf '{"repo":%s,"vendor":%s,"uri":%s,"suite":%s,"components":%s,"arches":%s,"fingerprints":%s,"on":%s,"keys":%s,"file":%s}' \
+				"$(json_str "$id")" "$(json_str "$vendor")" "$(json_str "$(repo_uri "$r")")" "$(json_str "$suite")" "$(json_list "$comps")" "$(json_list "$arches")" "$(json_list "$fprs")" "$on" "$(json_str "$ks")" "$(json_str "$(source_file "$id")")"
+		else
+			printf '%-10s %-10s %-4s %s %s (%s)\n' "$id" "$vendor" "$([ $on = true ] && echo on || echo off)" "$(repo_uri "$r")" "$suite" "$arches"
+		fi
+	done
+	[ $json = 1 ] && printf ']}\n'
+	return 0
+}
+
+cmd_status() {
+	json=0
+	for x; do case $x in --json) json=1 ;; *) die "unknown option $x" ;; esac; done
+	if [ $json = 1 ]; then
+		printf '{"repos":['
+		first=1
+		for r in $(rows repos.tsv | cut -d"$TAB" -f1); do
+			repo_on "$r" || continue
+			[ $first = 1 ] || printf ','
+			first=0
+			json_str "$r"
+		done
+		printf '],"installed":['
+		first=1
+		rows apps.tsv | while IFS="$TAB" read -r app repo pkgs rest; do
+			main=$(commas "$pkgs" | cut -d' ' -f1)
+			pkg_installed "$main" || continue
+			[ $first = 1 ] || printf ','
+			first=0
+			printf '{"app":%s,"package":%s,"version":%s}' "$(json_str "$app")" "$(json_str "$main")" "$(json_str "$(pkg_version "$main")")"
+		done
+		printf ']}\n'
+		return 0
+	fi
+	for r in $(rows repos.tsv | cut -d"$TAB" -f1); do repo_on "$r" && echo "repository $r: on"; done
+	rows apps.tsv | while IFS="$TAB" read -r app repo pkgs rest; do
+		main=$(commas "$pkgs" | cut -d' ' -f1)
+		pkg_installed "$main" && echo "app $app: $main $(pkg_version "$main")"
+	done
+	return 0
+}
+
+cmd_verify() {
+	json=0
+	for x; do case $x in --json) json=1 ;; *) die "unknown option $x" ;; esac; done
+	bad=
+	for id in $(rows repos.tsv | cut -d"$TAB" -f1); do
+		r=$(row_of repos.tsv "$id")
+		( verify_catalog_keys "$r" ) >/dev/null 2>&1 || bad="$bad catalog:$id"
+		repo_on "$id" || continue
+		[ "$(key_state "$r")" = ok ] || bad="$bad $id"
+	done
+	if [ $json = 1 ]; then
+		printf '{"ok":%s,"bad":%s}\n' "$([ -z "$bad" ] && echo true || echo false)" "$(json_list "$(printf '%s' "$bad" | sed 's/^ //; s/ /,/g')")"
+	elif [ -z "$bad" ]; then
+		echo "All vendor repository keys match their pins"
+	else
+		echo "Keys that do not match their pins:$bad (reinstall with: sudo kwick-vendor remove-repo REPO --force && sudo kwick-vendor add-repo REPO)"
+	fi
+	[ -z "$bad" ]
+}
+
+cmd=${1:-}
+[ $# -gt 0 ] && shift
+[ -f "$CAT/apps.tsv" ] && [ -f "$CAT/repos.tsv" ] || { case $cmd in -h | --help | help | "") ;; *) die "the vendor catalog is missing ($CAT)" ;; esac; }
+case $cmd in
+list) cmd_list "$@" ;;
+repos) cmd_repos "$@" ;;
+status) cmd_status "$@" ;;
+install) cmd_install "$@" ;;
+remove) cmd_remove "$@" ;;
+update) cmd_update "$@" ;;
+add-repo) cmd_add_repo "$@" ;;
+remove-repo) cmd_remove_repo "$@" ;;
+verify) cmd_verify "$@" ;;
+-h | --help | help | "") usage ;;
+*) usage >&2; exit 2 ;;
+esac

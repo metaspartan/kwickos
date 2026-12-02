@@ -422,6 +422,9 @@ func (pl *Plan) closeRemovals() bool {
 			if pl.Remove[k] != nil || in.Field("X-Kwick-Base") == "yes" {
 				continue
 			}
+			if st := in.State(); st == "config-files" || st == "not-installed" {
+				continue
+			}
 			if _, up := pl.Install[in.Key()]; up {
 				continue
 			}

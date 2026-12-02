@@ -368,7 +368,6 @@ func decodeZstdFrames(frames []zstdFrame, total int) (string, error) {
 	return unsafe.String(unsafe.SliceData(out), len(out)), nil
 }
 
-
 func mapFile(path string) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {

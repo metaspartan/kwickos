@@ -1,0 +1,97 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA256
+
+Date: Wed, 02 Dec 2026 05:46:13 UTC
+Codename: trixie
+Origin: Tailscale
+Label: Tailscale
+Architectures: all amd64 arm64 armhf i386 mips mips64 mips64el mips64le mipsel riscv64
+Components: main
+Description: Packages from Tailscale Inc. (https://www.tailscale.com)
+MD5Sum:
+ 18bb4387950288e4af4e840734721f38 15160 main/binary-mipsel/Packages.gz
+ 2333cece27ba39885757904482e0b4fa 351 main/binary-all/Packages.gz
+ 31c55a2ec469835542cf265e2625664c 96057 main/binary-armhf/Packages
+ 3443e1d50bf63ad2908d31345516fae5 22815 main/binary-mips64/Packages
+ 38c57301499dff450c7bf2f43b8f27b9 16651 main/binary-i386/Packages.gz
+ 3c2d4ca301eb178f59f94ac31f77decf 52570 main/binary-mips64el/Packages
+ 4191475653e79deb87029697ef15b347 95909 main/binary-arm64/Packages
+ 42bc07f39898886accf6a89b76f0693c 22971 main/binary-mips64le/Packages
+ 43a2757693e98c57607543bb0bc98ef2 489 main/binary-all/Packages
+ 4f68fc5221aba6efa8b1e4b21285bee1 95743 main/binary-i386/Packages
+ 5a46531015a3546eeff33b99d208b3d5 16786 main/binary-arm64/Packages.gz
+ 6e01cebc1918cd5035ced8c7d602aac1 13731 main/binary-riscv64/Packages.gz
+ 7a1293d62bd39e32cfb6e3a9637fc30f 4250 main/binary-mips64/Packages.gz
+ 82d908510cf6873088ca44be4dc7ca4d 17052 main/binary-amd64/Packages.gz
+ 85796151692b0e4fc526575c23256a0a 8945 main/binary-mips64el/Packages.gz
+ a855ddf8e9c43bde91d3fe6adf7c21a1 92578 main/binary-mips/Packages
+ b4c299e2487eb933b75ad3a046578434 16108 main/binary-mips/Packages.gz
+ c91c639fdb6e5415ec558464816d4a56 16616 main/binary-armhf/Packages.gz
+ cb2d7292a8c2b9012ec923a86eb12617 4267 main/binary-mips64le/Packages.gz
+ d9206642f469ed6c7988cd4eb36991b6 87891 main/binary-mipsel/Packages
+ db79f15fd5070771e1ab9cf3909a71d9 80255 main/binary-riscv64/Packages
+ e1ff6979d4c55caf9c1ce4e5a392e7a1 97518 main/binary-amd64/Packages
+SHA1:
+ 160f8f52680fd5c7b0245acaf78eb7415f492a6a 4267 main/binary-mips64le/Packages.gz
+ 1645a60a67b7c58c77ac8b60c778311f888e3638 92578 main/binary-mips/Packages
+ 3085835e0f025f1b3209d5701be1706733fd847c 16651 main/binary-i386/Packages.gz
+ 33e0c5b28ddcf8603c2794d98d8af314ce8c9836 80255 main/binary-riscv64/Packages
+ 439f79f322039ce46f08ac5ff9862cc9144f6282 52570 main/binary-mips64el/Packages
+ 485b716b94f2e3c450d7910e89a2c22404e4a9af 22815 main/binary-mips64/Packages
+ 6ea73d4e10018274aa80671e6c408b66a7611dc6 22971 main/binary-mips64le/Packages
+ 71bca4bb3947ff40642c3b069a8c5565d9e5e151 97518 main/binary-amd64/Packages
+ 7ea1aaa8ae7ace30647c5554317a36d46062aa61 16786 main/binary-arm64/Packages.gz
+ 7f71a2482ad7e1d029609123d59bc9ca524eb1c6 489 main/binary-all/Packages
+ 85eda4c36cac3925497ce856f91b47f1e8262ca4 351 main/binary-all/Packages.gz
+ 89c6ba4ea96070cc5ddca5ca1368f71eb7bcee89 96057 main/binary-armhf/Packages
+ 93ce77ed90e84bc29326f38d6dc2eb8be5776b9b 16108 main/binary-mips/Packages.gz
+ 9afb4fce37c67d141c1336efc89559673c72bcdf 95743 main/binary-i386/Packages
+ a678edcedcce6f43ea2eca75e370a934a40df6d1 15160 main/binary-mipsel/Packages.gz
+ a68241f7c32765e838d066e26e8c90e4b8881aa8 17052 main/binary-amd64/Packages.gz
+ aac82ea1a03e371e8a4926795c430526e15813de 8945 main/binary-mips64el/Packages.gz
+ bd7b34fc3fdd0dbbfea59b70ece4400c41027336 16616 main/binary-armhf/Packages.gz
+ be0c6623fe9ddb5624f2ad6e4bc85d2d81b6a8d4 87891 main/binary-mipsel/Packages
+ caf13f6af6bf99a623c5f154f4aab6e306e4fd9d 13731 main/binary-riscv64/Packages.gz
+ eccea47ad3fa2e60ea064e144b2fa5d76fb98c70 4250 main/binary-mips64/Packages.gz
+ fbd3db56862d10ac33954ad82f3f51d95dc1f24e 95909 main/binary-arm64/Packages
+SHA256:
+ 05d54ccd3b1237b7e74dc22b9a4aeaf07212006b85eaae97e36f4b2eefab424a 97518 main/binary-amd64/Packages
+ 05e881fd87281b398d4f66625892d87c441f4945996e495546646f036aded13d 16616 main/binary-armhf/Packages.gz
+ 07041713dfc26634d272be2cd51b5120dc38d497e9f1dea2aa2e72eb16d55f7d 489 main/binary-all/Packages
+ 071cdc0c37c058646d854c70c167bf964663820217426b9d3b50d7754e8794f5 17052 main/binary-amd64/Packages.gz
+ 0bd5547f4ca2e3c679d26d8dff8a758de1f6b13a5a6f47f1517dd3cf6097bf13 22815 main/binary-mips64/Packages
+ 11a5c44499af3081da7724a5a1f17b9bea2d20b3c7fbd08edb25508f808d0e6d 351 main/binary-all/Packages.gz
+ 1ead03765f1f24321bba9dabb70e7b75c05af811f258fa16f3b6408894683a73 4250 main/binary-mips64/Packages.gz
+ 22c91ecde03ca80040c42f7b82dd37175678a80dd1006ff323a71f7c016403ea 80255 main/binary-riscv64/Packages
+ 38ff4ae09d41bade2d9e4194a86e21173321d9373923324bd3e196c0d0eb7822 22971 main/binary-mips64le/Packages
+ 3ba54a403a049cabe1448e918c8a8d994ae9da08247b9b5f9b8e05142045b0ad 52570 main/binary-mips64el/Packages
+ 417e488d36f5d4a6d8c912e8ee235b4542d9aa95e28a35096d4d6f2df801e356 87891 main/binary-mipsel/Packages
+ 45a009b987f6a8289d44e89f7ac16c559e885001784618d0a36403276d929640 16651 main/binary-i386/Packages.gz
+ 4ed7d9a4fdff58ff2601bcb9d0adb92a90143ba01581ac579105b0f3da2c344e 15160 main/binary-mipsel/Packages.gz
+ 7093c0b8ae0e433493d16dcb8cb065878870252f9084a242f0bf8c15cc36ec26 95743 main/binary-i386/Packages
+ 7b25fda57fba419a268b333d9c0bc28e692223d9f7cc9fc28a33e0f063788811 95909 main/binary-arm64/Packages
+ 80d3c9a4395e4a16b01cee5d045f088979feae7a1c2585ca78334f77ff603158 8945 main/binary-mips64el/Packages.gz
+ 8212516106177d8643df08d46a2cdfd31eb11c4d871c0f77232a0491659ac689 16108 main/binary-mips/Packages.gz
+ ccd4f90e36e3b9f0e226c70207ba067e1c08d5247359a690098ca84f3dafcd2c 4267 main/binary-mips64le/Packages.gz
+ d1d6dc506e2f14fd6d7bdb4f8a45c6781bb4a55e42eb76aaa165f7bebad6e0bf 16786 main/binary-arm64/Packages.gz
+ d9aae018a43ccfb9af9fe271d04d3e8aef86f7b5b2046dc81a20ce1c972c2adb 92578 main/binary-mips/Packages
+ e4bce3409bd053df4f548c1af38e6afdbfc9e64f88318183a2f657db31a6dec4 96057 main/binary-armhf/Packages
+ eeb058954e4d49bae6ec01125dcf11ede1c4a0f23b12730d527a7d991f3a9d3b 13731 main/binary-riscv64/Packages.gz
+
+
+-----BEGIN PGP SIGNATURE-----
+
+wsGpBAEBCABdBYJrD7ClCRBFjKgylX9YaDUUAAAAAAAcABBzYWx0QG5vdGF0aW9u
+cy5vcGVucGdwanMub3JnAKXXo+0NvYY4q3tGPTX8lRYhBCWWqZ6qszghiTwKeUWM
+qDKVf1hoAAALRQ/+MiQN7YEZ6rAqZY8eh6On5ZjjL6qR2GyeNEFANQtWMaEkKLwT
+CRARbAPKYKdvUjy/3CoXlmmekdcJCGPCKd5wnMrFfmKxdzrbiF79Irq72o60otwz
+MlnC5PdKg9FMXs0+McFHLkfvhsdM3ftzSlfgSXQ4eyYUV0U9cs6OVwItH2gPIkGe
+YnGhsCj0saMwX0NejCsc5MHAQ2mQqodB7q2y3fXALh3d17bhI6gvwskEiDMJqD9k
+iBdFAS2ufaC+fe+77aE+5WTQisiYwMzSbQUlZrEiz5qwrsl5dOB0osDD48iFo+mo
+kPkinW4B+Qe4kuh53avr3bzawxbzxyFRsuHaUq9sNZQwwHAe6oycdcNMuHowolsk
+aR+WIsqHDJK8rOa2w8GkKvXeoqp+s8bcEhJYO3+KIXSlmes9KacH9zqgSOmuL3pd
+UpJSY7+xV86KoTSUXXbxgKi949QHoWowz1A13ckFuK6FQ29GBrN0lpE6/jWGsHua
+MewZy3wuCqTaH8JIOZAnYwiHjOftnlYTpoOwxZ+XTyEPfJ8KAMzLRErAYDHv5XuX
+Wu9xbeZUfH8R4MMje2WWrod2OF0vQQsO55JUJKxDEubmFeFcTuJQxJ3Htmqr/56q
+rQaWUCDtuMzWeK/OWrmZQ3iMNCfMz7b2/HO9BP1pW4aAejLH0y+kCkFC/fg=
+-----END PGP SIGNATURE-----

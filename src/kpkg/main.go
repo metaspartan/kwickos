@@ -116,7 +116,7 @@ func main() {
 	args := os.Args[1:]
 	if name == "kpkg" && len(args) > 0 {
 		switch args[0] {
-		case "apk", "apt", "apt-get", "apt-cache", "apt-mark", "dpkg", "dpkg-query", "dpkg-deb", "update-alternatives",
+		case "apk", "apt", "apt-get", "apt-cache", "apt-config", "apt-mark", "dpkg", "dpkg-query", "dpkg-deb", "update-alternatives",
 			"dpkg-trigger", "dpkg-divert", "dpkg-maintscript-helper", "dpkg-statoverride", "dpkg-architecture":
 			name, args = args[0], args[1:]
 		}
@@ -147,6 +147,8 @@ func main() {
 		fmt.Printf("DEB_HOST_ARCH=%s\nDEB_BUILD_ARCH=%s\n", cfg.Arch, cfg.Arch)
 	case "apt-cache":
 		rc = mainAptCache(args)
+	case "apt-config":
+		rc = mainAptConfig(args)
 	case "apt-mark":
 		rc = mainAptMark(args)
 	default:
