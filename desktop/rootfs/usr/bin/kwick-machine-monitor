@@ -1,0 +1,18 @@
+#!/bin/sh
+set -u
+dir=${KWICK_MACHINE_MONITOR_DIR:-/usr/share/kwick/machine-monitor}
+case ${1:-} in
+  -h|--help)
+    cat <<'EOF'
+usage: kwick-machine-monitor     opens Machine Monitor: processes, CPU, memory, GPU, disks, network and energy
+       kwick-machine-stats snapshot [--json]   the same numbers in a terminal
+EOF
+    exit 0 ;;
+esac
+if [ ! -x /usr/lib/kwick/kwick-settings-app ]; then
+  echo "kwick-machine-monitor needs /usr/lib/kwick/kwick-settings-app; showing a snapshot instead" >&2
+  exec kwick-machine-stats snapshot
+fi
+export QT_QUICK_CONTROLS_STYLE=Basic
+export QML_XHR_ALLOW_FILE_READ=1
+KWICK_APP_ID=kwick-machine-monitor KWICK_APP_ICON=kwick-machine-monitor KWICK_APP_NAME="Machine Monitor" KWICK_APP_SINGLE=1 KWICK_APP_QML="$dir/Main.qml" exec /usr/lib/kwick/kwick-settings-app "$@"

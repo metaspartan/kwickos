@@ -9,3 +9,4 @@ Keywords=monitor;processes;cpu;memory;task;
 StartupNotify=true
 StartupWMClass=org.kde.plasma-systemmonitor
 Terminal=false
+NoDisplay=true

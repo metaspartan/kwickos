@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Machine Monitor
+GenericName=Task Manager
+Comment=See what your apps use: CPU, memory, GPU, disks, network and energy, and end apps that misbehave
+Icon=kwick-machine-monitor
+Exec=kwick-machine-monitor
+Categories=System;Monitor;Qt;
+Keywords=task manager;activity monitor;system monitor;resource monitor;processes;process;kill;end task;force quit;cpu;memory;ram;gpu;vram;disk;network;energy;battery;performance;top;htop;
+StartupWMClass=kwick-machine-monitor
+StartupNotify=true
+Terminal=false
