@@ -349,6 +349,35 @@ reused PID is never hit. The list comes from KWin (a short script over D-Bus) on
 on the tiling sessions, and running processes with a Wayland or X11 connection that match an app on GNOME. It follows the layout,
 light or dark and the accent colour. While an AI agent controls the computer the same keys stop the agent instead ([KEYS](KEYS.md)).
 
+## Machine Monitor
+
+**Machine Monitor** (`kwick-machine-monitor`, `/usr/share/kwick/machine-monitor/`) is the native Activity Monitor and Task Manager.
+Search finds it as Machine Monitor, Task Manager or Activity Monitor, and **Ctrl+Shift+Esc** opens it in the Windows layout. It
+follows the layout: in macOS it is Activity Monitor's window, a toolbar with CPU, Memory, Energy, Disk, Network and GPU tabs over a
+sortable process table with the tab's columns (% CPU, CPU time, threads and PID; memory; energy impact and its average; bytes
+written and read; % GPU and GPU memory) and a resizable summary panel at the bottom (System, User and Idle with the CPU load graph
+and one small graph per core; memory pressure with app, wired and compressed memory; energy impact and battery; data read and
+written with every volume's free space; packets and data in and out; each GPU's usage, memory, clock and temperature). In Windows
+it is Task Manager: a rail with Processes (Apps, Background processes and System processes, each app grouped with its processes and
+expandable, with CPU, Memory, Disk, GPU and Power usage columns shaded by load and totals in the headers), Performance (CPU, Memory,
+each disk, each network adapter, each GPU and the battery with live thumbnails; the CPU page can show one graph per logical
+processor) and Details. In Linux it is GNOME System Monitor's Processes, Resources (per-core CPU history, memory and swap,
+network, disks and GPUs) and File Systems. Search matches the name, PID, user or command line. **End** (SIGTERM) and **Force End**
+(SIGKILL) always ask first and warn before ending part of the desktop session; another user's or a system process is ended through
+`pkexec kwick-machine-stats signal` (`org.kwickos.machinemonitor`). Processes are named by PID and start time, so a reused PID is
+never hit.
+
+The numbers come from one long-lived `kwick-machine-stats serve` process that reads `/proc` and `/sys` directly and speaks JSON lines
+to the window (no `ps` or `top`); it samples every second by default (0.5, 1, 2 or 5 seconds from the toolbar menu, kept in
+`~/.config/kwick/machine-monitor.conf`) and keeps 120 samples of history. Only what the visible tab needs is read: the process
+table only while one is shown, per-process disk I/O on the Disk tab, and GPU clients (`/proc/PID/fdinfo` `drm-engine-*`, refreshed
+every 5 seconds) on the GPU tab. GPUs: AMD reports `gpu_busy_percent`, VRAM and GTT, clock, temperature and power from sysfs; Intel
+(i915 and xe) reports its clock from sysfs and its usage from the per-client engine counters; NVIDIA uses one `nvidia-smi -lms`
+process while the GPU tab is open; other GPUs show "Not available". CPU temperature comes from hwmon (coretemp, k10temp, zenpower,
+cpu_thermal) or a CPU thermal zone, memory pressure from `/proc/pressure/memory`, compressed memory from zram, the battery from
+`/sys/class/power_supply` (with `kwick-power history` for the last 24 hours). `kwick-machine-stats snapshot [--json]` prints the
+same numbers in a terminal.
+
 ## Quick Actions
 
 Right-click images, PDFs, videos or audio in Files (Dolphin) and open **Quick Actions**, like Finder. Images: Rotate Left and Rotate

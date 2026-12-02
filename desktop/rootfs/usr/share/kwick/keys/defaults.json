@@ -398,6 +398,16 @@
       "keys": { "macos": ["Meta+Alt+Esc"] }
     },
     {
+      "id": "machine-monitor",
+      "title": "Machine Monitor",
+      "subtitle": "Processes, CPU, memory, GPU, disks and network",
+      "category": "system",
+      "keywords": "task manager activity monitor system monitor processes performance end task",
+      "command": "kwick-machine-monitor",
+      "kde": { "service": "kwick-machine-monitor.desktop", "friendly": "Machine Monitor" },
+      "keys": { "kde/windows": ["Ctrl+Shift+Esc"], "gnome/windows": ["Ctrl+Shift+Esc"] }
+    },
+    {
       "id": "reload",
       "title": "Reload sway",
       "category": "system",

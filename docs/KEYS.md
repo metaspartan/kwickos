@@ -63,14 +63,15 @@ Meta is Cmd (⌘) in the macOS layout, Win in the Windows layout and Super on Li
 | On-Screen Keyboard | | Meta+Ctrl+O | | |
 | Reload sway | | | | Meta+Shift+C (sway) |
 | Force Quit Applications | Meta+Alt+Esc | | | Meta+Alt+Esc in the macOS layout |
+| Machine Monitor (Task Manager) | | Ctrl+Shift+Esc (Plasma, GNOME) | | |
 | Take Back Control from an AI Agent | Meta+Alt+Esc (reserved) | same | same | Meta+Alt+Esc |
 
 **Cmd+Option+Esc** is Force Quit in the macOS layout and also the reserved key that takes control back from an AI agent. Both
 run `kwick-force-quit --hotkey`: while a file exists in `$XDG_RUNTIME_DIR/kwick-agents/control/` (an agent controls the computer)
 it stops every agent session and opens nothing; otherwise it opens Force Quit Applications. The two actions share the keys on
 purpose (`"shares": "agents.stop"` in `defaults.json`), so they are not reported as a conflict, and neither is the kwick-agents KWin
-or Hyprland binding for the same keys. In the Windows and Linux layouts Force Quit has no shortcut (Ctrl+Shift+Esc stays with the
-Windows layout's own behaviour) and opens from Search. **Emoji & Symbols** is Plasma's Emoji Selector (`plasma-emojier`, its
+or Hyprland binding for the same keys. In the Windows and Linux layouts Force Quit has no shortcut and opens from Search; in the
+Windows layout Ctrl+Shift+Esc opens Machine Monitor, like Task Manager. **Emoji & Symbols** is Plasma's Emoji Selector (`plasma-emojier`, its
 own shortcut is changed in place), GNOME Characters on GNOME, and the Emoji Selector window on Hyprland and sway (`kwick-app emoji`);
 it copies the character to the clipboard. Ctrl+Cmd+Space does not clash with the input source keys (Meta+Alt+K on Plasma, Search
 holds Meta+Space).

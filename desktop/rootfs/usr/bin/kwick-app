@@ -10,7 +10,7 @@ case $role in
   archive-manager) kde="ark"; gnome="file-roller"; any="file-roller ark" ;;
   screenshot)      kde="kwick-capture spectacle"; gnome="kwick-capture gnome-screenshot"; any="kwick-capture spectacle gnome-screenshot" ;;
   calculator)      kde="kcalc"; gnome="gnome-calculator"; any="gnome-calculator kcalc" ;;
-  system-monitor)  kde="plasma-systemmonitor"; gnome="gnome-system-monitor"; any="gnome-system-monitor plasma-systemmonitor" ;;
+  system-monitor)  kde="kwick-machine-monitor plasma-systemmonitor"; gnome="kwick-machine-monitor gnome-system-monitor"; any="kwick-machine-monitor gnome-system-monitor plasma-systemmonitor" ;;
   files)           kde="dolphin"; gnome="nautilus"; any="nautilus thunar pcmanfm dolphin" ;;
   emoji)           kde="plasma-emojier"; gnome="gnome-characters plasma-emojier"; any="plasma-emojier gnome-characters" ;;
   *) echo "kwick-app: unknown role $role" >&2; exit 2 ;;
