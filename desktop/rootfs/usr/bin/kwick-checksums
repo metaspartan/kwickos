@@ -1,0 +1,575 @@
+#!/usr/bin/python3 -I
+import base64
+import binascii
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
+
+PROG = "kwick-checksums"
+APP_ID = "kwick-checksums"
+HOME = os.path.expanduser("~")
+CONFIG = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
+RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()
+DATA = os.environ.get("KWICK_CHECKSUMS_DATA", "/usr/share/kwick/checksums")
+APP = os.environ.get("KWICK_SETTINGS_APP", "/usr/lib/kwick/kwick-settings-app")
+CHUNK = 1 << 20
+WRITE_EVERY = 0.1
+SUMS_LIMIT = 4 << 20
+SUMS_FILES = 32
+LIST_LIMIT = 5000
+TEXT_LIMIT = 8192
+
+ALGOS = (
+    ("md5", "MD5"),
+    ("sha1", "SHA-1"),
+    ("sha256", "SHA-256"),
+    ("sha512", "SHA-512"),
+    ("sha3_256", "SHA3-256"),
+    ("sha3_512", "SHA3-512"),
+    ("blake2b", "BLAKE2b"),
+)
+LABELS = dict(ALGOS)
+LENGTHS = {"md5": 32, "sha1": 40, "sha256": 64, "sha512": 128, "sha3_256": 64, "sha3_512": 128, "blake2b": 128}
+DEFAULT_BY_LENGTH = {32: "md5", 40: "sha1", 64: "sha256", 128: "sha512"}
+TAGS = {
+    "md5": "md5", "sha1": "sha1", "sha256": "sha256", "sha512": "sha512",
+    "sha3256": "sha3_256", "sha3512": "sha3_512", "b2": "blake2b", "blake2b": "blake2b", "blake2b512": "blake2b",
+    "blake2": "blake2b", "sha2256": "sha256", "sha2512": "sha512",
+}
+HINT = re.compile(r"(sha3[-_]?256|sha3[-_]?512|sha256|sha512|sha1|md5|blake2b|blake2|b2)", re.I)
+SUMS_SUFFIX = re.compile(r"^(md5|sha1|sha256|sha512|sha3[-_]?256|sha3[-_]?512|b2|blake2b?)(sums?)?(\.txt|\.asc)?$", re.I)
+SUMS_NAME = re.compile(r"^(md5|sha1|sha256|sha512|sha3[-_]?256|sha3[-_]?512|b2|blake2b?)sums?(\.txt|\.asc)?$|(^|[-_.])checksums?(\.txt|\.asc)?$", re.I)
+BSD_LINE = re.compile(r"^([A-Za-z0-9_-]+)\s*\((.+)\)\s*=\s*([0-9A-Fa-f]{32,128})$")
+GNU_LINE = re.compile(r"^\\?([0-9A-Fa-f]{32,128})[ \t]+\*?(.+)$")
+BARE_LINE = re.compile(r"^([0-9A-Fa-f]{32,128})$")
+SRI = re.compile(r"^(sha256|sha512)-([A-Za-z0-9+/_-]+={0,2})$", re.I)
+HEX = re.compile(r"^[0-9a-f]+$")
+HEX_RUN = re.compile(r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{32,128}(?![0-9A-Fa-f])")
+
+
+def die(msg, code=1):
+    sys.stderr.write("%s: %s\n" % (PROG, msg))
+    sys.exit(code)
+
+
+def read(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except (OSError, ValueError):
+        return None
+
+
+def run(argv, timeout=5):
+    try:
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+        return p.returncode, p.stdout
+    except (OSError, subprocess.SubprocessError):
+        return 127, ""
+
+
+def new_hasher(name):
+    try:
+        return hashlib.new(name, usedforsecurity=False)
+    except (TypeError, ValueError):
+        return hashlib.new(name)
+
+
+def human_size(n):
+    if n < 1000:
+        return "%d byte%s" % (n, "" if n == 1 else "s")
+    for unit in ("KB", "MB", "GB", "TB", "PB"):
+        n /= 1000.0
+        if n < 1000 or unit == "PB":
+            return ("%.0f %s" if n >= 100 else "%.1f %s") % (n, unit)
+    return ""
+
+
+def local_path(arg):
+    if arg.startswith("file://"):
+        p = urllib.parse.urlparse(arg)
+        if p.netloc not in ("", "localhost"):
+            return None
+        return urllib.parse.unquote(p.path)
+    if re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://", arg):
+        return None
+    return os.path.abspath(arg)
+
+
+def describe(arg):
+    path = local_path(arg)
+    entry = {"arg": arg, "path": path or arg, "name": os.path.basename((path or arg).rstrip("/")) or (path or arg),
+             "size": 0, "done": 0, "state": "waiting", "error": "", "hashes": {}, "checks": []}
+    if path is None:
+        entry.update(state="skipped", error="Only files on this computer can be checked.")
+        return entry
+    try:
+        st = os.stat(path)
+    except FileNotFoundError:
+        entry.update(state="skipped", error="The file no longer exists.")
+        return entry
+    except OSError as e:
+        entry.update(state="skipped", error=reason(e))
+        return entry
+    if stat.S_ISDIR(st.st_mode):
+        entry.update(state="skipped", kind="folder", error="Folders don’t have a checksum. Select the files inside it instead.")
+    elif not stat.S_ISREG(st.st_mode):
+        entry.update(state="skipped", error="Not a regular file.")
+    else:
+        entry["size"] = st.st_size
+    return entry
+
+
+def reason(e):
+    if isinstance(e, PermissionError):
+        return "You don’t have permission to read this file."
+    if isinstance(e, FileNotFoundError):
+        return "The file no longer exists."
+    if isinstance(e, IsADirectoryError):
+        return "Folders don’t have a checksum."
+    return (e.strerror or str(e) or "The file can’t be read.").rstrip(".") + "."
+
+
+def hash_stream(f, algos=None, progress=None, cancelled=None, pool=None):
+    names = [a for a, _ in ALGOS] if algos is None else list(algos)
+    hashers = [new_hasher(n) for n in names]
+    own = pool is None
+    if own and len(hashers) > 1:
+        pool = ThreadPoolExecutor(max_workers=len(hashers))
+    done = 0
+    try:
+        while True:
+            if cancelled is not None and cancelled():
+                return None
+            chunk = f.read(CHUNK)
+            if not chunk:
+                break
+            if pool is not None and len(chunk) >= 65536:
+                list(pool.map(lambda h: h.update(chunk), hashers))
+            else:
+                for h in hashers:
+                    h.update(chunk)
+            done += len(chunk)
+            if progress is not None:
+                progress(done)
+    finally:
+        if own and pool is not None:
+            pool.shutdown(wait=True)
+    return {n: h.hexdigest() for n, h in zip(names, hashers)}
+
+
+def hash_file(path, algos=None, progress=None, cancelled=None, pool=None):
+    with open(path, "rb") as f:
+        try:
+            os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_SEQUENTIAL)
+        except (AttributeError, OSError):
+            pass
+        return hash_stream(f, algos, progress, cancelled, pool)
+
+
+def algo_of_tag(tag):
+    key = re.sub(r"[^a-z0-9]", "", (tag or "").lower())
+    return TAGS.get(key)
+
+
+def algo_hint(filename):
+    m = HINT.search(filename or "")
+    return algo_of_tag(m.group(1)) if m else None
+
+
+def is_sums_file(name, target):
+    low = name.lower()
+    if name == target:
+        return False
+    if name.startswith(target + ".") and SUMS_SUFFIX.match(name[len(target) + 1:]):
+        return True
+    if SUMS_NAME.search(low):
+        return True
+    return bool(re.search(r"\.(md5|sha1|sha256|sha512|sha3-256|sha3-512|b2|blake2b)(sums?)?(\.txt)?$", low))
+
+
+def sibling_sums(path):
+    d, target = os.path.split(os.path.abspath(path))
+    try:
+        names = sorted(os.listdir(d))[:LIST_LIMIT]
+    except OSError:
+        return []
+    found = [n for n in names if is_sums_file(n, target)]
+    found.sort(key=lambda n: (not n.startswith(target + "."), n.lower()))
+    return [os.path.join(d, n) for n in found[:SUMS_FILES]]
+
+
+def same_file(entry_name, sums_dir, path):
+    name = entry_name.strip()
+    if name.startswith("./"):
+        name = name[2:]
+    if not name:
+        return 0
+    if os.path.normpath(os.path.join(sums_dir, name)) == os.path.normpath(path):
+        return 2
+    return 1 if os.path.basename(name.replace("\\", "/")) == os.path.basename(path) else 0
+
+
+def expected_from(sums_path, path, text=None):
+    if text is None:
+        try:
+            if os.path.getsize(sums_path) > SUMS_LIMIT:
+                return []
+        except OSError:
+            return []
+        text = read(sums_path)
+        if text is None:
+            try:
+                with open(sums_path, "rb") as f:
+                    text = f.read(SUMS_LIMIT).decode("utf-8", "replace")
+            except OSError:
+                return []
+    sums_dir, sums_name = os.path.split(sums_path)
+    target = os.path.basename(path)
+    dedicated = sums_name.startswith(target + ".")
+    hint = algo_hint(sums_name[len(target):] if dedicated else sums_name)
+    out = []
+    bare = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith("- "):
+            line = line[2:]
+        if not line or line.startswith("#"):
+            continue
+        m = BSD_LINE.match(line)
+        if m:
+            how = same_file(m.group(2), sums_dir, path)
+            if how:
+                out.append((algo_of_tag(m.group(1)) or hint, m.group(3).lower(), how))
+            continue
+        m = GNU_LINE.match(line)
+        if m:
+            name = m.group(2)
+            if raw.startswith("\\"):
+                name = name.replace("\\n", "\n").replace("\\\\", "\\")
+            how = same_file(name, sums_dir, path)
+            if how:
+                out.append((hint, m.group(1).lower(), how))
+            continue
+        m = BARE_LINE.match(line)
+        if m:
+            bare.append((hint, m.group(1).lower(), 2))
+    if dedicated and not out and len(bare) == 1:
+        out = bare
+    best = max((how for _, _, how in out), default=0)
+    seen = set()
+    result = []
+    for algo, value, how in out:
+        if how < best:
+            continue
+        if len(value) not in DEFAULT_BY_LENGTH or (algo, value) in seen:
+            continue
+        seen.add((algo, value))
+        result.append((algo, value))
+    return result
+
+
+def verify(expected, hashes, hint=None):
+    value = expected.lower()
+    order = [hint] if hint else []
+    order += [a for a, _ in ALGOS if a not in order]
+    for a in order:
+        if hashes.get(a) and len(hashes[a]) == len(value) and hashes[a] == value:
+            return True, a
+    if hint and LENGTHS.get(hint) == len(value):
+        return False, hint
+    return False, DEFAULT_BY_LENGTH.get(len(value))
+
+
+def checks_for(path, hashes, sums=None):
+    out = []
+    for s in (sibling_sums(path) if sums is None else sums):
+        for hint, value in expected_from(s, path):
+            ok, algo = verify(value, hashes, hint)
+            if algo is None:
+                continue
+            out.append({"source": os.path.basename(s), "algo": algo, "label": LABELS.get(algo, algo), "ok": ok, "expected": value})
+    return out
+
+
+def candidates(text):
+    t = (text or "").strip()[:TEXT_LIMIT]
+    if not t:
+        return []
+    m = SRI.match(re.sub(r"\s+", "", t))
+    if m:
+        b64 = m.group(2).replace("-", "+").replace("_", "/")
+        try:
+            raw = base64.b64decode(b64 + "=" * (-len(b64) % 4), validate=True)
+            return [raw.hex()]
+        except (binascii.Error, ValueError):
+            pass
+    m = re.match(r"^([A-Za-z][A-Za-z0-9_-]{1,15})\s*[:=]\s*(.*)$", t, re.S)
+    if m and not HEX.match(m.group(1).lower()):
+        t = m.group(2)
+    compact = re.sub(r"[\s:-]", "", t).lower()
+    if HEX.match(compact) and len(compact) in DEFAULT_BY_LENGTH:
+        return [compact]
+    out = []
+    for run_ in HEX_RUN.findall(t):
+        v = run_.lower()
+        if len(v) in DEFAULT_BY_LENGTH and v not in out:
+            out.append(v)
+    return out
+
+
+def kinds_for(length):
+    return [a for a, _ in ALGOS if LENGTHS[a] == length]
+
+
+def match_expected(text, files):
+    cands = candidates(text)
+    if not (text or "").strip():
+        return {"status": "empty"}
+    if not cands:
+        return {"status": "invalid"}
+    for v in cands:
+        for i, f in enumerate(files):
+            for a, _ in ALGOS:
+                if (f.get("hashes") or {}).get(a) == v:
+                    return {"status": "match", "algo": a, "label": LABELS[a], "file": i, "name": f.get("name", ""), "value": v}
+    pending = any(f.get("state") in ("waiting", "hashing") for f in files)
+    kinds = kinds_for(len(cands[0]))
+    return {"status": "pending" if pending else "nomatch", "kinds": [LABELS[a] for a in kinds], "value": cands[0]}
+
+
+class Job:
+    def __init__(self, args, state_path=None):
+        self.files = [describe(a) for a in args]
+        self.state_path = state_path
+        self.total = sum(f["size"] for f in self.files)
+        self.finished = False
+        self.last = 0.0
+
+    def snapshot(self):
+        return {"algos": [{"id": a, "label": l} for a, l in ALGOS], "files": self.files, "total": self.total,
+                "done": sum(f["done"] for f in self.files), "finished": self.finished}
+
+    def write(self, force=False):
+        if not self.state_path:
+            return
+        now = time.monotonic()
+        if not force and now - self.last < WRITE_EVERY:
+            return
+        self.last = now
+        d = os.path.dirname(self.state_path)
+        try:
+            fd, tmp = tempfile.mkstemp(dir=d, prefix=".tmp-")
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(self.snapshot(), f, ensure_ascii=False, separators=(",", ":"))
+            os.replace(tmp, self.state_path)
+        except OSError:
+            pass
+
+    def run(self, cancelled=None):
+        workers = ThreadPoolExecutor(max_workers=len(ALGOS))
+        try:
+            for f in self.files:
+                if f["state"] != "waiting":
+                    continue
+                if cancelled is not None and cancelled():
+                    return False
+                f["state"] = "hashing"
+                self.write(True)
+
+                def progress(n, f=f):
+                    f["done"] = n
+                    self.write()
+
+                try:
+                    hashes = hash_file(f["path"], progress=progress, cancelled=cancelled, pool=workers)
+                except OSError as e:
+                    f.update(state="error", error=reason(e), done=f["size"])
+                    self.write(True)
+                    continue
+                if hashes is None:
+                    return False
+                f.update(state="done", hashes=hashes, done=max(f["done"], f["size"]))
+                f["checks"] = checks_for(f["path"], hashes)
+                self.write(True)
+        finally:
+            workers.shutdown(wait=False)
+        self.finished = True
+        self.write(True)
+        return True
+
+
+def detect_layout():
+    v = (read(os.path.join(CONFIG, "kwick", "layout")) or "").strip()
+    return v if v in ("macos", "windows", "linux") else "macos"
+
+
+def colors():
+    code, out = run(["kwick-layout", "colors", "--json"], timeout=3)
+    for text in (out if code == 0 else "", read(os.path.join(CONFIG, "kwick", "colors.json")) or ""):
+        try:
+            v = json.loads(text)
+            if isinstance(v, dict):
+                return v
+        except ValueError:
+            pass
+    return {}
+
+
+def window_config(layout=None):
+    layout = layout or detect_layout()
+    appearance = "light" if (read(os.path.join(CONFIG, "kwick", "appearance")) or "").strip() == "light" else "dark"
+    font, mono = "", ""
+    code, out = run(["kwick-fonts", "names", layout], timeout=3)
+    if code == 0:
+        lines = [l.strip() for l in out.splitlines() if l.strip()]
+        font = lines[0] if lines else ""
+        mono = lines[1] if len(lines) > 1 else ""
+    return {"layout": layout, "appearance": appearance, "colors": colors(), "font": font, "mono": mono,
+            "backend": os.path.abspath(sys.argv[0]) if sys.argv and sys.argv[0] else PROG}
+
+
+def has_display():
+    return bool(os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"))
+
+
+def print_results(job, as_json=False):
+    if as_json:
+        print(json.dumps(job.snapshot(), ensure_ascii=False, indent=1))
+        return 0 if all(f["state"] == "done" for f in job.files) else 1
+    code = 0
+    width = max(len(l) for _, l in ALGOS)
+    for i, f in enumerate(job.files):
+        if i:
+            print()
+        print(f["path"])
+        if f["state"] != "done":
+            print("  " + f["error"])
+            code = 1
+            continue
+        for a, l in ALGOS:
+            print("  %-*s  %s" % (width, l, f["hashes"][a]))
+        for c in f["checks"]:
+            print("  %s %s: %s %s" % ("OK" if c["ok"] else "FAILED", c["source"], c["label"], "matches" if c["ok"] else "does not match"))
+            if not c["ok"]:
+                code = 1
+    return code
+
+
+def open_window(args):
+    view = os.path.join(DATA, "Checksums.qml")
+    qml = shutil.which("qml6") or shutil.which("qml")
+    if not os.path.exists(view) or not (qml or os.access(APP, os.X_OK)) or not has_display():
+        job = Job(args)
+        job.run()
+        return print_results(job)
+    base = os.path.join(RUNTIME, "kwick-checksums")
+    try:
+        os.makedirs(base, mode=0o700, exist_ok=True)
+        state_dir = tempfile.mkdtemp(dir=base, prefix="job-")
+    except OSError as e:
+        die("cannot create a state directory: %s" % e)
+    state = os.path.join(state_dir, "state.json")
+    job = Job(args, state)
+    job.write(True)
+    cfg = window_config()
+    cfg.update(state=state, count=len(job.files))
+    env = dict(os.environ)
+    env.setdefault("KWICK_CHECKSUMS_STYLE", env.get("QT_QUICK_CONTROLS_STYLE", ""))
+    env["QT_QUICK_CONTROLS_STYLE"] = "Basic"
+    env["QML_XHR_ALLOW_FILE_READ"] = "1"
+    payload = json.dumps(cfg, ensure_ascii=False, separators=(",", ":"))
+    if os.access(APP, os.X_OK):
+        env.update(KWICK_APP_ID=APP_ID, KWICK_APP_NAME="Checksums", KWICK_APP_ICON=APP_ID, KWICK_APP_QML=view)
+        cmd = [APP, "--", payload]
+    else:
+        cmd = [qml, view, "--", payload]
+    try:
+        win = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as e:
+        shutil.rmtree(state_dir, ignore_errors=True)
+        die("cannot open the window: %s" % e)
+    gone = lambda: win.poll() is not None
+    try:
+        job.run(cancelled=gone)
+        win.wait()
+    except KeyboardInterrupt:
+        win.terminate()
+    finally:
+        shutil.rmtree(state_dir, ignore_errors=True)
+    return 0
+
+
+def cmd_match(args):
+    if len(args) < 2 or args[1] != "--":
+        die("usage: kwick-checksums match STATE -- TEXT", 2)
+    try:
+        with open(args[0], encoding="utf-8") as f:
+            files = json.load(f).get("files") or []
+    except (OSError, ValueError):
+        files = []
+    print(json.dumps(match_expected(" ".join(args[2:]), files), ensure_ascii=False, separators=(",", ":")))
+    return 0
+
+
+def usage():
+    print("""usage: kwick-checksums [--] FILE...              the Checksums window (prints the checksums without a display)
+       kwick-checksums print [--json] [--] FILE...  MD5, SHA-1, SHA-256, SHA-512, SHA3-256, SHA3-512 and BLAKE2b, checked against
+                                                  checksum files next to each file (SHA256SUMS, file.sha256, ...)
+       kwick-checksums compare EXPECTED [--] FILE... which algorithm and file EXPECTED matches""")
+
+
+def split_files(args):
+    return args[1:] if args and args[0] == "--" else args
+
+
+def main(argv):
+    cmd = argv[0] if argv else ""
+    if cmd in ("-h", "--help", "help") or not argv:
+        usage()
+        return 0 if argv else 2
+    if cmd == "--":
+        return open_window(argv[1:]) if argv[1:] else (usage() or 2)
+    if cmd == "open":
+        return open_window(split_files(argv[1:]))
+    if cmd == "print":
+        rest = argv[1:]
+        as_json = bool(rest) and rest[0] == "--json"
+        files = split_files(rest[1:] if as_json else rest)
+        if not files:
+            usage()
+            return 2
+        job = Job(files)
+        job.run()
+        return print_results(job, as_json)
+    if cmd == "compare":
+        if len(argv) < 3:
+            usage()
+            return 2
+        job = Job(split_files(argv[2:]))
+        job.run()
+        r = match_expected(argv[1], job.files)
+        if r["status"] == "match":
+            print("%s matches the %s of %s" % (r["value"], r["label"], job.files[r["file"]]["path"]))
+            return 0
+        print("not a checksum" if r["status"] == "invalid" else "no match")
+        return 1
+    if cmd == "match":
+        return cmd_match(argv[1:])
+    if cmd == "config":
+        print(json.dumps(window_config(), ensure_ascii=False))
+        return 0
+    return open_window(argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -21,7 +21,9 @@ extension keeps white panel text in `stylesheet-light.css`, and on Hyprland the 
   macOS menus from the `KwickMac` widget style. The KwickOS mark opens the KwickOS menu (`org.kwickos.applemenu`: About This
   Computer, System Settings, Software, Force Quit, Sleep, Restart, Shut Down, Lock Screen, Log Out). Next to the clock sits
   Quick Settings (`org.kwickos.controlcenter`): Wi-Fi, Bluetooth with a device list, network, Focus (Do Not Disturb), Night
-  Light, display brightness, sound and now playing; volume and brightness leave the menu bar for it. Every Qt menu (app menus
+  Light, display brightness, sound and now playing; volume and brightness leave the menu bar for it. On laptops the menu bar
+  shows the battery like macOS (`org.kwickos.battery`: "87%" then the battery, a bolt while charging, a plug when the adapter
+  holds it, yellow in Low Power Mode, red at 10%); it takes no space without a battery and replaces Plasma's tray battery. Every Qt menu (app menus
   in the menu bar, context menus, dock and tray menus) is drawn like macOS 27: 12 px rounded translucent panels with a soft
   shadow, 24 px rows with an inset accent highlight, glyph shortcuts (⌃⌥⇧⌘) and icons only in menus where every item has
   one. Menu bar titles and open menu bar items get the same inset rounded highlight. GTK 3 menus and GTK 4 popover menus
@@ -58,8 +60,8 @@ near the top like the macOS search bar and the Windows one opens above the taskb
 a new layout when they are restarted.
 
 On Hyprland the macOS menu bar is a fully transparent 32 px waybar: the KwickOS logo, the focused app in bold, the workspaces, then
-the status icons drawn with the same 22 px white KwickOS tray glyphs as Plasma (network, volume, Bluetooth, VPN, battery levels with
-charging), spaced evenly, and the date and time as "Wed Nov 18  1:37 AM". The dock floats centred at the bottom and is always shown.
+the status icons drawn with the same 22 px white KwickOS tray glyphs as Plasma (network, volume, Bluetooth, VPN, the battery
+percentage then its level with charging; waybar hides it without a battery), spaced evenly, and the date and time as "Wed Nov 18  1:37 AM". The dock floats centred at the bottom and is always shown.
 hyprbars draws a 28 px #323232 title bar with the traffic lights on the left, vertically centred; windows have a 10 px radius, a
 1 px light rim and a soft shadow, and stay opaque unless the transparency effect is on. swaylock uses the KwickOS dark palette with
 an accent-coloured ring (swaylock shows no user picture; SDDM shows the KwickOS avatar).
@@ -280,6 +282,23 @@ overwrite anything. Choices use kdialog on Plasma and zenity elsewhere; results 
 `/usr/share/kio/servicemenus/kwick-quick-actions-*.desktop`, all backed by `kwick-quick-action`, which also works from a terminal
 (`kwick-quick-action convert --format png --size medium -- *.heic`). In GNOME Files the same actions are under Scripts > Quick
 Actions for accounts created after install (`/etc/skel/.local/share/nautilus/scripts`).
+
+## Checksums
+
+Right-click one or more files in Files (Dolphin) and choose **Checksums…**, or Scripts > Checksums in GNOME Files (a long press
+opens the same menu on touch screens). A small window (`kwick-checksums`, `/usr/share/kwick/checksums/Checksums.qml`) shows the
+MD5, SHA-1, SHA-256, SHA-512, SHA3-256, SHA3-512 and BLAKE2b of each file in monospace with a copy button per value and Copy All.
+The file is read once, feeding all seven hashes in parallel threads, with a progress bar for large files; closing the window
+stops the work. Paste the checksum from a download page into "Compare with a Checksum" and the window says which algorithm (and
+which file, with several selected) it matches, ignoring case, spaces, colons, an `sha256:` prefix, a whole `sha256sum` or BSD
+`SHA256 (file) = …` line and SRI `sha256-…` values. Checksum files next to the file are checked automatically: `file.sha256`,
+`file.sha256sum`, `file.md5` and the other algorithms, `SHA256SUMS`, `SHA512SUMS`, `MD5SUMS`, `B2SUMS`, `*-CHECKSUM` (Fedora),
+`checksums.txt`, clear-signed `SHA256SUMS.asc` and any `*.sha256`/`*.md5` that lists the file; each gives a green "Verified" or a
+red "Doesn’t match" line (the signature itself is not checked). Folders and files on remote locations are listed with a note
+instead of a checksum. From a terminal: `kwick-checksums print [--json] FILE…` and `kwick-checksums compare EXPECTED FILE…`;
+without a display `kwick-checksums FILE…` prints the same table. The menu entry is
+`/usr/share/kio/servicemenus/kwick-checksums.desktop`; the GNOME Files script is in `/etc/skel/.local/share/nautilus/scripts`
+for accounts created after install.
 
 ## Emoji & Symbols
 
