@@ -26,6 +26,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
+#include <QDockWidget>
 #include <QMainWindow>
 #include <QMenu>
 #include <QMenuBar>
@@ -515,9 +516,16 @@ public:
         }
         switch (event->type()) {
         case QEvent::Paint: {
+            const QRect dirty = static_cast<QPaintEvent *>(event)->rect();
             QPainter painter(window);
             painter.setCompositionMode(QPainter::CompositionMode_Source);
-            painter.fillRect(static_cast<QPaintEvent *>(event)->rect(), tint(window->palette()));
+            painter.fillRect(dirty, window->palette().color(QPalette::Active, QPalette::Window));
+            const QColor glass = tint(window->palette());
+            for (auto dock : window->findChildren<QDockWidget *>(QString(), Qt::FindDirectChildrenOnly)) {
+                if (dock->isVisible() && !dock->isFloating()) {
+                    painter.fillRect(dock->geometry().intersected(dirty), glass);
+                }
+            }
             break;
         }
         case QEvent::Show:
