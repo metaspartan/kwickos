@@ -77,10 +77,27 @@ ColumnLayout {
             width: (macHero.width - 16) / (macHero.width > 1000 ? 2 : 1.35)
             height: macHero.height
             Rectangle {
+                id: hcMask
+                visible: false
+                layer.enabled: true
+                layer.smooth: true
+                width: hc.width
+                height: hc.height
+                radius: 14
+                antialiasing: true
+            }
+            Rectangle {
                 id: hcard
                 anchors.fill: parent
                 radius: 14
-                clip: true
+                layer.enabled: true
+                layer.smooth: true
+                layer.effect: MultiEffect {
+                    maskEnabled: true
+                    maskSource: hcMask
+                    maskThresholdMin: 0.5
+                    maskSpreadAtMin: 1.0
+                }
                 gradient: Gradient {
                     orientation: Gradient.Vertical
                     GradientStop { position: 0; color: hc.modelData.tint[0] || "#333" }
@@ -182,7 +199,7 @@ ColumnLayout {
             color: banner.brand !== "" && Look.gnu ? banner.brand : (banner.cur && banner.cur.tint ? banner.cur.tint[1] || "#333" : "#333")
             Behavior on color { ColorAnimation { duration: 300 } }
             layer.enabled: true
-            layer.effect: MultiEffect { maskEnabled: true; maskSource: bannerMask }
+            layer.effect: MultiEffect { maskEnabled: true; maskSource: bannerMask; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
 
             Image {
                 visible: Look.win && status === Image.Ready

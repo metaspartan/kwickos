@@ -1,6 +1,7 @@
 {
   "featured": [
-    { "id": "org.blender.Blender", "eyebrow": "CREATE IN 3D", "title": "Blender", "tagline": "Model, sculpt, animate and render in one free studio.", "tint": ["#ea7600", "#2b2b2b"] },
+    { "id": "org.blender.Blender", "alt": ["blender"], "eyebrow": "CREATE IN 3D", "title": "Blender", "tagline": "Model, sculpt, animate and render in one free studio.", "tint": ["#ea7600", "#2b2b2b"] },
+    { "id": "com.parsecgaming.parsec", "eyebrow": "PLAY ANYWHERE", "title": "Parsec", "tagline": "Stream your games and desktop from any computer with ultra-low latency.", "tint": ["#2a3a8f", "#0b0f24"] },
     { "id": "com.obsproject.Studio", "eyebrow": "GO LIVE", "title": "OBS Studio", "tagline": "Record and stream with scenes, sources and filters.", "tint": ["#302e31", "#6b51c8"] },
     { "id": "org.kde.krita", "eyebrow": "PAINT FREELY", "title": "Krita", "tagline": "Brushes, layers and animation made by artists for artists.", "tint": ["#3b6fd1", "#c04a8b"] },
     { "id": "com.valvesoftware.Steam", "eyebrow": "PLAY", "title": "Steam", "tagline": "Thousands of games, with Proton for Windows titles.", "tint": ["#1b2838", "#2a5f8f"] },

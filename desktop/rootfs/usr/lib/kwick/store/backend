@@ -1237,6 +1237,10 @@ def cmd_home(args):
     feat = []
     for f in cur.get("featured") or []:
         a = ctx.lookup(f["id"])
+        for alt in f.get("alt") or []:
+            if a:
+                break
+            a = ctx.lookup(alt)
         if not a:
             continue
         o = ctx.obj(a)

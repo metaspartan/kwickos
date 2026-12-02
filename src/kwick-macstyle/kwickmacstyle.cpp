@@ -410,6 +410,19 @@ public:
         if (auto area = qobject_cast<QAbstractScrollArea *>(view)) {
             area->viewport()->setAutoFillBackground(!clear);
         }
+        if (!m_look.fluent) {
+            view->setContentsMargins(Inset, 2, Inset, 2);
+            if (auto area = qobject_cast<QAbstractScrollArea *>(view)) {
+                area->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+            }
+            view->setBackgroundRole(QPalette::Base);
+            view->setAutoFillBackground(!clear);
+            QFont font = QApplication::font(view);
+            font.setPointSizeF(font.pointSizeF() * FontScale);
+            if (view->font() != font) {
+                view->setFont(font);
+            }
+        }
         if (neutral()) {
             for (const auto group : {QPalette::Active, QPalette::Inactive}) {
                 palette.setColor(group, QPalette::Highlight, sidebarSelectionColor(base));
@@ -426,15 +439,21 @@ public:
 
     bool eventFilter(QObject *object, QEvent *event) override
     {
-        if (event->type() == QEvent::ApplicationPaletteChange) {
+        if (event->type() == QEvent::ApplicationPaletteChange || event->type() == QEvent::ApplicationFontChange) {
             if (auto view = qobject_cast<QWidget *>(object)) {
                 apply(view);
+            }
+        } else if (!m_look.fluent && (event->type() == QEvent::Show || event->type() == QEvent::ContentsRectChange)) {
+            if (auto view = qobject_cast<QWidget *>(object); view && view->contentsMargins() != QMargins(Inset, 2, Inset, 2)) {
+                view->setContentsMargins(Inset, 2, Inset, 2);
             }
         }
         return false;
     }
 
 private:
+    static constexpr int Inset = 8;
+    static constexpr qreal FontScale = 0.9;
     Look m_look;
 };
 
