@@ -1,10 +1,10 @@
 [Appearance]
 ColorScheme=KwickNight
 Font=JetBrains Mono,11,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
-TerminalMargin=14
-TerminalCenter=false
 
 [General]
+TerminalCenter=false
+TerminalMargin=14
 Name=KwickOS Linux
 Parent=FALLBACK/
 

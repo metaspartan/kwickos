@@ -2,6 +2,7 @@
 set -u
 mode=${1:-status}
 NAME=kwick-liquidglass
+GEN=2
 DATA=${XDG_DATA_HOME:-$HOME/.local/share}
 D=$DATA/plasma/desktoptheme/$NAME
 cfg=${XDG_CONFIG_HOME:-$HOME/.config}/kwick; mkdir -p "$cfg"
@@ -80,38 +81,50 @@ frame() {
 }
 
 menubar() {
-  f=$1 R=5 E=10 M=4
-  F=$((2 * R + E))
+  f=$1 R=6 E=10 I=${2:-4}
+  T=$((R + I))
+  F=$((2 * T + E))
   corner() {
     id=$1 x=$2 y=$3 op=$4
     case $id in
-      *topleft) p="M$x,$((y + R)) A$R,$R 0 0 1 $((x + R)),$y L$((x + R)),$((y + R)) Z" ;;
-      *topright) p="M$x,$y A$R,$R 0 0 1 $((x + R)),$((y + R)) L$x,$((y + R)) Z" ;;
+      *topleft) p="M$x,$((y + I + R)) A$R,$R 0 0 1 $((x + R)),$((y + I)) L$((x + R)),$((y + I + R)) Z" ;;
+      *topright) p="M$x,$((y + I)) A$R,$R 0 0 1 $((x + R)),$((y + I + R)) L$x,$((y + I + R)) Z" ;;
       *bottomleft) p="M$((x + R)),$((y + R)) A$R,$R 0 0 1 $x,$y L$((x + R)),$y Z" ;;
       *bottomright) p="M$((x + R)),$y A$R,$R 0 0 1 $x,$((y + R)) L$x,$y Z" ;;
     esac
-    printf '<path id="%s" d="%s" fill="#ffffff" fill-opacity="%s"/>\n' "$id" "$p" "$op"
+    printf '<g id="%s"><rect x="%s" y="%s" width="%s" height="%s" fill="#000" fill-opacity="0"/><path d="%s" fill="#ffffff" fill-opacity="%s"/></g>
+' "$id" "$x" "$y" "$R" "$T" "$p" "$op"
   }
-  rect() { printf '<rect id="%s" x="%s" y="%s" width="%s" height="%s" fill="#ffffff" fill-opacity="%s"/>\n' "$@"; }
+  band() { printf '<g id="%s"><rect x="%s" y="%s" width="%s" height="%s" fill="#000" fill-opacity="0"/><rect x="%s" y="%s" width="%s" height="%s" fill="#ffffff" fill-opacity="%s"/></g>
+' "$1" "$2" "$3" "$4" "$T" "$2" "$5" "$4" "$R" "$6"; }
+  rect() { printf '<rect id="%s" x="%s" y="%s" width="%s" height="%s" fill="#ffffff" fill-opacity="%s"/>
+' "$@"; }
   {
-    printf '<svg xmlns="http://www.w3.org/2000/svg" width="%s" height="%s" viewBox="0 0 %s %s">\n' $((F + 30)) $((3 * (F + 10))) $((F + 30)) $((3 * (F + 10)))
+    printf '<svg xmlns="http://www.w3.org/2000/svg" width="%s" height="%s" viewBox="0 0 %s %s">
+' $((F + 30)) $((3 * (F + 10))) $((F + 30)) $((3 * (F + 10)))
     i=0
-    for st in normal:0 hover:0.2 pressed:0.24; do
+    for st in normal:0 hover:0 pressed:0.22; do
       pre=${st%%:*} op=${st#*:} oy=$((i * (F + 10)))
       corner "$pre-topleft" 0 "$oy" "$op"
-      rect "$pre-top" "$R" "$oy" $E "$R" "$op"
+      band "$pre-top" "$R" "$oy" $E $((oy + I)) "$op"
       corner "$pre-topright" $((R + E)) "$oy" "$op"
-      rect "$pre-left" 0 $((oy + R)) "$R" $E "$op"
-      rect "$pre-center" "$R" $((oy + R)) $E $E "$op"
-      rect "$pre-right" $((R + E)) $((oy + R)) "$R" $E "$op"
-      corner "$pre-bottomleft" 0 $((oy + R + E)) "$op"
-      rect "$pre-bottom" "$R" $((oy + R + E)) $E "$R" "$op"
-      corner "$pre-bottomright" $((R + E)) $((oy + R + E)) "$op"
-      for side in top bottom; do printf '<rect id="%s-hint-%s-margin" x="%s" y="%s" width="2" height="%s" fill="none"/>\n' "$pre" "$side" $((F + 4)) "$oy" 3; done
-      for side in left right; do printf '<rect id="%s-hint-%s-margin" x="%s" y="%s" width="%s" height="2" fill="none"/>\n' "$pre" "$side" $((F + 4)) $((oy + 6)) 8; done
+      rect "$pre-left" 0 $((oy + T)) "$R" $E "$op"
+      rect "$pre-center" "$R" $((oy + T)) $E $E "$op"
+      rect "$pre-right" $((R + E)) $((oy + T)) "$R" $E "$op"
+      by=$((oy + T + E))
+      printf '<g id="%s-bottomleft"><rect x="0" y="%s" width="%s" height="%s" fill="#000" fill-opacity="0"/><path d="M%s,%s A%s,%s 0 0 1 0,%s L%s,%s Z" fill="#ffffff" fill-opacity="%s"/></g>
+' "$pre" "$by" "$R" "$T" "$R" $((by + R)) "$R" "$R" "$by" "$R" "$by" "$op"
+      band "$pre-bottom" "$R" "$by" $E "$by" "$op"
+      printf '<g id="%s-bottomright"><rect x="%s" y="%s" width="%s" height="%s" fill="#000" fill-opacity="0"/><path d="M%s,%s A%s,%s 0 0 1 %s,%s L%s,%s Z" fill="#ffffff" fill-opacity="%s"/></g>
+' "$pre" $((R + E)) "$by" "$R" "$T" $((R + E + R)) "$by" "$R" "$R" $((R + E)) $((by + R)) $((R + E)) "$by" "$op"
+      for side in top bottom; do printf '<rect id="%s-hint-%s-margin" x="%s" y="%s" width="2" height="%s" fill="none"/>
+' "$pre" "$side" $((F + 4)) "$oy" 3; done
+      for side in left right; do printf '<rect id="%s-hint-%s-margin" x="%s" y="%s" width="%s" height="2" fill="none"/>
+' "$pre" "$side" $((F + 4)) $((oy + 6)) 10; done
       i=$((i + 1))
     done
-    printf '</svg>\n'
+    printf '</svg>
+'
   } > "$f"
 }
 
@@ -131,6 +144,7 @@ generate() {
   frame "$D/dialogs/background.svg" "$dr" 10 0.03 0 0 0 20
   frame "$D/widgets/tooltip.svg" 4 4 0.03 0 0 0 11
   menubar "$D/widgets/menubaritem.svg"
+  echo "$GEN" > "$D/.kwick-gen"
   cp "$D/widgets/panel-background.svg" "$D/widgets/tooltip.svg" "$D/solid/widgets/"
   cp "$D/dialogs/background.svg" "$D/solid/dialogs/"
   cat > "$D/metadata.json" <<EOF
@@ -193,8 +207,9 @@ case $mode in
       rm -f "$cfg/liquidglass.menuopacity"
     fi
     echo off ;;
-  refresh)
+  refresh|stale)
     [ "$cur" = "$NAME" ] || { echo off; exit 0; }
+    [ "$mode" = stale ] && [ "$(cat "$D/.kwick-gen" 2>/dev/null)" = "$GEN" ] && { echo on; exit 0; }
     prev=$(cat "$prevf" 2>/dev/null || echo default)
     generate "$prev" "$(kr kwinrc Round-Corners Size 12)"
     apply "$prev"; apply "$NAME"

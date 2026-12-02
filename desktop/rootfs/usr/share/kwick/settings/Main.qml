@@ -92,7 +92,7 @@ ApplicationWindow {
         { name: "Battery", icon: "battery", color: "#30d158", gap: true, page: "PageBattery.qml", battery: true, keys: "power energy charging charge limit low power mode saver sleep hibernate health cycles usage history laptop" },
         { name: "Energy", icon: "energy", color: "#30d158", gap: true, kcm: "kcm_powerdevilprofilesconfig", noBattery: true, keys: "power sleep suspend screen off energy saver" },
         { name: "Keyboard", icon: "keyboard", color: "#8e8e93", page: "PageKeyboard.qml", keys: "shortcuts hotkeys keybindings bindings cheat sheet keys chords spotlight" },
-        { name: "Keyboard Layouts", icon: "keyboardlayout", color: "#8e8e93", kcm: "kcm_keyboard", keys: "input sources language layout repeat delay numlock compose" },
+        { name: "Keyboard Layouts", icon: "keyboardlayout", color: "#5e5ce6", kcm: "kcm_keyboard", keys: "input sources language layout repeat delay numlock compose" },
         { name: "Mouse", icon: "mouse", color: "#8e8e93", kcm: "kcm_mouse", keys: "pointer speed acceleration scrolling buttons left handed" },
         { name: "Trackpad", icon: "trackpad", color: "#8e8e93", kcm: "kcm_touchpad", keys: "touchpad tap to click two finger scrolling natural scrolling gestures" },
         { name: "Printers", icon: "printers", color: "#8e8e93", kcm: "kcm_printer_manager", keys: "printer printing scanners cups queue" },
@@ -135,7 +135,47 @@ ApplicationWindow {
         Sys.run("printenv KWICK_SETTINGS_PAGE", function (out) { win.openPage(out) })
     }
 
+    property var pendingLeave: null
+    property bool leaving: false
+    readonly property bool kcmDirty: kcmHost.item !== null && kcmHost.item.module !== null && kcmHost.item.module.needsSave === true
+
+    function leave(action) {
+        if (!kcmDirty) {
+            action()
+            return
+        }
+        pendingLeave = action
+        unsaved.open()
+    }
+
+    function finishLeave(save) {
+        if (typeof Platform !== "undefined") {
+            if (save)
+                Platform.kcmSave()
+            else
+                Platform.kcmLoad()
+        }
+        var action = pendingLeave
+        pendingLeave = null
+        if (action) {
+            leaving = true
+            action()
+            leaving = false
+        }
+    }
+
+    onClosing: function (close) {
+        if (!leaving && kcmDirty) {
+            close.accepted = false
+            leave(function () { win.close() })
+        }
+    }
+
     function openPage(name) {
+        leave(function () { win.goPage(name) })
+    }
+
+    function goPage(name) {
         var raw = String(name || "").trim()
         if (/^kcm/.test(raw) && (hasKcm(raw) || pages.some(function (p) { return p.kcm === raw }))) {
             openKcm(raw)
@@ -306,7 +346,7 @@ ApplicationWindow {
                                         elide: Text.ElideRight
                                     }
                                 }
-                                MouseArea { id: hover; anchors.fill: parent; hoverEnabled: true; onClicked: { win.sub = ""; win.kcmOpen = ""; win.current = item.index } }
+                                MouseArea { id: hover; anchors.fill: parent; hoverEnabled: true; onClicked: win.leave(function () { win.sub = ""; win.kcmOpen = ""; win.current = item.index }) }
                             }
                         }
                     }
@@ -361,7 +401,7 @@ ApplicationWindow {
                     border.width: Theme.light ? 1 : 0
                     border.color: Theme.lineStrong
                     Text { anchors.centerIn: parent; anchors.verticalCenterOffset: -1; text: "‹"; color: Theme.controlText; font.family: Theme.sans; font.pixelSize: 24 }
-                    MouseArea { id: backArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { win.sub = ""; win.kcmOpen = "" } }
+                    MouseArea { id: backArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.leave(function () { win.sub = ""; win.kcmOpen = "" }) }
                 }
                 Text {
                     text: win.kcmOpen !== "" ? (Platform.kcmInfo(win.kcmOpen).name || win.kcmOpen) : win.sub !== "" ? win.subs[win.sub].name : win.pages[win.current].name
@@ -401,6 +441,24 @@ ApplicationWindow {
                 source: "KcmHost.qml"
                 Binding { target: kcmHost.item; property: "kcmId"; value: win.activeKcm; when: kcmHost.item !== null }
             }
+        }
+    }
+
+    Sheet {
+        id: unsaved
+        icon: win.kcmOpen === "" && win.pages[win.current].icon ? "icons/obj-" + win.pages[win.current].icon + ".svg" : "icons/settings.svg"
+        title: "Apply changes to " + (win.kcmOpen === "" ? win.pages[win.current].name : typeof Platform !== "undefined" ? (Platform.kcmInfo(win.kcmOpen).name || "this page") : "this page") + "?"
+        body: "You changed settings on this page that haven’t been applied yet."
+        confirmText: "Apply"
+        onConfirmed: win.finishLeave(true)
+        onClosed: if (win.pendingLeave !== null && !discard.pressedOnce) win.pendingLeave = null
+        Btn {
+            id: discard
+            property bool pressedOnce: false
+            Layout.fillWidth: true
+            Layout.topMargin: 6
+            text: "Don’t Apply"
+            onClicked: { pressedOnce = true; unsaved.close(); win.finishLeave(false); pressedOnce = false }
         }
     }
 }

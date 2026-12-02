@@ -27,6 +27,7 @@
 #include <QLineEdit>
 #include <QListView>
 #include <QDockWidget>
+#include <QKeyEvent>
 #include <QMainWindow>
 #include <QMenu>
 #include <QMenuBar>
@@ -784,6 +785,81 @@ private:
     bool m_ready = false;
 };
 
+class AltWatcher : public QObject
+{
+public:
+    using QObject::QObject;
+
+    static bool shown()
+    {
+        return s_shown;
+    }
+
+    static void install()
+    {
+        static QPointer<AltWatcher> watcher;
+        if (!watcher && qApp) {
+            watcher = new AltWatcher(qApp);
+            qApp->installEventFilter(watcher);
+        }
+    }
+
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        switch (event->type()) {
+        case QEvent::KeyPress: {
+            const auto key = static_cast<QKeyEvent *>(event);
+            if (key->key() == Qt::Key_Alt && !key->isAutoRepeat()) {
+                m_chord = false;
+                set(true, object);
+            } else if (key->key() == Qt::Key_Escape) {
+                set(false, object);
+            } else if (key->modifiers() & Qt::AltModifier) {
+                m_chord = true;
+            }
+            break;
+        }
+        case QEvent::KeyRelease: {
+            const auto key = static_cast<QKeyEvent *>(event);
+            if (key->key() == Qt::Key_Alt && !key->isAutoRepeat() && m_chord) {
+                set(false, object);
+            }
+            break;
+        }
+        case QEvent::MouseButtonPress:
+        case QEvent::WindowDeactivate:
+            if (s_shown) {
+                set(false, object);
+            }
+            break;
+        default:
+            break;
+        }
+        return false;
+    }
+
+private:
+    static void set(bool on, QObject *object)
+    {
+        if (s_shown == on) {
+            return;
+        }
+        s_shown = on;
+        QWidget *window = object && object->isWidgetType() ? static_cast<QWidget *>(object)->window() : QApplication::activeWindow();
+        if (!window) {
+            return;
+        }
+        window->update();
+        const auto children = window->findChildren<QWidget *>();
+        for (QWidget *child : children) {
+            child->update();
+        }
+    }
+
+    bool m_chord = false;
+    static inline bool s_shown = false;
+};
+
 class HoldFilter : public QObject
 {
 public:
@@ -1357,6 +1433,9 @@ public:
     {
         QProxyStyle::polish(app);
         HoldFilter::install();
+        if (m_look.fluent) {
+            AltWatcher::install();
+        }
     }
 
     void touchChanged()
@@ -1613,6 +1692,9 @@ public:
             return false;
         default:
             break;
+        }
+        if (m_look.fluent && hint == SH_UnderlineShortcut) {
+            return AltWatcher::shown();
         }
         if (!m_look.fluent) {
             switch (hint) {
@@ -2580,13 +2662,10 @@ private:
                 painter->restore();
             }
             drawChevron(painter, QRectF(menuRect).center() + QPointF(0, 0.5), 7.0, false, arrowInk, 1.4);
-        } else if (menuRect.isValid() && (button->features & QStyleOptionToolButton::HasMenu)) {
-            const bool small = button->features & QStyleOptionToolButton::PopupDelay;
+        } else if (menuRect.isValid() && (button->features & QStyleOptionToolButton::HasMenu) && !(button->features & QStyleOptionToolButton::PopupDelay)) {
             QPointF c = QRectF(menuRect).center();
-            if (!small) {
-                c.rx() += button->direction == Qt::RightToLeft ? 3 : -3;
-            }
-            drawChevron(painter, c + QPointF(0, 0.5), small ? 5.0 : 7.0, false, arrowInk, small ? 1.2 : 1.4);
+            c.rx() += button->direction == Qt::RightToLeft ? 3 : -3;
+            drawChevron(painter, c + QPointF(0, 0.5), 7.0, false, arrowInk, 1.4);
         }
         QStyleOptionToolButton label(*button);
         label.rect = buttonRect;

@@ -412,7 +412,7 @@ ApplicationWindow {
                         implicitHeight: 28
                         radius: 14
                         color: Look.light ? "#d1d1d6" : "#48484a"
-                        Glyph { anchors.centerIn: parent; name: "person"; size: 16; stroke: 1.6; color: Look.sub }
+                        Glyph { anchors.centerIn: parent; name: "sources"; size: 16; stroke: 1.6; color: Look.sub }
                     }
                     ColumnLayout {
                         Layout.fillWidth: true

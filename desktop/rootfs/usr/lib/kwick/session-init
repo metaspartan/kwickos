@@ -12,4 +12,5 @@ if [ "$(cat "$c/$de.applied" 2>/dev/null)" != "$state" ]; then
   echo "$state" > "$c/$de.applied"
 fi
 [ "$de" = gnome ] && command -v kwick-keys >/dev/null 2>&1 && kwick-keys apply --session gnome --if-needed --quiet >/dev/null 2>&1
+[ "$de" = gnome ] || [ ! -x /usr/lib/kwick/liquidglass-theme ] || /usr/lib/kwick/liquidglass-theme stale >/dev/null 2>&1
 exit 0
