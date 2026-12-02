@@ -1,0 +1,7 @@
+[Unit]
+Description=Delete Nix profile generations older than GC_OLDER_THAN (/etc/kwick/nix.conf, 30 days by default) and collect garbage
+ConditionPathExists=/nix/var/nix/profiles/default/bin/nix
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/nice -n 19 /usr/bin/kwick-nix gc --quiet

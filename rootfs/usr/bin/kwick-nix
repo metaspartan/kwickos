@@ -1,0 +1,684 @@
+#!/bin/sh
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+set -f
+PASSWD=${KWICK_NIX_PASSWD:-/etc/passwd}
+GROUPS_FILE=${KWICK_NIX_GROUP:-/etc/group}
+
+PINS=${KWICK_NIX_PINS:-/usr/lib/kwick/nix/nix.env}
+CONF=${KWICK_NIX_CONF:-/etc/kwick/nix.conf}
+INDEX=${KWICK_NIX_INDEX_BIN:-/usr/lib/kwick/nix/kwick-nix-index}
+NIXDIR=${KWICK_NIX_DIR:-/nix}
+ETCNIX=${KWICK_NIX_ETC:-/etc/nix}
+STATE=${KWICK_NIX_STATE:-/var/lib/kwick/nix}
+CACHEDIR=${KWICK_NIX_CACHE:-/var/cache/kwick/nix}
+NIXBIN=$NIXDIR/var/nix/profiles/default/bin
+BUILD_USERS=${KWICK_NIX_BUILD_USERS:-32}
+BUILD_GID=${KWICK_NIX_BUILD_GID:-30000}
+UNITS="nix-daemon.service kwick-nix-gc.timer kwick-nix-index.timer"
+
+NIX_VERSION=
+NIX_SHA256_AMD64=
+NIX_SHA256_ARM64=
+NIX_SHA256_RISCV64=
+NIX_URL=https://releases.nixos.org/nix/nix-{v}/nix-{v}-{system}.tar.xz
+NIXPKGS_BRANCH=nixos-26.05
+NIX_CACHE=https://cache.nixos.org
+NIX_CACHE_KEY=cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
+GC_OLDER_THAN=30d
+[ -f "$PINS" ] && . "$PINS"
+if [ -f "$CONF" ]; then
+	eval "$(sed -n 's/^\(NIXPKGS_BRANCH\|GC_OLDER_THAN\)=\([A-Za-z0-9._-]*\)$/\1=\2/p' "$CONF")"
+fi
+case $NIXPKGS_BRANCH in *[!A-Za-z0-9._-]* | '') NIXPKGS_BRANCH=nixos-26.05 ;; esac
+case $GC_OLDER_THAN in *[!0-9d]* | '') GC_OLDER_THAN=30d ;; esac
+
+JSON=0
+QUIET=0
+YES=0
+PROGRESS=0
+
+usage() {
+	cat <<'EOF'
+usage: kwick-nix <command> [options]
+
+  status [--json]               whether Nix is enabled, its version, the daemon, the index and your profile
+  enable [--yes] [--single-user] install the pinned Nix (verified sha256) with the nix-daemon service,
+                                flakes and nix-command, cache.nixos.org and its key (root)
+  disable [--yes]               stop Nix and delete /nix with every Nix package and profile (root)
+  install ATTR... [--unfree]    add nixpkgs packages to your profile (nix profile add nixpkgs#ATTR)
+  remove ATTR...                remove packages from your profile
+  upgrade [ATTR...]             upgrade your profile (all packages when no ATTR is given)
+  upgrade --all-users           upgrade the profile of every user and bring Nix to the KwickOS pin (root)
+  list [--json]                 packages in your profile, with available updates
+  search QUERY [--json]         search the nixpkgs index of the pinned branch
+  info ATTR                     one package from the index, as JSON
+  index [--force]               refresh the nixpkgs package index (daily by itself)
+  gc [--older-than 30d]         delete profile generations older than that and collect garbage
+EOF
+}
+
+say() { [ "$QUIET" = 1 ] || printf '%s\n' "$*"; }
+warn() { printf 'kwick-nix: %s\n' "$*" >&2; }
+die() {
+	if [ "$JSON" = 1 ]; then printf '{"ok":false,"error":"%s"}\n' "$(jstr "$*")"; else warn "$*"; fi
+	exit "${RC:-1}"
+}
+step() { [ "$QUIET" = 1 ] || printf '[%s%%] %s\n' "$1" "$2"; }
+jstr() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr '\n\r\t' '   '; }
+jbool() { if [ "$1" = 1 ]; then echo true; else echo false; fi; }
+have() { command -v "$1" >/dev/null 2>&1; }
+is_root() { [ "$(id -u)" = 0 ]; }
+need_root() { is_root || RC=1 die "$1 needs root (try: sudo kwick-nix $1)"; }
+py_ok() { [ -x "$INDEX" ] && have python3; }
+
+machine() { uname -m; }
+
+nix_system() {
+	case $(machine) in
+	x86_64 | amd64) echo x86_64-linux ;;
+	aarch64 | arm64) echo aarch64-linux ;;
+	riscv64) echo riscv64-linux ;;
+	*) echo "" ;;
+	esac
+}
+
+pin_sha() {
+	case $(nix_system) in
+	x86_64-linux) echo "$NIX_SHA256_AMD64" ;;
+	aarch64-linux) echo "$NIX_SHA256_ARM64" ;;
+	riscv64-linux) echo "$NIX_SHA256_RISCV64" ;;
+	esac
+}
+
+has_cache() { [ "$(nix_system)" != riscv64-linux ]; }
+enabled() { [ -x "$NIXBIN/nix" ] && [ -f "$ETCNIX/nix.conf" ]; }
+mode() { sed -n 's/^mode=//p' "$STATE/state" 2>/dev/null | head -n 1; }
+
+installed_version() {
+	[ -x "$NIXBIN/nix" ] || return 0
+	"$NIXBIN/nix" --version 2>/dev/null | awk '{ print $NF; exit }'
+}
+
+nix_cmd() {
+	if [ -x "$NIXBIN/nix" ]; then printf '%s\n' "$NIXBIN/nix"; else command -v nix; fi
+}
+
+valid_attr() {
+	printf '%s' "$1" | grep -Eq "^[A-Za-z_][A-Za-z0-9_'+-]*(\.[A-Za-z_][A-Za-z0-9_'+-]*){0,4}$"
+}
+
+daemon_up() { [ -S "$NIXDIR/var/nix/daemon-socket/socket" ]; }
+
+st_put() {
+	mkdir -p "$STATE"
+	{
+		[ -f "$STATE/state" ] && grep -v "^$1=" "$STATE/state"
+		printf '%s=%s\n' "$1" "$2"
+	} >"$STATE/state.new" && mv "$STATE/state.new" "$STATE/state"
+	chmod 644 "$STATE/state"
+}
+
+cmd_status() {
+	sys=$(nix_system)
+	sup=1
+	reason=""
+	[ -n "$sys" ] || { sup=0; reason="Nix has no build for $(machine)"; }
+	en=0
+	enabled && en=1
+	ver=$(installed_version)
+	dm=$(mode)
+	[ -n "$dm" ] || { [ "$en" = 1 ] && dm=daemon; }
+	up=0
+	daemon_up && up=1
+	idx="{}"
+	if py_ok; then
+		idx=$(python3 -I "$INDEX" path 2>/dev/null) || idx="{}"
+		[ -n "$idx" ] || idx="{}"
+	fi
+	n=0
+	note=""
+	has_cache || note="There is no official binary cache for RISC-V: every package is built from source on this computer, which can take hours."
+	if [ "$en" = 1 ] && [ -e "$HOME/.nix-profile/manifest.json" ]; then
+		n=$(tr ',' '\n' <"$HOME/.nix-profile/manifest.json" | grep -c '"storePaths"')
+	fi
+	if [ "$JSON" = 1 ]; then
+		printf '{"supported":%s,"reason":"%s","enabled":%s,"version":"%s","pinned":"%s","update":%s,"mode":"%s","daemon":%s,"system":"%s","cache":%s,"note":"%s","branch":"%s","index":%s,"packages":%s,"gc_older_than":"%s"}\n' \
+			"$(jbool "$sup")" "$(jstr "$reason")" "$(jbool "$en")" "$(jstr "$ver")" "$NIX_VERSION" "$(jbool "$([ "$en" = 1 ] && [ -n "$ver" ] && [ "$ver" != "$NIX_VERSION" ] && echo 1 || echo 0)")" "$dm" "$(jbool "$up")" "$sys" "$(jbool "$(has_cache && echo 1 || echo 0)")" "$(jstr "$note")" "$NIXPKGS_BRANCH" "$idx" "$n" "$GC_OLDER_THAN"
+		return 0
+	fi
+	if [ "$sup" = 0 ]; then
+		say "unsupported: $reason"
+		return 7
+	fi
+	if [ "$en" = 0 ]; then
+		say "Nix is off (turn it on with: sudo kwick-nix enable)"
+		[ -z "$note" ] || say "$note"
+		return 0
+	fi
+	say "Nix $ver ($dm mode$([ "$dm" = daemon ] && { [ "$up" = 1 ] && echo ", daemon running" || echo ", daemon not running"; }))"
+	[ "$ver" = "$NIX_VERSION" ] || say "KwickOS pins Nix $NIX_VERSION; sudo kwick-nix enable moves to it"
+	say "nixpkgs branch $NIXPKGS_BRANCH for $sys, binary cache $NIX_CACHE"
+	[ -z "$note" ] || say "$note"
+	say "your profile: $n package(s)"
+}
+
+fetch() {
+	if have curl; then
+		curl -fL --proto '=https' --retry 3 --connect-timeout 20 -sS -o "$2" "$1"
+	elif have wget; then
+		wget -q -O "$2" "$1"
+	else
+		die "curl or wget is needed to download Nix"
+	fi
+}
+
+sha_of() {
+	if have sha256sum; then sha256sum "$1" | cut -c1-64; else openssl dgst -r -sha256 "$1" | cut -c1-64; fi
+}
+
+has_group() { grep -q "^$1:" "$GROUPS_FILE" 2>/dev/null; }
+has_user() { grep -q "^$1:" "$PASSWD" 2>/dev/null; }
+
+ensure_group() {
+	has_group nixbld && return 0
+	if have groupadd; then
+		groupadd -r -g "$BUILD_GID" nixbld 2>/dev/null || groupadd -r nixbld
+	else
+		addgroup -S -g "$BUILD_GID" nixbld 2>/dev/null || addgroup -S nixbld
+	fi
+}
+
+ensure_users() {
+	ensure_group || die "could not create the nixbld group"
+	nl=/usr/sbin/nologin
+	[ -x "$nl" ] || nl=/sbin/nologin
+	[ -x "$nl" ] || nl=/bin/false
+	i=1
+	while [ "$i" -le "$BUILD_USERS" ]; do
+		u=nixbld$i
+		if ! has_user "$u"; then
+			uid=$((BUILD_GID + i))
+			if have useradd; then
+				useradd -r -M -N -u "$uid" -g nixbld -G nixbld -d /var/empty -s "$nl" -c "Nix build user $i" "$u" 2>/dev/null ||
+					useradd -r -M -N -g nixbld -G nixbld -d /var/empty -s "$nl" -c "Nix build user $i" "$u" || die "could not create $u"
+			else
+				adduser -S -D -H -u "$uid" -G nixbld -h /var/empty -s "$nl" -g "Nix build user $i" "$u" 2>/dev/null ||
+					adduser -S -D -H -G nixbld -h /var/empty -s "$nl" "$u" || die "could not create $u"
+			fi
+		fi
+		i=$((i + 1))
+	done
+}
+
+drop_users() {
+	for u in $(awk -F: '$1 ~ /^nixbld[0-9]+$/ { print $1 }' "$PASSWD"); do
+		if have userdel; then userdel "$u" 2>/dev/null; else deluser "$u" 2>/dev/null; fi
+	done
+	if has_group nixbld; then
+		if have groupdel; then groupdel nixbld 2>/dev/null; else delgroup nixbld 2>/dev/null; fi
+	fi
+}
+
+write_config() {
+	mkdir -p "$ETCNIX"
+	bu="build-users-group = nixbld"
+	[ "$1" = single ] && bu="build-users-group ="
+	cat >"$ETCNIX/kwick.conf.new" <<EOF
+$bu
+experimental-features = nix-command flakes
+substituters = $NIX_CACHE
+trusted-public-keys = $NIX_CACHE_KEY
+auto-optimise-store = true
+max-jobs = auto
+sandbox = true
+nix-path = nixpkgs=flake:nixpkgs
+EOF
+	mv "$ETCNIX/kwick.conf.new" "$ETCNIX/kwick.conf"
+	if [ ! -f "$ETCNIX/nix.conf" ]; then
+		printf 'include %s/kwick.conf\n!include %s/nix.local.conf\n' "$ETCNIX" "$ETCNIX" >"$ETCNIX/nix.conf"
+	elif ! grep -q "kwick.conf" "$ETCNIX/nix.conf"; then
+		{ printf 'include %s/kwick.conf\n' "$ETCNIX"; cat "$ETCNIX/nix.conf"; } >"$ETCNIX/nix.conf.new" && mv "$ETCNIX/nix.conf.new" "$ETCNIX/nix.conf"
+	fi
+	printf '{"version":2,"flakes":[{"from":{"type":"indirect","id":"nixpkgs"},"to":{"type":"github","owner":"NixOS","repo":"nixpkgs","ref":"%s"}}]}\n' "$NIXPKGS_BRANCH" >"$ETCNIX/registry.json"
+	chmod 644 "$ETCNIX/kwick.conf" "$ETCNIX/nix.conf" "$ETCNIX/registry.json"
+}
+
+make_dirs() {
+	owner=$1
+	mkdir -p "$NIXDIR/store" "$NIXDIR/var/nix/db" "$NIXDIR/var/nix/gcroots/per-user" "$NIXDIR/var/nix/profiles/per-user" "$NIXDIR/var/nix/temproots" "$NIXDIR/var/nix/userpool" "$NIXDIR/var/nix/daemon-socket" "$NIXDIR/var/log/nix/drvs"
+	chmod 755 "$NIXDIR" "$NIXDIR/var" "$NIXDIR/var/nix"
+	if [ "$owner" = root ]; then
+		chown root:nixbld "$NIXDIR/store" 2>/dev/null
+		chmod 1775 "$NIXDIR/store"
+		chmod 1777 "$NIXDIR/var/nix/gcroots/per-user" "$NIXDIR/var/nix/profiles/per-user"
+	fi
+}
+
+unit_ctl() {
+	have systemctl || return 0
+	systemctl "$@" >/dev/null 2>&1 9>&-
+}
+
+start_daemon() {
+	unit_ctl daemon-reload
+	unit_ctl enable nix-daemon.service
+	unit_ctl restart nix-daemon.service || unit_ctl start nix-daemon.service
+	i=0
+	while [ $i -lt 40 ] && ! daemon_up; do
+		sleep 0.25 2>/dev/null || sleep 1
+		i=$((i + 1))
+	done
+	daemon_up || warn "the nix-daemon service did not start; see: journalctl -u nix-daemon"
+}
+
+target_user() {
+	if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
+		echo "$SUDO_USER"
+	elif [ -n "${PKEXEC_UID:-}" ]; then
+		awk -F: -v u="$PKEXEC_UID" '$3 == u { print $1; exit }' "$PASSWD"
+	else
+		sed -n 's/^owner=//p' "$STATE/state" 2>/dev/null | head -n 1
+	fi
+}
+
+cmd_enable() {
+	need_root enable
+	sys=$(nix_system)
+	[ -n "$sys" ] || RC=7 die "Nix has no build for $(machine)"
+	sha=$(pin_sha)
+	[ -n "$NIX_VERSION" ] && printf '%s' "$sha" | grep -Eq '^[0-9a-f]{64}$' || die "the Nix pin in $PINS is missing or malformed"
+	single=0
+	[ "${SINGLE:-0}" = 1 ] && single=1
+	[ "$(mode)" = single ] && single=1
+	if [ "$single" = 1 ]; then
+		su_user=$(target_user)
+		[ -n "$su_user" ] || die "--single-user needs to be run with sudo from the user who owns Nix"
+	fi
+	mkdir -p "$STATE"
+	chmod 755 "$STATE"
+	exec 9>"$STATE/lock"
+	have flock && { flock -n 9 || die "another kwick-nix enable or disable is running"; }
+	want=
+	have xz || want="xz-utils"
+	have brotli || want="$want brotli"
+	if [ -n "$want" ] && have apt; then
+		step 2 "Installing$(printf ' %s' $want)…"
+		DEBIAN_FRONTEND=noninteractive apt install -y $want >/dev/null 2>&1 || warn "could not install$(printf ' %s' $want)"
+	fi
+	ver=$(installed_version)
+	if [ "$ver" != "$NIX_VERSION" ]; then
+		have xz || die "xz is needed to unpack Nix (apt install xz-utils)"
+		have tar || die "tar is needed to unpack Nix"
+		url=$(printf '%s' "$NIX_URL" | sed -e "s|{v}|$NIX_VERSION|g" -e "s|{system}|$sys|g")
+		dl=$STATE/dl
+		rm -rf "$dl"
+		mkdir -p "$dl/unpack"
+		step 5 "Downloading Nix $NIX_VERSION…"
+		fetch "$url" "$dl/nix.tar.xz" || { rm -rf "$dl"; die "could not download $url"; }
+		step 30 "Checking the download…"
+		got=$(sha_of "$dl/nix.tar.xz")
+		if [ "$got" != "$sha" ]; then
+			rm -rf "$dl"
+			die "the Nix download does not match the sha256 KwickOS pins ($got, expected $sha); nothing was installed"
+		fi
+		step 35 "Unpacking…"
+		xz -dc "$dl/nix.tar.xz" | tar -xf - -C "$dl/unpack" || { rm -rf "$dl"; die "could not unpack Nix"; }
+		src=$(find "$dl/unpack" -mindepth 1 -maxdepth 1 -type d | head -n 1)
+		[ -d "$src/store" ] && [ -f "$src/.reginfo" ] || { rm -rf "$dl"; die "the Nix tarball has an unexpected layout"; }
+		nixpath=$(find "$src/store" -mindepth 1 -maxdepth 1 -name "*-nix-$NIX_VERSION" | head -n 1)
+		certpath=$(find "$src/store" -mindepth 1 -maxdepth 1 -name "*-nss-cacert-*" | head -n 1)
+		[ -n "$nixpath" ] || { rm -rf "$dl"; die "the Nix tarball does not contain nix-$NIX_VERSION"; }
+		if [ "$single" = 1 ]; then
+			make_dirs user
+		else
+			step 40 "Creating the build users…"
+			ensure_users
+			make_dirs root
+		fi
+		step 50 "Copying Nix into /nix/store…"
+		set +f
+		paths=$(printf '%s\n' "$src"/store/*)
+		set -f
+		for p in $paths; do
+			b=$(basename "$p")
+			[ -e "$NIXDIR/store/$b" ] && continue
+			cp -RPp "$p" "$NIXDIR/store/$b.tmp" && mv "$NIXDIR/store/$b.tmp" "$NIXDIR/store/$b" || { rm -rf "$dl"; die "could not copy $b"; }
+			chmod -R a-w "$NIXDIR/store/$b"
+		done
+		step 70 "Registering the store…"
+		n=$NIXDIR/store/$(basename "$nixpath")
+		"$n/bin/nix-store" --load-db <"$src/.reginfo" || { rm -rf "$dl"; die "nix-store --load-db failed"; }
+		step 75 "Setting up the default profile…"
+		bug=nixbld
+		[ "$single" = 1 ] && bug=
+		HOME=/root NIX_REMOTE= "$n/bin/nix-env" --option build-users-group "$bug" -p "$NIXDIR/var/nix/profiles/default" -i "$n" >/dev/null 2>&1 || { rm -rf "$dl"; die "could not install Nix into the default profile"; }
+		if [ -n "$certpath" ]; then
+			HOME=/root NIX_REMOTE= "$n/bin/nix-env" --option build-users-group "$bug" -p "$NIXDIR/var/nix/profiles/default" -i "$NIXDIR/store/$(basename "$certpath")" >/dev/null 2>&1
+		fi
+		rm -rf "$dl"
+	fi
+	step 82 "Writing the Nix configuration…"
+	if [ "$single" = 1 ]; then
+		write_config single
+		g=$(id -gn "$su_user")
+		chown -R "$su_user:$g" "$NIXDIR"
+		st_put mode single
+		st_put owner "$su_user"
+	else
+		ensure_users
+		write_config daemon
+		st_put mode daemon
+		step 86 "Starting the nix-daemon service…"
+		start_daemon
+	fi
+	unit_ctl enable kwick-nix-gc.timer
+	unit_ctl enable kwick-nix-index.timer
+	unit_ctl start kwick-nix-gc.timer
+	unit_ctl start kwick-nix-index.timer
+	st_put version "$NIX_VERSION"
+	st_put enabled "$(date +%s)"
+	if [ "${NOINDEX:-0}" != 1 ]; then
+		if py_ok; then
+			step 90 "Downloading the nixpkgs package index…"
+			python3 -I "$INDEX" build --if-stale 3600 >/dev/null 2>&1 || warn "the package index could not be built now; it is retried daily"
+		fi
+	fi
+	step 100 "Nix $NIX_VERSION is on"
+	has_cache || say "There is no official binary cache for RISC-V: packages are built from source, which can take hours."
+	say "Open a new terminal (or sign out and back in) so your shell and the app menu see Nix."
+	[ "$JSON" = 1 ] && printf '{"ok":true,"version":"%s"}\n' "$NIX_VERSION"
+	return 0
+}
+
+confirm() {
+	[ "$YES" = 1 ] && return 0
+	if [ -t 0 ] && [ -t 1 ]; then
+		printf '%s Type yes to continue: ' "$1"
+		read -r a
+		[ "$a" = yes ] && return 0
+		die "cancelled"
+	fi
+	RC=3 die "$1 Run again with --yes to confirm."
+}
+
+each_home() {
+	awk -F: '($3 == 0 || ($3 >= 1000 && $3 < 60000)) && $6 != "" { print $1 ":" $6 }' "$PASSWD"
+}
+
+cmd_disable() {
+	need_root disable
+	if [ ! -e "$NIXDIR" ] && ! enabled; then
+		say "Nix is not installed"
+		return 0
+	fi
+	sz=""
+	[ -d "$NIXDIR" ] && sz=$(du -sh "$NIXDIR" 2>/dev/null | cut -f1)
+	confirm "This stops Nix and deletes $NIXDIR${sz:+ ($sz)}, with every Nix package and the Nix profile of every user."
+	mkdir -p "$STATE"
+	exec 9>"$STATE/lock"
+	have flock && { flock -n 9 || die "another kwick-nix enable or disable is running"; }
+	step 10 "Stopping Nix…"
+	for u in $UNITS; do
+		unit_ctl stop "$u"
+		unit_ctl disable "$u"
+	done
+	if have pkill; then pkill -f "$NIXDIR/store/[^ ]*/bin/nix-daemon" 2>/dev/null; fi
+	step 30 "Deleting $NIXDIR…"
+	if have mountpoint && mountpoint -q "$NIXDIR"; then
+		find "$NIXDIR" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null
+	else
+		chmod -R u+w "$NIXDIR" 2>/dev/null
+		rm -rf "$NIXDIR"
+	fi
+	step 80 "Removing settings and build users…"
+	rm -rf "$ETCNIX" "$CACHEDIR"
+	drop_users
+	each_home | while IFS=: read -r u h; do
+		[ -d "$h" ] || continue
+		[ -L "$h/.nix-profile" ] && rm -f "$h/.nix-profile"
+		[ -L "$h/.nix-defexpr" ] && rm -f "$h/.nix-defexpr"
+		rm -rf "$h/.nix-defexpr" "$h/.nix-channels" "$h/.local/state/nix" "$h/.cache/nix" "$h/.cache/kwick/nix"
+	done
+	rm -rf "$STATE"
+	step 100 "Nix is removed"
+	[ "$JSON" = 1 ] && printf '{"ok":true}\n'
+	return 0
+}
+
+need_enabled() {
+	enabled || RC=6 die "Nix is off; turn it on in the Store under Sources, or with: sudo kwick-nix enable"
+}
+
+run_nix() {
+	nx=$(nix_cmd)
+	[ -n "$nx" ] || RC=6 die "nix is not installed"
+	if [ "$PROGRESS" = 1 ] && py_ok; then
+		rcf=$(mktemp)
+		{
+			"$nx" "$@" --log-format internal-json 2>&1
+			echo "$?" >"$rcf"
+		} | python3 -I "$INDEX" progress
+		rc=$(cat "$rcf")
+		rm -f "$rcf"
+		return "${rc:-1}"
+	fi
+	"$nx" "$@"
+}
+
+profile_sub() {
+	if "$(nix_cmd)" profile add --help >/dev/null 2>&1; then echo add; else echo install; fi
+}
+
+after_change() {
+	if [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ] && have kbuildsycoca6; then
+		kbuildsycoca6 >/dev/null 2>&1 &
+	fi
+	return 0
+}
+
+cmd_install() {
+	need_enabled
+	unfree=0
+	set -- $ARGS
+	[ $# -gt 0 ] || RC=2 die "usage: kwick-nix install ATTR... [--unfree]"
+	refs=""
+	for a; do
+		valid_attr "$a" || RC=2 die "'$a' is not a nixpkgs attribute name"
+		refs="$refs nixpkgs#$a"
+	done
+	if [ "${UNFREE:-0}" = 1 ]; then
+		NIXPKGS_ALLOW_UNFREE=1
+		export NIXPKGS_ALLOW_UNFREE
+		run_nix profile "$(profile_sub)" --impure $refs || die "could not install $*"
+	else
+		run_nix profile "$(profile_sub)" $refs || die "could not install $*"
+	fi
+	after_change
+	say "Installed $*"
+}
+
+element_of() {
+	if py_ok; then
+		e=$(python3 -I "$INDEX" element "$1" 2>/dev/null) && [ -n "$e" ] && { printf '%s\n' "$e"; return 0; }
+	fi
+	printf '%s\n' "$1"
+}
+
+cmd_remove() {
+	need_enabled
+	set -- $ARGS
+	[ $# -gt 0 ] || RC=2 die "usage: kwick-nix remove ATTR..."
+	names=""
+	for a; do
+		valid_attr "$a" || RC=2 die "'$a' is not a package name"
+		names="$names $(element_of "$a")"
+	done
+	run_nix profile remove $names || die "could not remove $*"
+	after_change
+	say "Removed $*"
+}
+
+upgrade_self() {
+	ver=$(installed_version)
+	[ -n "$ver" ] && [ "$ver" != "$NIX_VERSION" ] || return 0
+	say "moving Nix $ver to the KwickOS pin $NIX_VERSION"
+	(NOINDEX=1 QUIET=1 cmd_enable) >/dev/null || warn "Nix could not be moved to $NIX_VERSION"
+}
+
+cmd_upgrade() {
+	need_enabled
+	set -- $ARGS
+	if [ "${ALLUSERS:-0}" = 1 ]; then
+		need_root "upgrade --all-users"
+		upgrade_self
+		rc=0
+		self=$(command -v kwick-nix || echo /usr/bin/kwick-nix)
+		tmp=$(mktemp)
+		each_home >"$tmp"
+		while IFS=: read -r u h; do
+			[ -e "$h/.nix-profile/manifest.json" ] || [ -e "$h/.local/state/nix/profile/manifest.json" ] || continue
+			say "upgrading the Nix profile of $u"
+			if [ "$u" = root ]; then
+				HOME=$h "$self" upgrade </dev/null || rc=1
+			else
+				su -s /bin/sh -c 'exec "$@"' -- "$u" sh "$self" upgrade </dev/null || rc=1
+			fi
+		done <"$tmp"
+		rm -f "$tmp"
+		return $rc
+	fi
+	NIXPKGS_ALLOW_UNFREE=1
+	export NIXPKGS_ALLOW_UNFREE
+	if [ $# -eq 0 ]; then
+		[ -e "$HOME/.nix-profile/manifest.json" ] || { say "your Nix profile is empty"; return 0; }
+		run_nix profile upgrade --all --impure || run_nix profile upgrade --impure '.*' || die "the upgrade did not finish"
+	else
+		names=""
+		for a; do
+			valid_attr "$a" || RC=2 die "'$a' is not a package name"
+			names="$names $(element_of "$a")"
+		done
+		run_nix profile upgrade --impure $names || die "could not upgrade $*"
+	fi
+	after_change
+	say "Your Nix profile is up to date"
+}
+
+cmd_list() {
+	need_enabled
+	if py_ok; then
+		if [ "$JSON" = 1 ]; then
+			python3 -I "$INDEX" profile
+		else
+			python3 -I "$INDEX" profile | python3 -I -c 'import json,sys
+for e in json.load(sys.stdin).get("elements", []):
+    print("%-32s %-16s %s" % (e["attr"] or e["name"], e.get("version") or "", ("update to " + e["update"]) if e.get("update") else ""))'
+		fi
+		return
+	fi
+	[ "$JSON" = 1 ] && { run_nix profile list --json; return; }
+	run_nix profile list
+}
+
+cmd_search() {
+	py_ok || die "searching the index needs python3; use: nix search nixpkgs QUERY"
+	set -- $ARGS
+	[ $# -gt 0 ] || RC=2 die "usage: kwick-nix search QUERY"
+	if [ "$JSON" = 1 ]; then python3 -I "$INDEX" search "$@" --json; else python3 -I "$INDEX" search "$@"; fi
+}
+
+cmd_info() {
+	py_ok || die "the index needs python3"
+	set -- $ARGS
+	valid_attr "${1:-}" || RC=2 die "usage: kwick-nix info ATTR"
+	python3 -I "$INDEX" info "$1"
+}
+
+cmd_index() {
+	py_ok || die "the package index needs python3"
+	if [ "${FORCE:-0}" = 1 ]; then
+		out=$(python3 -I "$INDEX" build --force)
+	elif [ -n "${IFSTALE:-}" ]; then
+		out=$(python3 -I "$INDEX" build --if-stale "$IFSTALE")
+	else
+		out=$(python3 -I "$INDEX" build)
+	fi
+	rc=$?
+	if [ "$JSON" = 1 ]; then printf '%s\n' "$out"; else [ "$QUIET" = 1 ] || printf '%s\n' "$out"; fi
+	return $rc
+}
+
+cmd_gc() {
+	need_enabled
+	age=${OLDER:-$GC_OLDER_THAN}
+	case $age in *[!0-9d]* | '') RC=2 die "--older-than takes days, like 30d" ;; esac
+	nx=$(nix_cmd)
+	nd=$(dirname "$nx")
+	if is_root; then
+		set +f
+		profs=$(printf '%s\n' "$NIXDIR"/var/nix/profiles/per-user/*/profile "$NIXDIR"/var/nix/profiles/default)
+		set -f
+		for p in $profs; do
+			[ -e "$p" ] && "$nd/nix-env" -p "$p" --delete-generations "$age" >/dev/null 2>&1
+		done
+		each_home | while IFS=: read -r u h; do
+			p=$h/.local/state/nix/profiles/profile
+			[ -e "$p" ] && "$nd/nix-env" -p "$p" --delete-generations "$age" >/dev/null 2>&1
+		done
+	elif [ -e "$HOME/.nix-profile" ]; then
+		"$nx" profile wipe-history --older-than "$age" >/dev/null 2>&1
+	fi
+	if [ "$QUIET" = 1 ]; then
+		"$nd/nix-store" --gc >/dev/null 2>&1
+	else
+		"$nd/nix-store" --gc 2>&1 | tail -n 1
+	fi
+}
+
+cmd_tsv() {
+	enabled || return 0
+	py_ok || return 0
+	python3 -I "$INDEX" tsv 2>/dev/null
+}
+
+cmd=${1:-}
+[ $# -gt 0 ] && shift
+ARGS=""
+while [ $# -gt 0 ]; do
+	case $1 in
+	--json) JSON=1 ;;
+	--quiet | -q) QUIET=1 ;;
+	--yes | -y) YES=1 ;;
+	--progress) PROGRESS=1 ;;
+	--unfree) UNFREE=1 ;;
+	--single-user) SINGLE=1 ;;
+	--no-index) NOINDEX=1 ;;
+	--all-users) ALLUSERS=1 ;;
+	--force) FORCE=1 ;;
+	--if-stale) IFSTALE=${2:-}; shift ;;
+	--older-than) OLDER=${2:-}; shift ;;
+	-h | --help) usage; exit 0 ;;
+	-*) RC=2 die "unknown option $1" ;;
+	*) ARGS="$ARGS $1" ;;
+	esac
+	[ $# -gt 0 ] && shift
+done
+case ${IFSTALE:-} in *[!0-9]*) RC=2 die "--if-stale takes seconds" ;; esac
+
+case $cmd in
+status) cmd_status ;;
+enable) cmd_enable ;;
+disable) cmd_disable ;;
+install | add) cmd_install ;;
+remove | uninstall) cmd_remove ;;
+upgrade | update) cmd_upgrade ;;
+list) cmd_list ;;
+search) cmd_search ;;
+info) cmd_info ;;
+index) cmd_index ;;
+gc) cmd_gc ;;
+_tsv) cmd_tsv ;;
+'' | help | -h | --help) usage ;;
+*) usage >&2; exit 2 ;;
+esac

@@ -1,0 +1,11 @@
+[Unit]
+Description=Nix package manager daemon (turned on with kwick-nix enable)
+ConditionPathExists=/nix/var/nix/profiles/default/bin/nix-daemon
+ConditionPathExists=/etc/nix/nix.conf
+
+[Service]
+ExecStart=/nix/var/nix/profiles/default/bin/nix-daemon --daemon
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

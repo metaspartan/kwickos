@@ -1,0 +1,648 @@
+#!/usr/bin/python3 -I
+import json
+import os
+import pwd
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+PINS = os.environ.get("KWICK_NIX_PINS", "/usr/lib/kwick/nix/nix.env")
+CONF = os.environ.get("KWICK_NIX_CONF", "/etc/kwick/nix.conf")
+SYS_CACHE = os.environ.get("KWICK_NIX_CACHE", "/var/cache/kwick/nix")
+CHANNELS = os.environ.get("KWICK_NIX_CHANNELS", "https://channels.nixos.org")
+HOME = os.path.expanduser("~")
+USER_CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache"), "kwick", "nix")
+STALE = 86400
+ATTR_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_'+-]*(\.[A-Za-z_][A-Za-z0-9_'+-]*){0,4}$")
+FIELDS = ("attr", "pname", "version", "description", "homepage", "license", "flags", "main")
+
+
+def read_env(path):
+    res = {}
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return res
+    for l in lines:
+        l = l.strip()
+        if not l or l.startswith("#") or "=" not in l:
+            continue
+        k, v = l.split("=", 1)
+        res[k.strip()] = v.strip().strip("\"'")
+    return res
+
+
+SETTINGS = {}
+
+
+def settings():
+    key = (PINS, CONF)
+    if SETTINGS.get("key") == key:
+        return dict(SETTINGS["v"])
+    s = {"NIXPKGS_BRANCH": "nixos-26.05"}
+    s.update(read_env(PINS))
+    s.update({k: v for k, v in read_env(CONF).items() if k in ("NIXPKGS_BRANCH", "GC_OLDER_THAN")})
+    if not re.match(r"^[A-Za-z0-9._-]{1,64}$", s["NIXPKGS_BRANCH"]):
+        s["NIXPKGS_BRANCH"] = "nixos-26.05"
+    SETTINGS.update({"key": key, "v": dict(s)})
+    return s
+
+
+def nix_system():
+    m = os.environ.get("KWICK_NIX_MACHINE") or os.uname().machine
+    return {"x86_64": "x86_64-linux", "amd64": "x86_64-linux", "aarch64": "aarch64-linux", "arm64": "aarch64-linux", "riscv64": "riscv64-linux"}.get(m, m + "-linux")
+
+
+def index_name(branch, system):
+    return "index-%s-%s" % (branch, system)
+
+
+def index_path(prefer_user=False):
+    s = settings()
+    name = index_name(s["NIXPKGS_BRANCH"], nix_system())
+    sysp = os.path.join(SYS_CACHE, name + ".tsv")
+    usrp = os.path.join(USER_CACHE, name + ".tsv")
+    cands = [usrp, sysp] if prefer_user else [sysp, usrp]
+    best = None
+    for p in cands:
+        if os.path.isfile(p) and (best is None or os.path.getmtime(p) > os.path.getmtime(best)):
+            best = p
+    return best
+
+
+def load_meta(tsv):
+    try:
+        with open(tsv[:-4] + ".meta", encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def writable_cache():
+    for d in (SYS_CACHE, USER_CACHE):
+        try:
+            os.makedirs(d, exist_ok=True)
+            if os.access(d, os.W_OK):
+                return d
+        except OSError:
+            continue
+    return None
+
+
+def http_get(url, dest=None, timeout=120):
+    import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": "kwickos-nix"})
+    r = urllib.request.urlopen(req, timeout=timeout)
+    with r:
+        final = r.geturl()
+        if dest is None:
+            return r.read(), final
+        tmp = dest + ".part"
+        with open(tmp, "wb") as f:
+            shutil.copyfileobj(r, f)
+        os.replace(tmp, dest)
+        return None, final
+
+
+def channel(branch):
+    body, final = http_get("%s/%s/git-revision" % (CHANNELS.rstrip("/"), branch), timeout=60)
+    rev = body.decode("utf-8", "replace").strip()
+    if not re.match(r"^[0-9a-f]{40}$", rev):
+        raise ValueError("unexpected git revision from the channel")
+    return rev, final.rsplit("/", 1)[0]
+
+
+def decompressed(path):
+    if not path.endswith(".br"):
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 22), b""):
+                yield chunk
+        return
+    try:
+        import brotli
+    except ImportError:
+        brotli = None
+    if brotli is not None:
+        d = brotli.Decompressor()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                out = d.process(chunk)
+                if out:
+                    yield out
+        return
+    exe = shutil.which("brotli", path="/usr/local/bin:/usr/bin:/bin")
+    if not exe:
+        raise RuntimeError("the nixpkgs index is Brotli-compressed; install the brotli package")
+    p = subprocess.Popen([exe, "-dc", path], stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
+    try:
+        for chunk in iter(lambda: p.stdout.read(1 << 22), b""):
+            yield chunk
+    finally:
+        p.stdout.close()
+        if p.wait() != 0:
+            raise RuntimeError("brotli could not decompress the index")
+
+
+def stream_packages(chunks):
+    dec = json.JSONDecoder()
+    it = iter(chunks)
+    import codecs
+    ud = codecs.getincrementaldecoder("utf-8")("replace")
+    st = {"buf": "", "pos": 0, "eof": False}
+
+    def more():
+        if st["eof"]:
+            return False
+        try:
+            c = next(it)
+            st["buf"] = st["buf"][st["pos"]:] + ud.decode(c)
+        except StopIteration:
+            st["buf"] = st["buf"][st["pos"]:] + ud.decode(b"", True)
+            st["eof"] = True
+        st["pos"] = 0
+        return True
+
+    def ws():
+        while True:
+            b, p = st["buf"], st["pos"]
+            while p < len(b) and b[p] in " \t\r\n,":
+                p += 1
+            st["pos"] = p
+            if p < len(b) or not more():
+                return
+
+    def peek():
+        ws()
+        return st["buf"][st["pos"]] if st["pos"] < len(st["buf"]) else ""
+
+    def expect(ch):
+        if peek() != ch:
+            raise ValueError("bad index: expected %r" % ch)
+        st["pos"] += 1
+
+    def value():
+        ws()
+        while True:
+            try:
+                v, end = dec.raw_decode(st["buf"], st["pos"])
+                if end >= len(st["buf"]) and not st["eof"] and not isinstance(v, (dict, list, str)):
+                    raise json.JSONDecodeError("partial", st["buf"], end)
+                st["pos"] = end
+                return v
+            except json.JSONDecodeError:
+                if not more():
+                    raise ValueError("truncated index")
+
+    expect("{")
+    while True:
+        if peek() == "}":
+            return
+        k = value()
+        expect(":")
+        if k != "packages":
+            value()
+            continue
+        expect("{")
+        while True:
+            if peek() == "}":
+                st["pos"] += 1
+                break
+            attr = value()
+            expect(":")
+            yield attr, value()
+
+
+def clean(s, n=300):
+    return re.sub(r"[\t\r\n]+", " ", str(s or "")).strip()[:n]
+
+
+def license_name(lic):
+    if isinstance(lic, list):
+        return ", ".join(x for x in (license_name(l) for l in lic[:3]) if x)
+    if isinstance(lic, dict):
+        return lic.get("spdxId") or lic.get("shortName") or lic.get("fullName") or ""
+    return str(lic or "")
+
+
+def is_unfree(lic):
+    if isinstance(lic, list):
+        return any(is_unfree(l) for l in lic)
+    return isinstance(lic, dict) and lic.get("free") is False
+
+
+def row_for(attr, pkg, system):
+    if not isinstance(pkg, dict) or not ATTR_RE.match(attr):
+        return None
+    m = pkg.get("meta") or {}
+    if m.get("broken"):
+        return None
+    plats = m.get("platforms")
+    if isinstance(plats, list) and plats and system not in plats:
+        return None
+    if system in (m.get("badPlatforms") or []):
+        return None
+    flags = ("u" if is_unfree(m.get("license")) or m.get("unfree") else "") + ("i" if m.get("insecure") or m.get("knownVulnerabilities") else "")
+    home = m.get("homepage")
+    if isinstance(home, list):
+        home = home[0] if home else ""
+    return (attr, clean(pkg.get("pname") or attr, 120), clean(pkg.get("version"), 80), clean(m.get("description")), clean(home, 200), clean(license_name(m.get("license")), 80), flags, clean(m.get("mainProgram"), 80))
+
+
+def build(force=False, if_stale=None, source=None):
+    s = settings()
+    branch, system = s["NIXPKGS_BRANCH"], nix_system()
+    d = writable_cache()
+    if not d:
+        return {"ok": False, "error": "no writable cache folder"}
+    base = os.path.join(d, index_name(branch, system))
+    meta = load_meta(base + ".tsv") if os.path.isfile(base + ".tsv") else {}
+    if if_stale is not None and meta and time.time() - meta.get("built", 0) < if_stale and not force:
+        return {"ok": True, "changed": False, "revision": meta.get("revision", ""), "count": meta.get("count", 0), "path": base + ".tsv"}
+    if source:
+        rev, src = "local", source
+    else:
+        rev, rel = channel(branch)
+        if meta.get("revision") == rev and not force:
+            meta["built"] = int(time.time())
+            write_json(base + ".meta", meta)
+            return {"ok": True, "changed": False, "revision": rev, "count": meta.get("count", 0), "path": base + ".tsv"}
+        src = os.path.join(d, "packages.json.br")
+        http_get(rel + "/packages.json.br", src, timeout=900)
+    rows = []
+    for attr, pkg in stream_packages(decompressed(src)):
+        r = row_for(attr, pkg, system)
+        if r:
+            rows.append(r)
+    if not source:
+        try:
+            os.unlink(src)
+        except OSError:
+            pass
+    if not rows:
+        return {"ok": False, "error": "the nixpkgs index looks empty"}
+    rows.sort(key=lambda r: r[0].lower())
+    tmp = base + ".tsv.new"
+    with open(tmp, "w", encoding="utf-8") as f:
+        for r in rows:
+            f.write("\t".join(r) + "\n")
+    os.replace(tmp, base + ".tsv")
+    meta = {"branch": branch, "system": system, "revision": rev, "built": int(time.time()), "count": len(rows)}
+    write_json(base + ".meta", meta)
+    for p in (base + ".tsv", base + ".meta"):
+        try:
+            os.chmod(p, 0o644)
+        except OSError:
+            pass
+    return {"ok": True, "changed": True, "revision": rev, "count": len(rows), "path": base + ".tsv"}
+
+
+def write_json(path, obj):
+    tmp = path + ".new"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, separators=(",", ":"))
+    os.replace(tmp, path)
+
+
+def rows(pred=None, path=None):
+    path = path or index_path()
+    if not path:
+        return
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for l in f:
+            if pred is None or pred(l):
+                p = l.rstrip("\n").split("\t")
+                if len(p) >= len(FIELDS):
+                    yield dict(zip(FIELDS, p))
+
+
+DATA = {}
+
+
+def raw(path):
+    try:
+        st = os.stat(path)
+    except OSError:
+        return b"", b""
+    key = (path, st.st_mtime_ns, st.st_size)
+    if DATA.get("key") != key:
+        with open(path, "rb") as f:
+            data = b"\n" + f.read()
+        DATA.clear()
+        DATA.update({"key": key, "data": data, "low": data.lower()})
+    return DATA["data"], DATA["low"]
+
+
+def parse(line):
+    p = line.decode("utf-8", "replace").split("\t")
+    return dict(zip(FIELDS, p)) if len(p) >= len(FIELDS) else None
+
+
+def lookup(attrs, path=None):
+    want = set(a for a in attrs if a)
+    res = {}
+    path = path or index_path()
+    if not want or not path:
+        return res
+    data, _ = raw(path)
+    for a in want:
+        i = data.find(b"\n" + a.encode("utf-8", "replace") + b"\t")
+        if i < 0:
+            continue
+        e = data.find(b"\n", i + 1)
+        r = parse(data[i + 1:e if e >= 0 else len(data)])
+        if r:
+            res[r["attr"]] = r
+    return res
+
+
+def match_lines(path, words, cap=4000):
+    data, low = raw(path)
+    keys = [w.encode("utf-8", "replace") for w in words]
+    key = max(keys, key=len)
+    out = []
+    exact = low.find(b"\n" + key + b"\t")
+    if exact >= 0:
+        e = low.find(b"\n", exact + 1)
+        out.append(data[exact + 1:e if e >= 0 else len(data)])
+    pos = 0
+    while len(out) < cap:
+        i = low.find(key, pos)
+        if i < 0:
+            break
+        s = low.rfind(b"\n", 0, i) + 1
+        e = low.find(b"\n", i)
+        if e < 0:
+            e = len(low)
+        pos = e + 1
+        if s == exact + 1:
+            continue
+        line = low[s:e]
+        if all(k in line for k in keys):
+            out.append(data[s:e])
+    return out
+
+
+def search(q, limit=50, path=None):
+    q = q.strip().lower()
+    words = [w for w in re.split(r"\s+", q) if w]
+    path = path or index_path()
+    if not words or not path:
+        return []
+    found = []
+    for r in (parse(l) for l in match_lines(path, words)):
+        if not r:
+            continue
+        name = r["attr"].lower()
+        pname = r["pname"].lower()
+        hay = " ".join((name, pname, r["description"].lower(), r["main"].lower()))
+        if not all(w in hay for w in words):
+            continue
+        rank = 0 if q in (name, pname) else 1 if pname.startswith(q) or name.startswith(q) else 2 if q in name or q in pname else 3
+        found.append((rank, r["attr"].count("."), len(r["attr"]), r["attr"].lower(), r))
+    found.sort(key=lambda x: x[:4])
+    return [x[4] for x in found[:limit]]
+
+
+def manifest_path(home=None, user=None):
+    home = home or HOME
+    cands = [os.path.join(home, ".nix-profile"), os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(home, ".local/state"), "nix/profile") if home == HOME else os.path.join(home, ".local/state/nix/profile")]
+    if user:
+        cands.append("/nix/var/nix/profiles/per-user/%s/profile" % user)
+    for c in cands:
+        p = os.path.join(c, "manifest.json")
+        if os.path.isfile(p):
+            return p
+    return None
+
+
+def attr_of(path):
+    p = str(path or "")
+    for pre in ("legacyPackages.", "packages."):
+        if p.startswith(pre):
+            rest = p[len(pre):]
+            parts = rest.split(".", 1)
+            return parts[1] if len(parts) == 2 else rest
+    return p
+
+
+def from_nixpkgs(el):
+    u = str(el.get("originalUrl") or "")
+    return u in ("flake:nixpkgs", "nixpkgs") or "NixOS/nixpkgs" in u or "nixos.org" in u or u.startswith("flake:nixpkgs/")
+
+
+def store_name(sp):
+    b = os.path.basename(str(sp or ""))
+    return b.split("-", 1)[1] if re.match(r"^[0-9a-df-np-sv-z]{32}-", b) else b
+
+
+def version_from(name, pname):
+    if pname and name.startswith(pname + "-"):
+        return name[len(pname) + 1:]
+    m = re.search(r"-(\d[^-]*(?:-[^-]+)*)$", name)
+    return m.group(1) if m else ""
+
+
+def elements(mpath):
+    try:
+        with open(mpath, encoding="utf-8") as f:
+            m = json.load(f)
+    except (OSError, ValueError, TypeError):
+        return []
+    els = m.get("elements") if isinstance(m, dict) else None
+    res = []
+    if isinstance(els, dict):
+        items = list(els.items())
+    elif isinstance(els, list):
+        items = [(attr_of((e or {}).get("attrPath")).split(".")[-1] or str(i), e) for i, e in enumerate(els)]
+    else:
+        items = []
+    for name, e in items:
+        if not isinstance(e, dict) or e.get("active") is False:
+            continue
+        sps = e.get("storePaths") or []
+        res.append({"name": name, "attr": attr_of(e.get("attrPath")), "nixpkgs": from_nixpkgs(e), "url": str(e.get("originalUrl") or ""), "store": sps[0] if sps else "", "storeName": store_name(sps[0] if sps else "")})
+    return res
+
+
+def vparts(v):
+    return [(0, int(x), "") if x.isdigit() else (1, 0, x) for x in re.findall(r"\d+|[A-Za-z]+", v or "")]
+
+
+def newer(a, b):
+    return vparts(a) > vparts(b)
+
+
+def profile(mpath=None, path=None):
+    mpath = mpath or manifest_path()
+    els = elements(mpath) if mpath else []
+    idx = lookup([e["attr"] for e in els if e["nixpkgs"]], path)
+    res = []
+    for e in els:
+        r = idx.get(e["attr"]) if e["nixpkgs"] else None
+        ver = version_from(e["storeName"], (r or {}).get("pname", ""))
+        o = {"name": e["name"], "attr": e["attr"], "url": e["url"], "version": ver, "store": e["store"]}
+        if r:
+            o.update({"pname": r["pname"], "description": r["description"], "latest": r["version"], "homepage": r["homepage"], "license": r["license"], "unfree": "u" in r["flags"], "insecure": "i" in r["flags"], "main": r["main"]})
+            if r["version"] and ver and r["version"] != ver and newer(r["version"], ver):
+                o["update"] = r["version"]
+        res.append(o)
+    return res
+
+
+def home_users():
+    seen = set()
+    try:
+        ents = pwd.getpwall()
+    except Exception:
+        ents = []
+    for p in ents:
+        if p.pw_uid != 0 and (p.pw_uid < 1000 or p.pw_uid >= 60000):
+            continue
+        if p.pw_dir in seen or not os.path.isdir(p.pw_dir):
+            continue
+        seen.add(p.pw_dir)
+        yield p.pw_name, p.pw_dir
+
+
+def tsv_all(path=None):
+    out = []
+    for user, home in home_users():
+        mp = manifest_path(home, user)
+        if not mp:
+            continue
+        for o in profile(mp, path):
+            if o.get("update"):
+                out.append("\t".join(["nix", o["attr"], o["version"] or "-", o["update"], "0", clean("%s (%s)" % (o.get("description") or o["attr"], user), 200), "1" if o.get("insecure") else "0"]))
+    return out
+
+
+def element_for(attr, mpath=None):
+    mpath = mpath or manifest_path()
+    for e in elements(mpath) if mpath else []:
+        if e["attr"] == attr or e["name"] == attr:
+            return e["name"]
+    return ""
+
+
+def progress(stream_in, stream_out):
+    acts = {}
+    last = -1
+    totals = {}
+    for raw in stream_in:
+        line = raw.decode("utf-8", "replace").rstrip("\n") if isinstance(raw, bytes) else raw.rstrip("\n")
+        if not line.startswith("@nix "):
+            if line.strip():
+                stream_out.write(line + "\n")
+                stream_out.flush()
+            continue
+        try:
+            ev = json.loads(line[5:])
+        except ValueError:
+            continue
+        a = ev.get("action")
+        msg = ""
+        if a == "start":
+            acts[ev.get("id")] = ev.get("type")
+            t = ev.get("text") or ""
+            if t and ev.get("type") in (100, 101, 105, 108):
+                msg = t
+        elif a == "result" and ev.get("type") == 105:
+            f = ev.get("fields") or []
+            if len(f) >= 2 and acts.get(ev.get("id")) in (100, 101, 103, 104, 108):
+                totals[ev.get("id")] = (f[0], f[1])
+        elif a == "msg" and ev.get("level", 9) <= 0:
+            msg = ev.get("msg") or ""
+            if msg:
+                stream_out.write(re.sub(r"\x1b\[[0-9;]*m", "", msg) + "\n")
+                stream_out.flush()
+            continue
+        done = sum(x[0] for x in totals.values())
+        exp = sum(x[1] for x in totals.values())
+        pct = int(100 * done / exp) if exp else -1
+        if msg or (pct >= 0 and pct != last):
+            if pct >= 0:
+                last = pct
+            stream_out.write("[%d%%] %s\n" % (max(pct, 0), re.sub(r"\x1b\[[0-9;]*m", "", msg) or "Downloading…"))
+            stream_out.flush()
+
+
+def jout(o):
+    sys.stdout.write(json.dumps(o, separators=(",", ":"), ensure_ascii=False) + "\n")
+
+
+def main(argv):
+    if not argv:
+        sys.stderr.write("usage: kwick-nix-index build [--force] [--if-stale SECONDS] [--from FILE] | path | search QUERY [--json] [--limit N] | info ATTR | profile [--manifest PATH] | updates [--manifest PATH] | tsv | element ATTR | progress\n")
+        return 2
+    cmd, rest = argv[0], argv[1:]
+    flags = [a for a in rest if a.startswith("--")]
+    opt = {}
+    args = []
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a in ("--if-stale", "--from", "--limit", "--manifest", "--index") and i + 1 < len(rest):
+            opt[a] = rest[i + 1]
+            i += 2
+            continue
+        if not a.startswith("--"):
+            args.append(a)
+        i += 1
+    ipath = opt.get("--index")
+    if cmd == "build":
+        try:
+            r = build("--force" in flags, int(opt["--if-stale"]) if opt.get("--if-stale", "").isdigit() else None, opt.get("--from"))
+        except Exception as e:
+            r = {"ok": False, "error": "%s: %s" % (type(e).__name__, e)}
+        jout(r)
+        return 0 if r.get("ok") else 1
+    if cmd == "path":
+        p = ipath or index_path()
+        if not p:
+            return 1
+        m = load_meta(p)
+        jout({"path": p, "revision": m.get("revision", ""), "built": m.get("built", 0), "count": m.get("count", 0), "branch": m.get("branch", ""), "system": m.get("system", nix_system())})
+        return 0
+    if cmd == "search":
+        q = " ".join(args)
+        res = search(q, int(opt.get("--limit", "50")) if opt.get("--limit", "").isdigit() else 50, ipath)
+        if "--json" in flags:
+            jout({"query": q, "results": res, "indexed": bool(ipath or index_path())})
+        else:
+            for r in res:
+                sys.stdout.write("%s (%s)  %s\n" % (r["attr"], r["version"], r["description"]))
+        return 0
+    if cmd == "info":
+        if not args or not ATTR_RE.match(args[0]):
+            jout({"error": "invalid attribute"})
+            return 1
+        r = lookup([args[0]], ipath).get(args[0])
+        jout(r or {"error": "not in the index: " + args[0]})
+        return 0 if r else 1
+    if cmd in ("profile", "updates"):
+        res = profile(opt.get("--manifest"), ipath)
+        if cmd == "updates":
+            res = [o for o in res if o.get("update")]
+        jout({"elements" if cmd == "profile" else "updates": res})
+        return 0
+    if cmd == "tsv":
+        for l in tsv_all(ipath):
+            sys.stdout.write(l + "\n")
+        return 0
+    if cmd == "element":
+        n = element_for(args[0] if args else "", opt.get("--manifest"))
+        if n:
+            sys.stdout.write(n + "\n")
+        return 0 if n else 1
+    if cmd == "progress":
+        progress(sys.stdin, sys.stdout)
+        return 0
+    sys.stderr.write("kwick-nix-index: unknown command %s\n" % cmd)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
