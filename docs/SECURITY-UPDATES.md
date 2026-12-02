@@ -12,6 +12,7 @@ catalog.
 | `security-watch.yml` | daily 04:23 UTC and on demand | checks every pin, opens pull requests and issues |
 | `pins.yml` | every pull request | re-verifies every pinned signed source against its upstream signature, and builds the lean set when `config/musl-lean` changed |
 | `security.yml` | push, pull request, daily | fuzzing and the CVE gate (kernel, govulncheck, osv-scanner, Alpine security database, grype) |
+| `secwatch-heal.yml` | hourly | for each security pull request with auto-merge on: cancels check runs stuck in the queue for over 45 minutes, starts build, pins and security again on the head commit when their latest result is missing, failed or cancelled, and turns auto-merge back on, so a fix merges and releases with nobody touching it |
 | `kernel-watch.yml` | every 6 hours | commits kernel.org stable bumps to `main` and releases |
 | Dependabot | daily | GitHub Actions (kept pinned by SHA) and Go modules |
 

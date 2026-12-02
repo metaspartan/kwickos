@@ -211,6 +211,30 @@ sync_issues() {
 	done < <(jq -r '.[] | [.number, (.body | capture("secwatch-key: (?<k>[^ ]+) -->").k // "")] | @tsv' <<< "$existing")
 }
 
+heal() {
+	local now prs number branch sha runs w latest
+	now=$(date -u +%s)
+	prs=$(gh pr list --repo "$REPO" --state open --json number,headRefName,headRefOid,autoMergeRequest --jq '.[] | select(.headRefName | startswith("secwatch/")) | select(.autoMergeRequest != null) | [.number, .headRefName, .headRefOid] | @tsv' 2> /dev/null) || return 0
+	while IFS=$'	' read -r number branch sha; do
+		[ -n "$sha" ] || continue
+		runs=$(gh run list --repo "$REPO" --branch "$branch" --limit 60 --json databaseId,workflowName,status,conclusion,headSha,createdAt 2> /dev/null) || continue
+		jq -r --argjson now "$now" '.[] | select(.status == "queued" or .status == "waiting" or .status == "pending") | select(($now - (.createdAt | fromdateiso8601)) > 2700) | .databaseId' <<< "$runs" | while read -r id; do
+			run gh run cancel "$id" --repo "$REPO" > /dev/null 2>&1 && log "cancelled run $id stuck in the queue on $branch"
+		done
+		runs=$(gh run list --repo "$REPO" --branch "$branch" --limit 60 --json databaseId,workflowName,status,conclusion,headSha,createdAt 2> /dev/null) || continue
+		for w in build pins security; do
+			latest=$(jq -r --arg w "$w" --arg s "$sha" --argjson now "$now" '[.[] | select(.workflowName == $w and .headSha == $s) | select((.status == "completed") or (($now - (.createdAt | fromdateiso8601)) <= 2700))] | sort_by(.createdAt) | last | if . == null then "none" elif .status != "completed" then "active" else .conclusion end' <<< "$runs")
+			case $latest in
+			success | active) ;;
+			*)
+				run gh workflow run "$w.yml" --repo "$REPO" --ref "$branch" > /dev/null 2>&1 && log "started $w on $branch (#$number): last result $latest"
+				;;
+			esac
+		done
+		run gh pr merge "$number" --repo "$REPO" --auto --squash > /dev/null 2>&1 || true
+	done <<< "$prs"
+}
+
 main() {
 	setup_git
 	ensure_labels
@@ -226,6 +250,11 @@ main() {
 		git checkout -q -f origin/main 2> /dev/null
 	fi
 	sync_issues
+	heal
 }
 
-main
+if [ "${1:-}" = heal ]; then
+	heal
+else
+	main
+fi

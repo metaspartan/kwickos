@@ -1,0 +1,29 @@
+name: secwatch-heal
+
+on:
+  schedule:
+    - cron: '41 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: secwatch-heal
+  cancel-in-progress: false
+
+jobs:
+  heal:
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restart missing or stuck checks on security pull requests and keep auto-merge on
+        run: bash scripts/secwatch-propose.sh heal
