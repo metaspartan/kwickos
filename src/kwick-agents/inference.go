@@ -36,7 +36,10 @@ type iopts struct {
 	yes       bool
 	remote    bool
 	noSandbox bool
+	latest    bool
+	pinned    bool
 	backend   string
+	engine    string
 	ctx       int
 	n         int
 	args      []string
@@ -82,6 +85,12 @@ func parseIopts(a []string) (iopts, error) {
 			o.noSandbox = true
 		case "--backend":
 			o.backend, err = val()
+		case "--engine":
+			o.engine, err = val()
+		case "--latest":
+			o.latest = true
+		case "--pinned":
+			o.pinned = true
 		case "--ctx", "-c":
 			var v string
 			if v, err = val(); err == nil {
@@ -114,15 +123,27 @@ func parseIopts(a []string) (iopts, error) {
 func inferUsage() {
 	fmt.Print(`usage: kwick-agents inference <command> [options]   (also: kwick-inference)
 
-Local models on this machine: llama.cpp behind one OpenAI- and Anthropic-compatible endpoint
-on http://127.0.0.1:11435/v1 with an API key, model name "local".
+Local models on this machine: one engine (llama.cpp, RAD, vLLM or SGLang) behind one OpenAI- and
+Anthropic-compatible endpoint on http://127.0.0.1:11435/v1 with an API key, model name "local".
+Switching engines keeps the endpoint, key and model name, so agents need no change.
 
   status [--json]                     engine, backend, hardware, service, model and connected agents
   doctor [--json]                     check the engine, GPU access, sandbox, key and service
   gpu [--json]                        GPUs, VRAM, RAM and the memory budget for models
-  install [--backend B] [--json]      download and verify llama.cpp for this GPU (cpu, vulkan, cuda12, cuda13, rocm)
-  remove                              remove the engine (models are kept)
-  update [--json]                     move the engine to the pinned build
+  install [--engine E] [--backend B] [--latest] [--json]
+                                      download and verify the engine for this GPU (llama.cpp: cpu, vulkan,
+                                      cuda12, cuda13, rocm; RAD: cuda, rocm, universal; vLLM: cuda, rocm, cpu;
+                                      SGLang: cuda)
+  remove [--engine E]                 remove the engine (models are kept)
+  update [--engine E] [--latest|--pinned] [--json]
+                                      move the engine to its channel's version; a failed update rolls back
+  engine [list] [--json]              the engines, their versions, channels and whether this hardware runs them
+  engine use llama.cpp|rad|vllm|sglang
+                                      serve the endpoint with that engine
+  engine install|update|remove|rollback ID [--latest|--pinned]
+  engine channel ID pinned|latest     pinned: the build KwickOS tested; latest: the newest upstream release
+  versions [ID] [--json]              pinned, installed, previous and latest release (asks GitHub or PyPI)
+  rollback [ID]                       go back to the version before the last update
   models [--json] [--fits] [--installed] [--ctx N]
                                       curated models with size, licence and whether they fit
   model pull ID|hf://REPO[:QUANT]     download a model, resume, verify its sha256 (uses the shared key HF_TOKEN for gated models)
@@ -179,6 +200,12 @@ func inferenceMain(a []string) int {
 		err = cmdInferRemove(o)
 	case "update", "upgrade":
 		err = cmdInferUpdate(o)
+	case "engine", "engines":
+		err = cmdInferEngine(o, pos)
+	case "versions":
+		err = cmdInferEngine(o, append([]string{"versions"}, pos...))
+	case "rollback":
+		err = cmdInferEngine(o, append([]string{"rollback"}, pos...))
 	case "models":
 		err = cmdInferModels(o)
 	case "model":
@@ -269,6 +296,8 @@ type connRecord struct {
 
 type inferConfig struct {
 	Schema      int                    `json:"schema"`
+	Engine      string                 `json:"engine,omitempty"`
+	Channels    map[string]string      `json:"channels,omitempty"`
 	Backend     string                 `json:"backend,omitempty"`
 	Model       string                 `json:"model,omitempty"`
 	Ctx         int                    `json:"ctx,omitempty"`
@@ -328,39 +357,22 @@ func (c *inferConfig) sandbox() bool {
 func (c *inferConfig) baseURL() string { return fmt.Sprintf("http://127.0.0.1:%d", c.port()) }
 
 type inferState struct {
-	Schema      int      `json:"schema"`
-	Build       string   `json:"build"`
-	Backend     string   `json:"backend"`
-	Dir         string   `json:"dir"`
-	InstalledAt string   `json:"installed_at"`
-	SmokeOK     bool     `json:"smoke_ok"`
-	Devices     []string `json:"devices"`
-	SmokeError  string   `json:"smoke_error,omitempty"`
+	Schema      int         `json:"schema"`
+	Build       string      `json:"build"`
+	Backend     string      `json:"backend"`
+	Dir         string      `json:"dir"`
+	InstalledAt string      `json:"installed_at"`
+	SmokeOK     bool        `json:"smoke_ok"`
+	Devices     []string    `json:"devices"`
+	SmokeError  string      `json:"smoke_error,omitempty"`
+	Channel     string      `json:"channel,omitempty"`
+	Previous    *inferState `json:"previous,omitempty"`
 }
 
 func inferStatePath(sc Scope) string { return filepath.Join(sc.State, "inference.json") }
 
 func loadInferState() (*inferState, bool) {
-	in, sc, ok := findInstalled(inferEntryName)
-	if inferSystem {
-		sc = systemScope()
-		in, ok = loadState(sc).Agents[inferEntryName]
-	}
-	if !ok {
-		return nil, false
-	}
-	var st inferState
-	if readJSONFile(inferStatePath(sc), &st) != nil || st.Dir != in.Dir {
-		st = inferState{Schema: 1, Build: in.Version, Dir: in.Dir}
-		b := filepath.Base(in.Dir)
-		if i := strings.LastIndex(b, "-"); i > 0 {
-			st.Backend = b[i+1:]
-		}
-	}
-	if !exists(filepath.Join(st.Dir, "llama-server")) {
-		return &st, false
-	}
-	return &st, true
+	return loadEngineState(activeEngine(loadInferConfig()))
 }
 
 func inferEntry(c *Catalog) (*Entry, error) {
@@ -382,6 +394,16 @@ func wantedBackend(o iopts) string {
 }
 
 func cmdInferInstall(o iopts) error {
+	d := activeEngine(loadInferConfig())
+	if o.engine != "" {
+		var err error
+		if d, err = findEngine(o.engine); err != nil {
+			return err
+		}
+	}
+	if d.Entry != inferEntryName || o.latest || loadInferConfig().channel(d.ID) == "latest" {
+		return cmdEngineInstall(o, d)
+	}
 	c, err := loadCatalog()
 	if err != nil {
 		return err
@@ -418,101 +440,24 @@ func cmdInferInstall(o iopts) error {
 func inferInstallEntry(c *Catalog, sc Scope, e *Entry, o opts) error {
 	b := os.Getenv("KWICK_INFERENCE_BACKEND")
 	if b == "" {
-		if cur, ok := loadInferState(); ok {
+		if cur, ok := loadEngineState(llamaEngine()); ok {
 			b = cur.Backend
 		}
 	}
-	_, err := inferInstall(c, e, sc, b)
+	rel := pinnedRelease(e)
+	if o.latest {
+		r, err := latestRelease(llamaEngine(), e)
+		if err != nil {
+			return err
+		}
+		rel = r
+	}
+	_, err := engineInstall(llamaEngine(), c, e, sc, b, rel)
 	return err
 }
 
 func inferInstall(c *Catalog, e *Entry, sc Scope, backend string) (*inferState, error) {
-	arch := hostArch()
-	if ok, why := c.supported(e, arch); !ok {
-		return nil, fmt.Errorf("the inference engine is not available here: %s", why)
-	}
-	hw := detectHardware()
-	ch, err := selectBackend(e, hw, backend, vulkanICD())
-	if err != nil {
-		return nil, err
-	}
-	ba := e.Backends[ch.Backend][arch]
-	say("== llama.cpp %s, backend %s (%s)", e.Version, ch.Backend, ch.Reason)
-	if ch.Backend == "rocm" && !hipRuntime() {
-		return nil, fmt.Errorf("the ROCm build needs the ROCm 7 runtime (libamdhip64.so.7, librocblas.so.5, libhipblas.so.3), which Debian 13 does not ship; use --backend vulkan")
-	}
-	dir := filepath.Join(sc.Data, "pkgs", inferEntryName, e.Version+"-"+ch.Backend)
-	if cur, ok := loadInferState(); ok && cur.Dir == dir && cur.SmokeOK {
-		say("llama.cpp %s (%s) is already installed in %s", e.Version, ch.Backend, shortPath(dir))
-		return cur, nil
-	}
-	tmp := dir + ".new"
-	os.RemoveAll(tmp)
-	if err := os.MkdirAll(tmp, 0o755); err != nil {
-		return nil, err
-	}
-	ok := false
-	defer func() {
-		if !ok {
-			os.RemoveAll(tmp)
-		}
-	}()
-	dl := filepath.Join(sc.Data, "downloads")
-	assets := []Asset{ba.Asset}
-	if ba.Runtime != nil {
-		assets = append(assets, *ba.Runtime)
-	}
-	for _, a := range assets {
-		say("Downloading %s (%s)", a.URL, humanBytes(a.Size))
-		say("Expected sha256 %s", a.SHA256)
-		file := filepath.Join(dl, a.SHA256)
-		if err := download(a.URL, a.SHA256, a.Size, file); err != nil {
-			return nil, err
-		}
-		say("sha256 verified")
-		if err := extract(file, a.Format, tmp, a.Strip, a.Rename); err != nil {
-			return nil, err
-		}
-		os.Remove(file)
-	}
-	if !exists(filepath.Join(tmp, "llama-server")) {
-		return nil, fmt.Errorf("llama-server is missing from the archive")
-	}
-	os.RemoveAll(dir)
-	if err := os.Rename(tmp, dir); err != nil {
-		return nil, err
-	}
-	st := &inferState{Schema: 1, Build: e.Version, Backend: ch.Backend, Dir: dir, InstalledAt: nowStamp()}
-	say("-> smoke test in the sandbox: ldd and llama-server --list-devices")
-	devs, serr := smokeTest(dir, ch.Backend)
-	st.Devices = devs
-	if serr != nil {
-		st.SmokeError = serr.Error()
-		os.RemoveAll(dir)
-		return st, fmt.Errorf("smoke test failed: %v", serr)
-	}
-	st.SmokeOK = true
-	if ch.Backend != "cpu" && len(devs) == 0 {
-		warnf("llama-server sees no %s device; it will run on the CPU until the GPU driver works (kwick-agents inference doctor)", ch.Backend)
-	}
-	for _, d := range devs {
-		say("   device %s", d)
-	}
-	state := loadState(sc)
-	old := state.Agents[inferEntryName]
-	state.Agents[inferEntryName] = &Installed{Name: inferEntryName, Version: e.Version, Method: e.Method, Dir: dir, Commands: []string{}, InstalledAt: nowStamp(), Scope: sc.Name()}
-	if err := saveState(sc, state); err != nil {
-		return st, err
-	}
-	if err := writeJSONFile(inferStatePath(sc), st, 0o644); err != nil {
-		return st, err
-	}
-	ok = true
-	if old != nil && old.Dir != dir && strings.HasPrefix(old.Dir, sc.Data+"/") {
-		os.RemoveAll(old.Dir)
-	}
-	say("llama.cpp %s (%s) installed in %s", e.Version, ch.Backend, shortPath(dir))
-	return st, nil
+	return engineInstall(llamaEngine(), c, e, sc, backend, pinnedRelease(e))
 }
 
 func smokeTest(dir, backend string) ([]string, error) {
@@ -586,75 +531,25 @@ func lastLines(s string, n int) string {
 }
 
 func cmdInferRemove(o iopts) error {
-	if inferSystem && !isRoot() {
-		return reexecRoot(append([]string{"inference"}, inferRawArgs...))
+	d := activeEngine(loadInferConfig())
+	if o.engine != "" {
+		var err error
+		if d, err = findEngine(o.engine); err != nil {
+			return err
+		}
 	}
-	c, err := loadCatalog()
-	if err != nil {
-		return err
-	}
-	if serviceRunning() {
-		stopService()
-	}
-	sc := inferScope()
-	unlock, err := lockScope(sc)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	if err := removeEntry(c, sc, inferEntryName); err != nil {
-		return err
-	}
-	os.Remove(inferStatePath(sc))
-	say("llama.cpp removed; models in %s and settings in %s are kept", shortPath(inferModelsDir()), shortPath(inferConfigDir()))
-	return nil
+	return cmdEngineRemove(o, d)
 }
 
 func cmdInferUpdate(o iopts) error {
-	c, err := loadCatalog()
-	if err != nil {
-		return err
-	}
-	e, err := inferEntry(c)
-	if err != nil {
-		return err
-	}
-	cur, ok := loadInferState()
-	if !ok {
-		return fmt.Errorf("the engine is not installed (kwick-agents inference install)")
-	}
-	from := cur.Build
-	b := wantedBackend(o)
-	if b == "" {
-		b = cur.Backend
-	}
-	sc := inferScope()
-	unlock, err := lockScope(sc)
-	if err != nil {
-		return err
-	}
-	var st *inferState
-	if cur.Build == e.Version && cur.Backend == b && cur.SmokeOK {
-		st = cur
-		say("llama.cpp %s (%s) is the pinned build", cur.Build, cur.Backend)
-	} else {
-		st, err = inferInstall(c, e, sc, b)
-	}
-	unlock()
-	if err == nil && from != e.Version && serviceRunning() {
-		restartService()
-	}
-	if o.json {
-		r := map[string]any{"name": inferEntryName, "from": from, "to": e.Version, "scope": sc.Name(), "ok": err == nil}
-		if err != nil {
-			r["error"] = err.Error()
+	d := activeEngine(loadInferConfig())
+	if o.engine != "" {
+		var err error
+		if d, err = findEngine(o.engine); err != nil {
+			return err
 		}
-		if st != nil {
-			r["backend"] = st.Backend
-		}
-		emitJSON(map[string]any{"schema": 1, "updated": []any{r}})
 	}
-	return err
+	return cmdEngineUpdate(o, d)
 }
 
 func cmdInferUse(o iopts, pos []string) error {
@@ -684,8 +579,11 @@ func cmdInferUse(o iopts, pos []string) error {
 	if err != nil {
 		return err
 	}
+	if d := activeEngine(cfg); !d.canRun(m) {
+		warnf("%s cannot serve %s (%s model; it runs %s); switch with: kwick-agents inference engine use ENGINE", d.Title, m.ID, m.format(), strings.Join(d.Formats, ", "))
+	}
 	if sh, err := modelShape(m); err == nil {
-		f := computeFit(sh, hw, int64(o.ctx))
+		f := computeFitFor(activeEngine(cfg), sh, hw, int64(o.ctx))
 		if f.Verdict == "no" {
 			warnf("%s probably does not fit: %s", m.ID, f.Reason)
 		}
@@ -825,8 +723,9 @@ func endpointFor(cfg *inferConfig) endpointInfo {
 	if inferSystem {
 		src = systemKeyPath() + " (group kwick-inference)"
 	}
+	d := activeEngine(cfg)
 	return endpointInfo{Schema: 1, URL: cfg.baseURL() + "/v1", AnthropicURL: cfg.baseURL(), Model: inferAlias, ModelID: cfg.Model,
-		KeyEnv: inferKeyEnv, KeySource: src, Context: cfg.ctx(), OpenAI: true, Anthropic: true, Engine: "llama.cpp", Updated: nowStamp()}
+		KeyEnv: inferKeyEnv, KeySource: src, Context: cfg.ctx(), OpenAI: true, Anthropic: d.Anthropic, Engine: d.ID, Updated: nowStamp()}
 }
 
 func writeEndpoint(cfg *inferConfig) error {
@@ -850,7 +749,12 @@ type issue struct {
 }
 
 type engineStatus struct {
+	ID              string   `json:"id"`
 	Name            string   `json:"name"`
+	Channel         string   `json:"channel"`
+	Target          string   `json:"target,omitempty"`
+	Latest          string   `json:"latest,omitempty"`
+	Previous        string   `json:"previous,omitempty"`
 	PinnedBuild     string   `json:"pinned_build"`
 	Installed       bool     `json:"installed"`
 	Build           string   `json:"build,omitempty"`
@@ -892,6 +796,8 @@ type inferStatus struct {
 	EndpointFile string         `json:"endpoint_file"`
 	Agents       []agentConn    `json:"agents"`
 	Issues       []issue        `json:"issues"`
+	Engines      []engineInfo   `json:"engines"`
+	ActiveEngine string         `json:"active_engine"`
 	Memory       *memInfo       `json:"memory"`
 	HFToken      bool           `json:"hf_token"`
 	Bench        *benchResult   `json:"bench"`
@@ -903,19 +809,21 @@ func buildStatus() inferStatus {
 	hw := detectHardware()
 	s.Hardware = hw
 	c, cerr := loadCatalog()
+	d := activeEngine(cfg)
+	s.ActiveEngine = d.ID
 	var e *Entry
 	if cerr == nil {
-		e, cerr = inferEntry(c)
+		e, cerr = engineEntry(c, d)
 	}
-	s.Engine = engineStatus{Name: "llama.cpp", Devices: []string{}}
+	s.Engine = engineStatus{ID: d.ID, Name: d.Title, Channel: cfg.channel(d.ID), Devices: []string{}}
 	s.Backend.Available = []string{}
 	if cerr != nil {
 		s.Issues = append(s.Issues, issue{"catalog", cerr.Error()})
 	} else {
 		s.Engine.PinnedBuild = e.Version
-		s.Backend.Available = backendList(e, hw.Arch)
-		s.Backend.Override = wantedBackend(iopts{})
-		ch, err := selectBackend(e, hw, "", vulkanICD())
+		s.Backend.Available = variantList(d, e, hw.Arch)
+		s.Backend.Override = wantedBackendFor(iopts{}, d)
+		ch, err := selectVariant(d, e, hw, "")
 		if err != nil {
 			s.Issues = append(s.Issues, issue{"backend", err.Error()})
 		} else {
@@ -924,26 +832,36 @@ func buildStatus() inferStatus {
 			if s.Backend.Override != "" {
 				b = s.Backend.Override
 			}
-			if ba, ok := e.Backends[b][hw.Arch]; ok {
-				s.Backend.DownloadSize = ba.Size
-				if ba.Runtime != nil {
-					s.Backend.DownloadSize += ba.Runtime.Size
-				}
-			}
+			s.Backend.DownloadSize = variantDownloadSize(d, e, pinnedRelease(e), b, hw.Arch)
 		}
 	}
-	if st, ok := loadInferState(); ok {
+	if c != nil {
+		s.Engines = allEngines(c, cfg, hw)
+	} else {
+		s.Engines = []engineInfo{}
+	}
+	for _, x := range s.Engines {
+		if x.ID == d.ID {
+			s.Engine.Target, s.Engine.Latest, s.Engine.Previous = x.Target, x.Latest, x.Previous
+		}
+	}
+	if st, ok := loadEngineState(d); ok {
 		s.Engine.Installed = true
 		s.Engine.Build, s.Engine.Backend, s.Engine.Dir, s.Engine.SmokeOK = st.Build, st.Backend, st.Dir, st.SmokeOK
 		if st.Devices != nil {
 			s.Engine.Devices = st.Devices
 		}
-		s.Engine.UpdateAvailable = e != nil && st.Build != e.Version
+		s.Engine.UpdateAvailable = e != nil && s.Engine.Target != "" && st.Build != s.Engine.Target
 		if s.Backend.Recommended != "" && s.Backend.Override == "" && st.Backend != s.Backend.Recommended {
 			s.Issues = append(s.Issues, issue{"backend-mismatch", fmt.Sprintf("installed backend %s, recommended %s (kwick-agents inference install --backend %s)", st.Backend, s.Backend.Recommended, s.Backend.Recommended)})
 		}
-	} else {
+	} else if d.Entry == inferEntryName {
 		s.Issues = append(s.Issues, issue{"engine-missing", "the engine is not installed (kwick-agents inference install)"})
+	} else {
+		s.Issues = append(s.Issues, issue{"engine-missing", fmt.Sprintf("%s is not installed (kwick-agents inference engine install %s)", d.Title, d.ID)})
+	}
+	if !d.HostBind && s.Engine.Installed {
+		s.Issues = append(s.Issues, issue{"listens-everywhere", d.Title + " listens on every network interface; every request still needs the API key"})
 	}
 	s.Service = getServiceStatus(cfg)
 	mc, merr := loadModelCatalog()
@@ -961,8 +879,14 @@ func buildStatus() inferStatus {
 				it.Shape = nil
 				it.Installed, it.Verified = installedModel(m)
 				it.trackDownload(m)
+				it.Engines = modelEngines(m)
+				it.EngineOK = d.canRun(m)
+				it.Format = m.format()
+				if !it.EngineOK {
+					s.Issues = append(s.Issues, issue{"model-engine", fmt.Sprintf("%s cannot serve %s (a %s model); choose another model or engine", d.Title, m.ID, m.format())})
+				}
 				if sh, err := modelShape(m); err == nil {
-					f := computeFit(sh, hw, int64(cfg.ctx()))
+					f := computeFitFor(d, sh, hw, int64(cfg.ctx()))
 					it.Fit = &f
 					it.ContextMax = sh.ContextMax
 					if f.Verdict == "no" {
@@ -1005,9 +929,9 @@ func cmdInferStatus(o iopts) error {
 		return nil
 	}
 	if s.Engine.Installed {
-		fmt.Printf("Engine:   llama.cpp %s, backend %s%s\n", s.Engine.Build, s.Engine.Backend, map[bool]string{true: " (update available: " + s.Engine.PinnedBuild + ")", false: ""}[s.Engine.UpdateAvailable])
+		fmt.Printf("Engine:   %s %s, backend %s, %s channel%s\n", s.Engine.Name, s.Engine.Build, s.Engine.Backend, s.Engine.Channel, map[bool]string{true: " (update available: " + s.Engine.Target + ")", false: ""}[s.Engine.UpdateAvailable])
 	} else {
-		fmt.Printf("Engine:   not installed (pinned llama.cpp %s)\n", s.Engine.PinnedBuild)
+		fmt.Printf("Engine:   not installed (pinned %s %s)\n", s.Engine.Name, s.Engine.PinnedBuild)
 	}
 	fmt.Printf("Backend:  %s recommended: %s\n", s.Backend.Recommended, s.Backend.Reason)
 	fmt.Printf("Memory:   %d MB RAM, %d MB budget for models (%s)\n", s.Hardware.RAMMB, s.Hardware.MemoryBudgetMB, s.Hardware.Accelerator)
@@ -1060,36 +984,45 @@ func cmdInferDoctor(o iopts) error {
 	var cs []check
 	add := func(n string, ok bool, d string) { cs = append(cs, check{n, ok, d}) }
 	arch := hostArch()
+	cfg := loadInferConfig()
+	d := activeEngine(cfg)
 	c, err := loadCatalog()
 	var e *Entry
 	if err == nil {
-		e, err = inferEntry(c)
+		e, err = engineEntry(c, d)
 	}
 	if err != nil {
 		add("catalog", false, err.Error())
 	} else {
-		bl := backendList(e, arch)
+		bl := variantList(d, e, arch)
 		add("arch", len(bl) > 0, arch+": "+strings.Join(bl, ", "))
 	}
 	hw := detectHardware()
 	add("memory", hw.RAMMB > 0, fmt.Sprintf("%d MB RAM, %d MB budget for models (%s)", hw.RAMMB, hw.MemoryBudgetMB, hw.Accelerator))
-	for _, d := range hw.Devices {
-		add(fmt.Sprintf("gpu %d", d.Index), true, fmt.Sprintf("%s %s, %d MB VRAM, %d MB GTT, driver %s %s", d.Vendor, d.Name, d.VRAMMB, d.GTTMB, d.Driver, d.DriverVersion))
+	for _, g := range hw.Devices {
+		add(fmt.Sprintf("gpu %d", g.Index), true, fmt.Sprintf("%s %s, %d MB VRAM, %d MB GTT, driver %s %s", g.Vendor, g.Name, g.VRAMMB, g.GTTMB, g.Driver, g.DriverVersion))
 	}
 	if e != nil {
-		ch, err := selectBackend(e, hw, wantedBackend(iopts{}), vulkanICD())
+		ch, err := selectVariant(d, e, hw, wantedBackendFor(iopts{}, d))
 		if err != nil {
 			add("backend", false, err.Error())
 		} else {
 			add("backend", true, ch.Backend+": "+ch.Reason)
-			switch ch.Backend {
-			case "cuda12", "cuda13":
+			nv := ch.Backend == "cuda12" || ch.Backend == "cuda13" || ch.Backend == "cuda"
+			switch {
+			case nv:
 				ok := exists("/dev/nvidiactl") && libPresent("libcuda.so.1")
 				add("nvidia driver", ok, "needs /dev/nvidiactl and libcuda.so.1 from the NVIDIA driver")
-			case "vulkan":
+			case ch.Backend == "vulkan":
 				add("vulkan driver", vulkanICD() && libPresent("libvulkan.so.1"), "needs libvulkan1 and an ICD in /usr/share/vulkan/icd.d")
-			case "rocm":
+			case ch.Backend == "rocm" && d.Entry == inferEntryName:
 				add("rocm runtime", hipRuntime(), "needs libamdhip64.so.7 and librocblas.so.5 (ROCm 7)")
+			case ch.Backend == "rocm" && d.Kind == "python":
+				add("rocm driver", exists("/dev/kfd"), "needs /dev/kfd from the amdgpu driver; the ROCm libraries come with the Python wheels")
+			case ch.Backend == "rocm":
+				add("rocm runtime", exists("/dev/kfd") && libPresent("libamdhip64.so"), "needs /dev/kfd and the ROCm runtime (libamdhip64)")
+			case ch.Backend == "universal":
+				add("gpu runtime", exists("/dev/nvidiactl") || exists("/dev/kfd"), "needs the NVIDIA driver or /dev/kfd with the ROCm runtime")
 			}
 			if ch.Backend != "cpu" {
 				rd, _ := filepath.Glob("/dev/dri/renderD*")
@@ -1100,20 +1033,39 @@ func cmdInferDoctor(o iopts) error {
 						okDev = true
 					}
 				}
-				if ch.Backend == "cuda12" || ch.Backend == "cuda13" {
+				if nv {
 					okDev = exists("/dev/nvidia0")
 				}
 				add("gpu access", okDev, "the user can open the GPU device nodes (groups render and video)")
 			}
 		}
 	}
-	st, inst := loadInferState()
+	st, inst := loadEngineState(d)
 	if inst {
-		add("engine", st.SmokeOK, fmt.Sprintf("llama.cpp %s %s in %s; devices: %s %s", st.Build, st.Backend, shortPath(st.Dir), strings.Join(st.Devices, "; "), st.SmokeError))
-	} else {
+		add("engine", st.SmokeOK, fmt.Sprintf("%s %s %s (%s channel) in %s; devices: %s %s", d.Title, st.Build, st.Backend, cfg.channel(d.ID), shortPath(st.Dir), strings.Join(st.Devices, "; "), st.SmokeError))
+	} else if d.Entry == inferEntryName {
 		add("engine", false, "not installed (kwick-agents inference install)")
+	} else {
+		add("engine", false, fmt.Sprintf("%s is not installed (kwick-agents inference engine install %s)", d.Title, d.ID))
 	}
-	cfg := loadInferConfig()
+	if !d.HostBind {
+		add("network", true, d.Title+" has no setting for the listening address and listens on every interface; every request still needs the API key")
+	}
+	if c != nil {
+		for _, x := range allEngines(c, cfg, hw) {
+			if x.Active {
+				continue
+			}
+			det := "available here (" + x.SupportVariant + "): " + x.Summary
+			if !x.Supported {
+				det = "not available here: " + x.SupportReason
+			}
+			if x.Installed {
+				det = "installed " + x.Version + " (" + x.Variant + "); " + det
+			}
+			add("engine "+x.ID, true, det)
+		}
+	}
 	if cfg.sandbox() {
 		bw := lookPath("bwrap")
 		if bw == "" {
@@ -1121,7 +1073,7 @@ func cmdInferDoctor(o iopts) error {
 		} else if out, err := exec.Command(bw, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-all", "--share-net", "--unshare-user", "--disable-userns", "--cap-drop", "ALL", "--die-with-parent", "--new-session", "true").CombinedOutput(); err != nil {
 			add("sandbox", false, "bubblewrap cannot create a sandbox: "+strings.TrimSpace(string(out)))
 		} else {
-			add("sandbox", true, "llama-server runs in bubblewrap: GPU devices and the models folder read-only, no home, no D-Bus")
+			add("sandbox", true, d.Title+" runs in bubblewrap: GPU devices and the models folder read-only, no home, no D-Bus")
 		}
 	} else {
 		add("sandbox", false, "turned off in "+shortPath(filepath.Join(inferConfigDir(), "config.json"))+" or KWICK_INFERENCE_NO_SANDBOX=1")
@@ -1135,12 +1087,15 @@ func cmdInferDoctor(o iopts) error {
 			add("model", false, err.Error())
 		} else {
 			inst, ver := installedModel(m)
-			d := m.ID
+			det := m.ID
 			if sh, err := modelShape(m); err == nil {
-				f := computeFit(sh, hw, int64(cfg.ctx()))
-				d += ": " + f.Verdict + ", " + f.Reason
+				f := computeFitFor(d, sh, hw, int64(cfg.ctx()))
+				det += ": " + f.Verdict + ", " + f.Reason
 			}
-			add("model", inst && ver, d)
+			if !d.canRun(m) {
+				det += "; " + d.Title + " cannot serve a " + m.format() + " model"
+			}
+			add("model", inst && ver && d.canRun(m), det)
 		}
 	}
 	add("api key", keyStored(), inferKeyEnv+" in the keystore (created by service start)")

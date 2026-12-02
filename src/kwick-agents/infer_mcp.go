@@ -17,7 +17,7 @@ func init() {
 func inferenceTools() []tool {
 	return []tool{
 		{Name: "inference_status", Title: "Local models status", Cap: "system.read", ReadOnly: true,
-			Description: "The local inference endpoint (llama.cpp): engine and backend, GPUs and memory budget, whether the service runs, the model served as \"local\" and connected agents. The API key itself is never returned; agents get it as $KWICK_INFERENCE_API_KEY.",
+			Description: "The local inference endpoint (llama.cpp, RAD, vLLM or SGLang): engine and backend, GPUs and memory budget, whether the service runs, the model served as \"local\" and connected agents. The API key itself is never returned; agents get it as $KWICK_INFERENCE_API_KEY.",
 			fn:          toolInferStatus},
 		{Name: "inference_models", Title: "Local models", Cap: "system.read", ReadOnly: true,
 			Description: "Curated local models with size, licence, whether they are downloaded and whether they fit this machine (gpu, moe-offload, cpu-split, cpu or no).",

@@ -71,6 +71,9 @@ func installEntry(c *Catalog, sc Scope, st *State, e *Entry, o opts) error {
 	if e.Method == "inference" {
 		return inferInstallEntry(c, sc, e, o)
 	}
+	if e.Method == "inference-engine" {
+		return engineInstallEntry(c, sc, e, o)
+	}
 	for _, n := range e.Needs {
 		if lookPath(n) == "" {
 			return fmt.Errorf("%s needs '%s' (sudo apt install %s)", e.Name, n, n)
@@ -635,6 +638,10 @@ func cmdUpdate(c *Catalog, o opts, pos []string) error {
 			continue
 		}
 		if cur.Version == e.Version && !cur.Legacy && !o.latest {
+			continue
+		}
+		if d := engineByEntry(n); d != nil && loadInferConfig().channel(d.ID) == "latest" && !o.latest {
+			say("%s follows the latest channel (%s); update it with: kwick-agents inference engine update %s", d.Title, cur.Version, d.ID)
 			continue
 		}
 		r := updateResult{Name: n, From: cur.Version, To: e.Version, Scope: sc.Name()}

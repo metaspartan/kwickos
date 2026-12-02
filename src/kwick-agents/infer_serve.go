@@ -99,7 +99,11 @@ func getServiceStatus(cfg *inferConfig) serviceStatus {
 		if healthy(cfg, key) {
 			s.Healthy = true
 			s.Running = true
-			s.Loaded = loadedModels(cfg, key)
+			if activeEngine(cfg).Router {
+				s.Loaded = loadedModels(cfg, key)
+			} else if cfg.Model != "" {
+				s.Loaded = []string{inferAlias}
+			}
 		}
 	}
 	return s
@@ -191,6 +195,12 @@ func presetText(cfg *inferConfig, mc *ModelCatalog, hw Hardware, root string) (s
 	byID := map[string]*ModelEntry{}
 	unverified := false
 	for _, m := range mc.Models {
+		if m.format() != "gguf" {
+			if m.ID == cfg.Model {
+				return "", fmt.Errorf("the selected model %s is a %s model; llama.cpp serves GGUF only (kwick-agents inference engine use vllm, sglang or rad)", m.ID, m.format())
+			}
+			continue
+		}
 		inst, ver := installedModel(m)
 		if inst && ver {
 			ids = append(ids, m.ID)
@@ -252,6 +262,10 @@ func serverEnv(run string) []string {
 }
 
 func sandboxCmd(cfg *inferConfig, engine, models, backend string, argv []string) *exec.Cmd {
+	return sandboxCmdExtra(cfg, engine, models, backend, argv, nil)
+}
+
+func sandboxCmdExtra(cfg *inferConfig, engine, models, backend string, argv, extra []string) *exec.Cmd {
 	bw := lookPath("bwrap")
 	if !cfg.sandbox() || bw == "" {
 		c := exec.Command(argv[0], argv[1:]...)
@@ -259,12 +273,12 @@ func sandboxCmd(cfg *inferConfig, engine, models, backend string, argv []string)
 		c.Dir = "/"
 		return c
 	}
-	c := exec.Command(bw, append(inferBwrapArgs(engine, models, inferRunDir(), backend), argv...)...)
+	c := exec.Command(bw, append(inferBwrapArgs(engine, models, inferRunDir(), backend, extra...), argv...)...)
 	c.Env = sandboxEnv()
 	return c
 }
 
-func inferBwrapArgs(engine, models, run, backend string) []string {
+func inferBwrapArgs(engine, models, run, backend string, extra ...string) []string {
 	a := []string{"--die-with-parent", "--unshare-all", "--share-net", "--unshare-user", "--disable-userns", "--cap-drop", "ALL", "--new-session", "--ro-bind", "/usr", "/usr"}
 	for _, d := range []string{"/bin", "/sbin", "/lib", "/lib64", "/lib32", "/libx32"} {
 		fi, err := os.Lstat(d)
@@ -290,6 +304,7 @@ func inferBwrapArgs(engine, models, run, backend string) []string {
 	if run != "" && exists(run) {
 		a = append(a, "--ro-bind", run, run)
 	}
+	a = append(a, extra...)
 	return append(a, "--chdir", "/tmp", "--")
 }
 
@@ -367,8 +382,12 @@ func cmdInferService(o iopts, pos []string) int {
 }
 
 func prepareRun(cfg *inferConfig) (*inferState, error) {
-	st, ok := loadInferState()
+	d := activeEngine(cfg)
+	st, ok := loadEngineState(d)
 	if !ok {
+		if d.Entry != inferEntryName {
+			return nil, fmt.Errorf("%s is not installed (kwick-agents inference engine install %s)", d.Title, d.ID)
+		}
 		return nil, fmt.Errorf("the engine is not installed (kwick-agents inference install)")
 	}
 	if cfg.Model == "" {
@@ -385,7 +404,11 @@ func prepareRun(cfg *inferConfig) (*inferState, error) {
 	if err := writeFileAtomic(filepath.Join(inferRunDir(), "api-key"), []byte(key+"\n"), 0o600); err != nil {
 		return nil, err
 	}
-	if err := writePreset(cfg); err != nil {
+	if d.Router {
+		if err := writePreset(cfg); err != nil {
+			return nil, err
+		}
+	} else if _, err := servedModel(cfg, d); err != nil {
 		return nil, err
 	}
 	os.MkdirAll(inferModelsDir(), 0o755)
@@ -410,23 +433,33 @@ func serviceRun(cfg *inferConfig) int {
 		return 1
 	}
 	defer os.Remove(pidFile())
+	d := activeEngine(cfg)
 	if !cfg.sandbox() {
-		warnf("llama-server runs WITHOUT the bubblewrap sandbox")
+		warnf("%s runs WITHOUT the bubblewrap sandbox", d.Title)
 	} else if lookPath("bwrap") == "" {
-		warnf("bubblewrap is not installed; llama-server runs without a sandbox")
+		warnf("bubblewrap is not installed; %s runs without a sandbox", d.Title)
 	}
 	sig := make(chan os.Signal, 2)
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	hw := detectHardware()
 	var fails []time.Time
 	for {
-		argv := serverArgs(cfg, st.Dir, inferRunDir(), hw)
-		c := sandboxCmd(cfg, st.Dir, inferModelsDir(), st.Backend, argv)
-		c.Env = serverEnv(inferRunDir())
+		d = activeEngine(cfg)
+		var m *ModelEntry
+		if !d.Router {
+			if m, err = servedModel(cfg, d); err != nil {
+				warnf("%v", err)
+				return 1
+			}
+		}
+		key, _ := inferKey(false)
+		argv, env, extra := engineServe(d, st, cfg, hw, m, key)
+		c := sandboxCmdExtra(cfg, st.Dir, inferModelsDir(), st.Backend, argv, extra)
+		c.Env = env
 		c.Stdout, c.Stderr = os.Stdout, os.Stderr
-		fmt.Fprintf(os.Stderr, "%s kwick-inference: starting llama.cpp %s (%s) on 127.0.0.1:%d, model %s as %q\n", nowStamp(), st.Build, st.Backend, cfg.port(), cfg.Model, inferAlias)
+		fmt.Fprintf(os.Stderr, "%s kwick-inference: starting %s %s (%s) on %s:%d, model %s as %q\n", nowStamp(), d.Title, st.Build, st.Backend, cfg.host(), cfg.port(), cfg.Model, inferAlias)
 		if err := c.Start(); err != nil {
-			warnf("cannot start llama-server: %v", err)
+			warnf("cannot start %s: %v", d.Title, err)
 			return 1
 		}
 		done := make(chan error, 1)
@@ -459,7 +492,7 @@ func serviceRun(cfg *inferConfig) int {
 				}
 			}
 			fails = recent
-			fmt.Fprintf(os.Stderr, "%s kwick-inference: llama-server exited (%v)\n", nowStamp(), err)
+			fmt.Fprintf(os.Stderr, "%s kwick-inference: %s exited (%v)\n", nowStamp(), d.Title, err)
 			if len(fails) >= 5 {
 				fmt.Fprintf(os.Stderr, "%s kwick-inference: crashed 5 times in 2 minutes; giving up\n", nowStamp())
 				return 1
@@ -517,7 +550,11 @@ func startService(cfg *inferConfig, o iopts) error {
 	}
 	c.Process.Release()
 	key, _ := inferKey(false)
-	deadline := time.Now().Add(60 * time.Second)
+	wait := activeEngine(cfg).StartWait
+	if wait < 60*time.Second {
+		wait = 60 * time.Second
+	}
+	deadline := time.Now().Add(wait)
 	for time.Now().Before(deadline) {
 		if healthy(cfg, key) {
 			say("Local endpoint running: %s/v1 (Anthropic: %s/v1/messages), model %q = %s", cfg.baseURL(), cfg.baseURL(), inferAlias, cfg.Model)
@@ -525,7 +562,7 @@ func startService(cfg *inferConfig, o iopts) error {
 			auditLog(auditEntry{Agent: "inference", Tool: "cli", Capability: "inference.manage", Decision: "start", OK: true, Summary: "service started with " + cfg.Model})
 			return nil
 		}
-		if readPid() == 0 && time.Since(deadline.Add(-60*time.Second)) > 3*time.Second {
+		if readPid() == 0 && time.Since(deadline.Add(-wait)) > 3*time.Second {
 			break
 		}
 		time.Sleep(300 * time.Millisecond)
@@ -567,7 +604,11 @@ func restartService() error {
 		syscall.Kill(p, syscall.SIGHUP)
 		key, _ := inferKey(false)
 		time.Sleep(500 * time.Millisecond)
-		for i := 0; i < 100; i++ {
+		n := int(activeEngine(cfg).StartWait / (300 * time.Millisecond))
+		if n < 100 {
+			n = 100
+		}
+		for i := 0; i < n; i++ {
 			if healthy(cfg, key) {
 				say("inference service restarted with %s", cfg.Model)
 				return nil
@@ -622,4 +663,26 @@ func enableService(cfg *inferConfig, o iopts, on bool) error {
 	os.Remove(autostartPath())
 	say("The local endpoint no longer starts at login")
 	return stopService()
+}
+
+func servedModel(cfg *inferConfig, d *engineDef) (*ModelEntry, error) {
+	mc, err := loadModelCatalog()
+	if err != nil {
+		return nil, err
+	}
+	m, err := mc.find(cfg.Model)
+	if err != nil {
+		return nil, err
+	}
+	if !d.canRun(m) {
+		return nil, fmt.Errorf("%s cannot serve %s (a %s model); choose a model it runs or another engine", d.Title, m.ID, m.format())
+	}
+	inst, ver := installedModel(m)
+	if !inst {
+		return nil, fmt.Errorf("the selected model %s is not downloaded (kwick-agents inference model pull %s)", m.ID, m.ID)
+	}
+	if !ver {
+		return nil, fmt.Errorf("the selected model %s did not pass its sha256 check (kwick-agents inference model pull %s)", m.ID, m.ID)
+	}
+	return m, nil
 }

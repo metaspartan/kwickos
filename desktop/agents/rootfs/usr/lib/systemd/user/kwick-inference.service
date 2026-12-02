@@ -1,5 +1,5 @@
 [Unit]
-Description=KwickOS local model endpoint (llama.cpp on 127.0.0.1:11435)
+Description=KwickOS local model endpoint (llama.cpp, RAD, vLLM or SGLang on 127.0.0.1:11435)
 Documentation=file:///usr/share/doc/kwick-agents/INFERENCE.md
 
 [Service]

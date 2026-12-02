@@ -27,25 +27,27 @@ type ModelFile struct {
 }
 
 type ModelEntry struct {
-	ID           string      `json:"id"`
-	Title        string      `json:"title"`
-	Family       string      `json:"family,omitempty"`
-	Class        string      `json:"class,omitempty"`
-	Description  string      `json:"description,omitempty"`
-	Repo         string      `json:"repo"`
-	Commit       string      `json:"commit"`
-	Quant        string      `json:"quant"`
-	Files        []ModelFile `json:"files"`
-	License      string      `json:"license"`
-	LicenseURL   string      `json:"license_url,omitempty"`
-	CommercialOK bool        `json:"commercial_ok"`
-	ParamsB      float64     `json:"params_b,omitempty"`
-	ActiveB      float64     `json:"active_params_b,omitempty"`
-	Rank         int         `json:"rank,omitempty"`
-	CPUOK        bool        `json:"cpu_ok,omitempty"`
-	Tags         []string    `json:"tags,omitempty"`
-	Shape        *ModelShape `json:"shape,omitempty"`
-	Source       string      `json:"source,omitempty"`
+	ID           string            `json:"id"`
+	Title        string            `json:"title"`
+	Family       string            `json:"family,omitempty"`
+	Class        string            `json:"class,omitempty"`
+	Description  string            `json:"description,omitempty"`
+	Repo         string            `json:"repo"`
+	Commit       string            `json:"commit"`
+	Quant        string            `json:"quant"`
+	Files        []ModelFile       `json:"files"`
+	License      string            `json:"license"`
+	LicenseURL   string            `json:"license_url,omitempty"`
+	CommercialOK bool              `json:"commercial_ok"`
+	ParamsB      float64           `json:"params_b,omitempty"`
+	ActiveB      float64           `json:"active_params_b,omitempty"`
+	Rank         int               `json:"rank,omitempty"`
+	CPUOK        bool              `json:"cpu_ok,omitempty"`
+	Tags         []string          `json:"tags,omitempty"`
+	Shape        *ModelShape       `json:"shape,omitempty"`
+	Source       string            `json:"source,omitempty"`
+	Format       string            `json:"format,omitempty"`
+	ToolParser   map[string]string `json:"tool_parser,omitempty"`
 }
 
 type ModelCatalog struct {
@@ -63,6 +65,23 @@ func (m *ModelEntry) size() int64 {
 }
 
 func (m *ModelEntry) moe() bool { return m.Shape != nil && m.Shape.Experts > 0 }
+
+func (m *ModelEntry) format() string {
+	if m.Format == "" {
+		return "gguf"
+	}
+	return m.Format
+}
+
+func (m *ModelEntry) weightBytes() int64 {
+	var n int64
+	for _, f := range m.Files {
+		if m.format() == "gguf" || strings.HasSuffix(f.Name, ".safetensors") {
+			n += f.Size
+		}
+	}
+	return n
+}
 
 func (m *ModelEntry) fileURL(f ModelFile) string {
 	parts := strings.Split(f.Name, "/")
@@ -86,8 +105,30 @@ var sha256Re = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var commitRe = regexp.MustCompile(`^[0-9a-f]{40}$`)
 var repoRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$`)
 
-func validModelFile(n string) bool {
-	if n == "" || strings.HasPrefix(n, "/") || strings.Contains(n, "\\") || !strings.HasSuffix(n, ".gguf") {
+var safetensorsExt = []string{".safetensors", ".json", ".txt", ".model", ".jinja", ".tiktoken"}
+
+func validModelFile(n string) bool { return validModelFileFor(n, "gguf") }
+
+func validModelFileFor(n, format string) bool {
+	if n == "" || strings.HasPrefix(n, "/") || strings.Contains(n, "\\") {
+		return false
+	}
+	switch format {
+	case "gguf":
+		if !strings.HasSuffix(n, ".gguf") {
+			return false
+		}
+	case "safetensors":
+		ok := false
+		for _, x := range safetensorsExt {
+			if strings.HasSuffix(n, x) {
+				ok = true
+			}
+		}
+		if !ok {
+			return false
+		}
+	default:
 		return false
 	}
 	for _, r := range n {
@@ -116,8 +157,14 @@ func (m *ModelEntry) validate() error {
 	if len(m.Files) == 0 {
 		return fmt.Errorf("%s: no files", m.ID)
 	}
+	if m.Format != "" && m.Format != "gguf" && m.Format != "safetensors" {
+		return fmt.Errorf("%s: unknown model format %q", m.ID, m.Format)
+	}
+	if m.format() == "safetensors" && m.weightBytes() == 0 {
+		return fmt.Errorf("%s: no .safetensors weights", m.ID)
+	}
 	for _, f := range m.Files {
-		if !validModelFile(f.Name) || !sha256Re.MatchString(f.SHA256) || f.Size <= 0 {
+		if !validModelFileFor(f.Name, m.format()) || !sha256Re.MatchString(f.SHA256) || f.Size <= 0 {
 			return fmt.Errorf("%s: file %q is not pinned by size and sha256", m.ID, f.Name)
 		}
 	}
@@ -292,7 +339,17 @@ func installedModel(m *ModelEntry) (installed, verified bool) {
 }
 
 func modelPath(m *ModelEntry) string {
+	if m.format() != "gguf" {
+		return modelDir(m.ID)
+	}
 	return filepath.Join(modelDir(m.ID), filepath.FromSlash(m.Files[0].Name))
+}
+
+func modelServePath(m *ModelEntry) string {
+	if m == nil {
+		return ""
+	}
+	return modelPath(m)
 }
 
 func freeBytes(dir string) int64 {
@@ -583,6 +640,13 @@ func lockFile(p string) (func(), error) {
 }
 
 func localShape(m *ModelEntry) (ModelShape, error) {
+	if m.format() == "safetensors" {
+		b, err := os.ReadFile(filepath.Join(modelDir(m.ID), "config.json"))
+		if err != nil {
+			return ModelShape{}, err
+		}
+		return shapeFromHFConfig(b, m.weightBytes())
+	}
 	var gs []*ggufFile
 	var sizes []int64
 	for _, f := range m.Files {
@@ -615,6 +679,24 @@ func modelShape(m *ModelEntry) (ModelShape, error) {
 		if s, err := localShape(m); err == nil {
 			return s, nil
 		}
+	}
+	if m.format() == "safetensors" {
+		for _, f := range m.Files {
+			if f.Name != "config.json" {
+				continue
+			}
+			b, err := fetchText(m.fileURL(f), 4<<20)
+			if err != nil {
+				return ModelShape{}, fmt.Errorf("reading config.json of %s: %v", m.ID, err)
+			}
+			sh, err := shapeFromHFConfig([]byte(b), m.weightBytes())
+			if err != nil {
+				return sh, err
+			}
+			writeJSONFile(shapeCachePath(m), sh, 0o644)
+			return sh, nil
+		}
+		return ModelShape{}, fmt.Errorf("%s has no config.json", m.ID)
 	}
 	var gs []*ggufFile
 	var sizes []int64
@@ -651,6 +733,8 @@ type ModelItem struct {
 
 	Download     *DownloadInfo `json:"download"`
 	PartialBytes int64         `json:"partial_bytes,omitempty"`
+	Engines      []string      `json:"engines"`
+	EngineOK     bool          `json:"engine_ok"`
 }
 
 func (it *ModelItem) trackDownload(m *ModelEntry) {
@@ -665,8 +749,10 @@ func (it *ModelItem) trackDownload(m *ModelEntry) {
 
 func modelItems(mc *ModelCatalog, hw Hardware, ctx int64, cfg *inferConfig, remote bool) []ModelItem {
 	var items []ModelItem
+	d := activeEngine(cfg)
 	for _, m := range mc.Models {
-		it := ModelItem{ModelEntry: *m, Size: m.size(), MoE: m.moe()}
+		it := ModelItem{ModelEntry: *m, Size: m.size(), MoE: m.moe(), Engines: modelEngines(m), EngineOK: d.canRun(m)}
+		it.Format = m.format()
 		it.Shape = nil
 		it.Installed, it.Verified = installedModel(m)
 		it.Current = cfg.Model == m.ID
@@ -679,7 +765,7 @@ func modelItems(mc *ModelCatalog, hw Hardware, ctx int64, cfg *inferConfig, remo
 			err = fmt.Errorf("no shape in the catalog")
 		}
 		if err == nil {
-			f := computeFit(sh, hw, ctx)
+			f := computeFitFor(d, sh, hw, ctx)
 			it.Fit = &f
 			it.ContextMax = sh.ContextMax
 			it.MoE = sh.Experts > 0
@@ -688,7 +774,7 @@ func modelItems(mc *ModelCatalog, hw Hardware, ctx int64, cfg *inferConfig, remo
 		}
 		items = append(items, it)
 	}
-	if best := bestModel(items, hw); best != "" {
+	if best := bestModelFor(items, hw, d); best != "" {
 		for i := range items {
 			items[i].Recommended = items[i].ID == best
 		}
@@ -711,10 +797,15 @@ func fitScore(v string) int {
 	return 0
 }
 
-func bestModel(items []ModelItem, hw Hardware) string {
+func bestModel(items []ModelItem, hw Hardware) string { return bestModelFor(items, hw, nil) }
+
+func bestModelFor(items []ModelItem, hw Hardware, d *engineDef) string {
 	best := -1
 	for i, it := range items {
 		if it.Fit == nil || it.Source != "catalog" {
+			continue
+		}
+		if d != nil && (!d.canRun(&it.ModelEntry) || it.ModelEntry.format() != d.Formats[0]) {
 			continue
 		}
 		s := fitScore(it.Fit.Verdict)
@@ -937,6 +1028,9 @@ func cmdInferModel(o iopts, pos []string) error {
 		if err != nil {
 			return err
 		}
+		if m.format() != "gguf" {
+			return fmt.Errorf("%s is a %s model; only GGUF files have a header", m.ID, m.format())
+		}
 		g, size, err := remoteGGUF(m.fileURL(m.Files[0]))
 		if err != nil {
 			return err
@@ -1063,7 +1157,15 @@ func addHFModel(ref string) (*ModelEntry, error) {
 	if !commitRe.MatchString(hm.SHA) {
 		return nil, fmt.Errorf("%s: no commit in the API answer", repo)
 	}
-	q, files, err := hfPickFiles(hm.Siblings, quant)
+	format := "gguf"
+	var q string
+	var files []ModelFile
+	if wantSafetensors(hm.Siblings, quant) {
+		format = "safetensors"
+		q, files, err = hfPickSafetensors(repo, hm.SHA, hm.Siblings)
+	} else {
+		q, files, err = hfPickFiles(hm.Siblings, quant)
+	}
 	if err != nil && gated && len(hm.Siblings) == 0 {
 		return nil, fmt.Errorf("%s is gated and the token has no access to its files: accept the terms on the model page", repo)
 	}
@@ -1089,6 +1191,9 @@ func addHFModel(ref string) (*ModelEntry, error) {
 	}
 	m := &ModelEntry{ID: id, Title: path.Base(repo) + " " + q, Repo: repo, Commit: hm.SHA, Quant: q, Files: files,
 		License: lic, LicenseURL: licURL, CommercialOK: permissive[lic], Source: "hf"}
+	if format != "gguf" {
+		m.Format = format
+	}
 	if err := m.validate(); err != nil {
 		return nil, err
 	}

@@ -451,6 +451,107 @@
       "notes": "Only the backend this machine needs is downloaded: CUDA 13 or 12 for NVIDIA (with NVIDIA's cudart and cuBLAS runtime pack), Vulkan for AMD and Intel, CPU otherwise; ROCm (needs the ROCm 7 runtime) is opt-in. Managed with kwick-agents inference."
     },
     {
+      "name": "inference-rad",
+      "title": "Local models (RAD)",
+      "kind": "local-models",
+      "vendor": "metaspartan; packaged by KwickOS",
+      "description": "RAD engine for the local model endpoint: Rust with custom CUDA and ROCm kernels, fastest single-user and batched speeds on NVIDIA and AMD, GGUF and safetensors",
+      "homepage": "https://github.com/metaspartan/RAD",
+      "source": "https://github.com/metaspartan/RAD",
+      "license": "MIT",
+      "version": "0.42.0",
+      "released": "2026-12-02",
+      "method": "inference-engine",
+      "arch": ["amd64", "arm64"],
+      "backends": {
+        "cuda": {
+          "amd64": {"url": "https://github.com/metaspartan/RAD/releases/download/v0.42.0/rad-0.42.0-linux-x86_64-cuda.tar.gz", "sha256": "0a549ca9decca8da9587140cdfa42ec990d1d1402df308f615eb18b903e50b9a", "size": 6306960, "format": "tar.gz", "strip": 1},
+          "arm64": {"url": "https://github.com/metaspartan/RAD/releases/download/v0.42.0/rad-0.42.0-linux-arm64-cuda.tar.gz", "sha256": "42cc5a3036341d436d2663e1a2b5cf4160b2a207bbd8ae0edfef6db7b52cee35", "size": 5766420, "format": "tar.gz", "strip": 1}
+        },
+        "rocm": {
+          "amd64": {"url": "https://github.com/metaspartan/RAD/releases/download/v0.42.0/rad-0.42.0-linux-x86_64-rocm.tar.gz", "sha256": "478478e7c93f49477cb6ce8523517cc0c82cac6e4eaa72d46473b2836264394f", "size": 9676798, "format": "tar.gz", "strip": 1}
+        },
+        "universal": {
+          "amd64": {"url": "https://github.com/metaspartan/RAD/releases/download/v0.42.0/rad-0.42.0-linux-x86_64-universal.tar.gz", "sha256": "03080b5f43b098302abb458417224147f76de6716e14ed5ed093bea18882fb24", "size": 11466604, "format": "tar.gz", "strip": 1}
+        }
+      },
+      "variants": {
+        "cuda": {"accelerator": "nvidia", "min_compute": "8.0"},
+        "rocm": {"accelerator": "amd"},
+        "universal": {"min_compute": "8.0"}
+      },
+      "gpu": true,
+      "network": false,
+      "mcp": "none",
+      "ports": [11435],
+      "hidden": true,
+      "unsupported": {"riscv64": "RAD publishes no riscv64 build"},
+      "verify": "sha256 pinned by KwickOS for each archive; equal to the release's SHA256SUMS.txt and the GitHub asset digests",
+      "upstream_install": "download a release archive from GitHub; no install script",
+      "first_run": "kwick-agents inference engine install rad, then kwick-agents inference engine use rad",
+      "notes": "NVIDIA Ampere or newer (sm_80 to sm_121) with the CUDA build, AMD RDNA 3, 3.5, 4 and CDNA with the ROCm build (needs the ROCm runtime); the universal build finds either when it starts. Managed with kwick-agents inference engine."
+    },
+    {
+      "name": "inference-vllm",
+      "title": "Local models (vLLM)",
+      "kind": "local-models",
+      "vendor": "vLLM project; packaged by KwickOS",
+      "description": "vLLM engine for the local model endpoint: PagedAttention and continuous batching on NVIDIA and AMD GPUs, safetensors models",
+      "homepage": "https://docs.vllm.ai",
+      "source": "https://github.com/vllm-project/vllm",
+      "license": "Apache-2.0",
+      "version": "0.34.0",
+      "released": "2026-11-16",
+      "method": "inference-engine",
+      "runtime": "uv",
+      "pypi": "vllm",
+      "arch": ["amd64", "arm64"],
+      "variants": {
+        "cuda": {"accelerator": "nvidia", "arch": ["amd64", "arm64"], "python": "3.12", "torch_backend": "auto", "min_nvidia_driver": 580, "min_compute": "7.0", "download_size": 5500000000, "note": "vLLM 0.33 and newer are built for CUDA 13 and need NVIDIA driver 580 or newer"},
+        "rocm": {"accelerator": "amd", "arch": ["amd64"], "python": "3.12", "extra_index_url": "https://wheels.vllm.ai/rocm/", "download_size": 9000000000, "note": "the ROCm wheels bring their own ROCm libraries; the GPU needs the amdgpu driver and /dev/kfd"},
+        "cpu": {"accelerator": "cpu", "arch": ["amd64", "arm64"], "python": "3.12", "extra_index_url": "https://wheels.vllm.ai/{version}/cpu", "torch_backend": "cpu", "download_size": 1500000000, "note": "vLLM on the CPU is slow; llama.cpp is the better choice without a GPU"}
+      },
+      "gpu": true,
+      "network": false,
+      "mcp": "none",
+      "ports": [11435],
+      "hidden": true,
+      "unsupported": {"riscv64": "vLLM publishes no riscv64 wheels"},
+      "verify": "the vllm version is pinned by KwickOS; uv checks the sha256 of every wheel against PyPI and the vLLM wheel index",
+      "upstream_install": "uv pip install vllm --torch-backend=auto into a private venv; no install script",
+      "first_run": "kwick-agents inference engine install vllm, then kwick-agents inference engine use vllm",
+      "notes": "Installed per user into an isolated venv under the kwick-agents data folder with uv. Serves safetensors models and single-file GGUF. Managed with kwick-agents inference engine."
+    },
+    {
+      "name": "inference-sglang",
+      "title": "Local models (SGLang)",
+      "kind": "local-models",
+      "vendor": "SGLang project; packaged by KwickOS",
+      "description": "SGLang engine for the local model endpoint: RadixAttention prefix caching and fast structured output, safetensors models",
+      "homepage": "https://docs.sglang.ai",
+      "source": "https://github.com/sgl-project/sglang",
+      "license": "Apache-2.0",
+      "version": "1.0.0",
+      "released": "2026-12-01",
+      "method": "inference-engine",
+      "runtime": "uv",
+      "pypi": "sglang",
+      "arch": ["amd64", "arm64"],
+      "variants": {
+        "cuda": {"accelerator": "nvidia", "arch": ["amd64", "arm64"], "python": "3.12", "prerelease": true, "min_nvidia_driver": 580, "min_compute": "7.5", "download_size": 6500000000, "note": "SGLang needs CUDA 13 and NVIDIA driver 580 or newer"}
+      },
+      "gpu": true,
+      "network": false,
+      "mcp": "none",
+      "ports": [11435],
+      "hidden": true,
+      "unsupported": {"riscv64": "SGLang publishes no riscv64 wheels"},
+      "verify": "the sglang version is pinned by KwickOS; uv checks the sha256 of every wheel against PyPI",
+      "upstream_install": "uv pip install sglang into a private venv; no install script",
+      "first_run": "kwick-agents inference engine install sglang, then kwick-agents inference engine use sglang",
+      "notes": "Installed per user into an isolated venv under the kwick-agents data folder with uv. NVIDIA only: SGLang ships ROCm builds only as Docker images. Managed with kwick-agents inference engine."
+    },
+    {
       "name": "node",
       "title": "Node.js",
       "kind": "runtime",

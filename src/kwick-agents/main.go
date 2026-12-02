@@ -182,7 +182,7 @@ MCP:
 
 Local models (also: kwick-inference):
   inference status|doctor|install|models|use|service|connect ...
-                                    llama.cpp on http://127.0.0.1:11435/v1 (see: kwick-agents inference help)
+                                    llama.cpp, RAD, vLLM or SGLang on http://127.0.0.1:11435/v1 (see: kwick-agents inference help)
   run --local NAME                  start Aider or Claude Code against the local endpoint
 
   doctor [--json]                   check bubblewrap, user namespaces, keystore and dialogs
