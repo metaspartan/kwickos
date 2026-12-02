@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=org.kwickos.Apps
+Exec=/usr/bin/kwick-apps-view --daemon

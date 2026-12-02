@@ -142,6 +142,7 @@ class HotCorners(unittest.TestCase):
         self.assertEqual(s["corners"], {c: "none" for c in ("top-left", "top-right", "bottom-left", "bottom-right")})
         self.assertIn("mission-control", s["values"]["top-left"])
         self.assertEqual(s["labels"]["none"], "-")
+        self.assertEqual(s["labels"]["launcher"], "Apps")
         rc, out, _ = self.run_hc()
         self.assertEqual(rc, 0)
         self.assertIn("top-left", out)
@@ -156,6 +157,7 @@ class HotCorners(unittest.TestCase):
             "app-windows": ("Effect-windowview", "BorderActivateClass"),
             "all-windows": ("Effect-windowview", "BorderActivateAll"),
             "spotlight": ("Script-kwick_hotcorners", "Search"),
+            "launcher": ("Script-kwick_hotcorners", "Apps"),
         }
         for action, (g, k) in expect.items():
             rc, _, err = self.run_hc("set", "bottom-right", action)
@@ -164,7 +166,7 @@ class HotCorners(unittest.TestCase):
             self.assertEqual(rc_[g][k], "3", action)
             self.assertEqual(rc_.get("ElectricBorders", {}).get("BottomRight", "None"), "None")
             self.assertEqual(self.state()["corners"]["bottom-right"], action)
-        for action, value in (("desktop", "ShowDesktop"), ("launcher", "ApplicationLauncher"), ("lock", "LockScreen")):
+        for action, value in (("desktop", "ShowDesktop"), ("lock", "LockScreen")):
             rc, _, err = self.run_hc("set", "bottom-right", action)
             self.assertEqual(rc, 0, err)
             k = self.kwinrc()
@@ -172,6 +174,7 @@ class HotCorners(unittest.TestCase):
             self.assertEqual(k["Effect-overview"]["BorderActivate"], "9")
             self.assertEqual(k["Effect-windowview"]["BorderActivateClass"], "9")
             self.assertEqual(k["Script-kwick_hotcorners"]["Search"], "9")
+            self.assertEqual(k["Script-kwick_hotcorners"]["Apps"], "9")
             self.assertEqual(self.state()["corners"]["bottom-right"], action)
 
     def test_one_action_per_corner_and_corners_independent(self):
@@ -200,6 +203,20 @@ class HotCorners(unittest.TestCase):
         self.run_hc("set", "top-right", "none")
         self.assertEqual(self.kwinrc()["Plugins"]["kwick_hotcornersEnabled"], "false")
         self.assertEqual(self.state()["corners"]["top-right"], "none")
+
+    def test_launcher_opens_apps_through_script(self):
+        with open(os.path.join(self.config, "kwinrc"), "w") as f:
+            f.write("[ElectricBorders]\nTopLeft=ApplicationLauncher\n")
+        self.assertEqual(self.state()["corners"]["top-left"], "launcher")
+        self.assertEqual(self.run_hc("set", "top-left", "launcher")[0], 0)
+        k = self.kwinrc()
+        self.assertEqual(k["ElectricBorders"]["TopLeft"], "None")
+        self.assertEqual(k["Script-kwick_hotcorners"]["Apps"], "7")
+        self.assertEqual(k["Plugins"]["kwick_hotcornersEnabled"], "true")
+        self.assertEqual(self.state()["corners"]["top-left"], "launcher")
+        self.assertEqual(self.run_hc("set", "top-left", "none")[0], 0)
+        self.assertEqual(self.kwinrc()["Plugins"]["kwick_hotcornersEnabled"], "false")
+        self.assertEqual(self.state()["corners"]["top-left"], "none")
 
     def test_foreign_entries_kept_and_other_reported(self):
         with open(os.path.join(self.config, "kwinrc"), "w") as f:
@@ -274,6 +291,8 @@ class HotCorners(unittest.TestCase):
         with open(os.path.join(KWIN_SCRIPT, "contents", "code", "main.js")) as f:
             js = f.read()
         self.assertIn('readConfig("Search"', js)
+        self.assertIn('readConfig("Apps"', js)
+        self.assertIn('"org.kwickos.Apps", "/Apps", "org.kwickos.Apps", "Toggle"', js)
         self.assertIn("registerScreenEdge", js)
 
 

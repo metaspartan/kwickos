@@ -6,12 +6,12 @@
                 "Name": "KwickOS"
             }
         ],
-        "Description": "Hot corners that open Search (set with kwick-hotcorners)",
+        "Description": "Hot corners that open Search or Apps (set with kwick-hotcorners)",
         "EnabledByDefault": false,
         "Icon": "edit-find",
         "Id": "kwick_hotcorners",
         "License": "MIT",
-        "Name": "Hot Corner Search"
+        "Name": "Hot Corner Search and Apps"
     },
     "X-Plasma-API": "javascript",
     "X-Plasma-MainScript": "code/main.js"

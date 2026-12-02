@@ -1,0 +1,162 @@
+#!/bin/sh
+set -u
+usage() {
+  cat <<'USAGE'
+usage: kwick-apps [toggle|show|hide]   open or close Apps, the app grid (the Windows layout opens Start)
+       kwick-apps style [window|fullscreen|default]   show or set how Apps opens: a glass window or full screen
+       kwick-apps pin DESKTOP-ID       keep an app in the Dock
+       kwick-apps unpin DESKTOP-ID     take it out of the Dock
+       kwick-apps uninstall PATH|ID    open the app's page in Software to remove it
+USAGE
+}
+
+cfg=${XDG_CONFIG_HOME:-$HOME/.config}
+data=${XDG_DATA_HOME:-$HOME/.local/share}
+die() { echo "kwick-apps: $*" >&2; exit 1; }
+layout() { l=$(cat "$cfg/kwick/layout" 2>/dev/null); case $l in windows|linux) echo "$l" ;; *) echo macos ;; esac; }
+qd() { q=$(command -v qdbus6 || command -v qdbus || true); [ -n "$q" ] && "$q" "$@"; }
+
+view() {
+  m=$1
+  if command -v gdbus >/dev/null 2>&1 \
+    && gdbus call --session --timeout 5 --dest org.kwickos.Apps --object-path /Apps --method "org.kwickos.Apps.$m" >/dev/null 2>&1; then
+    return 0
+  fi
+  if command -v kwick-apps-view >/dev/null 2>&1; then
+    exec kwick-apps-view "--$(printf '%s' "$m" | tr 'A-Z' 'a-z')"
+  fi
+  [ "$m" = Hide ] && return 0
+  qd org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.activateLauncherMenu >/dev/null 2>&1 || die "Apps is not installed"
+}
+
+style() {
+  f=$cfg/kwick/apps-style
+  if [ $# -eq 0 ]; then
+    s=$(cat "$f" 2>/dev/null)
+    case $s in
+      window|fullscreen) echo "$s" ;;
+      *) [ "$(layout)" = macos ] && echo window || echo fullscreen ;;
+    esac
+    return 0
+  fi
+  case $1 in
+    window|fullscreen)
+      mkdir -p "$cfg/kwick" || die "can't write $f"
+      printf '%s\n' "$1" > "$f.new" && mv -f "$f.new" "$f" || die "can't write $f" ;;
+    default) rm -f "$f" ;;
+    *) die "style is window, fullscreen or default" ;;
+  esac
+}
+
+desktop_id() {
+  id=${1##*/}
+  case $id in *.desktop) ;; *) id=$id.desktop ;; esac
+  case $id in
+    .desktop|*[!A-Za-z0-9._+-]*) die "not a desktop file id: $1" ;;
+  esac
+  printf '%s' "$id"
+}
+
+pin_js() {
+  cat <<EOF
+var id = "applications:$1";
+var on = $2;
+panels().forEach(function (p) {
+    p.widgets().forEach(function (w) {
+        if (w.type !== "org.kwickos.dock" && w.type !== "org.kde.plasma.icontasks") {
+            return;
+        }
+        w.currentConfigGroup = ["General"];
+        var v = w.readConfig("launchers", "");
+        var l = (typeof v === "string" ? v.split(",") : Array.prototype.slice.call(v)).filter(function (s) { return s.length > 0; });
+        var at = l.indexOf(id);
+        if (on && at < 0) {
+            l.push(id);
+        } else if (!on && at >= 0) {
+            l.splice(at, 1);
+        } else {
+            return;
+        }
+        w.writeConfig("launchers", l.join(","));
+    });
+});
+EOF
+}
+
+pin() {
+  id=$(desktop_id "$2") || exit 1
+  on=false
+  [ "$1" = pin ] && on=true
+  if [ "$(layout)" = macos ] && command -v kwick-dock >/dev/null 2>&1; then
+    cur=$(kwick-dock list 2>/dev/null | sed -n 's/^pinned=//p' | tr '\n' ',' | sed 's/,$//')
+    new=$(printf '%s' ",$cur," | sed "s|,$id,|,|g; s|^,||; s|,\$||")
+    if [ $on = true ]; then new=${new:+$new,}$id; fi
+    [ "$new" = "$cur" ] || kwick-dock sync "$new" >/dev/null 2>&1 || true
+  fi
+  qd org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "$(pin_js "$id" "$on")" >/dev/null 2>&1 \
+    || echo "kwick-apps: the Dock updates at next login (plasmashell is not running)" >&2
+  return 0
+}
+
+app_dirs() {
+  printf '%s\n' "$data/applications"
+  printf '%s\n' "${XDG_DATA_DIRS:-/usr/local/share:/usr/share}" | tr ':' '\n' | sed '/^$/d; s|$|/applications|'
+  printf '%s\n' "$HOME/.nix-profile/share/applications" "${XDG_STATE_HOME:-$HOME/.local/state}/nix/profile/share/applications" \
+    /nix/var/nix/profiles/default/share/applications /run/current-system/sw/share/applications \
+    "$data/flatpak/exports/share/applications" /var/lib/flatpak/exports/share/applications
+}
+
+locate() {
+  case $1 in /*) [ -f "$1" ] && { printf '%s' "$1"; return 0; }; return 1 ;; esac
+  id=$(desktop_id "$1") || return 1
+  app_dirs | while IFS= read -r d; do
+    [ -f "$d/$id" ] && { printf '%s' "$d/$id"; break; }
+  done
+}
+
+store_key() {
+  path=$1
+  base=${path##*/}
+  base=${base%.desktop}
+  case $path in
+    */flatpak/exports/share/applications/*) echo "flathub:$base"; return ;;
+    /nix/*|*/.nix-profile/*|*/nix/profile/*|/run/current-system/*) return ;;
+  esac
+  real=$(readlink -f "$path" 2>/dev/null || printf '%s' "$path")
+  case $real in /nix/*) return ;; esac
+  command -v dpkg-query >/dev/null 2>&1 || return
+  for p in "$path" "$real"; do
+    pkg=$(dpkg-query -S "$p" 2>/dev/null | sed -n '1s/:.*//p' | cut -d, -f1 | tr -d ' ')
+    [ -n "$pkg" ] && { echo "apt:$pkg"; return; }
+  done
+}
+
+uninstall() {
+  path=$(locate "$1") || true
+  [ -n "${path:-}" ] || die "no app named $1"
+  key=$(store_key "$path")
+  command -v kwick-store >/dev/null 2>&1 || die "Software is not installed"
+  if [ -n "$key" ]; then
+    exec kwick-store app "$key"
+  fi
+  exec kwick-store installed
+}
+
+cmd=${1:-toggle}
+case $cmd in
+  toggle|--toggle) view Toggle ;;
+  show|--show) view Show ;;
+  hide|--hide) view Hide ;;
+  style)
+    [ $# -le 2 ] || { usage >&2; exit 2; }
+    shift
+    style "$@" ;;
+  pin|unpin)
+    [ $# -eq 2 ] || { usage >&2; exit 2; }
+    pin "$cmd" "$2" ;;
+  uninstall)
+    [ $# -eq 2 ] || { usage >&2; exit 2; }
+    uninstall "$2" ;;
+  -h|--help|help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac

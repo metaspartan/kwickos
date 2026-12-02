@@ -26,3 +26,7 @@ install(TARGETS kwick-spotlight DESTINATION ${KDE_INSTALL_BINDIR})
 
 kcoreaddons_add_plugin(krunner_kwick SOURCES kwickrunner.cpp fileindex.cpp INSTALL_NAMESPACE "kf6/krunner")
 target_link_libraries(krunner_kwick PRIVATE Qt6::DBus Qt6::Gui KF6::KIOGui KF6::Runner KF6::Service)
+
+add_executable(kwick-apps-view apps/main.cpp apps/appsview.cpp apps/appindex.cpp)
+target_link_libraries(kwick-apps-view PRIVATE Qt6::DBus Qt6::GuiPrivate Qt6::Quick PkgConfig::WaylandClient KF6::ConfigCore KF6::GlobalAccel KF6::KIOGui KF6::Service KF6::WindowSystem LayerShellQt::Interface)
+install(TARGETS kwick-apps-view DESTINATION ${KDE_INSTALL_BINDIR})

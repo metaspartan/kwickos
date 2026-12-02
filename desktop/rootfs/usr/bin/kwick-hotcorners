@@ -33,7 +33,7 @@ label() {
     app-windows) echo "Application Windows" ;;
     all-windows) echo "All Windows" ;;
     desktop) echo "Desktop" ;;
-    launcher) echo "Launchpad" ;;
+    launcher) echo "Apps" ;;
     lock) echo "Lock Screen" ;;
     spotlight) echo "Search" ;;
     *) echo "Other" ;;
@@ -108,7 +108,7 @@ without() {
   printf '%s' "$1" | awk -v n="$2" 'BEGIN { RS = "," } { gsub(/[ \t\n]/, "") } $0 != "" && $0 != n && $0 != "9" { o = o (o == "" ? "" : ",") $0 } END { print o }'
 }
 
-LISTS="Effect-overview:BorderActivate:mission-control Effect-overview:GridBorderActivate:- Effect-windowview:BorderActivateClass:app-windows Effect-windowview:BorderActivateAll:all-windows Effect-windowview:BorderActivate:- Effect-windowview:BorderActivateClassCurrentDesktop:- Script-$SCRIPT:Search:spotlight"
+LISTS="Effect-overview:BorderActivate:mission-control Effect-overview:GridBorderActivate:- Effect-windowview:BorderActivateClass:app-windows Effect-windowview:BorderActivateAll:all-windows Effect-windowview:BorderActivate:- Effect-windowview:BorderActivateClassCurrentDesktop:- Script-$SCRIPT:Search:spotlight Script-$SCRIPT:Apps:launcher"
 
 kde_get() {
   n=$(num "$1")
@@ -116,7 +116,7 @@ kde_get() {
     g=${spec%%:*}; r=${spec#*:}; k=${r%%:*}; a=${r#*:}
     v=$(lread "$g" "$k")
     if inlist "$v" "$n"; then
-      [ "$a" = spotlight ] && [ "$(readkey Plugins "${SCRIPT}Enabled" || echo false)" != true ] && continue
+      case $g:$a in "Script-$SCRIPT":*) [ "$(readkey Plugins "${SCRIPT}Enabled" || echo false)" != true ] && continue ;; esac
       [ "$a" = - ] && echo other || echo "$a"
       return
     fi
@@ -165,7 +165,6 @@ kde_write() {
   done
   case $a in
     desktop) e=ShowDesktop ;;
-    launcher) e=ApplicationLauncher ;;
     lock) e=LockScreen ;;
     *) e=None ;;
   esac
@@ -174,8 +173,9 @@ kde_write() {
 
 kde_apply() {
   s=$(readkey "Script-$SCRIPT" Search || true)
+  l=$(readkey "Script-$SCRIPT" Apps || true)
   on=false
-  [ -n "$(without "$s" 9)" ] && on=true
+  [ -n "$(without "$s" 9)$(without "$l" 9)" ] && on=true
   [ "$(readkey Plugins "${SCRIPT}Enabled" || true)" = "$on" ] || kw Plugins "${SCRIPT}Enabled" "$on"
   qd org.kde.KWin /KWin reconfigure
   qd org.kde.KWin /Effects org.kde.kwin.Effects.reconfigureEffect overview

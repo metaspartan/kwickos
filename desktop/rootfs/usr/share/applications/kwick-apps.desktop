@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Apps
+GenericName=App Launcher
+Comment=Browse, search and open all your apps
+Icon=kwick-apps
+Exec=kwick-apps
+Terminal=false
+StartupNotify=false
+Categories=System;
+Keywords=launchpad;apps;applications;launcher;grid;show apps;
+OnlyShowIn=KDE;

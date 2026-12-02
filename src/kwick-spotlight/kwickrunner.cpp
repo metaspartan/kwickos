@@ -376,7 +376,7 @@ void KwickRunner::matchPages(KRunner::RunnerContext &context, const QString &que
         QueryMatch m(this);
         m.setId(QStringLiteral("page:") + page.name);
         m.setText(page.name);
-        m.setSubtext(QStringLiteral("KwickOS Settings"));
+        m.setSubtext(QStringLiteral("Settings"));
         m.setIcon(page.icon);
         m.setMatchCategory(QStringLiteral("System Settings"));
         m.setCategoryRelevance(s >= 0.9 ? QueryMatch::CategoryRelevance::High : QueryMatch::CategoryRelevance::Low);
