@@ -194,8 +194,8 @@ tabletd() {
   watch_session
   dbus-monitor --session "type='signal',interface='org.kde.KWin.TabletModeManager',member='tabletModeChanged'" 2>/dev/null | while read -r l; do
     case $l in
-      *boolean\ true*) deco_kde yes ;;
-      *boolean\ false*) deco_kde no ;;
+      *boolean\ true*) deco_kde yes; mark_tablet yes ;;
+      *boolean\ false*) deco_kde no; mark_tablet no ;;
     esac
   done
 }
@@ -410,9 +410,18 @@ CONF
   true
 }
 
+mark_tablet() {
+  [ "$(get tabletnow no)" = "$1" ] || put tabletnow "$1"
+}
+
 apply() {
   case $de in
     kde) apply_kde "${1:-}" ;; gnome) apply_gnome ;; hyprland|sway) apply_tiling ;;
+  esac
+  case $tablet in
+    on) mark_tablet yes ;;
+    off) mark_tablet no ;;
+    *) if hasdev TOUCHSCREEN; then mark_tablet "$(yn tabletactive)"; else mark_tablet no; fi ;;
   esac
 }
 

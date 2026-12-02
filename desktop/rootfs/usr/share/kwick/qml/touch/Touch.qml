@@ -11,7 +11,8 @@ QtObject {
     property string mode: "auto"
     property string size: "standard"
     property bool hold: true
-    readonly property bool tablet: Kirigami.Settings.tabletMode
+    property bool tabletNow: false
+    readonly property bool tablet: Kirigami.Settings.tabletMode || tabletNow
     readonly property bool active: mode === "on" || (mode === "auto" && tablet)
     readonly property int target: active ? (size === "large" ? 52 : 44) : 0
     readonly property int row: active ? target : 0
@@ -36,6 +37,7 @@ QtObject {
         touch.mode = m === "on" || m === "off" ? m : "auto"
         touch.size = String(store.value("size", "standard")) === "large" ? "large" : "standard"
         touch.hold = String(store.value("hold", "on")) !== "off"
+        touch.tabletNow = String(store.value("tabletnow", "no")) === "yes"
     }
 
     readonly property Settings store: Settings {
