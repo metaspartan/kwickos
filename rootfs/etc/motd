@@ -1,12 +1,18 @@
 
-  _  __          _      _     ___  ____
- | |/ /_      _ (_) ___| | __/ _ \/ ___|
- | ' /\ \ /\ / /| |/ __| |/ / | | \___ \
- | . \ \ V  V / | | (__|   <| |_| |___) |
- |_|\_\ \_/\_/  |_|\___|_|\_\\___/|____/
+[1;36m  ██╗  ██╗██╗    ██╗██╗ ██████╗██╗  ██╗ ██████╗ ███████╗[0m
+[1;36m  ██║ ██╔╝██║    ██║██║██╔════╝██║ ██╔╝██╔═══██╗██╔════╝[0m
+[1;36m  █████╔╝ ██║ █╗ ██║██║██║     █████╔╝ ██║   ██║███████╗[0m
+[1;36m  ██╔═██╗ ██║███╗██║██║██║     ██╔═██╗ ██║   ██║╚════██║[0m
+[1;36m  ██║  ██╗╚███╔███╔╝██║╚██████╗██║  ██╗╚██████╔╝███████║[0m
+[1;36m  ╚═╝  ╚═╝ ╚══╝╚══╝ ╚═╝ ╚═════╝╚═╝  ╚═╝ ╚═════╝ ╚══════╝[0m
 
-  tiny, fast, Debian-compatible.
+  [1mtiny, fast, apt and apk compatible.[0m
+  [2mPost-quantum signed updates, installed for you.[0m
 
-  apt install <pkg>          Debian 13 packages (glibc)      apk add <pkg>   Alpine packages (musl)
-  systemctl|journalctl       services and logs (kinit)       apt install kwick-desktop   KDE Plasma desktop
-  apt install kwick-essentials  curl, jq, sudo, dig, git, ssh, editors and more
+  [36mapt install <pkg>             [0m [2mDebian 13 packages (glibc)[0m
+  [36mapk add <pkg>                 [0m [2mAlpine packages (musl)[0m
+  [36mapt install kwick-essentials  [0m [2mcurl, jq, sudo, git, ssh, editors and more[0m
+  [36mapt install kwick-desktop     [0m [2mKDE Plasma: macOS, Windows or Linux layouts[0m
+  [36msystemctl, journalctl         [0m [2mservices and logs (kinit)[0m
+  [36mkwick-update                  [0m [2mupdates and security fixes (automatic)[0m
+
