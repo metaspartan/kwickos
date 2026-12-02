@@ -177,8 +177,10 @@ The everyday tools are part of the desktop. They follow the layout, the accent c
 | **An agent using the desktop** | **Asking before an agent acts** |
 | <img src="docs/img/agent-control.png" width="420" alt="An AI agent typing in Kate with the control capsule at the top"> | <img src="docs/img/agent-consent.png" width="420" alt="Consent dialog for an AI agent"> |
 
-* **Software** (`kwick-store`) finds and installs apps from Flathub and Debian, AI agents, and Arch and the AUR once they are
-  turned on, with Updates and Installed views.
+* **Software** (`kwick-store`) finds and installs apps from Flathub and Debian, AI agents, and Nix (nixpkgs) and Arch and the
+  AUR once they are turned on, with Updates and Installed views. Google Chrome, Docker Engine, VS Code, Edge, Brave, Spotify,
+  Tailscale, 1Password and Signal can also come straight from their makers' apt repositories, pinned by KwickOS and added
+  only when you install the app. [docs/VENDOR.md](docs/VENDOR.md)
 * **Updates** checks KwickOS, apps and kernels, and lists the installed kernels with try-once and roll back.
 * **Snapshots** keeps Btrfs snapshots before and after every software change and every hour. Browse one, bring back a file, or
   start the computer from it. [docs/SNAPSHOTS.md](docs/SNAPSHOTS.md)
@@ -228,6 +230,8 @@ Nothing below is in the base image. Each one is a small package or command that 
 | `kwick-storage`, `kwick-zfs` | NAS modules: prebuilt OpenZFS, RAID, SnapRAID arrays, SMB and NFS shares, Cockpit | `apt install kwick-storage`, then `kwick-storage install zfs` | [STORAGE](docs/STORAGE.md) |
 | `kwick-vpn` | import WireGuard and OpenVPN profiles, add Tailscale, Mullvad, Proton, ZeroTier or NetBird | in the base: `kwick-vpn install tailscale` | [VPN](docs/VPN.md) |
 | `kwick-brew` | Homebrew (Linuxbrew) with the official installer, amd64 and arm64 | in the base: `kwick-brew install` | [BASE](docs/BASE.md#homebrew) |
+| `kwick-vendor` | official vendor apt repositories (Google Chrome, Docker Engine, VS Code, Edge, Brave, Spotify, Tailscale, 1Password, Signal) with pinned keys, added only when an app is installed; also in the Store as From the Makers | in the base: `sudo kwick-vendor install docker` | [VENDOR](docs/VENDOR.md) |
+| `kwick-nix` | the Nix package manager as NixOS users know it: nix-daemon under kinit, flakes, cache.nixos.org, per-user profiles, nixpkgs in the Store (amd64, arm64; riscv64 builds from source) | in the base: `sudo kwick-nix enable`, or Store > Turn On | [NIX](docs/NIX.md) |
 | `kwick-shell` | switches the login shell (zsh, bash, fish, ash, Nushell, Elvish, xonsh, PowerShell) and the prompt preset in every shell; `kwick-desktop shell` switches the desktop shell (Plasma, GNOME, Hyprland, Sway, Dux Shell, Noctalia) | in the base: `kwick-shell fish`, Settings > Shells | [SHELLS](docs/SHELLS.md) |
 | `kwick-gpu` | detects GPUs and installs AMD, Intel or NVIDIA drivers and firmware | `apt install kwick-gpu` (included with the desktop) | [HARDWARE](docs/HARDWARE.md) |
 | `kwick-darling` | runs macOS command-line programs with Darling (amd64) | `apt install kwick-darling` | [DARLING](docs/DARLING.md) |
@@ -291,6 +295,8 @@ Cross builds, the source tree, releases and CI: [docs/BUILDING.md](docs/BUILDING
 |---|---|
 | [INSTALL](docs/INSTALL.md) | downloads, installers, boot loaders, apt repository |
 | [BASE](docs/BASE.md) | using the base system, what is included, kfetch, Homebrew |
+| [NIX](docs/NIX.md) | Nix and nixpkgs: `kwick-nix`, the daemon, profiles, the Store source, updates, removal |
+| [VENDOR](docs/VENDOR.md) | apps from their makers' apt repositories: the pinned catalog, `kwick-vendor`, Docker under kinit, why there is no Snap |
 | [DESKTOP](docs/DESKTOP.md) | layouts, Settings, icons, fonts, gaming, GPUs, Darling |
 | [EFFECTS](docs/EFFECTS.md) | every effect, option and GIF |
 | [SCREENSHOTS](docs/SCREENSHOTS.md) | the full screenshot gallery |

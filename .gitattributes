@@ -2,3 +2,5 @@
 *.png binary
 *.gpg binary
 config/musl-lean/patches/*.patch -text
+config/vendor/keys/* -text
+src/kpkg/testdata/vendor/* -text
