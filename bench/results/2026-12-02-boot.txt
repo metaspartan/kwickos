@@ -1,0 +1,185 @@
+# KwickOS 0.7.7 boot work: before (main 6ca81a2, KwickOS 0.7.6) and after, interleaved runs, 2026-12-02
+# host: Windows 11, Docker Desktop on WSL2, QEMU 10.0.13 KVM in a --cpus 6 container, nice -n 19, -smp 2, one VM at a time; other agents loaded the host (about 90% CPU)
+
+## final-iso.txt
+run iso before {"wall_prompt_ms": 2099.4553190103034, "guest_prompt_s": "1.26", "net_ready_s": "1.31", "kinit_ready_ms": "1154", "mem_kib": "50312"}
+run iso after {"wall_prompt_ms": 1753.5061719972873, "guest_prompt_s": "1.13", "net_ready_s": "1.19", "kinit_ready_ms": "938", "mem_kib": "50896"}
+run iso before {"wall_prompt_ms": 1791.1371759983012, "guest_prompt_s": "1.16", "net_ready_s": "1.17", "kinit_ready_ms": "995", "mem_kib": "51336"}
+run iso after {"wall_prompt_ms": 1665.1049999927636, "guest_prompt_s": "1.05", "net_ready_s": "1.12", "kinit_ready_ms": "857", "mem_kib": "49728"}
+run iso before {"wall_prompt_ms": 1756.9169829948805, "guest_prompt_s": "1.15", "net_ready_s": "1.16", "kinit_ready_ms": "1006", "mem_kib": "53832"}
+run iso after {"wall_prompt_ms": 1659.0330040053232, "guest_prompt_s": "1.08", "net_ready_s": "1.17", "kinit_ready_ms": "866", "mem_kib": "53464"}
+run iso before {"wall_prompt_ms": 1978.7563549907645, "guest_prompt_s": "1.11", "net_ready_s": "1.12", "kinit_ready_ms": "982", "mem_kib": "52492"}
+run iso after {"wall_prompt_ms": 1659.4203319982626, "guest_prompt_s": "1.06", "net_ready_s": "1.08", "kinit_ready_ms": "861", "mem_kib": "51692"}
+run iso before {"wall_prompt_ms": 1769.5184400072321, "guest_prompt_s": "1.17", "net_ready_s": "1.20", "kinit_ready_ms": "989", "mem_kib": "50516"}
+run iso after {"wall_prompt_ms": 1651.7232439946383, "guest_prompt_s": "1.07", "net_ready_s": "1.11", "kinit_ready_ms": "878", "mem_kib": "48296"}
+run iso before {"wall_prompt_ms": 1613.140007990296, "guest_prompt_s": "1.04", "net_ready_s": "1.07", "kinit_ready_ms": "912", "mem_kib": "48996"}
+run iso after {"wall_prompt_ms": 2153.5561659984523, "guest_prompt_s": "1.38", "net_ready_s": "1.28", "kinit_ready_ms": "986", "mem_kib": "50668"}
+run iso before {"wall_prompt_ms": 1748.8860440062126, "guest_prompt_s": "1.12", "net_ready_s": "1.08", "kinit_ready_ms": "962", "mem_kib": "57856"}
+run iso after {"wall_prompt_ms": 1813.0060929979663, "guest_prompt_s": "1.20", "net_ready_s": "1.24", "kinit_ready_ms": "990", "mem_kib": "48724"}
+run iso before {"wall_prompt_ms": 1831.128913006978, "guest_prompt_s": "1.18", "net_ready_s": "1.20", "kinit_ready_ms": "1026", "mem_kib": "50132"}
+run iso after {"wall_prompt_ms": 1949.0501760010375, "guest_prompt_s": "1.21", "net_ready_s": "1.26", "kinit_ready_ms": "1026", "mem_kib": "52496"}
+run iso before {"wall_prompt_ms": 1746.1143780092243, "guest_prompt_s": "1.14", "net_ready_s": "1.19", "kinit_ready_ms": "995", "mem_kib": "50448"}
+run iso after {"wall_prompt_ms": 1772.9259800107684, "guest_prompt_s": "1.12", "net_ready_s": "1.19", "kinit_ready_ms": "933", "mem_kib": "50404"}
+run iso before {"wall_prompt_ms": 1876.983497000765, "guest_prompt_s": "1.22", "net_ready_s": "1.26", "kinit_ready_ms": "1090", "mem_kib": "49908"}
+run iso after {"wall_prompt_ms": 1898.0458060104866, "guest_prompt_s": "1.30", "net_ready_s": "1.34", "kinit_ready_ms": "962", "mem_kib": "49960"}
+run iso before {"wall_prompt_ms": 2272.3269920097664, "guest_prompt_s": "1.53", "net_ready_s": "1.57", "kinit_ready_ms": "1305", "mem_kib": "52640"}
+run iso after {"wall_prompt_ms": 1774.976469008834, "guest_prompt_s": "1.11", "net_ready_s": "1.12", "kinit_ready_ms": "903", "mem_kib": "48568"}
+run iso before {"wall_prompt_ms": 1658.271774998866, "guest_prompt_s": "1.08", "net_ready_s": "1.12", "kinit_ready_ms": "957", "mem_kib": "54968"}
+run iso after {"wall_prompt_ms": 1998.570470008417, "guest_prompt_s": null, "net_ready_s": "1.46", "kinit_ready_ms": "989", "mem_kib": "47684"}
+median iso before n=12 wall_prompt_ms=1780.33 [1613.14-2272.33] guest_prompt_s=1.155 [1.04-1.53] net_ready_s=1.18 [1.07-1.57] kinit_ready_ms=995 [912-1305] mem_kib=50926 [48996-57856]
+median iso after n=12 wall_prompt_ms=1773.95 [1651.72-2153.56] guest_prompt_s=1.12 [1.05-1.38] net_ready_s=1.19 [1.08-1.46] kinit_ready_ms=935.5 [857-1026] mem_kib=50182 [47684-53464]
+paired median before-after: wall_prompt_ms=38.4108 guest_prompt_s=0.05 net_ready_s=-0.005 kinit_ready_ms=116 mem_kib=584
+
+## final-microvm.txt
+run microvm before {"wall_prompt_ms": 795.1145859988173, "guest_prompt_s": "0.27", "net_ready_s": "0.36", "kinit_ready_ms": "164", "mem_kib": "44772"}
+run microvm after {"wall_prompt_ms": 708.8881770032458, "guest_prompt_s": "0.32", "net_ready_s": "0.36", "kinit_ready_ms": "204", "mem_kib": "44740"}
+run microvm before {"wall_prompt_ms": 522.861721998197, "guest_prompt_s": "0.28", "net_ready_s": "0.34", "kinit_ready_ms": "176", "mem_kib": "41768"}
+run microvm after {"wall_prompt_ms": 503.6374069895828, "guest_prompt_s": "0.27", "net_ready_s": "0.36", "kinit_ready_ms": "156", "mem_kib": "50388"}
+run microvm before {"wall_prompt_ms": 584.1372389986645, "guest_prompt_s": "0.30", "net_ready_s": "0.37", "kinit_ready_ms": "166", "mem_kib": "44636"}
+run microvm after {"wall_prompt_ms": 657.5005820050137, "guest_prompt_s": "0.33", "net_ready_s": "0.40", "kinit_ready_ms": "150", "mem_kib": "46640"}
+run microvm before {"wall_prompt_ms": 820.8608099957928, "guest_prompt_s": "0.43", "net_ready_s": "0.56", "kinit_ready_ms": "252", "mem_kib": "43484"}
+run microvm after {"wall_prompt_ms": 1173.4806799940998, "guest_prompt_s": "0.74", "net_ready_s": "0.79", "kinit_ready_ms": "320", "mem_kib": "47692"}
+run microvm before {"wall_prompt_ms": 1030.1474010047968, "guest_prompt_s": "0.60", "net_ready_s": "0.78", "kinit_ready_ms": "498", "mem_kib": "44092"}
+run microvm after {"wall_prompt_ms": 647.1933249995345, "guest_prompt_s": "0.32", "net_ready_s": "0.47", "kinit_ready_ms": "142", "mem_kib": "42224"}
+run microvm before {"wall_prompt_ms": 633.3222729881527, "guest_prompt_s": "0.27", "net_ready_s": "0.37", "kinit_ready_ms": "192", "mem_kib": "45004"}
+run microvm after {"wall_prompt_ms": 514.3813529866748, "guest_prompt_s": "0.25", "net_ready_s": "0.29", "kinit_ready_ms": "141", "mem_kib": "46408"}
+run microvm before {"wall_prompt_ms": 473.9165440114448, "guest_prompt_s": "0.21", "net_ready_s": "0.31", "kinit_ready_ms": "144", "mem_kib": "46684"}
+run microvm after {"wall_prompt_ms": 663.4862279897789, "guest_prompt_s": "0.29", "net_ready_s": "0.36", "kinit_ready_ms": "169", "mem_kib": "47132"}
+run microvm before {"wall_prompt_ms": 505.9954220050713, "guest_prompt_s": "0.25", "net_ready_s": "0.29", "kinit_ready_ms": "153", "mem_kib": "48448"}
+run microvm after {"wall_prompt_ms": 700.252892987919, "guest_prompt_s": "0.45", "net_ready_s": "0.51", "kinit_ready_ms": "243", "mem_kib": "45808"}
+run microvm before {"wall_prompt_ms": 565.3641899989452, "guest_prompt_s": "0.23", "net_ready_s": "0.33", "kinit_ready_ms": "153", "mem_kib": "44748"}
+run microvm after {"wall_prompt_ms": 507.66027699864935, "guest_prompt_s": "0.27", "net_ready_s": "0.31", "kinit_ready_ms": "136", "mem_kib": "43824"}
+run microvm before {"wall_prompt_ms": 457.3379809880862, "guest_prompt_s": "0.22", "net_ready_s": "0.33", "kinit_ready_ms": "157", "mem_kib": "41840"}
+run microvm after {"wall_prompt_ms": 568.6498760042014, "guest_prompt_s": "0.33", "net_ready_s": "0.41", "kinit_ready_ms": "167", "mem_kib": "44612"}
+run microvm before {"wall_prompt_ms": 746.9870729983086, "guest_prompt_s": "0.31", "net_ready_s": "0.39", "kinit_ready_ms": "180", "mem_kib": "44520"}
+run microvm after {"wall_prompt_ms": 669.2715989920544, "guest_prompt_s": "0.33", "net_ready_s": "0.43", "kinit_ready_ms": "157", "mem_kib": "46012"}
+run microvm before {"wall_prompt_ms": 534.3143439968117, "guest_prompt_s": "0.23", "net_ready_s": "0.33", "kinit_ready_ms": "153", "mem_kib": "43104"}
+run microvm after {"wall_prompt_ms": 610.7891650026431, "guest_prompt_s": "0.38", "net_ready_s": "0.48", "kinit_ready_ms": "164", "mem_kib": "47780"}
+median microvm before n=12 wall_prompt_ms=574.751 [457.338-1030.15] guest_prompt_s=0.27 [0.21-0.6] net_ready_s=0.35 [0.29-0.78] kinit_ready_ms=165 [144-498] mem_kib=44578 [41768-48448]
+median microvm after n=12 wall_prompt_ms=652.347 [503.637-1173.48] guest_prompt_s=0.325 [0.25-0.74] net_ready_s=0.405 [0.29-0.79] kinit_ready_ms=160.5 [136-320] mem_kib=46210 [42224-50388]
+paired median before-after: wall_prompt_ms=-27.0695 guest_prompt_s=-0.045 net_ready_s=-0.035 kinit_ready_ms=3 mem_kib=-1448
+
+## final-kernel.txt
+run iso after {"wall_prompt_ms": 2761.5709219971905, "guest_prompt_s": "1.83", "net_ready_s": "1.92", "kinit_ready_ms": "1386", "mem_kib": "51284"}
+run iso after-newkernel {"wall_prompt_ms": 2183.910031992127, "guest_prompt_s": "1.28", "net_ready_s": "1.31", "kinit_ready_ms": "894", "mem_kib": "45028"}
+run iso after {"wall_prompt_ms": 2888.7247529928572, "guest_prompt_s": "1.73", "net_ready_s": "1.73", "kinit_ready_ms": "1493", "mem_kib": "48696"}
+run iso after-newkernel {"wall_prompt_ms": 1814.9729229917284, "guest_prompt_s": "1.03", "net_ready_s": "1.06", "kinit_ready_ms": "815", "mem_kib": "52928"}
+run iso after {"wall_prompt_ms": 1886.2938600068446, "guest_prompt_s": "1.18", "net_ready_s": "1.12", "kinit_ready_ms": "918", "mem_kib": "53344"}
+run iso after-newkernel {"wall_prompt_ms": 1691.2205620028544, "guest_prompt_s": "0.99", "net_ready_s": "1.04", "kinit_ready_ms": "781", "mem_kib": "50808"}
+run iso after {"wall_prompt_ms": 1756.262616996537, "guest_prompt_s": "1.16", "net_ready_s": "1.21", "kinit_ready_ms": "906", "mem_kib": "47936"}
+run iso after-newkernel {"wall_prompt_ms": 1848.1996360060293, "guest_prompt_s": "1.02", "net_ready_s": "1.07", "kinit_ready_ms": "798", "mem_kib": "49488"}
+run iso after {"wall_prompt_ms": 1680.0168760091765, "guest_prompt_s": "1.06", "net_ready_s": "1.12", "kinit_ready_ms": "878", "mem_kib": "47260"}
+run iso after-newkernel {"wall_prompt_ms": 2075.8685610053362, "guest_prompt_s": "1.33", "net_ready_s": "1.31", "kinit_ready_ms": "991", "mem_kib": "48824"}
+run iso after {"wall_prompt_ms": 2180.0467080029193, "guest_prompt_s": "1.31", "net_ready_s": "1.33", "kinit_ready_ms": "991", "mem_kib": "48832"}
+run iso after-newkernel {"wall_prompt_ms": 1849.883493006928, "guest_prompt_s": "1.08", "net_ready_s": "1.14", "kinit_ready_ms": "903", "mem_kib": "47364"}
+run iso after {"wall_prompt_ms": 1922.2576470056083, "guest_prompt_s": "1.13", "net_ready_s": "1.15", "kinit_ready_ms": "908", "mem_kib": "51940"}
+run iso after-newkernel {"wall_prompt_ms": 1531.9681839901023, "guest_prompt_s": "0.98", "net_ready_s": "0.98", "kinit_ready_ms": "754", "mem_kib": "50984"}
+run iso after {"wall_prompt_ms": 1749.1971599956742, "guest_prompt_s": "1.07", "net_ready_s": "1.12", "kinit_ready_ms": "884", "mem_kib": "52452"}
+run iso after-newkernel {"wall_prompt_ms": 1595.5443499988178, "guest_prompt_s": "0.92", "net_ready_s": "0.98", "kinit_ready_ms": "743", "mem_kib": "52528"}
+run iso after {"wall_prompt_ms": 1738.8637410040246, "guest_prompt_s": "1.10", "net_ready_s": "1.14", "kinit_ready_ms": "892", "mem_kib": "51664"}
+run iso after-newkernel {"wall_prompt_ms": 1561.1184239969589, "guest_prompt_s": "0.96", "net_ready_s": "0.90", "kinit_ready_ms": "731", "mem_kib": "51652"}
+run iso after {"wall_prompt_ms": 1565.895152001758, "guest_prompt_s": "1.03", "net_ready_s": "1.03", "kinit_ready_ms": "834", "mem_kib": "48680"}
+run iso after-newkernel {"wall_prompt_ms": 1593.8810169900535, "guest_prompt_s": "0.98", "net_ready_s": "1.02", "kinit_ready_ms": "787", "mem_kib": "50340"}
+run iso after {"wall_prompt_ms": 1669.9774089938728, "guest_prompt_s": "1.03", "net_ready_s": "1.07", "kinit_ready_ms": "845", "mem_kib": "52472"}
+run iso after-newkernel {"wall_prompt_ms": 1483.7829699972644, "guest_prompt_s": "0.91", "net_ready_s": "0.94", "kinit_ready_ms": "707", "mem_kib": "52164"}
+run iso after {"wall_prompt_ms": 1589.6388510009274, "guest_prompt_s": "1.06", "net_ready_s": "1.07", "kinit_ready_ms": "842", "mem_kib": "52076"}
+run iso after-newkernel {"wall_prompt_ms": 1481.1850380065152, "guest_prompt_s": "0.91", "net_ready_s": "0.91", "kinit_ready_ms": "698", "mem_kib": "55100"}
+median iso after n=12 wall_prompt_ms=1752.73 [1565.9-2888.72] guest_prompt_s=1.115 [1.03-1.83] net_ready_s=1.13 [1.03-1.92] kinit_ready_ms=899 [834-1493] mem_kib=51474 [47260-53344]
+median iso after-newkernel n=12 wall_prompt_ms=1643.38 [1481.19-2183.91] guest_prompt_s=0.985 [0.91-1.33] net_ready_s=1.03 [0.9-1.31] kinit_ready_ms=784 [698-991] mem_kib=50896 [45028-55100]
+paired median after-after-newkernel: wall_prompt_ms=181.97 guest_prompt_s=0.15 net_ready_s=0.15 kinit_ready_ms=139.5 mem_kib=-32
+
+## kernel-wx.txt
+dmesg on the live ISO (generic 7.3.6, CONFIG_DEBUG_WX=y): "Freeing unused kernel image (initmem)" to "x86/mm: Checked W+X mappings" in six boots:
+1.337->1.468 (131 ms), 1.968->2.118 (150 ms), 1.234->1.376 (142 ms), 1.006->1.125 (119 ms), 1.174->1.279 (105 ms), 1.007->1.142 (135 ms)
+generic 7.3.5 built from this tree (CONFIG_DEBUG_WX unset, CONFIG_SCSI_SCAN_ASYNC=y): no W+X line, /sys/module/scsi_mod/parameters/scan = async,
+"Freeing unused kernel image (initmem)" 0.699338 -> "Run /init" 0.700626 (1.3 ms)
+scsi_mod.scan=async on the 7.3.6 ISO kernel command line, 10 interleaved pairs (a = default sync, b = async): see ab-scsiasync-summary.txt
+
+## ab-scsiasync-summary.txt
+a n=10 wall_prompt_ms=1768.414 [1482.232-2509.000] guest_prompt=1.330 [1.080-2.010] net_uptime=1.335 [1.190-2.030] kinit_ready_ms=1002.500 [902.000-1518.000] mem_kib=50658.000 [45988.000-52356.000] procs=12.000 [11.000-13.000]
+b n=10 wall_prompt_ms=1729.057 [1524.623-2703.264] guest_prompt=1.195 [1.090-1.820] net_uptime=1.230 [1.140-1.830] kinit_ready_ms=943.000 [884.000-1428.000] mem_kib=51482.000 [46528.000-54936.000] procs=12.000 [12.000-13.000]
+paired median a-b: wall_prompt_ms=32.988 guest_prompt=0.080 net_uptime=0.055 kinit_ready_ms=75.000 mem_kib=-720.000 procs=0.000
+
+## boot-speed-test.txt
+ok    run 1: bpf and cgroup2 mounted, kernel.modprobe restored
+ok    run 1: init to ready 59 ms (budget 600), ready at 881 ms
+ok    run 1: coldplug ran
+ok    run 2: bpf and cgroup2 mounted, kernel.modprobe restored
+ok    run 2: init to ready 54 ms (budget 600), ready at 890 ms
+ok    run 2: coldplug ran
+ok    run 3: bpf and cgroup2 mounted, kernel.modprobe restored
+ok    run 3: init to ready 64 ms (budget 600), ready at 888 ms
+ok    run 3: coldplug ran
+kinit ready (ms since kernel start): 881 890 888
+rc=0
+ok    run 1: bpf and cgroup2 mounted, kernel.modprobe restored
+ok    run 1: init to ready 62 ms (budget 600), ready at 813 ms
+ok    run 1: coldplug ran
+kinit ready (ms since kernel start): 813
+
+## dab.jsonl
+DESK A.qcow2 {"greeter": 35.364, "ready": 13.966, "kinit_ready_ms": 2774, "enter": 39.686, "type_attempts": 1, "greeter_left": 41.397, "desktop_up": 46.378, "desktop_up_uptime": 35.13, "desktop_visual": 54.822}
+DESK B.qcow2 {"greeter": 34.928, "ready": 12.315, "kinit_ready_ms": 2389, "enter": 39.223, "type_attempts": 1, "greeter_left": 44.068, "desktop_up": 48.296, "desktop_up_uptime": 38.28, "desktop_visual": 59.096}
+DESK A.qcow2 {"greeter": 35.427, "ready": 13.12, "kinit_ready_ms": 2401, "enter": 65.137, "type_attempts": 2, "greeter_left": 67.054, "desktop_up": 72.6, "desktop_up_uptime": 61.53, "desktop_visual": 90.015}
+DESK B.qcow2 {"greeter": 34.038, "ready": 18.221, "kinit_ready_ms": 5957, "enter": 38.474, "type_attempts": 1, "greeter_left": 40.589, "desktop_up": 51.185, "desktop_up_uptime": 38.8, "desktop_visual": 94.142}
+DESK A.qcow2 {"greeter": 52.498, "ready": 14.728, "kinit_ready_ms": 2873, "enter": 56.865, "type_attempts": 1, "greeter_left": 58.686, "desktop_up": 68.818, "desktop_up_uptime": 56.86, "desktop_visual": 86.993}
+DESK B.qcow2 {"greeter": 40.062, "ready": 13.525, "kinit_ready_ms": 2145, "enter": 44.542, "type_attempts": 1, "greeter_left": 46.757, "desktop_up": 53.816, "desktop_up_uptime": 41.86, "desktop_visual": 70.01}
+DESK A.qcow2 {"greeter": 24.79, "ready": 11.837, "kinit_ready_ms": 2870, "enter": 29.158, "type_attempts": 1, "greeter_left": 31.093, "desktop_up": 52.996, "desktop_up_uptime": 43.92, "desktop_visual": 76.008}
+DESK B.qcow2 {"greeter": 47.599, "ready": 27.816, "kinit_ready_ms": 5498, "enter": 128.339, "type_attempts": 4, "greeter_left": 130.665, "desktop_up": 137.176, "desktop_up_uptime": 114.7, "desktop_visual": 151.557}
+DESK A.qcow2 {"greeter": 44.649, "ready": 15.87, "kinit_ready_ms": 3245, "enter": 48.966, "type_attempts": 1, "greeter_left": 51.086, "desktop_up": 63.986, "desktop_up_uptime": 51.26, "desktop_visual": 83.393}
+DESK B.qcow2 {"greeter": 27.964, "ready": 11.634, "kinit_ready_ms": 1976, "enter": 32.3, "type_attempts": 1, "greeter_left": 34.215, "desktop_up": 37.665, "desktop_up_uptime": 27.8, "desktop_visual": 45.234}
+DESK A.qcow2 {"greeter": 20.132, "ready": 9.254, "kinit_ready_ms": 2145, "enter": 24.435, "type_attempts": 1, "greeter_left": 26.146, "desktop_up": 31.444, "desktop_up_uptime": 24.21, "desktop_visual": 64.425}
+DESK B.qcow2 {"greeter": 26.297, "ready": 13.948, "kinit_ready_ms": 2582, "enter": 30.648, "type_attempts": 1, "greeter_left": 32.56, "desktop_up": 38.068, "desktop_up_uptime": 26.63, "desktop_visual": 47.191}
+
+## dab-summary.txt
+A.qcow2 n=6 kinit_ready_s=2.82 [2.15-3.25] boot_to_greeter_s=24.44 [13.02-40.64] enter_to_greeter_gone_s=1.87 [1.71-2.12] login_to_plasmashell_s=9.71 [6.69-23.84] login_to_desktop_s=32.28 [15.14-46.85]
+B.qcow2 n=6 kinit_ready_s=2.49 [1.98-5.96] boot_to_greeter_s=23.39 [14.93-28.68] enter_to_greeter_gone_s=2.16 [1.91-4.84] login_to_plasmashell_s=8.95 [5.37-12.71] login_to_desktop_s=21.55 [12.93-55.67]
+paired median A.qcow2-B.qcow2: kinit_ready_s=-0.03 boot_to_greeter_s=1.05 enter_to_greeter_gone_s=-0.30 login_to_plasmashell_s=1.13 login_to_desktop_s=13.08
+
+## sleep-A.txt
+[  131.514901] ata3.00: Check power mode failed (err_mask=0x1)
+[  137.815712] [drm:virtio_gpu_dequeue_ctrl_func [virtio_gpu]] *ERROR* response 0x1203 (command 0x103)
+[  138.802247] [drm:virtio_gpu_dequeue_ctrl_func [virtio_gpu]] *ERROR* response 0x1203 (command 0x103)
+mem_sleep: s2idle [deep] state: freeze mem disk
+RESULT pre_sleep_s=1.146 kernel_suspend_resume_s=7.606 resume_detect_after_exit_s=-5.169 net_after_exit_s=-4.792 locker_after_exit_s=none
+[  176.193342] ata3.00: Check power mode failed (err_mask=0x1)
+[  183.530242] [drm:virtio_gpu_dequeue_ctrl_func [virtio_gpu]] *ERROR* response 0x1203 (command 0x103)
+mem_sleep: s2idle [deep] state: freeze mem disk
+RESULT pre_sleep_s=5.600 kernel_suspend_resume_s=8.410 resume_detect_after_exit_s=-11.723 net_after_exit_s=-10.663 locker_after_exit_s=none
+[  221.091847] ata3.00: Check power mode failed (err_mask=0x1)
+[  228.459770] [drm:virtio_gpu_dequeue_ctrl_func [virtio_gpu]] *ERROR* response 0x1203 (command 0x103)
+mem_sleep: s2idle [deep] state: freeze mem disk
+RESULT pre_sleep_s=11.845 kernel_suspend_resume_s=8.265 resume_detect_after_exit_s=-18.314 net_after_exit_s=-17.840 locker_after_exit_s=none
+[  265.964953] ata3.00: Check power mode failed (err_mask=0x1)
+[  273.287104] [drm:virtio_gpu_dequeue_ctrl_func [virtio_gpu]] *ERROR* response 0x1203 (command 0x103)
+before: net True locker False
+RESULT pre_sleep_s=18.468 kernel_suspend_resume_s=8.357 resume_detect_after_exit_s=-25.077 net_after_exit_s=-24.810 locker_after_exit_s=none
+[  229.104357] PM: suspend exit
+[  265.585398] PM: suspend entry (deep)
+[  265.692022] Freezing user space processes
+[  265.696445] Freezing user space processes completed (elapsed 0.004 seconds)
+[  265.696462] Freezing remaining freezable tasks
+[  265.697620] Freezing remaining freezable tasks completed (elapsed 0.001 seconds)
+[  266.369238] ACPI: PM: Preparing to enter system sleep state S3
+[  266.369522] ACPI: PM: Saving platform NVS memory
+[  273.161929] ACPI: PM: Low-level resume complete
+[  273.162168] ACPI: PM: Restoring platform NVS memory
+[  273.172069] ACPI: PM: Waking up from system sleep state S3
+[  273.930131] Restarting tasks: Starting
+[  273.940901] Restarting tasks: Done
+[  273.942310] PM: suspend exit
+Dec  2 09:50:01 kwick auth.notice elogind[124]: The system will suspend now!
+Dec  2 09:50:02 kwick auth.info e-suspend[1179]: Performing sleep operation 'suspend'...
+Dec  2 09:50:10 kwick auth.info e-suspend[1179]: System returned from sleep operation 'suspend'.
+Dec  2 09:50:47 kwick auth.notice elogind[124]: The system will suspend now!
+Dec  2 09:50:47 kwick auth.info e-suspend[1523]: Performing sleep operation 'suspend'...
+Dec  2 09:50:55 kwick auth.info e-suspend[1523]: System returned from sleep operation 'suspend'.
+Dec  2 09:51:32 kwick auth.notice elogind[124]: The system will suspend now!
+Dec  2 09:51:32 kwick auth.info e-suspend[1840]: Performing sleep operation 'suspend'...
+Dec  2 09:51:40 kwick auth.info e-suspend[1840]: System returned from sleep operation 'suspend'.
+Dec  2 09:52:17 kwick auth.notice elogind[124]: The system will suspend now!
+Dec  2 09:52:17 kwick auth.info e-suspend[2326]: Performing sleep operation 'suspend'...
+Dec  2 09:52:25 kwick auth.info e-suspend[2326]: System returned from sleep operation 'suspend'.
+
+[exited with code 0]
+

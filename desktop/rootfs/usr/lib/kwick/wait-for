@@ -1,7 +1,11 @@
 #!/bin/sh
 for what in "$@"; do
 	i=0
-	while [ $i -lt 200 ]; do
+	case $what in
+		logind) n=400 d=0.05 ;;
+		*) n=1000 d=0.02 ;;
+	esac
+	while [ $i -lt $n ]; do
 		case $what in
 			udev) [ -S /run/udev/control ] && break ;;
 			dbus) [ -S /run/dbus/system_bus_socket ] && break ;;
@@ -10,7 +14,7 @@ for what in "$@"; do
 			udev-settled) [ -e /run/kwick/udev-settled ] && break ;;
 		esac
 		i=$((i + 1))
-		sleep 0.1
+		sleep $d
 	done
 done
 exit 0

@@ -26,6 +26,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
+#include <sys/statvfs.h>
 #include <sys/sysmacros.h>
 #include <sys/types.h>
 #include <sys/un.h>
@@ -60,13 +61,18 @@ static long now_ms(clockid_t c)
 static void say(const char *fmt, ...)
 {
 	char buf[512] = "kinit: ";
+	int h = 7;
+	if (verbose) {
+		long t = now_ms(CLOCK_BOOTTIME);
+		h += snprintf(buf + 7, 24, "[%ld.%03ld] ", t / 1000, t % 1000);
+	}
 	va_list ap;
 	va_start(ap, fmt);
-	int n = vsnprintf(buf + 7, sizeof buf - 9, fmt, ap);
+	int n = vsnprintf(buf + h, sizeof buf - h - 2, fmt, ap);
 	va_end(ap);
 	if (n < 0) return;
-	if (n > (int)sizeof buf - 9) n = sizeof buf - 9;
-	n += 7;
+	if (n > (int)sizeof buf - h - 2) n = sizeof buf - h - 2;
+	n += h;
 	buf[n++] = '\n';
 	if (is_pid1) {
 		int fd = open("/dev/console", O_WRONLY | O_NOCTTY | O_CLOEXEC);
@@ -308,6 +314,7 @@ static int setup_live(const char *media)
 		umount2("/run/media", MNT_DETACH);
 		return -1;
 	}
+	if (verbose) say("stage0: live image mounted from %s", media);
 	char pdev[64];
 	if (resolve_dev("PARTLABEL=kwick-persist", pdev, sizeof pdev) || resolve_dev("LABEL=kwick-persist", pdev, sizeof pdev)) {
 		umount("/run/rw");
@@ -371,6 +378,8 @@ static void stage0(void)
 	mkdir_p("/newroot", 0755);
 	mkdir_p("/run", 0755);
 	mount("tmpfs", "/run", "tmpfs", MS_NOSUID | MS_NODEV, "mode=0755");
+	verbose = cmdline_get("kwick.debug") != NULL;
+	if (verbose) say("stage0: start");
 	stage0_watchdog();
 
 	static char rootb[256], fstypeb[64], flagsb[256];
@@ -412,6 +421,7 @@ static void stage0(void)
 		if (attempt == 40) say("waiting for root device %s ...", spec[0] ? spec : "(auto)");
 		usleep(25000);
 	}
+	if (verbose) say("stage0: root mounted, switching");
 	umount2("/proc", MNT_DETACH);
 	umount2("/sys", MNT_DETACH);
 	mkdir("/newroot/dev", 0755);
@@ -977,6 +987,7 @@ static void svc_exited(struct svc *s, int st)
 {
 	int code = WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st);
 	s->exit_code = code;
+	if (verbose) say("%s exited (status %d) %ld ms after start", s->name, code, now_ms(CLOCK_BOOTTIME) - s->started_bt);
 	if (s->state == S_STOPPING) { s->forking_wait = 0; svc_stopped(s); return; }
 	if (s->forking_wait) {
 		s->forking_wait = 0;
@@ -1618,6 +1629,21 @@ static int ctl_timer(const char *cmd, const char *arg, int root, char *out, size
 	return 1;
 }
 
+static int bpf_preload_module(void)
+{
+	static const char *ext[] = { "", ".xz", ".zst", ".gz", NULL };
+	struct utsname u;
+	if (access("/sys/module/bpf_preload", F_OK) == 0 || uname(&u)) return 1;
+	for (int i = 0; ext[i]; i++) {
+		char p[PATH_MAX];
+		snprintf(p, sizeof p, "/lib/modules/%s/kernel/kernel/bpf/preload/bpf_preload.ko%s", u.release, ext[i]);
+		if (access(p, F_OK) == 0) return 1;
+		snprintf(p, sizeof p, "/lib/modules/%s/updates/bpf_preload.ko%s", u.release, ext[i]);
+		if (access(p, F_OK) == 0) return 1;
+	}
+	return 0;
+}
+
 static void mount_api(void)
 {
 	struct stat st;
@@ -1642,13 +1668,31 @@ static void mount_api(void)
 	mkdir("/tmp", 01777);
 	mount("cgroup2", "/sys/fs/cgroup", "cgroup2", MS_NOSUID | MS_NODEV | MS_NOEXEC, "nsdelegate");
 	mount("securityfs", "/sys/kernel/security", "securityfs", 0, NULL);
+	char mp[PATH_MAX];
+	int hush = !bpf_preload_module() && read_file("/proc/sys/kernel/modprobe", mp, sizeof mp) > 0 &&
+		write_file("/proc/sys/kernel/modprobe", "\n") == 0;
 	mount("bpf", "/sys/fs/bpf", "bpf", 0, "mode=700");
+	if (hush) write_file("/proc/sys/kernel/modprobe", mp);
 	mount("configfs", "/sys/kernel/config", "configfs", 0, NULL);
 	if (access("/sys/firmware/efi", F_OK) == 0)
 		mount("efivarfs", "/sys/firmware/efi/efivars", "efivarfs", MS_NOSUID | MS_NODEV | MS_NOEXEC, NULL);
 	symlink("/run", "/var/run");
 	if (access("/etc/kinit/no-systemd-marker", F_OK) != 0)
 		mkdir_p("/run/systemd/system", 0755);
+}
+
+static int fstab_has_entries(void)
+{
+	FILE *f = fopen("/etc/fstab", "re");
+	if (!f) return 0;
+	char line[1024];
+	int any = 0;
+	while (!any && fgets(line, sizeof line, f)) {
+		char *t = trim(line);
+		any = *t && *t != '#';
+	}
+	fclose(f);
+	return any;
 }
 
 static void remount_root(void)
@@ -1776,9 +1820,8 @@ static int cmp_str(const void *a, const void *b)
 	return strcmp(*(char *const *)a, *(char *const *)b);
 }
 
-static void coldplug(void)
+static void coldplug_modules(void)
 {
-	if (!have_modules()) return;
 	static char *list[4096];
 	int n = 0;
 	coldplug_walk("/sys/devices", list, &n, 4000, 0);
@@ -1804,11 +1847,24 @@ static void coldplug(void)
 		}
 		fclose(f);
 	}
+}
+
+static void coldplug(void)
+{
+	if (!have_modules()) return;
 	uevfd = socket(AF_NETLINK, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, NETLINK_KOBJECT_UEVENT);
 	if (uevfd >= 0) {
 		struct sockaddr_nl sa = { .nl_family = AF_NETLINK, .nl_groups = 1 };
 		if (bind(uevfd, (void *)&sa, sizeof sa)) { close(uevfd); uevfd = -1; }
 	}
+	pid_t p = fork();
+	if (p > 0) return;
+	if (p == 0) {
+		child_signals();
+		coldplug_modules();
+		_exit(0);
+	}
+	coldplug_modules();
 }
 
 static void handle_uevent(void)
@@ -2214,6 +2270,7 @@ static void start_wanted(void)
 
 static int stage1(void)
 {
+	long entered = now_ms(CLOCK_BOOTTIME);
 	is_pid1 = 1;
 	setsid();
 	mount_api();
@@ -2223,6 +2280,7 @@ static int stage1(void)
 	int con = open("/dev/console", O_RDWR | O_NOCTTY);
 	if (con >= 0) { dup2(con, 0); dup2(con, 1); dup2(con, 2); if (con > 2) close(con); }
 	verbose = cmdline_get("kwick.debug") != NULL;
+	if (verbose) say("stage1: start (entered at %ld ms)", entered);
 	setup_signals();
 	reboot(RB_DISABLE_CAD);
 	ensure_machine_id();
@@ -2230,9 +2288,13 @@ static int stage1(void)
 	lo_up();
 	apply_sysctls();
 	write_file("/proc/sys/kernel/printk", "4 4 1 7");
-	if (access("/etc/fstab", R_OK) == 0) { char *a[] = { "mount", "-a", NULL }; run_wait(a); }
+	if (verbose) say("stage1: api file systems and sysctls ready");
+	if (fstab_has_entries()) { char *a[] = { "mount", "-a", NULL }; run_wait(a); }
+	if (verbose) say("stage1: mount -a done");
 	coldplug();
+	if (verbose) say("stage1: coldplug started");
 	{ char *a[] = { "systemd-tmpfiles", "--create", "--remove", NULL }; cmd_tmpfiles(3, a); }
+	if (verbose) say("stage1: tmpfiles done");
 	ctl_listen();
 	load_boot_units();
 	start_wanted();

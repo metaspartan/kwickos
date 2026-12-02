@@ -171,6 +171,71 @@ were 54.2, 68.2 and 50.1 MB for the ISOs; 0.7.0's were 69.0, 125.9 and 85.6 MB.
 | KwickOS kernel as a UEFI app (`virt`, kinit embedded) | 6.8 MB | 5.1 MB | 4.7 MB |
 | KwickOS whole OS as initramfs (zstd) | 2.7 MB | 2.6 MB | 2.7 MB |
 
+## 4. Boot, login and sleep (0.7.7)
+
+Before and after the 0.7.7 boot work, measured on 2026-12-02 on the machine above while other jobs kept the host busy, so
+single runs vary a lot. Every comparison interleaves the two systems run by run (before, after, before, after, ...) and gives
+medians with the range, plus the median of the per-pair differences, which cancels most of the host noise. Raw output:
+[2026-12-02-boot.txt](../bench/results/2026-12-02-boot.txt). The headless rows come from
+[`bench/boot-ab.py`](../bench/boot-ab.py) (QEMU/KVM, 2 vCPU, 512 MiB; "before" is main at 6ca81a2, "after" the same tree with
+the 0.7.7 kinit), and `kwick.debug` on the kernel command line now prints the per-stage and per-service timeline behind them.
+
+| headless, 12 interleaved pairs | before | after | paired difference |
+|---|---:|---:|---:|
+| live ISO: kinit ready (since kernel start) | 995 ms (912-1305) | **936 ms** (857-1026) | **-116 ms** |
+| live ISO: shell prompt (guest uptime) | 1.16 s (1.04-1.53) | **1.12 s** (1.05-1.38) | -50 ms |
+| live ISO: network up (default route) | 1.18 s (1.07-1.57) | 1.19 s (1.08-1.46) | none |
+| microVM: kinit ready | 165 ms (144-498) | 161 ms (136-320) | none (nothing changed applies: no modules) |
+| live ISO with the new generic kernel config: kinit ready | 899 ms (834-1493) | **784 ms** (698-991) | **-140 ms** |
+| live ISO with the new generic kernel config: shell prompt / network up | 1.12 / 1.13 s | **0.99 / 1.03 s** | **-150 / -150 ms** |
+
+Where the time went and what changed:
+
+* **kinit**: mounting `/sys/fs/bpf` made the kernel run `modprobe bpf_preload` and wait for it. KwickOS kernels have no
+  `bpf_preload` module, so the lookup always failed, but on the live ISO it first read about 1 MB of module indexes from the
+  compressed root: 86-306 ms of PID 1's start-up, more when the host is busy (a first, noisier run measured -412 ms for
+  kinit ready). kinit now blanks the module helper for that one mount when the module is not installed and restores it right
+  after. The walk over `/sys/devices` that loads drivers (20-40 ms) moved into a child process, and `mount -a` is skipped when
+  `/etc/fstab` lists nothing (one process start). From kinit starting on the real root to "ready" is now 54-64 ms on the
+  ISO (`tests/boot-speed.sh`, which `make boot-test` runs when KVM is available).
+* **Kernel (generic)**: `CONFIG_DEBUG_WX` walked every kernel page table to warn about writable and executable mappings, 105-150 ms
+  between "Freeing unused kernel image" and starting `/sbin/init` in six boots; without it that step is 1.3 ms. SCSI and CD
+  scanning (`CONFIG_SCSI_SCAN_ASYNC`) now runs alongside the rest of start-up: `scsi_mod.scan=async` on the old kernel was
+  75 ms sooner to kinit ready over 10 pairs. The kernel row above is a 7.3.5 build of this tree against the 7.3.6 release
+  kernel, so the patch release differs too; the W+X figure is the direct measurement.
+* What is left on the ISO: about 0.6-0.8 s of kernel start-up in QEMU (PCI and ACPI probing on q35 alone take about 0.25 s),
+  then 150-200 ms from kinit ready to the prompt and to a DHCP lease, which is the autologin shell and the services starting
+  together on two vCPUs.
+
+Desktop: an installed KwickOS 0.7.1 desktop VM (Plasma 6, GPU through virtio-gpu with GL, 4 GiB, 2 vCPU), with the current
+`desktop/rootfs`, `rootfs` scripts and kinit copied in, main's in one copy and 0.7.7's in the other, each settled with one
+login first. The harness types the password at the greeter and watches the screen at 10 frames a second; "visible" is the
+first frame of the greeter or desktop that then stays unchanged for 2 s (greeter) or 5 s (desktop). 6 interleaved pairs:
+
+| desktop | before | after | paired difference |
+|---|---:|---:|---:|
+| kinit ready | 2.82 s (2.15-3.25) | 2.49 s (1.98-5.96) | none |
+| boot to login screen visible (guest uptime) | 24.4 s (13.0-40.6) | 23.4 s (14.9-28.7) | -1.05 s |
+| password entered to Plasma shell started | 9.7 s (6.7-23.8) | 9.0 s (5.4-12.7) | -1.1 s |
+| password entered to desktop visible | 32.3 s (15.1-46.9) | 21.6 s (12.9-55.7) | not claimed |
+
+The desktop ranges overlap, so these numbers do not prove an improvement; the busy host makes a 2-vCPU Plasma VM vary by 2-3x
+run to run. The login-to-desktop difference is noise: nothing in the session changed. What the timeline shows (process start
+times and the session log with timestamps): the greeter waits for logind to mark seat0 graphical, which happens when udev has
+processed the GPU, and udev processed it in whatever order the full device trigger produced; it now handles `drm`,
+`graphics`, `input` and `net` first. After that, in this VM, the greeter's KWin takes 3-8 s before it starts the greeter and the
+greeter another 5-7 s to appear. After the password, the session runs strictly in sequence (KWin, `kcminit_startup`, kded6, ksmserver, then plasmashell at
+5-9 s), and the screen stays black until plasmashell has loaded the desktop and both panels, another 8-15 s in this VM. None
+of that is KwickOS script time: the KwickOS session scripts take 15-60 ms (`session-init`) and run in parallel otherwise.
+
+Suspend and resume (the same desktop VM, QEMU q35 with S3; `/sys/power/mem_sleep` is `s2idle [deep]`, the kernel's default,
+which KwickOS leaves alone): from `loginctl suspend` to the kernel's "PM: suspend entry (deep)" 1.15 s (elogind's sleep hooks
+and inhibitors), kernel device suspend 0.78 s and device resume 0.77 s, mostly virtio-gpu and the emulated SATA port. The
+`kwick-power` sleep hook now returns at once on machines without a battery instead of starting its battery bookkeeping before
+each sleep; its cost was a few ms and is not visible at this resolution. Network after resume was not measured reliably (the
+VM's clocks drift across S3), and Plasma did not lock the screen before sleep in this configuration, so lock-screen timing
+was not measured.
+
 ## Withdrawn figures
 
 Earlier versions of this page, the README and the site quoted numbers that no longer hold or have no raw output:

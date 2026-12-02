@@ -4,6 +4,7 @@ Description=Raise network interfaces (ifupdown)
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+ExecStartPre=-/bin/sh -c 'mkdir -p /var/run; grep -qx lo=lo /var/run/ifstate 2>/dev/null || ! ip -o -4 addr show dev lo 2>/dev/null | grep -q 127.0.0.1 || echo lo=lo >> /var/run/ifstate'
 ExecStart=/sbin/ifup -a
 ExecStop=/sbin/ifdown -a
 
