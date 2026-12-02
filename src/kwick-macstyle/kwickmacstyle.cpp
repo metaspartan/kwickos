@@ -385,6 +385,8 @@ QColor sidebarSelectionColor(const QPalette &palette)
     return color;
 }
 
+QColor blend(const QColor &a, const QColor &b, qreal t);
+
 class SidebarDecorator : public QObject
 {
 public:
@@ -405,7 +407,8 @@ public:
         const QPalette base = QApplication::palette(view);
         const bool clear = view->window()->testAttribute(Qt::WA_TranslucentBackground) && view->window()->property("_kwick_tint").toBool();
         for (const auto group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
-            palette.setColor(group, QPalette::Base, clear ? QColor(Qt::transparent) : base.color(group, QPalette::Base));
+            const QColor fill = m_look.fluent ? base.color(group, QPalette::Base) : blend(base.color(group, QPalette::Base), base.color(group, QPalette::Text), base.color(group, QPalette::Base).lightness() < 128 ? 0.055 : 0.075);
+            palette.setColor(group, QPalette::Base, clear ? QColor(Qt::transparent) : fill);
         }
         if (auto area = qobject_cast<QAbstractScrollArea *>(view)) {
             area->viewport()->setAutoFillBackground(!clear);
@@ -1201,7 +1204,11 @@ public:
                 painter->setRenderHint(QPainter::Antialiasing);
                 painter->setPen(Qt::NoPen);
                 painter->setBrush(color);
-                painter->drawRoundedRect(QRectF(option->rect).adjusted(0.5, 0.5, -0.5, -0.5), 6, 6);
+                QRect r = option->rect;
+                if (auto view = qobject_cast<const QAbstractScrollArea *>(widget)) {
+                    r.setRight(std::min(r.right(), view->viewport()->width() - 1));
+                }
+                painter->drawRoundedRect(QRectF(r).adjusted(0.5, 0.5, -0.5, -0.5), 6, 6);
                 painter->restore();
             }
             return;

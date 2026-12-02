@@ -409,12 +409,37 @@ PlasmoidItem {
     fullRepresentation: Item {
         id: dock
 
-        Layout.minimumWidth: root.vertical ? -1 : root.dockLength
-        Layout.preferredWidth: root.vertical ? root.outer : root.dockLength
-        Layout.maximumWidth: root.vertical ? -1 : root.dockLength
-        Layout.minimumHeight: root.vertical ? root.dockLength : -1
-        Layout.preferredHeight: root.vertical ? root.dockLength : root.outer
-        Layout.maximumHeight: root.vertical ? root.dockLength : -1
+        property real nudge: 0
+        property int tries: 0
+        readonly property real length: root.dockLength + nudge
+
+        Layout.minimumWidth: root.vertical ? -1 : length
+        Layout.preferredWidth: root.vertical ? root.outer : length
+        Layout.maximumWidth: root.vertical ? -1 : length
+        Layout.minimumHeight: root.vertical ? length : -1
+        Layout.preferredHeight: root.vertical ? length : root.outer
+        Layout.maximumHeight: root.vertical ? length : -1
+
+        Connections {
+            target: root
+            function onDockLengthChanged() {
+                dock.tries = 0
+                settle.restart()
+            }
+        }
+
+        Timer {
+            id: settle
+            interval: 350
+            onTriggered: {
+                const actual = root.vertical ? dock.height : dock.width
+                if (Math.abs(actual - dock.length) > 1 && dock.tries < 4) {
+                    dock.tries++
+                    dock.nudge = dock.nudge === 0 ? 1 : 0
+                    settle.restart()
+                }
+            }
+        }
         Layout.fillWidth: root.vertical
         Layout.fillHeight: !root.vertical
 
