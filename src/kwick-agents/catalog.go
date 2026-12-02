@@ -59,6 +59,8 @@ type Entry struct {
 	Hidden      bool              `json:"hidden,omitempty"`
 
 	Backends map[string]map[string]BackendAsset `json:"backends,omitempty"`
+	Variants map[string]*EngineVariant          `json:"variants,omitempty"`
+	PyPI     string                             `json:"pypi,omitempty"`
 }
 
 type BackendAsset struct {

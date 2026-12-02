@@ -285,6 +285,9 @@ func cmdInferUnload(o iopts, pos []string) error {
 	if !healthy(cfg, key) {
 		return fmt.Errorf("the inference service is not running")
 	}
+	if d := activeEngine(cfg); !d.Router {
+		return fmt.Errorf("%s keeps its model loaded while it runs; free the memory with: kwick-agents inference service stop", d.Title)
+	}
 	only := ""
 	if len(pos) == 1 {
 		only = strings.ToLower(pos[0])
@@ -599,6 +602,9 @@ func parseBench(out []byte) (prompt, gen float64, pn, gn int, devices string, er
 
 func cmdInferBench(o iopts) error {
 	cfg := loadInferConfig()
+	if d := activeEngine(cfg); !d.Router {
+		return fmt.Errorf("the speed test uses llama-bench and needs llama.cpp as the engine; %s is active", d.Title)
+	}
 	st, ok := loadInferState()
 	if !ok {
 		return fmt.Errorf("the engine is not installed (kwick-agents inference install)")

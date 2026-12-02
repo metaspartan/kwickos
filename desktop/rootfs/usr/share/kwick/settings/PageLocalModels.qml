@@ -18,6 +18,8 @@ ColumnLayout {
     property bool copied: false
     property string hfError: ""
     property string askCmd: ""
+    property string engSel: ""
+    property bool checking: false
 
     readonly property bool supported: st !== null
     readonly property var engine: (st && st.engine) || ({})
@@ -32,8 +34,16 @@ ColumnLayout {
     readonly property var idRe: /^[A-Za-z0-9._:\/-]+$/
     readonly property var hfRe: /^hf:\/\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+(:[A-Za-z0-9._-]+)?$/
     readonly property var nameRe: /^[A-Za-z0-9._-]+$/
-    readonly property var backendTitles: ({ "auto": "Automatic", "cpu": "CPU only", "vulkan": "Vulkan", "cuda12": "NVIDIA CUDA 12", "cuda13": "NVIDIA CUDA 13", "rocm": "AMD ROCm" })
-    readonly property var backendSubs: ({ "auto": "The best engine for this hardware", "cpu": "Slower, works everywhere", "vulkan": "AMD, Intel and NVIDIA GPUs", "cuda12": "NVIDIA drivers 525 to 579", "cuda13": "NVIDIA drivers 580 and newer", "rocm": "Radeon GPUs with ROCm 7 installed" })
+    readonly property var backendTitles: ({ "auto": "Automatic", "cpu": "CPU only", "vulkan": "Vulkan", "cuda12": "NVIDIA CUDA 12", "cuda13": "NVIDIA CUDA 13", "cuda": "NVIDIA CUDA", "rocm": "AMD ROCm", "universal": "Universal" })
+    readonly property var backendSubs: ({ "auto": "The best engine for this hardware", "cpu": "Slower, works everywhere", "vulkan": "AMD, Intel and NVIDIA GPUs", "cuda12": "NVIDIA drivers 525 to 579", "cuda13": "NVIDIA drivers 580 and newer", "cuda": "NVIDIA GPUs", "rocm": "Radeon GPUs with ROCm", "universal": "Finds CUDA or ROCm when it starts" })
+    readonly property var engRe: /^[a-z0-9.]+$/
+    readonly property var engineList: ((st && st.engines) || []).filter(function (e) { return engRe.test(String(e.id)) })
+    readonly property string selEngine: engSel !== "" ? engSel : (st && st.active_engine) || "llama.cpp"
+    readonly property var selInfo: engineList.filter(function (e) { return e.id === page.selEngine })[0] || ({})
+    readonly property var engineOptions: engineList.map(function (e) { return { id: e.id, label: e.title } })
+    readonly property string activeTitle: (engineList.filter(function (e) { return e.active })[0] || { title: "llama.cpp" }).title
+    readonly property bool router: !st || !st.active_engine || st.active_engine === "llama.cpp"
+    readonly property var channels: [{ id: "pinned", label: "Tested" }, { id: "latest", label: "Latest" }]
     readonly property var backendOptions: ["auto"].concat(bk.available || []).map(function (id) { return { id: id, label: backendTitles[id] || id, sub: backendSubs[id] || "" } })
     readonly property var contexts: [{ id: "32768", label: "32K" }, { id: "65536", label: "64K" }, { id: "131072", label: "128K" }, { id: "262144", label: "256K" }]
     readonly property var fitTitles: ({ "gpu": "Fits GPU", "moe-offload": "Needs RAM offload", "cpu-split": "Needs RAM offload", "cpu": "Runs on CPU", "no": "Does not fit" })
@@ -80,6 +90,64 @@ ColumnLayout {
         return backendTitles[id] || id || ""
     }
 
+    function lower(s) {
+        s = String(s || "")
+        return s.charAt(0).toLowerCase() + s.slice(1)
+    }
+
+    function engineTitle(id) {
+        var e = engineList.filter(function (x) { return x.id === id })[0]
+        return e ? e.title : id
+    }
+
+    function ago(ts) {
+        var t = Date.parse(ts)
+        if (isNaN(t)) return ""
+        var m = Math.max(0, Math.round((Date.now() - t) / 60000))
+        if (m < 2) return "just now"
+        if (m < 120) return m + " minutes ago"
+        if (m < 2880) return Math.round(m / 60) + " hours ago"
+        return Math.round(m / 1440) + " days ago"
+    }
+
+    function versionText(e) {
+        if (!e || !e.id) return ""
+        if (e.installed) {
+            var t = e.version + ", " + backendName(e.variant) + " build, " + (e.channel === "latest" ? "latest channel" : "tested by KwickOS")
+            if (e.update_available) t += ". " + e.target + " is available"
+            if (e.previous) t += ". " + e.previous + " is kept for rollback"
+            return t + "."
+        }
+        var p = "Tested " + (e.pinned || "")
+        if (e.latest && e.latest !== e.pinned) p += ", latest " + e.latest
+        return p + ". " + (e.kind === "python" ? "Installs for you only, in its own Python environment." : "Downloads for you only and is checked against its published hash.")
+    }
+
+    function enginesText(m) {
+        var names = (m.engines || []).map(function (id) { return page.engineTitle(id) })
+        if (names.length === 0) return ""
+        if (m.engine_ok === false) return "Needs " + names.join(" or ") + "; " + page.activeTitle + " cannot run it"
+        return "Runs with " + names.join(", ")
+    }
+
+    function useEngine(e) {
+        if (engRe.test(String(e.id))) act(inf("engine use " + q(e.id)))
+    }
+
+    function engineCmd(args) {
+        Sys.terminal(inf(args), function () { page.load() })
+    }
+
+    function setChannel(e, id) {
+        if (engRe.test(String(e.id)) && (id === "pinned" || id === "latest")) act(inf("engine channel " + q(e.id) + " " + id))
+    }
+
+    function checkVersions(e) {
+        if (page.checking || !engRe.test(String(e.id))) return
+        page.checking = true
+        Sys.run(inf("engine versions " + q(e.id) + " --json") + " 2>/dev/null", function () { page.checking = false; page.load() })
+    }
+
     function hardwareLine() {
         var p = []
         var named = devices.filter(function (d) { return d.name })
@@ -113,6 +181,7 @@ ColumnLayout {
     function metaText(m) {
         var p = []
         if (m.quant) p.push(m.quant)
+        if (m.format === "safetensors" && m.quant !== "SAFETENSORS") p.push("safetensors")
         if (m.size > 0) p.push(bytes(m.size))
         if (m.license) p.push(page.licenseName(m.license) + (m.commercial_ok === false ? ", no commercial use" : ""))
         return p.join("  •  ")
@@ -384,23 +453,93 @@ ColumnLayout {
         }
     }
 
-    SectionTitle { text: "ENGINE"; visible: page.installed }
+    SectionTitle { text: "ENGINE"; visible: page.loaded && page.supported && page.engineList.length > 0 }
     Card {
-        visible: page.installed
+        visible: page.loaded && page.supported && page.engineList.length > 0
         Cell {
-            title: (page.engine.name || "llama.cpp") + (page.engine.build ? " " + page.engine.build : "")
-            subtitle: page.backendName(page.engine.backend) + " backend" + (page.engine.smoke_ok === false ? "  •  the start-up check failed, see Check Setup below" : "") + (page.engine.update_available ? "  •  " + page.engine.pinned_build + " is available" : "")
-            Btn { visible: !!page.engine.update_available; text: "Update"; primary: true; onClicked: Sys.terminal(page.inf("update"), function () { page.load() }) }
+            title: "Engine"
+            subtitle: "One engine serves your models at a time. Agents keep the same address, key and model name when you switch."
+            Seg { options: page.engineOptions; current: page.selEngine; onPicked: (id) => page.engSel = id }
         }
         Cell {
-            last: true
+            title: (page.selInfo.title || "") + (page.selInfo.installed ? " " + page.selInfo.version : "")
+            subtitle: page.selInfo.summary || ""
+            Pill { visible: !!page.selInfo.active && !!page.selInfo.installed; text: "In use"; tone: "good" }
+            Pill { visible: !page.selInfo.installed; text: "Not installed"; tone: "neutral" }
+            Btn {
+                visible: !!page.selInfo.installed && !page.selInfo.active
+                enabled: page.selInfo.smoke_ok !== false
+                text: "Use " + (page.selInfo.title || "")
+                primary: true
+                onClicked: page.useEngine(page.selInfo)
+            }
+        }
+        Cell {
+            title: "This computer"
+            titleColor: page.selInfo.supported ? Theme.text : Theme.warn
+            subtitle: page.selInfo.supported ? "Supported with the " + page.backendName(page.selInfo.support_variant) + " build: " + page.lower(page.selInfo.support_reason) + "." + (page.selInfo.local_only === false ? " It listens on every network connection; requests still need the API key." : "")
+                    : String(page.selInfo.support_reason || "Not supported here.")
+            Pill { text: page.selInfo.supported ? "Supported" : "Not supported"; tone: page.selInfo.supported ? "good" : "bad" }
+        }
+        Cell {
+            visible: page.dlActive(page.selInfo.installing)
+            title: "Downloading " + (page.selInfo.title || "")
+            subtitle: page.dlText(page.selInfo.installing)
+            Meter { Layout.preferredWidth: 120; value: page.selInfo.installing && page.selInfo.installing.total > 0 ? page.dlPercent(page.selInfo.installing) : -1 }
+        }
+        Cell {
+            visible: !page.dlActive(page.selInfo.installing) && !!page.selInfo.installing && page.selInfo.installing.state === "failed"
+            title: "The last install failed"
+            titleColor: Theme.bad
+            subtitle: page.selInfo.installing ? String(page.selInfo.installing.error || "") : ""
+        }
+        Cell {
+            title: "Version"
+            subtitle: page.versionText(page.selInfo)
+            Btn {
+                visible: !page.selInfo.installed
+                enabled: !!page.selInfo.supported && !page.dlActive(page.selInfo.installing)
+                text: "Install" + (page.selInfo.download_size > 0 ? "  " + (page.selInfo.kind === "python" ? "about " : "") + page.bytes(page.selInfo.download_size) : "")
+                primary: true
+                onClicked: page.engineCmd("engine install " + page.q(page.selInfo.id))
+            }
+            Btn {
+                visible: !!page.selInfo.installed && !!page.selInfo.update_available
+                text: "Update to " + (page.selInfo.target || "")
+                primary: true
+                onClicked: page.engineCmd("engine update " + page.q(page.selInfo.id))
+            }
+            Btn {
+                visible: !!page.selInfo.installed && !!page.selInfo.previous
+                text: "Roll Back to " + (page.selInfo.previous || "")
+                onClicked: page.confirm("Go back to " + page.selInfo.title + " " + page.selInfo.previous + "?", "The version before the last update is used again. " + page.selInfo.version + " is kept, so you can return to it the same way.", "Roll Back", false, page.inf("engine rollback " + page.q(page.selInfo.id)))
+            }
+        }
+        Cell {
+            last: !page.selInfo.installed
+            title: "Updates"
+            subtitle: page.checking ? "Asking " + (page.selInfo.kind === "python" ? "PyPI" : "GitHub") + " for the newest release…"
+                    : page.selInfo.channel === "latest" ? "Newest upstream release as soon as it is out. Its checksums come from the project, not from KwickOS testing." + (page.selInfo.latest_checked ? " Checked " + page.ago(page.selInfo.latest_checked) + "." : "")
+                    : "The version KwickOS tested on this release. A failed update rolls back by itself."
+            Seg { options: page.channels; current: page.selInfo.channel || "pinned"; onPicked: (id) => page.setChannel(page.selInfo, id) }
+            Btn { enabled: !page.checking; text: page.checking ? "Checking…" : "Check Now"; onClicked: page.checkVersions(page.selInfo) }
+        }
+        Cell {
+            visible: !!page.selInfo.active && !!page.selInfo.installed && page.backendOptions.length > 2
             title: "Backend"
-            subtitle: page.bk.override ? "Fixed by you. Switching downloads that engine." : "Chosen automatically from your hardware. Switching downloads that engine."
+            subtitle: page.bk.override ? "Fixed by you. Switching downloads that build." : "Chosen automatically from your hardware. Switching downloads that build."
             Pick {
                 options: page.backendOptions
                 current: page.bk.override || "auto"
                 onPicked: (id) => page.pickBackend(id)
             }
+        }
+        Cell {
+            last: true
+            visible: !!page.selInfo.installed
+            title: "Remove " + (page.selInfo.title || "")
+            subtitle: page.selInfo.active ? "Stops the server and deletes this engine. Downloaded models and your keys stay." : "Deletes this engine and its previous version. Downloaded models stay."
+            Btn { text: "Remove…"; danger: true; onClicked: page.confirm("Remove " + page.selInfo.title + "?", "The engine and the version kept for rollback are deleted" + (page.selInfo.active ? " and the server stops" : "") + ". Downloaded models and your keys are kept.", "Remove", true, page.inf("engine remove " + page.q(page.selInfo.id))) }
         }
     }
 
@@ -495,6 +634,15 @@ ColumnLayout {
                         Text { Layout.fillWidth: true; text: mr.modelData.title || mr.modelData.id; color: Theme.text; font.family: Theme.sans; font.pixelSize: 13; font.weight: Font.DemiBold; elide: Text.ElideRight }
                         Text { Layout.fillWidth: true; text: page.metaText(mr.modelData); color: Theme.sub; font.family: Theme.sans; font.pixelSize: 12; elide: Text.ElideRight }
                         Text {
+                            visible: text !== "" && (mr.modelData.engine_ok === false || page.engineList.length > 1)
+                            Layout.fillWidth: true
+                            text: page.enginesText(mr.modelData)
+                            color: mr.modelData.engine_ok === false ? Theme.warn : Theme.sub
+                            font.family: Theme.sans
+                            font.pixelSize: 12
+                            elide: Text.ElideRight
+                        }
+                        Text {
                             visible: text !== "" && !mr.busy && !mr.failed
                             Layout.fillWidth: true
                             text: page.fitText(mr.modelData)
@@ -537,7 +685,7 @@ ColumnLayout {
                     }
                     Btn { visible: mr.busy; text: "Cancel"; onClicked: page.cancel(mr.modelData) }
                     Pill { visible: mr.modelData.current && mr.modelData.installed; text: "In use"; tone: "good" }
-                    Btn { visible: mr.modelData.installed && !mr.modelData.current; text: "Use"; primary: true; onClicked: page.use(mr.modelData) }
+                    Btn { visible: mr.modelData.installed && !mr.modelData.current; enabled: mr.modelData.engine_ok !== false; text: "Use"; primary: true; onClicked: page.use(mr.modelData) }
                     Btn { visible: mr.modelData.installed; text: "Remove"; danger: true; onClicked: page.removeModel(mr.modelData) }
                 }
 
@@ -553,7 +701,7 @@ ColumnLayout {
         }
         Cell {
             title: "Add from Hugging Face"
-            subtitle: "Any public GGUF model, as hf://owner/name or hf://owner/name:Q4_K_M. Its files are pinned and checked against the published hash after they download."
+            subtitle: "Any public GGUF or safetensors model, as hf://owner/name, hf://owner/name:Q4_K_M or hf://owner/name:safetensors. Its files are pinned and checked against the published hash after they download."
             Btn { text: "Add…"; onClicked: { page.hfError = ""; hfInput.text = ""; hfSheet.open() } }
         }
         Cell {
@@ -592,7 +740,7 @@ ColumnLayout {
                     spacing: 10
                     Text { Layout.fillWidth: true; text: mem.ram ? "Memory used by the model" : page.hw.unified ? "Unified memory for the model" : "GPU memory for the model"; color: Theme.text; font.family: Theme.sans; font.pixelSize: 13 }
                     Text { text: mem.measured && mem.idle ? "Not loaded" : (mem.measured ? "" : "about ") + page.gb(mem.used) + " of " + page.gb(mem.total); color: Theme.sub; font.family: Theme.sans; font.pixelSize: 12 }
-                    Btn { visible: page.loadedNames.length > 0; text: "Unload"; onClicked: page.unload() }
+                    Btn { visible: page.router && page.loadedNames.length > 0; text: "Unload"; onClicked: page.unload() }
                 }
                 Meter {
                     visible: !(mem.measured && mem.idle)
@@ -657,19 +805,20 @@ ColumnLayout {
             Seg { options: page.contexts; current: String(page.cur && page.cur.fit ? page.cur.fit.ctx : 32768); onPicked: (id) => page.setContext(id) }
         }
         Cell {
+            visible: page.router
             title: "Unload when idle"
             subtitle: "How long the model stays in memory without requests. Unloading frees GPU memory for games and the desktop, and it loads again on the next request."
             Seg { options: page.idleOptions; current: page.idleCurrent; onPicked: (id) => page.setIdle(id) }
         }
         Cell {
-            visible: page.cur !== null && !!page.cur.installed
+            visible: page.router && page.cur !== null && !!page.cur.installed
             title: "Speed test"
             subtitle: page.benching ? "Measuring " + (page.cur ? page.cur.title : "") + "… The model is unloaded while it runs." : "Measures how fast " + (page.cur ? page.cur.title : "the model") + " reads prompts and writes answers on this computer."
             Meter { visible: page.benching; Layout.preferredWidth: 90; value: -1 }
             Btn { enabled: !page.benching; text: page.benching ? "Running…" : page.bench ? "Run Again" : "Run Bench"; onClicked: page.runBench() }
         }
         Cell {
-            visible: page.cur !== null && !!page.cur.installed && !page.benching && !!page.bench
+            visible: page.router && page.cur !== null && !!page.cur.installed && !page.benching && !!page.bench
             title: page.bench ? page.benchTitle(page.bench) : ""
             titleColor: page.bench && !page.bench.ok ? Theme.bad : Theme.text
             subtitle: page.bench ? page.benchSub(page.bench) : ""

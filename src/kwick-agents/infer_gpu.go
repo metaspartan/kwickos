@@ -545,7 +545,7 @@ func gpuDeviceNodes(backend string) []string {
 	if exists("/dev/kfd") {
 		out = append(out, "/dev/kfd")
 	}
-	if backend == "cuda12" || backend == "cuda13" || backend == "vulkan" {
+	if backend == "cuda12" || backend == "cuda13" || backend == "vulkan" || backend == "cuda" || backend == "universal" {
 		ms, _ := filepath.Glob("/dev/nvidia*")
 		out = append(out, ms...)
 	}

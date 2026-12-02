@@ -9,9 +9,10 @@ endpoint:
 * a bearer key in the keystore as the shared key `KWICK_INFERENCE_API_KEY`, so every agent started by kwick-agents gets it as an
   environment variable; it is never written into an agent's config file or into `endpoint.json`
 
-The engine is llama.cpp (`llama-server` in router mode), pinned in the agent catalog with a sha256 for each GPU backend. Models come
-from a curated, sha256-pinned list or from any GGUF repository on Hugging Face pinned to a commit. Nothing runs until you ask: the
-service is off by default.
+The default engine is llama.cpp (`llama-server` in router mode), pinned in the agent catalog with a sha256 for each GPU backend.
+RAD, vLLM and SGLang can take its place (see [Engines](#engines)); one engine serves at a time, on the same address, key and model
+name, so switching needs no change in any agent. Models come from a curated, sha256-pinned list or from any GGUF or safetensors
+repository on Hugging Face pinned to a commit. Nothing runs until you ask: the service is off by default.
 
 ```
 kwick-agents inference install            # llama.cpp for this GPU (CUDA, Vulkan or CPU)
@@ -26,8 +27,13 @@ kwick-agents inference connect --all      # point the installed agents at it
 kwick-agents inference status [--json]
 kwick-agents inference doctor [--json]
 kwick-agents inference gpu [--json]
-kwick-agents inference install [--backend cpu|vulkan|cuda12|cuda13|rocm] [--json]
-kwick-agents inference remove | update [--json]
+kwick-agents inference install [--engine E] [--backend cpu|vulkan|cuda12|cuda13|rocm|cuda|universal] [--latest] [--json]
+kwick-agents inference remove [--engine E] | update [--engine E] [--latest|--pinned] [--json]
+kwick-agents inference engine [list] [--json]
+kwick-agents inference engine use llama.cpp|rad|vllm|sglang
+kwick-agents inference engine install|update|remove|rollback ID [--latest|--pinned] [--backend B] [--json]
+kwick-agents inference engine channel ID pinned|latest
+kwick-agents inference versions [ID] [--json] | rollback [ID]
 kwick-agents inference models [--json] [--fits] [--installed] [--ctx N]
 kwick-agents inference model pull ID|hf://REPO[:QUANT] | cancel ID | add hf://REPO[:QUANT] | rm ID | verify [ID]
 kwick-agents inference downloads [--json]
@@ -45,6 +51,53 @@ kwick-agents run --local aider|claude-code [-- ARGS]
 
 `--system` (as root) manages the engine, models and service for the whole machine instead of the calling user (see below).
 `KWICK_INFERENCE_BACKEND` overrides the backend choice like `--backend`. Exit codes: 0 success, 1 failure, 2 usage error.
+
+## Engines
+
+| Engine | Pick it for | Hardware | Models | Install |
+|---|---|---|---|---|
+| `llama.cpp` (default) | any hardware, lowest memory, many models in turn (router mode, unload when idle) | CPU, Vulkan, CUDA, ROCm | GGUF | release archive per backend, sha256 pinned |
+| `rad` | fastest single-user and batched speeds on NVIDIA and AMD with custom kernels | NVIDIA Ampere or newer (`cuda`), AMD RDNA 3/3.5/4 and CDNA (`rocm`, needs the ROCm runtime), `universal` (amd64, finds either) | GGUF and safetensors | release archive, sha256 pinned (equal to the release's `SHA256SUMS.txt`) |
+| `vllm` | fastest batching for many requests at once | NVIDIA with driver 580 or newer (CUDA 13 wheels), AMD with ROCm wheels (amd64), CPU (slow) | safetensors, single-file GGUF | `uv pip install vllm==VERSION` into a private venv |
+| `sglang` | structured output and RadixAttention prefix caching | NVIDIA with driver 580 or newer; AMD only through SGLang's Docker images, so not offered | safetensors | `uv pip install sglang==VERSION` into a private venv |
+
+`engine` lists every engine with its installed version, channel, the version an update moves to, the one kept for rollback and whether
+this machine can run it (and why not). `doctor` explains the same for every engine. `engine use ID` switches: the endpoint file, port,
+key and model name `local` stay the same and a running service restarts with the new engine. Only one engine is active at a time;
+the others stay installed. vLLM and SGLang keep one model in GPU memory while they run (no unload when idle; stop the service to free
+it), and the speed test uses llama-bench, so both are llama.cpp only. RAD has no option for its listening address and listens on every
+interface; every request still needs the key, and `status` and `doctor` say so.
+
+vLLM and SGLang install per user in `~/.local/share/kwick-agents/pkgs/inference-ENGINE/VERSION-VARIANT/venv`, made with the private uv
+(downloaded and verified like for the Python agents; without uv, `python3 -m venv` and pip). uv picks the PyTorch build for the
+driver (`--torch-backend auto` for vLLM on NVIDIA, `cpu` for the CPU build) and checks the sha256 of every wheel. The variant follows
+the hardware: `cuda` on NVIDIA, `rocm` on AMD (`https://wheels.vllm.ai/rocm/`), `cpu` without a supported GPU (`https://wheels.vllm.ai/VERSION/cpu`).
+Unsupported hardware is refused before anything is downloaded, with the reason. They download several GB (PyTorch and the CUDA or
+ROCm libraries); the size and progress show in `downloads --json` as `engine-ENGINE` and in Settings. The servers run in the same
+bubblewrap sandbox as llama.cpp, offline (`HF_HUB_OFFLINE=1`), with `--served-model-name local`, `--max-model-len` (vLLM) or
+`--context-length` (SGLang) from the fit (the chosen context, capped by the model and by what fits beside the weights),
+`--gpu-memory-utilization` (vLLM) or `--mem-fraction-static` (SGLang) from the VRAM left after the display, tensor parallel over the
+GPUs of the same vendor (rounded down to a power of two) and a tool call parser for the model family. The key is read from the run
+folder inside the process, so it is never on a command line; RAD gets it as `RAD_API_KEY`.
+
+### Versions and updates
+
+Each engine follows a channel, set with `engine channel ID pinned|latest`, with `--latest` or `--pinned` on `install` and `update`,
+or in Settings:
+
+* `pinned` (the default): the version in the catalog, the one KwickOS tested;
+* `latest`: the newest upstream release, from the GitHub releases API for llama.cpp (the newest `bNNNNN` build, which upstream marks
+  as a prerelease) and RAD (the newest `vX.Y.Z` release; asset names follow the pinned ones; the
+  sha256 comes from the release's asset digest or its `SHA256SUMS.txt`, assets outside the release's download path are refused) and
+  from the PyPI JSON API for vLLM and SGLang.
+
+`versions` asks GitHub or PyPI and caches the answer in `~/.local/state/kwick-agents/inference-engines-latest.json` for the status.
+Updates are atomic: the new version is built in `VERSION-VARIANT.new`, moved into place, smoke-tested in the sandbox (`ldd` and
+`--list-devices` or `--help` for the archives; `import torch, ENGINE` with the visible GPUs for the Python engines) and only then made
+current. A failed download or smoke test leaves the current version untouched. When the updated engine is the active one and the
+service runs, it is restarted; if it does not come up healthy, the update rolls back by itself. The version before is kept (one
+step), so `rollback` returns to it and the same command goes forward again. `kwick-agents update` leaves engines on the latest channel
+alone.
 
 ## Engine and backend
 

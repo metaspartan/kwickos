@@ -42,7 +42,7 @@ kwick-agents inference status|doctor|gpu|install|remove|update|models|model|use|
 kwick-agents run --local aider|claude-code [-- ARGS]
 ```
 
-`kwick-agents inference` (also `kwick-inference`) serves local models: llama.cpp for the GPU of this machine on
+`kwick-agents inference` (also `kwick-inference`) serves local models: llama.cpp (or RAD, vLLM or SGLang) for the GPU of this machine on
 `http://127.0.0.1:11435/v1` (and `/v1/messages`) with a key and the model name `local`, curated sha256-pinned models with fit verdicts,
 a sandboxed service that is off by default, and `connect` for Cybara, opencode, Codex, Goose, Hermes, OpenClaw and oh-my-pi. See
 [INFERENCE.md](INFERENCE.md).
@@ -81,6 +81,9 @@ KwickOS repository key.
 | `ollama` | Ollama | 0.40.16 | `ollama-linux-*.tar.zst` from GitHub (about 1.5 GB), sha256 equal to the vendor `sha256sum.txt`; no service, no extra user | yes | yes | no build |
 | `llama-cpp` | llama.cpp, ggml-org | b12858 | `llama-b12858-bin-ubuntu-*.tar.gz` (CPU) from GitHub, sha256 equal to the release digest | yes | yes | no build |
 | `inference` | Local models: llama.cpp, ggml-org | b12858 | one archive per backend (`cpu`, `vulkan`, `cuda12`, `cuda13` with NVIDIA's cudart and cuBLAS runtime pack, `rocm`) from GitHub, sha256 equal to the release digest; only the backend this machine needs is downloaded; managed with `kwick-agents inference` ([INFERENCE.md](INFERENCE.md)) | all five | cpu, vulkan, cuda13 | no build |
+| `inference-rad` | Local models: RAD, metaspartan | 0.42.0 | `rad-*-linux-*-{cuda,rocm,universal}.tar.gz` from GitHub, sha256 equal to `SHA256SUMS.txt`; managed with `kwick-agents inference engine` | cuda, rocm, universal | cuda | no build |
+| `inference-vllm` | Local models: vLLM | 0.34.0 | `uv pip install vllm==0.34.0` into a private venv (CUDA, ROCm or CPU wheels), sha256 of every wheel checked by uv | cuda, rocm, cpu | cuda, cpu | no wheels |
+| `inference-sglang` | Local models: SGLang | 1.0.0 | `uv pip install sglang==1.0.0` into a private venv, sha256 of every wheel checked by uv | cuda | cuda | no wheels |
 
 Runtimes, installed automatically when an agent needs them and private to kwick-agents:
 
