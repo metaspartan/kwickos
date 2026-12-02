@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Controls.Basic
 import "file:///usr/share/kwick/qml/touch"
 
@@ -131,6 +132,10 @@ Item {
         border.width: Look.win ? 1 : 0
         border.color: Look.fieldStroke
         clip: true
+        layer.enabled: true
+        layer.smooth: true
+        layer.effect: MultiEffect { maskEnabled: true; maskSource: roundMask16; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
+        Rectangle { id: roundMask16; width: parent.width; height: parent.height; radius: parent.radius; visible: false; layer.enabled: true }
         Rectangle {
             anchors.left: parent.left
             anchors.bottom: parent.bottom

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
 
@@ -158,6 +159,10 @@ PageFrame {
                     }
                 }
                 clip: true
+                layer.enabled: true
+                layer.smooth: true
+                layer.effect: MultiEffect { maskEnabled: true; maskSource: roundMask4; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
+                Rectangle { id: roundMask4; width: parent.width; height: parent.height; radius: parent.radius; visible: false; layer.enabled: true }
             }
         }
 

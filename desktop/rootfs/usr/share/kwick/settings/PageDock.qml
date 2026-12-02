@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
 import "file:///usr/share/kwick/qml/touch"
@@ -59,6 +60,10 @@ ColumnLayout {
                         Layout.fillHeight: true
                         radius: 8
                         clip: true
+                        layer.enabled: true
+                        layer.smooth: true
+                        layer.effect: MultiEffect { maskEnabled: true; maskSource: roundMask8; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
+                        Rectangle { id: roundMask8; width: parent.width; height: parent.height; radius: parent.radius; visible: false; layer.enabled: true }
                         gradient: Gradient {
                             orientation: Gradient.Horizontal
                             GradientStop { position: 0; color: "#1a1440" }
@@ -238,6 +243,10 @@ ColumnLayout {
                     anchors.margins: 5
                     radius: 6
                     clip: true
+                    layer.enabled: true
+                    layer.smooth: true
+                    layer.effect: MultiEffect { maskEnabled: true; maskSource: roundMask9; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
+                    Rectangle { id: roundMask9; width: parent.width; height: parent.height; radius: parent.radius; visible: false; layer.enabled: true }
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
                         GradientStop { position: 0; color: "#1a1440" }

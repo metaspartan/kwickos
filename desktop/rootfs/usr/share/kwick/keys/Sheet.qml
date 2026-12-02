@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Layouts
 import org.kde.plasma.plasma5support as P5
 import "file:///usr/share/kwick/qml/touch"
@@ -169,6 +170,10 @@ Item {
         border.color: sheet.dark ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(0, 0, 0, 0.12)
         scale: shownAnim.running ? 0.97 + 0.03 * shownAnim.t : 1
         clip: true
+        layer.enabled: true
+        layer.smooth: true
+        layer.effect: MultiEffect { maskEnabled: true; maskSource: roundMask5; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
+        Rectangle { id: roundMask5; width: parent.width; height: parent.height; radius: parent.radius; visible: false; layer.enabled: true }
 
         NumberAnimation {
             id: shownAnim

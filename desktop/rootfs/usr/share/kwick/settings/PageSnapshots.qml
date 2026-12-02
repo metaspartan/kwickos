@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
 import "file:///usr/share/kwick/qml/touch"
@@ -396,6 +397,10 @@ ColumnLayout {
         radius: 3
         color: Theme.track
         clip: true
+        layer.enabled: true
+        layer.smooth: true
+        layer.effect: MultiEffect { maskEnabled: true; maskSource: roundMask10; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
+        Rectangle { id: roundMask10; width: parent.width; height: parent.height; radius: parent.radius; visible: false; layer.enabled: true }
         Rectangle {
             id: sweep
             height: parent.height

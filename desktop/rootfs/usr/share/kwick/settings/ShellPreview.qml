@@ -1,5 +1,6 @@
 import QtQuick
 
+import QtQuick.Effects
 Rectangle {
     id: p
     property string kind: "plasma"
@@ -14,6 +15,10 @@ Rectangle {
     implicitHeight: 140
     radius: 10
     clip: true
+    layer.enabled: true
+    layer.smooth: true
+    layer.effect: MultiEffect { maskEnabled: true; maskSource: roundMask14; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
+    Rectangle { id: roundMask14; width: parent.width; height: parent.height; radius: parent.radius; visible: false; layer.enabled: true }
     gradient: Gradient {
         orientation: Gradient.Horizontal
         GradientStop { position: 0; color: p.lightMode ? "#c9d6f2" : p.kind === "dms" ? "#20183a" : p.kind === "noctalia" ? "#14141c" : "#1a1440" }

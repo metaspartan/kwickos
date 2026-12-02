@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Layouts
 import "file:///usr/share/kwick/qml/touch"
 
@@ -298,6 +299,10 @@ ColumnLayout {
         radius: 3
         color: Theme.track
         clip: true
+        layer.enabled: true
+        layer.smooth: true
+        layer.effect: MultiEffect { maskEnabled: true; maskSource: roundMask11; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
+        Rectangle { id: roundMask11; width: parent.width; height: parent.height; radius: parent.radius; visible: false; layer.enabled: true }
         Rectangle {
             visible: parent.value >= 0
             height: parent.height
@@ -525,6 +530,10 @@ ColumnLayout {
                     border.width: 1
                     border.color: Theme.line
                     clip: true
+                    layer.enabled: true
+                    layer.smooth: true
+                    layer.effect: MultiEffect { maskEnabled: true; maskSource: roundMask12; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
+                    Rectangle { id: roundMask12; width: parent.width; height: parent.height; radius: parent.radius; visible: false; layer.enabled: true }
                     Text {
                         id: logView
                         anchors.left: parent.left

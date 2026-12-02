@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Layouts
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
@@ -252,6 +253,10 @@ PlasmoidItem {
                         radius: 8
                         color: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.1)
                         clip: true
+                        layer.enabled: true
+                        layer.smooth: true
+                        layer.effect: MultiEffect { maskEnabled: true; maskSource: roundMask18; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
+                        Rectangle { id: roundMask18; width: parent.width; height: parent.height; radius: parent.radius; visible: false; layer.enabled: true }
 
                         Image {
                             anchors.fill: parent

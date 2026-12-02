@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import QtCore
 import QtQuick.Layouts
 import QtQuick.Dialogs
@@ -408,6 +409,10 @@ ColumnLayout {
                             radius: 2
                             color: Theme.track
                             clip: true
+                            layer.enabled: true
+                            layer.smooth: true
+                            layer.effect: MultiEffect { maskEnabled: true; maskSource: roundMask13; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
+                            Rectangle { id: roundMask13; width: parent.width; height: parent.height; radius: parent.radius; visible: false; layer.enabled: true }
                             Rectangle {
                                 visible: pr.running && pr.job.percent >= 0
                                 height: parent.height

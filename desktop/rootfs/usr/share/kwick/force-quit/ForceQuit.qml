@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Window
 import org.kde.plasma.plasma5support as P5
 import "file:///usr/share/kwick/qml/touch"
@@ -385,6 +386,10 @@ Window {
             border.width: 1
             border.color: win.line
             clip: true
+            layer.enabled: true
+            layer.smooth: true
+            layer.effect: MultiEffect { maskEnabled: true; maskSource: roundMask2; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
+            Rectangle { id: roundMask2; width: parent.width; height: parent.height; radius: parent.radius; visible: false; layer.enabled: true }
 
             ListView {
                 id: list
