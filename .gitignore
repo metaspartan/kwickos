@@ -12,3 +12,10 @@ build/overlay/
 !/keys/*.pub
 __pycache__/
 /.claude/
+
+/desktop/rootfs/usr/share/plasma/wallpapers/org.kwickos.procedural/contents/shaders/
+/desktop/rootfs/usr/share/plasma/wallpapers/org.kwickos.procedural/contents/previews/
+/desktop/rootfs/usr/share/plasma/wallpapers/org.kwickos.procedural/contents/catalogue.json
+/desktop/rootfs/usr/share/plasma/wallpapers/org.kwickos.procedural/contents/ui/Catalogue.js
+/desktop/rootfs/usr/share/wallpapers/KwickLive-*/
+/desktop/rootfs/usr/share/gnome-background-properties/kwickos-live.xml

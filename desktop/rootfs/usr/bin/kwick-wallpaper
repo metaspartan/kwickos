@@ -1,0 +1,98 @@
+#!/bin/sh
+usage() {
+  cat <<'USAGE'
+usage: kwick-wallpaper list
+  print the live wallpapers: identifier, name and author
+usage: kwick-wallpaper set ID
+  use a live wallpaper: the animated one on Plasma, its still image on GNOME, Hyprland and sway
+usage: kwick-wallpaper still ID
+  use only the still image of a live wallpaper, in any session
+usage: kwick-wallpaper current
+  print the live wallpaper in use, or nothing
+USAGE
+}
+set -u
+WALLS=${KWICK_WALLPAPERS:-/usr/share/wallpapers}
+PLUGIN=org.kwickos.procedural
+cfg=${XDG_CONFIG_HOME:-$HOME/.config}/kwick
+
+valid() { printf '%s' "$1" | grep -Eqx '[a-z][a-z0-9-]{1,31}'; }
+mode() { [ "$(cat "$cfg/appearance" 2>/dev/null)" = light ] && echo light || echo dark; }
+image() {
+  d="$WALLS/KwickLive-$1/contents"
+  if [ "$(mode)" = light ] || [ ! -f "$d/images_dark/2560x1440.png" ]; then echo "$d/images/2560x1440.png"; else echo "$d/images_dark/2560x1440.png"; fi
+}
+session() {
+  de=$(printf '%s' "${XDG_CURRENT_DESKTOP:-}" | tr 'A-Z' 'a-z')
+  case $de in
+    *kde*|*plasma*) echo plasma ;;
+    *gnome*) echo gnome ;;
+    *hyprland*) echo hyprland ;;
+    *sway*) echo sway ;;
+    *) if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then echo hyprland; elif [ -n "${SWAYSOCK:-}" ]; then echo sway; else echo none; fi ;;
+  esac
+}
+
+list() {
+  for m in "$WALLS"/KwickLive-*/metadata.json; do
+    [ -f "$m" ] || continue
+    d=${m%/metadata.json}
+    printf '%s\t%s\t%s\n' "${d##*/KwickLive-}" "$(sed -n 's/^        "Name": *"\([^"]*\)".*/\1/p' "$m" | head -n 1)" "$(sed -n '/"Authors"/,/]/s/.*"Name": *"\([^"]*\)".*/\1/p' "$m" | head -n 1)"
+  done
+}
+
+plasma_live() {
+  q=$(command -v qdbus6 || command -v qdbus) || return 1
+  "$q" org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "var ds = desktops(); for (var i = 0; i < ds.length; i++) { ds[i].wallpaperPlugin = '$PLUGIN'; ds[i].currentConfigGroup = ['Wallpaper', '$PLUGIN', 'General']; ds[i].writeConfig('Wallpaper', '$1'); }" >/dev/null
+}
+
+plasma_still() {
+  q=$(command -v qdbus6 || command -v qdbus) || return 1
+  "$q" org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "var ds = desktops(); for (var i = 0; i < ds.length; i++) { ds[i].wallpaperPlugin = 'org.kde.image'; ds[i].currentConfigGroup = ['Wallpaper', 'org.kde.image', 'General']; ds[i].writeConfig('Image', 'file://$WALLS/KwickLive-$1/'); }" >/dev/null
+}
+
+gnome_still() {
+  light="file://$WALLS/KwickLive-$1/contents/images/2560x1440.png"
+  dark="file://$WALLS/KwickLive-$1/contents/images_dark/2560x1440.png"
+  [ -f "${dark#file://}" ] || dark=$light
+  gsettings set org.gnome.desktop.background picture-uri "$light"
+  gsettings set org.gnome.desktop.background picture-uri-dark "$dark"
+  gsettings set org.gnome.desktop.screensaver picture-uri "$dark"
+}
+
+tiling_still() {
+  mkdir -p "$cfg"
+  ln -sf "$(image "$1")" "$cfg/wallpaper"
+  if [ "$2" = hyprland ] && command -v noctalia >/dev/null 2>&1 && pgrep -x noctalia >/dev/null 2>&1; then
+    noctalia msg wallpaper-set "$(readlink -f "$cfg/wallpaper")" >/dev/null 2>&1 && return 0
+  fi
+  if pgrep -x swaybg >/dev/null 2>&1; then
+    pkill -x swaybg 2>/dev/null
+    (setsid swaybg -m fill -i "$cfg/wallpaper" >/dev/null 2>&1 &)
+  fi
+  return 0
+}
+
+apply() {
+  how=$1; id=${2:-}
+  valid "$id" || { echo "kwick-wallpaper: not a wallpaper identifier: $id" >&2; exit 2; }
+  [ -f "$WALLS/KwickLive-$id/metadata.json" ] || { echo "kwick-wallpaper: no live wallpaper named $id (see kwick-wallpaper list)" >&2; exit 1; }
+  s=$(session)
+  case $s in
+    plasma) if [ "$how" = live ]; then plasma_live "$id"; else plasma_still "$id"; fi ;;
+    gnome) gnome_still "$id" ;;
+    hyprland|sway) tiling_still "$id" "$s" ;;
+    *) tiling_still "$id" none ;;
+  esac || { echo "kwick-wallpaper: could not apply $id to the $s session" >&2; exit 1; }
+  mkdir -p "$cfg"
+  echo "$id" > "$cfg/live-wallpaper"
+}
+
+case ${1:-} in
+  list) list ;;
+  set) apply live "${2:-}" ;;
+  still) apply still "${2:-}" ;;
+  current) id=$(cat "$cfg/live-wallpaper" 2>/dev/null); valid "${id:-x}" && [ -f "$WALLS/KwickLive-$id/metadata.json" ] && echo "$id"; exit 0 ;;
+  -h|--help|help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac

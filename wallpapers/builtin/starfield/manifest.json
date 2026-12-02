@@ -1,0 +1,24 @@
+{
+  "id": "starfield",
+  "name": "Starfield",
+  "description": "Deep space with layered stars and a faint nebula",
+  "author": "KwickOS",
+  "license": "CC0-1.0",
+  "tags": [
+    "space",
+    "night",
+    "depth"
+  ],
+  "parameters": {
+    "speed": {
+      "min": 0.2,
+      "max": 3.0,
+      "default": 1.0
+    },
+    "intensity": {
+      "min": 0.1,
+      "max": 1.0,
+      "default": 0.6
+    }
+  }
+}

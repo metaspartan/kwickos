@@ -1,0 +1,21 @@
+{
+    "KPackageStructure": "Plasma/Wallpaper",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Email": "dev@kwickos.org",
+                "Name": "KwickOS"
+            }
+        ],
+        "Category": "",
+        "Description": "Live wallpapers drawn on the GPU that follow the pointer, the time of day, light or dark appearance and the accent color, and rest while windows cover them",
+        "Icon": "preferences-desktop-wallpaper",
+        "Id": "org.kwickos.procedural",
+        "License": "GPL-2.0-or-later",
+        "Name": "Live (KwickOS)",
+        "Version": "1.0",
+        "Website": "https://kwickos.org"
+    },
+    "X-KDE-ParentApp": "org.kde.plasmashell",
+    "X-Plasma-API-Minimum-Version": "6.0"
+}
