@@ -2,8 +2,8 @@
 
 Debian's own packages reach KwickOS systems through the Debian archive and `kwick-update` (see [UPDATES](UPDATES.md): security
 updates install automatically by default on every image, other updates are announced). This page is about everything KwickOS
-pins itself: the lean musl builds in `config/musl-lean/sources`, BusyBox, the Go modules, the GitHub Actions and the agent
-catalog.
+pins itself: the lean musl builds in `config/musl-lean/sources`, BusyBox, the Nix installer tarballs in `config/nix.env`
+([NIX](NIX.md)), the Go modules, the GitHub Actions and the agent catalog.
 
 ## What runs
 
@@ -12,7 +12,7 @@ catalog.
 | `security-watch.yml` | daily 04:23 UTC and on demand | checks every pin, opens pull requests and issues |
 | `pins.yml` | every pull request | re-verifies every pinned signed source against its upstream signature, and builds the lean set when `config/musl-lean` changed |
 | `security.yml` | push, pull request, daily | fuzzing and the CVE gate (kernel, govulncheck, osv-scanner, Alpine security database, grype) |
-| `secwatch-heal.yml` | hourly | for each security pull request with auto-merge on: cancels check runs stuck in the queue for over 45 minutes, starts build, pins and security again on the head commit when their latest result is missing, failed or cancelled, and turns auto-merge back on, so a fix merges and releases with nobody touching it |
+| `secwatch-heal.yml` | hourly | for each security pull request with auto-merge on: cancels check runs stuck in the queue for over 45 minutes, starts build, pins and security again on the head commit when their latest result is missing, failed or cancelled, rebases the branch onto main when every check passed but GitHub still blocks the merge on stale results, and turns auto-merge back on, so a fix merges and releases with nobody touching it |
 | `kernel-watch.yml` | every 6 hours | commits kernel.org stable bumps to `main` and releases |
 | Dependabot | daily | GitHub Actions (kept pinned by SHA) and Go modules |
 
@@ -39,7 +39,7 @@ request, and the required checks are the build, the CVE gate and `pins-gate`.
 
 | class | branch | automatic |
 |---|---|---|
-| signed pin, same series (`nginx 1.30.6 -> 1.30.8`), or a compatible series when an advisory is fixed there (`curl 8.x`) | `secwatch/pins-auto` | auto-merge once checks pass |
+| signed pin, same series (`nginx 1.30.6 -> 1.30.8`, `nix 2.36.0 -> 2.36.1`), or a compatible series when an advisory is fixed there (`curl 8.x`) | `secwatch/pins-auto` | auto-merge once checks pass |
 | Go modules (patch bumps, govulncheck fixes) | `secwatch/gomod` | auto-merge once checks pass |
 | upstream without signatures (SQLite, mbedTLS, libffi, brotli, the CA bundle) | `secwatch/pins-review` | never; a person reviews |
 | a new minor or major series (`nginx 1.32`, `openssl 3.6`, `git 2.57`) | none | listed in the run summary only |
@@ -55,7 +55,12 @@ exactly one key with exactly that fingerprint, imports only those into an empty 
 revoked or unknown key. The daily recheck of sources already pinned (`verify-pins`) also accepts a key that expired after it signed, since the file must still match the sha256 recorded while the key was valid; a new version always needs a current key. No keyserver is ever contacted. The sha256 recorded in `sources` is computed from the file that
 passed. Python 3.14 and later are signed with Sigstore only (PEP 761), so Python is verified with `cosign verify-blob`
 against the release manager's pinned identity and OIDC issuer for that series. Git's `.sign` covers the decompressed tar and
-is checked that way. A bad or unverifiable signature never produces a pull request: it produces a high severity issue.
+is checked that way. Nix publishes no detached signature for its binary tarballs, but every tarball is also a store path in
+cache.nixos.org: `scripts/nix-tarball-verify.py` reads the store path from the release's own install script, checks the narinfo's
+ed25519 signature against the cache key pinned in `signers.tsv` (kind `nixcache`), hashes the NAR against the signed NarHash and
+requires the tarball inside it to be identical to the download. The three Nix rows (`nixamd64`, `nixarm64`, `nixriscv64`) share
+one version in `config/nix.env` and only move together: a release that verifies on some architectures only is held back with a
+finding. A bad or unverifiable signature never produces a pull request: it produces a high severity issue.
 
 `config/secwatch/mirrors.tsv` lists fallback download sources for a component (BusyBox: Buildroot and Alpine distfiles, which
 publish the tarball but no signature). A mirror only changes where bytes come from: the detached signature is still checked

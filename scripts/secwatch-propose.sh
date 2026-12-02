@@ -211,6 +211,20 @@ sync_issues() {
 	done < <(jq -r '.[] | [.number, (.body | capture("secwatch-key: (?<k>[^ ]+) -->").k // "")] | @tsv' <<< "$existing")
 }
 
+refresh_branch() {
+	local branch=$1 w
+	setup_git
+	git fetch -q origin main "$branch" || return 1
+	git checkout -q -B "$branch" "origin/$branch" || return 1
+	git rebase -q origin/main || { git rebase --abort > /dev/null 2>&1; return 1; }
+	run git push -q --force origin "HEAD:refs/heads/$branch" || return 1
+	for w in build.yml pins.yml security.yml; do
+		run gh workflow run "$w" --repo "$REPO" --ref "$branch" > /dev/null 2>&1 || true
+	done
+	git checkout -q -f origin/main 2> /dev/null
+	return 0
+}
+
 heal() {
 	local now prs number branch sha runs w latest
 	now=$(date -u +%s)
@@ -222,15 +236,20 @@ heal() {
 			run gh run cancel "$id" --repo "$REPO" > /dev/null 2>&1 && log "cancelled run $id stuck in the queue on $branch"
 		done
 		runs=$(gh run list --repo "$REPO" --branch "$branch" --limit 60 --json databaseId,workflowName,status,conclusion,headSha,createdAt 2> /dev/null) || continue
+		good=0
 		for w in build pins security; do
 			latest=$(jq -r --arg w "$w" --arg s "$sha" --argjson now "$now" '[.[] | select(.workflowName == $w and .headSha == $s) | select((.status == "completed") or (($now - (.createdAt | fromdateiso8601)) <= 2700))] | sort_by(.createdAt) | last | if . == null then "none" elif .status != "completed" then "active" else .conclusion end' <<< "$runs")
 			case $latest in
-			success | active) ;;
+			success) good=$((good + 1)) ;;
+			active) ;;
 			*)
 				run gh workflow run "$w.yml" --repo "$REPO" --ref "$branch" > /dev/null 2>&1 && log "started $w on $branch (#$number): last result $latest"
 				;;
 			esac
 		done
+		if [ "$good" = 3 ] && [ "$(gh pr view "$number" --repo "$REPO" --json mergeStateStatus --jq .mergeStateStatus 2> /dev/null)" = BLOCKED ]; then
+			refresh_branch "$branch" && log "rebased $branch onto main to replace stale check results on #$number"
+		fi
 		run gh pr merge "$number" --repo "$REPO" --auto --squash > /dev/null 2>&1 || true
 	done <<< "$prs"
 }
