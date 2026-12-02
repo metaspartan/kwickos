@@ -8,6 +8,7 @@ import org.kde.plasma.private.sessions as Sessions
 import org.kde.coreaddons as KCoreAddons
 import org.kde.ksvg as KSvg
 import org.kde.kirigami as Kirigami
+import "file:///usr/share/kwick/qml/touch"
 
 PlasmoidItem {
     id: root
@@ -106,7 +107,7 @@ PlasmoidItem {
     fullRepresentation: MouseArea {
         id: compact
 
-        Layout.minimumWidth: icon.width + frame.margins.left + frame.margins.right
+        Layout.minimumWidth: Touch.hit(icon.width + frame.margins.left + frame.margins.right)
         Layout.preferredWidth: Layout.minimumWidth
         Layout.maximumWidth: Layout.minimumWidth
         Layout.fillHeight: true

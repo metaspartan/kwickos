@@ -1638,10 +1638,19 @@ do_configure() {
 	cfg_swap
 	cfg_snapshots
 	cfg_conf
+	cfg_perms
 	if [ -d "$T/home/$USERN" ]; then
 		chown -R "$USER_UID:$USER_GID" "$T/home/$USERN"
 	fi
 	cfg_prelayout
+}
+
+cfg_perms() {
+	for f in etc/timezone etc/vconsole.conf etc/hostname etc/hosts etc/locale.conf; do
+		[ -f "$T/$f" ] && [ ! -L "$T/$f" ] && chmod 644 "$T/$f"
+	done
+	[ -f "$T/etc/machine-id" ] && [ ! -L "$T/etc/machine-id" ] && chmod 444 "$T/etc/machine-id"
+	return 0
 }
 
 cfg_prelayout() {

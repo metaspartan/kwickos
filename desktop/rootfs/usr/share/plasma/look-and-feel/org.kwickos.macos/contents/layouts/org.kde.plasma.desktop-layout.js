@@ -3,7 +3,7 @@ var dockCfg = {
     iconSize: 48,
     autohide: "off",
     floating: "on",
-    pinned: "org.kde.dolphin.desktop,firefox-esr.desktop,org.kde.konsole.desktop,org.kde.kate.desktop,kwick-store.desktop,kwick-settings.desktop"
+    pinned: "org.kde.dolphin.desktop,kwick-apps.desktop,firefox-esr.desktop,org.kde.konsole.desktop,org.kde.kate.desktop,kwick-store.desktop,kwick-settings.desktop"
 };
 if (typeof KWICK_DOCK !== "undefined") {
     for (var key in KWICK_DOCK) { dockCfg[key] = KWICK_DOCK[key]; }

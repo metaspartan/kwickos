@@ -66,7 +66,7 @@ COPY --from=polkit /polkit/out/ /
 RUN sed -i 's/^# *en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen && grep -q '^en_US.UTF-8 UTF-8' /etc/locale.gen || echo 'en_US.UTF-8 UTF-8' >> /etc/locale.gen; locale-gen && update-locale LANG=en_US.UTF-8
 RUN chmod 755 /usr/lib/kwick/fetch-fonts /usr/lib/kwick/fetch-effects && /usr/lib/kwick/fetch-fonts / all && fc-cache -f && /usr/lib/kwick/fetch-effects / all && glib-compile-schemas /usr/share/glib-2.0/schemas
 RUN set -e; \
-    find /usr/lib/kwick /usr/bin/kwick-* /usr/bin/steam /usr/bin/steamos-* /usr/bin/jupiter-biosupdate /etc/skel/.local/share/nautilus/scripts /usr/lib/elogind/system-sleep -type f -exec chmod 755 {} +; \
+    find /usr/lib/kwick /usr/bin/kwick-* /usr/local/bin/systemsettings /usr/bin/steam /usr/bin/steamos-* /usr/bin/jupiter-biosupdate /etc/skel/.local/share/nautilus/scripts /usr/lib/elogind/system-sleep -type f -exec chmod 755 {} +; \
     /usr/lib/kwick/desktop-units enable; \
     kwick-shell --default zsh; \
     adduser --disabled-password --gecos "KwickOS Live" --shell /bin/zsh kwick 2>/dev/null || adduser -D -g "KwickOS Live" -s /bin/zsh kwick; \
@@ -96,7 +96,7 @@ RUN (for t in KwickOS KwickOS-Fluent KwickOS-Linux hicolor; do gtk-update-icon-c
  && T=/usr/share/kwick/tiling K=/etc/skel/.config \
  && mkdir -p $K/hypr $K/sway \
  && cp $T/common/hyprland.conf $K/hypr/hyprland.conf && cp $T/macos/hyprland.conf $K/hypr/kwick-layout.conf \
- && : > $K/hypr/kwick-effects.conf && : > $K/hypr/kwick-bars.conf && : > $K/hypr/kwick-touch.conf \
+ && : > $K/hypr/kwick-effects.conf && : > $K/hypr/kwick-bars.conf && : > $K/hypr/kwick-touch.conf && : > $K/hypr/kwick-a11y.conf && : > $K/sway/kwick-a11y.conf \
  && cp $T/common/sway.conf $K/sway/config && sed 's/@UI@/Inter/g' $T/macos/sway.conf > $K/sway/kwick-layout.conf \
  && touch -r /usr /etc/.updated /var/.updated \
  && su -s /bin/sh kwick -c 'cd && XDG_CURRENT_DESKTOP=KDE dbus-run-session /usr/lib/kwick/session-init kde' \

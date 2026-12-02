@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import "file:///usr/share/kwick/qml/touch"
 
 ColumnLayout {
     id: page
@@ -84,7 +85,7 @@ ColumnLayout {
             subtitle: page.accentLabel(Sys.accentName)
             readonly property bool custom: Sys.accentName.charAt(0) === "#"
             ColumnLayout {
-                spacing: 9
+                spacing: Touch.grow(9, 7)
                 Repeater {
                     model: [Sys.accents.slice(0, 8), Sys.accents.slice(8)]
                     delegate: Row {
@@ -92,7 +93,7 @@ ColumnLayout {
                         required property var modelData
                         required property int index
                         Layout.alignment: Qt.AlignRight
-                        spacing: 8
+                        spacing: Touch.grow(8, 8)
                         Repeater {
                             model: swatchRow.modelData
                             delegate: Swatch {
@@ -179,7 +180,7 @@ ColumnLayout {
                     color: Theme.accentText
                     font.family: Theme.sans
                     font.pixelSize: 13
-                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Sys.resetRadius() }
+                    MouseArea { anchors.fill: parent; anchors.topMargin: Touch.pick(0, -14); anchors.bottomMargin: Touch.pick(0, -14); anchors.leftMargin: Touch.pick(0, -6); anchors.rightMargin: Touch.pick(0, -6); cursorShape: Qt.PointingHandCursor; onClicked: Sys.resetRadius() }
                 }
             }
         }

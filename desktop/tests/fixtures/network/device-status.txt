@@ -1,0 +1,2 @@
+lo:loopback:connected (externally):lo:b72f6235-a96f-44ca-baeb-38d589960e3e
+eth0:ethernet:unmanaged::

@@ -1,0 +1,285 @@
+#!/bin/sh
+usage() {
+  cat <<'USAGE'
+usage: kwick-focus [status] [--json]          Do Not Disturb now, until when, and the schedule
+       kwick-focus on [MINUTES|HH:MM|tomorrow] silence notifications, until turned off or the given time
+       kwick-focus off | toggle
+       kwick-focus schedule on|off             turn Do Not Disturb on every day between from and to
+       kwick-focus from HH:MM                  schedule start (default 22:00)
+       kwick-focus to HH:MM                    schedule end (default 07:00)
+       kwick-focus days DAYS                   mon,tue,wed,thu,fri,sat,sun, every-day, weekdays or weekends
+       kwick-focus session                     keep the schedule and timed Do Not Disturb running (login)
+USAGE
+}
+set -u
+export LC_TIME=C
+cfg=${XDG_CONFIG_HOME:-$HOME/.config}
+conf=$cfg/kwick/focus
+run=${XDG_RUNTIME_DIR:-/tmp}/kwick
+pidfile=$run/focus.pid
+alldays=mon,tue,wed,thu,fri,sat,sun
+
+get() { v=$(sed -n "s/^$1=//p" "$conf" 2>/dev/null | tail -n 1); echo "${v:-$2}"; }
+put() {
+  mkdir -p "${conf%/*}"
+  { grep -v "^$1=" "$conf" 2>/dev/null; echo "$1=$2"; } > "$conf.new" && mv -f "$conf.new" "$conf"
+}
+die() { echo "kwick-focus: $*" >&2; exit 1; }
+
+session() {
+  if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then echo hyprland
+  elif [ -n "${SWAYSOCK:-}" ]; then echo sway
+  else
+    case $(printf '%s' "${XDG_CURRENT_DESKTOP:-}" | tr 'A-Z' 'a-z') in
+      *kde*) echo kde ;; *gnome*) echo gnome ;; *hyprland*) echo hyprland ;; *sway*) echo sway ;; *) echo none ;;
+    esac
+  fi
+}
+de=$(session)
+
+hhmm() {
+  case $1 in
+    [0-9]:[0-5][0-9]) echo "0$1" ;;
+    [01][0-9]:[0-5][0-9]|2[0-3]:[0-5][0-9]) echo "$1" ;;
+    *) return 1 ;;
+  esac
+}
+
+normdays() {
+  case $1 in
+    every-day|everyday|daily|all) echo $alldays; return ;;
+    weekdays) echo mon,tue,wed,thu,fri; return ;;
+    weekends) echo sat,sun; return ;;
+  esac
+  out=
+  for d in mon tue wed thu fri sat sun; do
+    case ",$1," in *",$d,"*) out=$out,$d ;; esac
+  done
+  for d in $(echo "$1" | tr ',' ' '); do
+    case ",$alldays," in *",$d,"*) ;; *) return 1 ;; esac
+  done
+  [ -n "$out" ] || return 1
+  echo "${out#,}"
+}
+
+schedule=$(get schedule off)
+from=$(hhmm "$(get from 22:00)" || echo 22:00)
+to=$(hhmm "$(get to 07:00)" || echo 07:00)
+days=$(normdays "$(get days $alldays)" || echo $alldays)
+until_=$(get until 0)
+case $until_ in ''|*[!0-9]*) until_=0 ;; esac
+
+now() { echo "${KWICK_NOW:-$(date +%s)}"; }
+fmt() { date -d "@$1" "+$2" 2>/dev/null; }
+mins() { h=${1%:*}; m=${1#*:}; echo $((${h#0} * 60 + ${m#0})); }
+midnight() { t=$1; h=$(fmt "$t" %H); m=$(fmt "$t" %M); s=$(fmt "$t" %S); echo $((t - ${h#0} * 3600 - ${m#0} * 60 - ${s#0})); }
+dayon() { case ",$days," in *",$(fmt "$1" %a | tr 'A-Z' 'a-z'),"*) return 0 ;; esac; return 1; }
+
+window_end() {
+  t=$1; n=$(mins "$(fmt "$t" %H:%M)"); a=$(mins "$from"); b=$(mins "$to"); m=$(midnight "$t")
+  if [ "$a" -gt "$b" ] && [ "$n" -ge "$a" ]; then echo $((m + 86400 + b * 60)); else echo $((m + b * 60)); fi
+}
+
+in_window() {
+  [ "$schedule" = on ] || return 1
+  t=$1; n=$(mins "$(fmt "$t" %H:%M)"); a=$(mins "$from"); b=$(mins "$to")
+  if [ "$a" -lt "$b" ]; then
+    [ "$n" -ge "$a" ] && [ "$n" -lt "$b" ] && dayon "$t"
+  elif [ "$a" -gt "$b" ]; then
+    if [ "$n" -ge "$a" ]; then dayon "$t"
+    elif [ "$n" -lt "$b" ]; then dayon $((t - 86400))
+    else return 1
+    fi
+  else
+    dayon "$t"
+  fi
+}
+
+next_change() {
+  t=$1; m=$(midnight "$t"); best=$((t + 86400))
+  for c in $((m + $(mins "$from") * 60)) $((m + $(mins "$to") * 60)) $((m + 86400 + $(mins "$from") * 60)) $((m + 86400 + $(mins "$to") * 60)) $((m + 86400)); do
+    [ "$c" -gt "$t" ] && [ "$c" -lt "$best" ] && best=$c
+  done
+  echo "$best"
+}
+
+kdate() { fmt "$1" '%Y,%m,%d,%H,%M,%S'; }
+kde_until() { kreadconfig6 --file plasmanotifyrc --group DoNotDisturb --key Until 2>/dev/null; }
+kde_epoch() {
+  u=$(kde_until)
+  [ -n "$u" ] || { echo 0; return; }
+  set -- $(echo "$u" | tr ',' ' ')
+  [ $# -ge 5 ] || { echo 0; return; }
+  date -d "$(printf '%04d-%02d-%02d %02d:%02d:%02d' "$1" "${2#0}" "${3#0}" "${4#0}" "${5#0}" "${6#0}")" +%s 2>/dev/null || echo 0
+}
+
+is_on() {
+  case $de in
+    kde) [ "$(kde_epoch)" -gt "$(now)" ] ;;
+    gnome) [ "$(gsettings get org.gnome.desktop.notifications show-banners 2>/dev/null)" = false ] ;;
+    hyprland|sway) makoctl mode 2>/dev/null | grep -qx do-not-disturb ;;
+    *) [ "$until_" -gt "$(now)" ] || [ "$(get manual off)" = on ] ;;
+  esac
+}
+
+set_on() {
+  u=$1
+  case $de in
+    kde)
+      [ "$u" -gt 0 ] || u=$(( $(now) + 366 * 86400 ))
+      kwriteconfig6 --notify --file plasmanotifyrc --group DoNotDisturb --key Until "$(kdate "$u")" ;;
+    gnome) gsettings set org.gnome.desktop.notifications show-banners false ;;
+    hyprland|sway) makoctl mode -a do-not-disturb >/dev/null 2>&1 ;;
+  esac
+}
+
+set_off() {
+  case $de in
+    kde) kwriteconfig6 --notify --file plasmanotifyrc --group DoNotDisturb --key Until --delete ;;
+    gnome) gsettings set org.gnome.desktop.notifications show-banners true ;;
+    hyprland|sway) makoctl mode -r do-not-disturb >/dev/null 2>&1 ;;
+  esac
+}
+
+parse_until() {
+  t=$(now)
+  case ${1:-} in
+    ""|forever|indefinitely) echo 0 ;;
+    tomorrow) m=$(midnight "$t"); echo $((m + 86400 + 7 * 3600)) ;;
+    evening) m=$(midnight "$t"); e=$((m + 19 * 3600)); [ "$e" -gt "$t" ] || e=$((e + 86400)); echo "$e" ;;
+    *:*) h=$(hhmm "$1") || return 1; m=$(midnight "$t"); e=$((m + $(mins "$h") * 60)); [ "$e" -gt "$t" ] || e=$((e + 86400)); echo "$e" ;;
+    *[!0-9]*) return 1 ;;
+    *) [ "$1" -gt 0 ] && [ "$1" -le 10080 ] || return 1; echo $((t + $1 * 60)) ;;
+  esac
+}
+
+daemon_running() { p=$(cat "$pidfile" 2>/dev/null) && kill -0 "$p" 2>/dev/null; }
+stop_daemon() { p=$(cat "$pidfile" 2>/dev/null) && kill "$p" 2>/dev/null; rm -f "$pidfile"; }
+needed() { [ "$schedule" = on ] || [ "$until_" -gt 0 ]; }
+start_daemon() {
+  [ -n "${KWICK_FOCUS_NO_DAEMON:-}" ] && return 0
+  case $de in kde|gnome|hyprland|sway) ;; *) return 0 ;; esac
+  stop_daemon
+  needed || return 0
+  mkdir -p "$run"
+  setsid "$0" session >/dev/null 2>&1 </dev/null &
+}
+
+alive() {
+  [ -z "${WAYLAND_DISPLAY:-}" ] && return 0
+  [ -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/$WAYLAND_DISPLAY" ]
+}
+
+tick() {
+  t=$(now)
+  schedule=$(get schedule off); until_=$(get until 0)
+  case $until_ in ''|*[!0-9]*) until_=0 ;; esac
+  if [ "$until_" -gt 0 ] && [ "$until_" -le "$t" ]; then
+    put until 0; until_=0
+    [ "$de" = kde ] || set_off
+  fi
+  if in_window "$t"; then w=in; else w=out; fi
+  last=$(get window "")
+  if [ "$w" != "$last" ]; then
+    put window "$w"
+    if [ "$w" = in ]; then
+      if ! is_on; then put by schedule; set_on "$(window_end "$t")"; fi
+    elif [ "$last" = in ] && [ "$(get by "")" = schedule ]; then
+      put by ""
+      [ "$de" = kde ] || set_off
+    fi
+  fi
+}
+
+session_loop() {
+  mkdir -p "$run"
+  echo $$ > "$pidfile"
+  trap 'rm -f "$pidfile"; exit 0' TERM INT HUP
+  put window ""
+  while alive; do
+    tick
+    schedule=$(get schedule off); until_=$(get until 0)
+    needed || break
+    t=$(now); n=$(next_change "$t")
+    [ "$until_" -gt "$t" ] && [ "$until_" -lt "$n" ] && n=$until_
+    w=$((n - t)); [ "$w" -gt 300 ] && w=300; [ "$w" -lt 1 ] && w=1
+    sleep "$w" &
+    wait $! 2>/dev/null
+  done
+  rm -f "$pidfile"
+}
+
+js() { printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')"; }
+
+status() {
+  t=$(now)
+  if is_on; then on=true; else on=false; fi
+  u=0
+  if [ "$on" = true ]; then
+    if [ "$de" = kde ]; then u=$(kde_epoch); [ "$u" -gt $((t + 300 * 86400)) ] && u=0
+    else u=$until_
+    fi
+  fi
+  if in_window "$t"; then w=true; else w=false; fi
+  if [ "${json:-}" = 1 ]; then
+    printf '{"on":%s,"until":%s,"until_text":%s,"schedule":%s,"from":%s,"to":%s,"days":[%s],"in_schedule":%s,"session":%s}\n' \
+      "$on" "$u" "$(js "$( [ "$u" -gt 0 ] && fmt "$u" %H:%M)")" "$( [ "$schedule" = on ] && echo true || echo false)" \
+      "$(js "$from")" "$(js "$to")" "$(echo "$days" | sed 's/[a-z]*/"&"/g')" "$w" "$(js "$de")"
+  else
+    echo "do-not-disturb: $( [ "$on" = true ] && echo on || echo off)$( [ "$u" -gt 0 ] && echo " until $(fmt "$u" '%a %H:%M')")"
+    echo "schedule: $schedule"
+    echo "from: $from"
+    echo "to: $to"
+    echo "days: $days"
+    echo "session: $de"
+  fi
+}
+
+cmd=${1:-status}
+[ $# -gt 0 ] && shift
+case $cmd in
+  status) [ "${1:-}" = --json ] && json=1; status ;;
+  --json|json) json=1; status ;;
+  on)
+    u=$(parse_until "${1:-}") || die "on takes minutes (1 to 10080), HH:MM, evening or tomorrow"
+    put by manual; put until "$u"; until_=$u
+    set_on "$u"
+    put manual on
+    [ "$u" -gt 0 ] && [ "$de" != kde ] && start_daemon
+    echo "do-not-disturb: on$( [ "$u" -gt 0 ] && echo " until $(fmt "$u" '%a %H:%M')")" ;;
+  off)
+    put by ""; put until 0; put manual off; until_=0
+    set_off
+    needed || stop_daemon
+    echo "do-not-disturb: off" ;;
+  toggle) if is_on; then exec "$0" off; else exec "$0" on; fi ;;
+  schedule)
+    case ${1:-} in on|off) ;; *) die "schedule is on or off" ;; esac
+    put schedule "$1"; schedule=$1; put window ""
+    if [ "$1" = off ] && [ "$(get by "")" = schedule ]; then put by ""; set_off; fi
+    start_daemon
+    echo "schedule: $1" ;;
+  from|to)
+    t=$(hhmm "${1:-}") || die "$cmd needs a time as HH:MM"
+    put "$cmd" "$t"; put window ""
+    [ "$schedule" = on ] && start_daemon
+    echo "$cmd: $t" ;;
+  days)
+    d=$(normdays "${1:-}") || die "days are mon,tue,wed,thu,fri,sat,sun, every-day, weekdays or weekends"
+    put days "$d"; put window ""
+    [ "$schedule" = on ] && start_daemon
+    echo "days: $d" ;;
+  session)
+    needed || exit 0
+    daemon_running && exit 0
+    session_loop ;;
+  tick) tick ;;
+  restore)
+    case $de in hyprland|sway) ;; *) exit 0 ;; esac
+    [ "$(get manual off)" = on ] || exit 0
+    [ "$until_" -eq 0 ] || [ "$until_" -gt "$(now)" ] || exit 0
+    i=0
+    while [ "$i" -lt 15 ]; do makoctl mode -a do-not-disturb >/dev/null 2>&1 && exit 0; sleep 1; i=$((i + 1)); done ;;
+  -h|--help|help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac

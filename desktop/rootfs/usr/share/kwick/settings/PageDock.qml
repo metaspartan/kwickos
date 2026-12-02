@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
+import "file:///usr/share/kwick/qml/touch"
 
 ColumnLayout {
     id: page
@@ -134,6 +135,22 @@ ColumnLayout {
         }
     }
 
+    SectionTitle { visible: Sys.layout !== "windows"; text: "APPS" }
+    Card {
+        visible: Sys.layout !== "windows"
+        Component.onCompleted: Sys.refreshAppsStyle()
+        Cell {
+            title: "Open Apps as"
+            subtitle: "A glass window with the menu bar and dock still in reach, or full screen like Launchpad"
+            last: true
+            Seg {
+                options: [{ id: "window", label: "Window" }, { id: "fullscreen", label: "Full Screen" }]
+                current: Sys.appsStyle
+                onPicked: id => Sys.setAppsStyle(id)
+            }
+        }
+    }
+
     SectionTitle { text: "PINNED APPS" }
     Card {
         Repeater {
@@ -152,8 +169,8 @@ ColumnLayout {
                     spacing: 12
                     AppIcon { name: prow.info.name; icon: prow.info.icon }
                     Text { Layout.fillWidth: true; text: prow.info.name; color: Theme.text; font.family: Theme.sans; font.pixelSize: 13; elide: Text.ElideRight }
-                    Btn { chevron: "up"; implicitWidth: 30; enabled: prow.index > 0; onClicked: Sys.movePinned(prow.index, -1) }
-                    Btn { chevron: "down"; implicitWidth: 30; enabled: prow.index < Sys.pinned.length - 1; onClicked: Sys.movePinned(prow.index, 1) }
+                    Btn { chevron: "up"; implicitWidth: Touch.hit(30); enabled: prow.index > 0; onClicked: Sys.movePinned(prow.index, -1) }
+                    Btn { chevron: "down"; implicitWidth: Touch.hit(30); enabled: prow.index < Sys.pinned.length - 1; onClicked: Sys.movePinned(prow.index, 1) }
                     Btn { text: "Remove"; danger: true; onClicked: Sys.unpin(prow.modelData) }
                 }
                 Rectangle {
@@ -314,7 +331,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 Layout.leftMargin: 14
                 Layout.rightMargin: 14
-                implicitHeight: 32
+                implicitHeight: Touch.hit(32)
                 radius: 8
                 color: Theme.field
                 TextInput {
@@ -343,7 +360,7 @@ ColumnLayout {
                     id: arow
                     required property var modelData
                     width: appList.width
-                    height: 48
+                    height: Touch.hit(48)
                     Rectangle { anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8; radius: 8; color: ma.containsMouse ? Theme.hover : "transparent" }
                     RowLayout {
                         anchors.fill: parent

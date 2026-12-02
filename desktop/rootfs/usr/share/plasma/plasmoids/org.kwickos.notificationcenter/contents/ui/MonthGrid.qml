@@ -1,5 +1,6 @@
 import QtQuick
 import "file:///usr/share/kwick/qml/fluent"
+import "file:///usr/share/kwick/qml/touch"
 
 Item {
     id: grid
@@ -7,7 +8,7 @@ Item {
     property date today: new Date()
     property date month: new Date(today.getFullYear(), today.getMonth(), 1)
     readonly property date first: new Date(month.getFullYear(), month.getMonth(), 1 - month.getDay())
-    readonly property int cell: 40
+    readonly property int cell: Math.min(pitch, Touch.hit(40))
     readonly property int pitch: Math.floor((width - 24) / 7)
 
     function shift(n) {
@@ -26,7 +27,7 @@ Item {
         x: 12
         y: 8
         width: label.implicitWidth + 16
-        height: 32
+        height: Touch.hit(32)
         hoverEnabled: true
         onClicked: grid.month = new Date(grid.today.getFullYear(), grid.today.getMonth(), 1)
 

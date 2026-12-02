@@ -9,8 +9,8 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
-import urllib.request
 import xml.etree.ElementTree as ET
 
 HOME = os.path.expanduser("~")
@@ -19,16 +19,72 @@ DATA = os.environ.get("KWICK_STORE_DATA", "/usr/share/kwick/store")
 STATE = os.environ.get("KWICK_STORE_STATE", "/var/lib/kwick/store")
 UPDATE = os.environ.get("KWICK_UPDATE_DIR", "/var/lib/kwick/update")
 DPKG = os.environ.get("KWICK_DPKG_DIR", "/var/lib/dpkg")
-INDEX = os.path.join(CACHE, "index-5.json")
+INDEX = os.path.join(CACHE, "index-6.json")
 LANG_ATTR = "{http://www.w3.org/XML/1998/namespace}lang"
 APP_TYPES = ("desktop-application", "desktop", "console-application")
 SYSTEM_META = ("kwick-desktop", "kwick-essentials", "kwick-base", "kwick-gpu", "kwick-gaming", "kwick-update", "kwick-hyprland")
 REFRESH_AGE = 3 * 86400
+NIX_INDEX_BIN = os.environ.get("KWICK_NIX_INDEX_BIN", "/usr/lib/kwick/nix/kwick-nix-index")
+NIX_BIN = os.environ.get("KWICK_NIX_BIN", "/nix/var/nix/profiles/default/bin/nix")
+NIX_ATTR = re.compile(r"^[A-Za-z_][A-Za-z0-9_'+-]*(\.[A-Za-z_][A-Za-z0-9_'+-]*){0,4}$")
+NIX_MOD = {}
+LOCAL = threading.local()
+SERVE = {"on": False}
+MEMO = {}
+MEMO_LOCK = threading.Lock()
+MEMO_KEYS = {}
+TTL = 20
+
+
+class Cancelled(Exception):
+    pass
 
 
 def out(obj):
+    sink = getattr(LOCAL, "sink", None)
+    if sink is not None:
+        sink.append(obj)
+        return
     sys.stdout.write(json.dumps(obj, separators=(",", ":"), ensure_ascii=False))
     sys.stdout.write("\n")
+
+
+def check():
+    r = getattr(LOCAL, "req", None)
+    if r is not None and r.get("cancel"):
+        raise Cancelled()
+
+
+def stamp(*paths):
+    res = []
+    for p in paths:
+        try:
+            st = os.stat(p)
+            res.append((st.st_mtime_ns, st.st_size, st.st_ino))
+        except (OSError, TypeError):
+            res.append(None)
+    return tuple(res)
+
+
+def warm(name, key, fn, ttl=None):
+    if not SERVE["on"]:
+        return fn()
+    k = key() if callable(key) else key
+    with MEMO_LOCK:
+        lk = MEMO_KEYS.setdefault(name, threading.Lock())
+    with lk:
+        e = MEMO.get(name)
+        if e is not None and e[0] == k and (ttl is None or time.monotonic() - e[2] < ttl):
+            return e[1]
+        v = fn()
+        MEMO[name] = (k, v, time.monotonic())
+        return v
+
+
+def forget(*names):
+    with MEMO_LOCK:
+        for n in names or list(MEMO):
+            MEMO.pop(n, None)
 
 
 def run(cmd, timeout=60, env=None):
@@ -39,9 +95,11 @@ def run(cmd, timeout=60, env=None):
         return 127, "", str(e)
 
 
+SEARCH_PATH = os.environ.get("KWICK_STORE_PATH") or "/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin"
+
+
 def which(name):
-    p = shutil.which(name, path="/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin")
-    return p
+    return shutil.which(name, path=SEARCH_PATH)
 
 
 def deb_arch():
@@ -53,6 +111,11 @@ def fp_arch():
     return {"amd64": "x86_64", "arm64": "aarch64"}.get(deb_arch(), os.uname().machine)
 
 
+def read_text(path):
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
 def load_json(path, default=None):
     try:
         with open(path, encoding="utf-8") as f:
@@ -62,7 +125,8 @@ def load_json(path, default=None):
 
 
 def curated():
-    return load_json(os.path.join(DATA, "curated.json"), {}) or {}
+    p = os.path.join(DATA, "curated.json")
+    return warm("curated", lambda: stamp(p), lambda: load_json(p, {}) or {})
 
 
 def norm_id(s):
@@ -530,7 +594,7 @@ def apt_sources():
     res = []
     for p in sorted(glob.glob("/etc/apt/sources.list.d/*.sources")):
         try:
-            text = open(p, encoding="utf-8", errors="replace").read()
+            text = read_text(p)
         except OSError:
             continue
         for stanza in re.split(r"\n\s*\n", text):
@@ -548,7 +612,7 @@ def apt_sources():
                         res.append((u, s, c))
     for p in ["/etc/apt/sources.list"] + sorted(glob.glob("/etc/apt/sources.list.d/*.list")):
         try:
-            lines = open(p, encoding="utf-8", errors="replace").read().splitlines()
+            lines = read_text(p).splitlines()
         except OSError:
             continue
         for l in lines:
@@ -561,6 +625,7 @@ def apt_sources():
 
 def fetch(url, dest, timeout=90):
     tmp = dest + ".part"
+    import urllib.request
     req = urllib.request.Request(url, headers={"User-Agent": "kwick-store"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r, open(tmp, "wb") as f:
@@ -709,11 +774,30 @@ def pkg_rows(pred, limit=None):
     return res
 
 
+def read_raw(path):
+    try:
+        with open(path, "rb") as f:
+            data = b"\n" + f.read()
+    except OSError:
+        return b"", b""
+    return data, data.lower()
+
+
+def pkg_data():
+    return warm("pkgs", lambda: stamp(PKG_TSV), lambda: read_raw(PKG_TSV))
+
+
 def pkg_info(name):
-    rows = pkg_rows(lambda l: l.startswith(name + "\t"), 1)
-    if not rows:
+    data, _ = pkg_data()
+    if not name or not data:
         return {}
-    p = rows[0]
+    i = data.find(b"\n" + name.encode("utf-8", "replace") + b"\t")
+    if i < 0:
+        return {}
+    e = data.find(b"\n", i + 1)
+    p = data[i + 1:e if e >= 0 else len(data)].decode("utf-8", "replace").split("\t")
+    if len(p) < 8:
+        return {}
     return {"Package": p[0], "Version": p[1], "Section": p[2], "Installed-Size": p[3], "Size": p[4], "Homepage": p[5], "Origin": p[6], "Description": p[7]}
 
 
@@ -725,15 +809,260 @@ def apt_available(name):
     return rc == 0 and bool(m) and m.group(1) != "(none)"
 
 
+def nixmod():
+    if "m" not in NIX_MOD:
+        m = None
+        if os.path.isfile(NIX_INDEX_BIN):
+            try:
+                import importlib.machinery
+                import importlib.util
+                sys.pycache_prefix = sys.pycache_prefix or os.path.join(CACHE, "pyc")
+                loader = importlib.machinery.SourceFileLoader("kwick_nix_index", NIX_INDEX_BIN)
+                spec = importlib.util.spec_from_loader(loader.name, loader)
+                m = importlib.util.module_from_spec(spec)
+                loader.exec_module(m)
+            except Exception:
+                m = None
+        NIX_MOD["m"] = m
+    return NIX_MOD["m"]
+
+
+def nix_exe():
+    return which("kwick-nix")
+
+
+def nix_on():
+    return bool(nix_exe()) and os.path.exists(NIX_BIN) and nixmod() is not None
+
+
+def nix_index():
+    m = nixmod()
+    return m.index_path() if m is not None and nix_on() else None
+
+
+def nix_status():
+    exe = nix_exe()
+    if not exe:
+        return None
+    rc, so, _ = run([exe, "status", "--json"], timeout=20)
+    try:
+        d = json.loads(so)
+    except ValueError:
+        d = {}
+    return d if isinstance(d, dict) else {}
+
+
+def nix_elements():
+    m = nixmod()
+    if m is None or not nix_on():
+        return []
+    mp = m.manifest_path()
+    return m.elements(mp) if mp else []
+
+
+def nix_manifest():
+    m = nixmod()
+    return m.manifest_path() if m is not None and nix_on() else None
+
+
+def nix_profile():
+    m = nixmod()
+    if m is None or not nix_on():
+        return []
+    mp = m.manifest_path()
+    return m.profile(mp) if mp else []
+
+
+def nix_twins(entries):
+    path = nix_index()
+    if not path:
+        return []
+    want = {}
+    for e in entries:
+        if e["src"] == "apt" and e.get("pkg"):
+            want.setdefault(e["pkg"], []).append(e)
+    if not want:
+        return []
+    by_attr, by_pname = {}, {}
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for l in f:
+                p = l.rstrip("\n").split("\t")
+                if len(p) < 8:
+                    continue
+                if p[0] in want:
+                    by_attr[p[0]] = p
+                if p[1] in want:
+                    cur = by_pname.get(p[1])
+                    if cur is None or (p[0].count("."), len(p[0])) < (cur[0].count("."), len(cur[0])):
+                        by_pname[p[1]] = p
+    except OSError:
+        return []
+    res, seen = [], set()
+    for pkg in sorted(want):
+        r = by_attr.get(pkg) or by_pname.get(pkg)
+        if not r or r[0] in seen:
+            continue
+        seen.add(r[0])
+        e = want[pkg][0]
+        n = {k: v for k, v in e.items() if k not in ("key", "src", "pkg", "ver", "date", "notes", "origin")}
+        n.update({"key": "nix:" + r[0], "src": "nix", "pkg": r[0], "ver": r[2], "home": r[4] or e.get("home", ""), "license": r[5] or e.get("license", "")})
+        if "u" in r[6]:
+            n["unfree"] = True
+        if "i" in r[6]:
+            n["insecure"] = True
+        res.append(n)
+    return res
+
+
+def nix_plain(r, installed):
+    o = {"key": "nix:" + r["attr"], "src": "nix", "id": r["attr"], "pkg": r["attr"], "name": r["attr"], "summary": r["description"], "icon": "theme:package-x-generic", "ver": r["version"], "installed": r["attr"] in installed, "plain": True}
+    if "u" in r["flags"]:
+        o["unfree"] = True
+    return o
+
+
+VENDOR_DIR = os.environ.get("KWICK_VENDOR_DIR", "/usr/lib/kwick/vendor")
+VENDOR_SOURCES = os.environ.get("KWICK_VENDOR_SOURCES", "/etc/apt/sources.list.d")
+VENDOR_APP = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
+
+
+def vendor_tsv(name):
+    rows = []
+    try:
+        with open(os.path.join(VENDOR_DIR, name), encoding="utf-8") as f:
+            for l in f:
+                l = l.rstrip("\r\n")
+                if l.strip() and not l.startswith("#"):
+                    rows.append(l.split("\t"))
+    except OSError:
+        pass
+    return rows
+
+
+def vendor_list(v):
+    return [] if v in ("", "-") else [x for x in v.split(",") if x]
+
+
+def vendor_catalog():
+    repos = {}
+    for r in vendor_tsv("repos.tsv"):
+        if len(r) >= 10:
+            repos[r[0]] = {"repo": r[0], "vendor": r[1], "uri": r[2], "suite": r[3], "components": vendor_list(r[4]), "arches": vendor_list(r[5]), "keys": vendor_list(r[6]), "fingerprints": vendor_list(r[8])}
+    apps = []
+    for a in vendor_tsv("apps.tsv"):
+        if len(a) < 13 or a[1] not in repos or not vendor_list(a[2]):
+            continue
+        apps.append({"app": a[0], "repo": a[1], "packages": vendor_list(a[2]), "arches": vendor_list(a[3]), "flathub": "" if a[4] == "-" else a[4], "desktop": vendor_list(a[5]), "prefer": a[6] == "yes", "name": a[7], "summary": a[8], "cats": vendor_list(a[9]), "services": vendor_list(a[10]), "home": "" if a[11] == "-" else a[11], "note": "" if a[12] == "-" else a[12], "vendor": repos[a[1]]["vendor"]})
+    return repos, apps
+
+
+def vendor_repo_on(repo):
+    return os.path.isfile(os.path.join(VENDOR_SOURCES, "kwick-vendor-%s.sources" % repo))
+
+
+def vendor_entries(entries):
+    _, apps = vendor_catalog()
+    if not apps:
+        return []
+    arch = deb_arch()
+    fp = {}
+    for e in entries:
+        if e["src"] == "flathub":
+            fp.setdefault(norm_id(e["id"]), e)
+    res = []
+    for a in apps:
+        if arch not in a["arches"]:
+            continue
+        twin = fp.get(norm_id(a["flathub"])) if a["flathub"] else None
+        n = {k: v for k, v in (twin or {}).items() if k in ("icon", "shots", "desc", "cats", "kw", "cid", "notes", "brand", "license")}
+        icon = n.get("icon") or "theme:" + (norm_id(a["desktop"][0]) if a["desktop"] else a["app"])
+        kw = " ".join(x for x in [n.get("kw", ""), a["vendor"], a["app"]] + a["packages"] if x)
+        n.update({"key": "vendor:" + a["app"], "src": "vendor", "id": a["flathub"] or a["app"], "pkg": a["packages"][0], "name": a["name"], "summary": a["summary"], "icon": icon, "cats": n.get("cats") or a["cats"], "dev": a["vendor"], "vendor": a["vendor"], "repo": a["repo"], "home": a["home"], "desktop": a["desktop"], "kw": kw})
+        if a["prefer"]:
+            n["prefer"] = True
+        if not a["desktop"]:
+            n["system_only"] = True
+        res.append(n)
+    return res
+
+
+def vendor_source():
+    repos, apps = vendor_catalog()
+    arch = deb_arch()
+    mine = [a for a in apps if arch in a["arches"]]
+    return {"installed": bool(mine) and which("kwick-vendor") is not None, "apps": len(mine), "vendors": sorted(set(a["vendor"] for a in mine)), "on": sorted(r for r in repos if vendor_repo_on(r))}
+
+
+def vendor_show(pkg):
+    rc, so, _ = run(["apt-cache", "show", pkg], timeout=60)
+    best = {}
+    for st in so.split("\n\n") if rc == 0 else []:
+        f = {}
+        for l in st.splitlines():
+            if l[:1] in (" ", "\t"):
+                continue
+            k, sep, v = l.partition(":")
+            if sep and k not in f:
+                f[k] = v.strip()
+        if f.get("Package") == pkg and (not best or vkey(f.get("Version", "")) > vkey(best.get("Version", ""))):
+            best = f
+    return best
+
+
+def app_vendor(app):
+    if not VENDOR_APP.match(app or ""):
+        out({"error": "invalid app name"})
+        return
+    repos, apps = vendor_catalog()
+    a = next((x for x in apps if x["app"] == app), None)
+    if not a:
+        out({"error": "not found: vendor:" + app})
+        return
+    r = repos[a["repo"]]
+    ctx = Ctx()
+    e = full_entry(ctx.by_key.get("vendor:" + app))
+    pkg = a["packages"][0]
+    o = dict(e) if e else {"id": a["flathub"] or app, "name": a["name"], "summary": a["summary"], "icon": "theme:" + (norm_id(a["desktop"][0]) if a["desktop"] else app), "cats": a["cats"], "shots": [], "dev": a["vendor"]}
+    if not o.get("desc"):
+        o["desc"] = "<p>" + html.escape(a["summary"]) + "</p>"
+    st = ctx.status.get(pkg)
+    on = vendor_repo_on(a["repo"])
+    f = vendor_show(pkg) if on else {}
+    isz = f.get("Installed-Size", "")
+    uri = r["uri"].replace("{arch}", deb_arch())
+    host = re.sub(r"^[a-z+]+://", "", uri).split("/")[0]
+    fpr = r["fingerprints"][0] if r["fingerprints"] else ""
+    o.update({"key": "vendor:" + app, "src": "vendor", "pkg": pkg, "vendor": a["vendor"], "repo": a["repo"], "repoOn": on, "available": deb_arch() in a["arches"], "arches": a["arches"], "packages": a["packages"], "services": a["services"], "hint": a["note"], "home": a["home"] or o.get("home", ""), "origin": "From " + a["vendor"],
+              "installed": bool(st), "installedVer": (st or {}).get("ver", ""), "remoteVer": f.get("Version", ""), "download": human(int(f["Size"])) if f.get("Size", "").isdigit() else "", "installedSize": human(int(isz) * 1024) if isz.isdigit() else (human(st["size"]) if st else ""),
+              "source": {"uri": uri, "suite": r["suite"], "components": r["components"], "fingerprints": r["fingerprints"], "file": os.path.join(VENDOR_SOURCES, "kwick-vendor-%s.sources" % a["repo"])}, "permissions": []})
+    o["sandbox"] = {"level": 2, "rating": "Not sandboxed", "text": "Installed system-wide from %s's own apt repository; it runs with your full user permissions." % a["vendor"]}
+    upd = pending_updates().get(("system", pkg)) if st else None
+    o["update"] = upd
+    if upd and upd.get("security"):
+        o["security"] = {"level": "warn", "text": "An update is waiting: %s. Install it in Updates." % upd["to"]}
+    else:
+        o["security"] = {"level": "ok", "text": "Official %s repository at %s. KwickOS pins %s's signing key (%s) and apt refuses any package list or package it did not sign. Updates arrive with your system updates." % (a["vendor"], host, a["vendor"], " ".join(fpr[i:i + 4] for i in range(len(fpr) - 16, len(fpr), 4)) if fpr else "pinned")}
+    o["alts"] = [{"key": x["key"], "src": x["src"], "ver": x.get("ver", ""), "installed": ctx.installed(x), "vendor": x.get("vendor", "")} for x in (ctx.group(e) if e else []) if x["key"] != o["key"]]
+    out(o)
+
+
 def input_state():
     st = {}
+    ni = nix_index()
+    if ni:
+        st[ni] = os.path.getmtime(ni)
     fps = flatpak_sources()
     for p, r, i in fps:
         st[p] = os.path.getmtime(p)
     files, _, _ = dep11_sources()
     for p in files:
         st[p] = os.path.getmtime(p)
-    st["format"] = 5
+    for name in ("repos.tsv", "apps.tsv"):
+        vp = os.path.join(VENDOR_DIR, name)
+        if os.path.isfile(vp):
+            st[vp] = os.path.getmtime(vp)
+    st["format"] = 6
     return st
 
 
@@ -749,15 +1078,17 @@ def build_index():
                 continue
             seen.add(e["key"])
             entries.append(e)
+    entries += nix_twins(entries)
+    entries += vendor_entries(entries)
     return entries
 
 
-SLIM = ("key", "src", "remote", "id", "cid", "pkg", "name", "summary", "icon", "cats", "dev", "kw", "verified", "date", "desktop", "ver", "brand")
+SLIM = ("key", "src", "remote", "id", "cid", "pkg", "name", "summary", "icon", "cats", "dev", "kw", "verified", "date", "desktop", "ver", "brand", "unfree", "vendor", "repo", "prefer", "system_only")
 FULL_CACHE = {}
 
 
 def write_json(path, obj):
-    tmp = path + ".new"
+    tmp = "%s.%d.%d.new" % (path, os.getpid(), threading.get_ident())
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(obj, f, separators=(",", ":"), ensure_ascii=False)
     os.replace(tmp, path)
@@ -775,6 +1106,9 @@ def index(rebuild=False, check_only=False, stale_ok=True):
         return None if check_only else load_json(INDEX, [])
     if not rebuild and stale_ok and not check_only and os.path.isfile(INDEX) and os.path.isfile(INDEX + ".full"):
         return load_json(INDEX, [])
+    if SERVE["on"]:
+        run([sys.executable, "-I", os.path.abspath(__file__), "index"] + (["--rebuild"] if rebuild else []), timeout=900)
+        return None if check_only else load_json(INDEX, [])
     lock = open(os.path.join(CACHE, ".lock"), "w")
     fcntl.flock(lock, fcntl.LOCK_EX)
     try:
@@ -788,7 +1122,7 @@ def index(rebuild=False, check_only=False, stale_ok=True):
             slim.append(s)
             full[e["key"]] = {k: v for k, v in e.items() if k not in SLIM}
         write_json(INDEX, slim)
-        write_json(INDEX + ".full", full)
+        write_full(INDEX + ".full", full)
         write_json(INDEX + ".meta", {"inputs": want, "built": int(time.time()), "count": len(slim)})
         for old in glob.glob(os.path.join(CACHE, "index-*")):
             if not old.startswith(INDEX):
@@ -802,20 +1136,69 @@ def index(rebuild=False, check_only=False, stale_ok=True):
         lock.close()
 
 
+def write_full(path, full):
+    tmp = path + ".new"
+    with open(tmp, "w", encoding="utf-8") as f:
+        for k in sorted(full):
+            f.write(k.replace("\t", " ").replace("\n", " ") + "\t" + json.dumps(full[k], separators=(",", ":"), ensure_ascii=False) + "\n")
+    os.replace(tmp, path)
+
+
+def full_offsets(path):
+    res = {}
+    try:
+        with open(path, "rb") as f:
+            pos = 0
+            for line in f:
+                t = line.find(b"\t")
+                if t > 0:
+                    res[line[:t].decode("utf-8", "replace")] = (pos + t + 1, len(line) - t - 1)
+                pos += len(line)
+    except OSError:
+        pass
+    return res
+
+
+def full_record(key):
+    path = INDEX + ".full"
+    if SERVE["on"]:
+        offs = warm("fulloffs", lambda: stamp(path), lambda: full_offsets(path))
+        o = offs.get(key)
+        if not o:
+            return {}
+        try:
+            with open(path, "rb") as f:
+                f.seek(o[0])
+                v = json.loads(f.read(o[1]).decode("utf-8", "replace"))
+        except (OSError, ValueError):
+            return {}
+        return v if isinstance(v, dict) else {}
+    if "data" not in FULL_CACHE:
+        FULL_CACHE["data"] = read_raw(path)[0]
+    data = FULL_CACHE["data"]
+    i = data.find(b"\n" + key.encode("utf-8", "replace") + b"\t")
+    if i < 0:
+        return {}
+    e = data.find(b"\n", i + 1)
+    try:
+        v = json.loads(data[i + 2 + len(key.encode("utf-8", "replace")):e if e >= 0 else len(data)].decode("utf-8", "replace"))
+    except ValueError:
+        return {}
+    return v if isinstance(v, dict) else {}
+
+
 def full_entry(e):
     if not e:
         return e
-    if "full" not in FULL_CACHE:
-        FULL_CACHE["full"] = load_json(INDEX + ".full", {}) or {}
     o = dict(e)
-    o.update(FULL_CACHE["full"].get(e["key"], {}))
+    o.update(full_record(e["key"]))
     return o
 
 
 def dpkg_status():
     pk = {}
     try:
-        text = open(os.path.join(DPKG, "status"), encoding="utf-8", errors="replace").read()
+        text = read_text(os.path.join(DPKG, "status"))
     except OSError:
         return pk
     for stanza in text.split("\n\n"):
@@ -836,7 +1219,7 @@ def dpkg_status():
 def auto_installed():
     res = set()
     try:
-        text = open("/var/lib/apt/extended_states", encoding="utf-8", errors="replace").read()
+        text = read_text("/var/lib/apt/extended_states")
     except OSError:
         return res
     for st in text.split("\n\n"):
@@ -873,11 +1256,15 @@ def desktop_files_by_pkg():
     return res
 
 
+def desktop_files_now():
+    return warm("dfiles", lambda: stamp(os.path.join(DPKG, "info"), os.path.join(DPKG, "status")), lambda: desktop_files_by_pkg())
+
+
 def read_desktop(path):
     f = {}
     sec = None
     try:
-        for l in open(path, encoding="utf-8", errors="replace"):
+        for l in read_text(path).splitlines(True):
             l = l.rstrip("\n")
             if l.startswith("["):
                 sec = l
@@ -897,13 +1284,13 @@ def flatpak_installed():
     if not which("flatpak"):
         return res
     for inst in ("--system", "--user"):
-        rc, so, _ = run(["flatpak", "list", "--app", inst, "--columns=application,version,branch,origin,size"], timeout=30)
+        rc, so, _ = run(["flatpak", "list", "--app", inst, "--columns=application,version,branch,origin,size"], timeout=30, env=fp_env())
         if rc != 0:
             continue
         for l in so.splitlines():
             p = l.split("\t")
             if len(p) >= 4 and p[0]:
-                res[p[0]] = {"ver": p[1] or p[2], "origin": p[3], "inst": inst[2:], "size": p[4] if len(p) > 4 else ""}
+                res[p[0]] = {"ver": p[1] or p[2], "origin": p[3], "inst": inst[2:], "size": nbsp(p[4]) if len(p) > 4 else ""}
     return res
 
 
@@ -1039,9 +1426,9 @@ def local_models_list():
 
 
 def local_ai_items(ag=None):
-    ag = agents_list() if ag is None else ag
+    ag = agents_now() if ag is None else ag
     engines = [a for a in ag or [] if a.get("kind") == "local-models"]
-    return [compact(a) for a in engines + local_models_list()]
+    return [compact(a) for a in engines + models_now()]
 
 
 def arch_exe():
@@ -1127,7 +1514,7 @@ def arch_installed():
 
 
 def compact(e, extra=None):
-    o = {k: e.get(k) for k in ("key", "src", "id", "pkg", "name", "summary", "icon", "dev", "verified", "cats", "installed", "available", "note", "kind", "ver", "repo", "risk", "cve", "votes", "popularity") if e.get(k) not in (None, "", [])}
+    o = {k: e.get(k) for k in ("key", "src", "id", "pkg", "name", "summary", "icon", "dev", "verified", "cats", "installed", "available", "note", "kind", "ver", "repo", "risk", "cve", "votes", "popularity", "unfree", "vendor", "system_only") if e.get(k) not in (None, "", [])}
     if e.get("shots"):
         o["shot"] = e["shots"][0]["thumb"]
     if extra:
@@ -1135,29 +1522,93 @@ def compact(e, extra=None):
     return o
 
 
+def catalog_maps(apps):
+    c = {"apps": apps, "by_key": {a["key"]: a for a in apps}, "by_id": {}, "by_pkg": {}, "by_nix": {}, "by_vpkg": {}}
+    by_id = c["by_id"]
+    for a in apps:
+        by_id.setdefault(norm_id(a.get("id")), []).append(a)
+        if a.get("cid"):
+            by_id.setdefault(norm_id(a["cid"]), []).append(a)
+        for dsk in a.get("desktop") or []:
+            by_id.setdefault(norm_id(dsk), []).append(a)
+        m = {"apt": "by_pkg", "nix": "by_nix", "vendor": "by_vpkg"}.get(a["src"])
+        if m:
+            c[m].setdefault(a["pkg"], a)
+    return c
+
+
+def blob_line(a):
+    return " ".join((a.get("name") or "", a.get("summary") or "", a.get("kw") or "", a.get("id") or "", a.get("pkg") or "", " ".join(a.get("cats") or []))).lower()
+
+
+def search_lines(apps):
+    if not SERVE["on"]:
+        return None, None
+    return warm("searchlines", (id(apps), len(apps)), lambda: ([blob_line(a) for a in apps], [token_line(a) for a in apps]))
+
+
+def catalog():
+    return warm("catalog", lambda: (input_state(), stamp(INDEX, INDEX + ".full")), lambda: catalog_maps(index()))
+
+
+def status_now():
+    return warm("dpkg", lambda: stamp(os.path.join(DPKG, "status")), lambda: dpkg_status())
+
+
+def fp_stamp():
+    return stamp("/var/lib/flatpak/.changed", "/var/lib/flatpak/app", os.path.join(HOME, ".local/share/flatpak/.changed"), os.path.join(HOME, ".local/share/flatpak/app"))
+
+
+def flatpaks_now():
+    return warm("flatpaks", fp_stamp, lambda: flatpak_installed(), 120)
+
+
+def nix_els_now():
+    return warm("nixels", lambda: stamp(nix_manifest()), lambda: nix_elements())
+
+
+def nix_profile_now():
+    return warm("nixprof", lambda: (stamp(nix_manifest()), stamp(nix_index())), lambda: nix_profile())
+
+
+def agents_now():
+    return warm("agents", None, lambda: agents_list(), TTL)
+
+
+def models_now():
+    return warm("models", None, lambda: local_models_list(), TTL)
+
+
+def arch_now():
+    return warm("arch", None, lambda: arch_status(), TTL)
+
+
+def nix_status_now():
+    return warm("nixstatus", None, lambda: nix_status(), TTL)
+
+
 class Ctx:
-    def __init__(self, live=True):
-        self.apps = index()
-        self.by_key = {a["key"]: a for a in self.apps}
-        self.by_id = {}
-        for a in self.apps:
-            self.by_id.setdefault(norm_id(a.get("id")), []).append(a)
-            if a.get("cid"):
-                self.by_id.setdefault(norm_id(a["cid"]), []).append(a)
-            for dsk in a.get("desktop") or []:
-                self.by_id.setdefault(norm_id(dsk), []).append(a)
-        self.by_pkg = {}
-        for a in self.apps:
-            if a["src"] == "apt":
-                self.by_pkg.setdefault(a["pkg"], a)
-        self.status = dpkg_status() if live else {}
-        self.fp = flatpak_installed() if live else {}
+    def __init__(self, live=True, fp=None):
+        c = catalog()
+        self.apps = c["apps"]
+        self.by_key = c["by_key"]
+        self.by_id = c["by_id"]
+        self.by_pkg = c["by_pkg"]
+        self.by_nix = c["by_nix"]
+        self.by_vpkg = c["by_vpkg"]
+        self.status = status_now() if live else {}
+        self.fp = (fp() if fp else flatpaks_now()) if live else {}
+        self.nixattrs = set(e["attr"] for e in nix_els_now()) if live else set()
 
     def installed(self, a):
         if a["src"] == "apt":
             return a.get("pkg") in self.status
         if a["src"] == "flathub":
             return a["id"] in self.fp
+        if a["src"] == "nix":
+            return a.get("pkg") in self.nixattrs
+        if a["src"] == "vendor":
+            return a.get("pkg") in self.status
         return bool(a.get("installed"))
 
     def group(self, a):
@@ -1174,18 +1625,19 @@ class Ctx:
 
     def best(self, group):
         def rank(b):
-            return (0 if self.installed(b) else 1, 0 if b["src"] == "flathub" else 1, 0 if b.get("remote", "flathub") == "flathub" else 1)
+            return (0 if self.installed(b) else 1, 0 if b["src"] == "vendor" and b.get("prefer") else 1, 0 if b["src"] == "flathub" else 1, 0 if b.get("remote", "flathub") == "flathub" else 1)
         return sorted(group, key=rank)[0]
 
     def obj(self, a, merge=True):
         grp = self.group(a) if merge else [a]
         b = self.best(grp) if merge else a
         o = compact(b, {"installed": self.installed(b)})
-        o["srcs"] = sorted(set(x["src"] for x in grp), key=lambda s: ["flathub", "apt", "arch", "aur", "agent"].index(s) if s in ("flathub", "apt", "arch", "aur", "agent") else 9)
+        order = ["flathub", "vendor", "apt", "nix", "arch", "aur", "agent"]
+        o["srcs"] = sorted(set(x["src"] for x in grp), key=lambda s: order.index(s) if s in order else 9)
         alt = {}
         for x in grp:
             if x["src"] != b["src"] and x["src"] not in alt:
-                alt[x["src"]] = {k: x[k] for k in ("key", "src", "id", "pkg", "remote") if x.get(k)}
+                alt[x["src"]] = {k: x[k] for k in ("key", "src", "id", "pkg", "remote", "unfree", "vendor") if x.get(k)}
                 alt[x["src"]]["installed"] = self.installed(x)
         if alt:
             o["alt"] = alt
@@ -1204,6 +1656,19 @@ class Ctx:
         return self.by_key.get(ident)
 
 
+def cat_counts(apps, categories):
+    sets = [set(c.get("match") or []) for c in categories]
+    counts = [0] * len(sets)
+    for a in apps:
+        cs = a.get("cats")
+        if not cs:
+            continue
+        for i, m in enumerate(sets):
+            if not m.isdisjoint(cs):
+                counts[i] += 1
+    return counts
+
+
 def cat_match(cats, match):
     return any(c in match for c in cats or [])
 
@@ -1218,9 +1683,11 @@ def sort_key(a, pr):
     return (r, 0 if a.get("verified") else 1, 0 if a.get("shots") else 1, 0 if a.get("src") == "flathub" else 1, -(a.get("date") or 0) // (30 * 86400), a.get("name", "").lower())
 
 
-def dedupe(ctx, apps):
+def dedupe(ctx, apps, limit=None):
     res, seen = [], set()
     for a in apps:
+        if limit and len(res) >= limit:
+            break
         g = ctx.group(a)
         k = min(x["key"] for x in g)
         if k in seen:
@@ -1263,14 +1730,14 @@ def cmd_home(args):
         used.update(norm_id(x) for x in s.get("items") or [])
     fresh = [a for a in ctx.apps if a["src"] == "flathub" and a.get("verified") and a.get("date", 0) > now - 45 * 86400 and a.get("shots") and norm_id(a["id"]) not in used]
     fresh.sort(key=lambda a: (pr.get(norm_id(a["id"]), 999), -a.get("date", 0)))
-    fresh = dedupe(ctx, fresh)[:12]
+    fresh = dedupe(ctx, fresh, 12)
     if fresh:
         sections.insert(1, {"id": "fresh", "title": "New & Updated", "subtitle": "Verified apps with a release in the last weeks", "items": [ctx.obj(a) for a in fresh]})
+    counts = warm("catcount", (id(ctx.apps), len(ctx.apps), json.dumps(cur.get("categories") or [], sort_keys=True)), lambda: cat_counts(ctx.apps, cur.get("categories") or []))
     cats = []
-    for c in cur.get("categories") or []:
-        n = sum(1 for a in ctx.apps if cat_match(a.get("cats"), c.get("match") or []))
+    for c, n in zip(cur.get("categories") or [], counts):
         cats.append({"id": c["id"], "name": c["name"], "glyph": c.get("glyph", ""), "tint": c.get("tint", ""), "count": n})
-    ag = agents_list()
+    ag = agents_now()
     if ag:
         sections.append({"id": "agents", "title": "AI Agents", "subtitle": "Assistants and coding agents, set up by KwickOS", "items": [compact(a) for a in ag if a.get("kind") != "local-models"]})
         loc = local_ai_items(ag)
@@ -1282,14 +1749,24 @@ def cmd_home(args):
 def sources_obj(ctx=None):
     files, _, kind = dep11_sources()
     fps = flatpak_sources()
-    ar = arch_status()
+    ar = arch_now()
     ag = which("kwick-agents") is not None
     return {
         "apt": {"available": which("apt-get") is not None, "appstream": bool(files), "kind": kind},
         "flathub": {"available": which("flatpak") is not None, "catalog": bool(fps), "remotes": [r for _, r, _ in fps]},
         "arch": ar or {"installed": False, "available": deb_arch() == "amd64" and apt_available("kwick-arch")},
         "agents": {"installed": ag},
+        "nix": nix_source(),
+        "vendor": vendor_source(),
     }
+
+
+def nix_source():
+    st = nix_status_now()
+    if st is None:
+        return {"installed": False, "available": False}
+    idx = st.get("index") if isinstance(st.get("index"), dict) else {}
+    return {"installed": True, "supported": st.get("supported") is not False, "reason": st.get("reason", ""), "enabled": bool(st.get("enabled")) and st.get("supported") is not False, "cache": st.get("cache") is not False, "note": st.get("note", ""), "branch": st.get("branch", ""), "version": st.get("version", ""), "indexed": bool(idx.get("path")), "packages": st.get("packages", 0)}
 
 
 def cmd_sources(args):
@@ -1301,10 +1778,20 @@ def cmd_browse(args):
     ctx = Ctx()
     pr = popular_rank()
     if cid == "agents":
-        out({"id": cid, "name": "AI Agents", "items": [compact(a) for a in (agents_list() or []) if a.get("kind") != "local-models"]})
+        out({"id": cid, "name": "AI Agents", "items": [compact(a) for a in (agents_now() or []) if a.get("kind") != "local-models"]})
         return
     if cid == "local-ai":
         out({"id": cid, "name": "Local AI", "items": local_ai_items()})
+        return
+    if cid == "vendor":
+        items = []
+        for a in sorted((a for a in ctx.apps if a["src"] == "vendor"), key=lambda a: sort_key(a, pr)):
+            o = ctx.obj(a)
+            if o["src"] != "vendor" and (o.get("alt") or {}).get("vendor"):
+                o = dict(o, **o["alt"]["vendor"])
+                o["vendor"] = a.get("vendor", "")
+            items.append(o)
+        out({"id": cid, "name": "From the Makers", "items": items})
         return
     cat = next((c for c in curated().get("categories") or [] if c["id"] == cid), None)
     if not cat:
@@ -1312,11 +1799,18 @@ def cmd_browse(args):
         return
     apps = [a for a in ctx.apps if cat_match(a.get("cats"), cat.get("match") or [])]
     apps.sort(key=lambda a: sort_key(a, pr))
-    apps = dedupe(ctx, apps)[:240]
+    apps = dedupe(ctx, apps, 240)
     out({"id": cid, "name": cat["name"], "items": [ctx.obj(a) for a in apps]})
 
 
-def score(a, q, words):
+TOKEN_SPLIT = re.compile(r"[^a-z0-9+]+")
+
+
+def token_line(a):
+    return " " + " ".join(TOKEN_SPLIT.split(" ".join([(a.get("summary") or "").lower(), (a.get("kw") or "").lower(), (a.get("id") or "").lower(), (a.get("pkg") or "").lower(), " ".join(a.get("cats") or []).lower()])))
+
+
+def score(a, q, words, toks=None):
     name = (a.get("name") or "").lower()
     s = 0.0
     if name == q:
@@ -1326,11 +1820,12 @@ def score(a, q, words):
     elif q in name:
         s += 40
     hay_kw = (a.get("kw") or "").lower()
-    toks = set(re.split(r"[^a-z0-9+]+", " ".join([(a.get("summary") or "").lower(), hay_kw, (a.get("id") or "").lower(), (a.get("pkg") or "").lower(), " ".join(a.get("cats") or []).lower()])))
     for w in words:
         if w in name:
             continue
-        if not any(t.startswith(w) for t in toks if t):
+        if toks is None:
+            toks = token_line(a)
+        if " " + w not in toks:
             return 0
     for w in words:
         if w in name:
@@ -1353,12 +1848,35 @@ def score(a, q, words):
 NOISE = re.compile(r"^(lib|python3-|golang-|librust-|node-|ruby-|r-cran-|texlive-|fonts-|firmware-|haskell-|php-|perl-|gir1\.2-|linux-(image|headers)-)|(-dev|-dbg|-doc|-data|-common|-dbgsym|-l10n-.*|-locale-.*)$")
 
 
+def tsv_match(path, words, cap=4000):
+    data, low = pkg_data() if path == PKG_TSV else read_raw(path)
+    if not data:
+        return []
+    keys = [w.encode("utf-8", "replace") for w in words]
+    key = max(keys, key=len)
+    res, pos = [], 0
+    while len(res) < cap:
+        i = low.find(key, pos)
+        if i < 0:
+            break
+        s = low.rfind(b"\n", 0, i) + 1
+        e = low.find(b"\n", i)
+        if e < 0:
+            e = len(low)
+        pos = e + 1
+        if all(k in low[s:e] for k in keys):
+            p = data[s:e].decode("utf-8", "replace").split("\t")
+            if len(p) >= 8:
+                res.append(p)
+    return res
+
+
 def apt_cache_search(q, have, status, limit=30):
     words = [w for w in q.lower().split() if w]
     if not words:
         return []
     res = []
-    for p in pkg_rows(lambda l: all(w in l.lower() for w in words)):
+    for p in tsv_match(PKG_TSV, words):
         name = p[0]
         if name in have or (NOISE.search(name) and not name.startswith(q)):
             continue
@@ -1370,24 +1888,57 @@ def apt_cache_search(q, have, status, limit=30):
     return res[:limit]
 
 
+def background(fn):
+    import threading
+    box = {}
+
+    def work():
+        try:
+            box["v"] = fn()
+        except Exception:
+            box["v"] = None
+
+    t = threading.Thread(target=work, daemon=True)
+    t.start()
+
+    def get():
+        t.join()
+        return box.get("v")
+    return get
+
+
 def cmd_search(args):
     q = " ".join(a for a in args if not a.startswith("--")).strip().lower()
-    ctx = Ctx()
+    fp = background(flatpaks_now)
+    agents = background(agents_now)
+    ctx = Ctx(fp=lambda: fp() or {})
     words = [w for w in re.split(r"\s+", q) if w]
     scored = []
     if words:
-        for a in ctx.apps:
-            s = score(a, q, words)
+        blobs, toks = search_lines(ctx.apps)
+        for i, a in enumerate(ctx.apps):
+            if not i & 1023:
+                check()
+            blob = blobs[i] if blobs is not None else blob_line(a)
+            if not all(w in blob for w in words):
+                continue
+            s = score(a, q, words, toks[i] if toks is not None else None)
             if s > 0:
                 scored.append((s, a))
     scored.sort(key=lambda x: (-x[0], x[1].get("name", "").lower()))
-    items = [ctx.obj(a) for a in dedupe(ctx, [a for _, a in scored])[:80]]
+    check()
+    items = [ctx.obj(a) for a in dedupe(ctx, [a for _, a in scored], 80)]
+    check()
     pkgs = []
-    have = set(a.get("pkg") for a in ctx.apps if a["src"] == "apt")
+    have = set(a.get("pkg") for a in ctx.apps if a["src"] in ("apt", "vendor"))
     if words and len(q) >= 2:
         pkgs = apt_cache_search(q, have, ctx.status)
+        m = nixmod()
+        if m is not None and nix_on() and m.index_path():
+            twins = set(ctx.by_nix)
+            pkgs += [nix_plain(r, ctx.nixattrs) for r in m.search(q, 30) if r["attr"] not in twins]
     ag = []
-    for a in agents_list() or []:
+    for a in agents() or []:
         if not words or all(w in (a["name"] + " " + a["id"] + " " + a.get("summary", "") + " agent ai").lower() for w in words):
             ag.append(compact(a))
     out({"query": q, "items": items, "packages": pkgs, "agents": ag})
@@ -1396,7 +1947,7 @@ def cmd_search(args):
 def cmd_search_arch(args):
     aur = "--aur" in args
     q = " ".join(a for a in args if not a.startswith("--")).strip()
-    st = arch_status()
+    st = arch_now()
     if not st or not st["enabled"]:
         out({"query": q, "aur": aur, "items": [], "enabled": bool(st and st["enabled"])})
         return
@@ -1410,18 +1961,76 @@ def cmd_search_arch(args):
     out({"query": q, "aur": aur, "items": items[:60], "enabled": True})
 
 
+FP_SUMMARIES = os.environ.get("KWICK_FLATPAK_SUMMARIES", "/var/lib/flatpak/repo/tmp/cache/summaries")
+FP_REMOTE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+
+
+def fp_env():
+    e = dict(os.environ)
+    e["LC_ALL"] = "C.UTF-8"
+    e.pop("LANGUAGE", None)
+    return e
+
+
+def nbsp(v):
+    return (v or "").replace("\u00a0", " ").replace("\u202f", " ").strip()
+
+
+def fp_summary_stamp(remote):
+    return stamp(os.path.join(FP_SUMMARIES, remote + ".idx"), os.path.join(FP_SUMMARIES, remote))
+
+
+def fp_table(remote):
+    if not FP_REMOTE.match(remote or ""):
+        return {}
+    path = os.path.join(CACHE, "flatpak-%s.json" % remote)
+
+    def load():
+        key = json.loads(json.dumps(fp_summary_stamp(remote)))
+        if not any(key):
+            return {}
+        d = load_json(path) or {}
+        if isinstance(d, dict) and d.get("key") == key and isinstance(d.get("refs"), dict):
+            return d["refs"]
+        rc, so, _ = run(["flatpak", "remote-ls", "--system", "--cached", "--app", "--columns=ref,version,download-size,installed-size,runtime", remote], timeout=120, env=fp_env())
+        if rc != 0:
+            return {}
+        refs = {}
+        for l in so.splitlines():
+            p = l.split("\t")
+            if len(p) >= 5 and p[0].startswith("app/"):
+                refs[p[0]] = {"version": p[1], "download": nbsp(p[2]), "installed": nbsp(p[3]), "runtime": p[4]}
+        if refs:
+            try:
+                os.makedirs(CACHE, exist_ok=True)
+                write_json(path, {"key": key, "refs": refs})
+            except OSError:
+                pass
+        return refs
+    return warm("fptable:" + remote, lambda: fp_summary_stamp(remote), load)
+
+
 def fp_remote_info(e):
     info = {}
     if not which("flatpak"):
         return info
     inst = "--system"
-    rc, so, _ = run(["flatpak", "remote-info", inst, e.get("remote", "flathub"), e["ref"] if e.get("ref") else e["id"]], timeout=40)
+    remote = e.get("remote", "flathub")
+    ref = e["ref"] if e.get("ref") else e["id"]
+    row = fp_table(remote).get(ref) if e.get("ref") else None
+    if row:
+        info.update(row)
+        meta = warm("fpmeta:" + ref, lambda: fp_summary_stamp(remote), lambda: run(["flatpak", "remote-info", inst, "--cached", "--show-metadata", remote, ref], timeout=40, env=fp_env()))
+        if meta[0] == 0:
+            info["metadata"] = meta[1]
+            return info
+    rc, so, _ = run(["flatpak", "remote-info", inst, remote, ref], timeout=40, env=fp_env())
     if rc == 0:
         for l in so.splitlines():
             k, sep, v = l.strip().partition(":")
             if sep:
-                info[k.strip().lower()] = v.strip()
-    rc, so, _ = run(["flatpak", "remote-info", inst, "--show-metadata", e.get("remote", "flathub"), e["ref"] if e.get("ref") else e["id"]], timeout=40)
+                info[k.strip().lower()] = nbsp(v)
+    rc, so, _ = run(["flatpak", "remote-info", inst, "--show-metadata", remote, ref], timeout=40, env=fp_env())
     if rc == 0:
         info["metadata"] = so
     return info
@@ -1505,7 +2114,7 @@ def human(n):
 def pending_updates():
     res = {}
     try:
-        for l in open(os.path.join(UPDATE, "updates"), encoding="utf-8", errors="replace"):
+        for l in read_text(os.path.join(UPDATE, "updates")).splitlines():
             p = l.rstrip("\n").split("\t")
             if len(p) >= 7 and p[0] in ("system", "apps"):
                 res[(p[0], p[1])] = {"kind": p[0], "name": p[1], "from": p[2], "to": p[3], "size": int(p[4] or 0) if p[4].isdigit() else 0, "summary": p[5] if p[5] != "-" else "", "security": p[6] == "1"}
@@ -1540,8 +2149,12 @@ def cmd_app(args):
     src, _, ident = key.partition(":")
     if src in ("arch", "aur"):
         return app_arch(src, ident)
+    if src == "nix":
+        return app_nix(ident)
+    if src == "vendor":
+        return app_vendor(ident)
     if src == "agent":
-        for a in agents_list() or []:
+        for a in agents_now() or []:
             if a["id"] == ident:
                 a = dict(a)
                 a["sandbox"] = {"level": 2, "rating": "Not sandboxed", "text": "Agents run as command-line tools with your user permissions."}
@@ -1552,8 +2165,9 @@ def cmd_app(args):
         out({"error": "unknown agent " + ident})
         return
     if src == "model":
-        for m in local_models_list():
+        for m in models_now():
             if m["id"] == ident:
+                m = dict(m)
                 m["sandbox"] = {"level": 1, "rating": "Sandboxed", "text": "The model runs inside the KwickOS inference engine, which only sees the GPU and its own folders."}
                 m["security"] = {"level": "ok", "text": "KwickOS checks the download against the published SHA-256 before the model is used."}
                 m["alts"] = []
@@ -1595,7 +2209,7 @@ def cmd_app(args):
             o["security"] = {"level": "warn", "text": "End of life: " + eol}
         else:
             o["security"] = {"level": "ok", "text": ("Verified developer. " if e.get("verified") else "") + "Updates come from the developer through Flathub; the runtime gets security fixes from its maintainers."}
-        upd = pending_updates().get(("apps", e["id"]))
+        upd = pending_updates().get(("apps", e["id"])) if inst else None
         o["update"] = upd
         if not info and not inst:
             o["offline"] = True
@@ -1618,7 +2232,7 @@ def cmd_app(args):
         srcs = f.get("APT-Sources", "")
         o["origin"] = srcs
         o["sandbox"] = {"level": 2, "rating": "Not sandboxed", "text": "Debian packages are installed system-wide and run with your full user permissions."}
-        upd = pending_updates().get(("system", pkg))
+        upd = pending_updates().get(("system", pkg)) if st else None
         o["update"] = upd
         comp = "main"
         m = re.search(r"/(main|contrib|non-free|non-free-firmware) ", srcs)
@@ -1636,8 +2250,57 @@ def cmd_app(args):
     out(o)
 
 
+def app_nix(attr):
+    m = nixmod()
+    if not NIX_ATTR.match(attr or ""):
+        out({"error": "invalid package name"})
+        return
+    if m is None or not nix_exe():
+        out({"error": "Nix support is not installed"})
+        return
+    ctx = Ctx()
+    r = m.lookup([attr]).get(attr) if m.index_path() else None
+    twin = full_entry(ctx.by_nix.get(attr))
+    prof = {e["attr"]: e for e in nix_profile_now()}
+    mine = prof.get(attr)
+    if not r and not twin and not mine:
+        out({"error": "not found: nix:" + attr})
+        return
+    r = r or {}
+    st = nix_status_now() or {}
+    if twin:
+        o = dict(twin)
+    else:
+        o = {"key": "nix:" + attr, "src": "nix", "id": attr, "pkg": attr, "name": attr, "icon": "theme:package-x-generic", "cats": [], "shots": []}
+        o["summary"] = r.get("description") or (mine or {}).get("description", "")
+        o["desc"] = "<p>" + html.escape(o["summary"]) + "</p>" if o["summary"] else ""
+    o.update({"key": "nix:" + attr, "src": "nix", "pkg": attr, "installed": bool(mine), "installedVer": (mine or {}).get("version", ""), "remoteVer": r.get("version") or o.get("ver", ""), "download": "", "installedSize": "", "repo": st.get("branch", ""), "permissions": []})
+    if r.get("homepage") and not o.get("home"):
+        o["home"] = r["homepage"]
+    if r.get("license"):
+        o["license"] = r["license"]
+    if r.get("main"):
+        o["main"] = r["main"]
+    unfree = "u" in r.get("flags", "") or bool(o.get("unfree"))
+    insecure = "i" in r.get("flags", "") or bool(o.get("insecure"))
+    if unfree:
+        o["unfree"] = True
+    o["update"] = {"from": mine["version"], "to": mine["update"]} if mine and mine.get("update") else None
+    o["sandbox"] = {"level": 2, "rating": "Not sandboxed", "text": "Nix packages go into your own Nix profile, need no administrator and do not change the system, but they run with your full user permissions."}
+    if insecure:
+        o["security"] = {"level": "bad", "text": "nixpkgs marks this version as insecure (known vulnerabilities); Nix refuses to install it."}
+    elif st.get("cache") is False:
+        o["security"] = {"level": "info", "text": "There is no binary cache for RISC-V: Get builds this package from source on this computer, which can take a long time."}
+    elif unfree:
+        o["security"] = {"level": "info", "text": "Unfree licence (%s). Get accepts it for this package." % (o.get("license") or "unfree")}
+    else:
+        o["security"] = {"level": "ok", "text": "Built by the NixOS build farm from %s and downloaded from cache.nixos.org, checked against its pinned signing key." % (st.get("branch") or "nixpkgs")}
+    o["alts"] = [{"key": x["key"], "src": x["src"], "ver": x.get("ver", ""), "installed": ctx.installed(x)} for x in (ctx.group(twin) if twin else []) if x["key"] != o["key"]]
+    out(o)
+
+
 def app_arch(src, name):
-    st = arch_status()
+    st = arch_now()
     if not st:
         out({"error": "kwick-arch is not installed"})
         return
@@ -1716,9 +2379,9 @@ def cmd_installed(args):
         o["key"] = "flathub:" + appid
         o.update({"installed": True, "installedVer": inf["ver"], "size": inf.get("size", ""), "scope": inf["inst"], "update": bool(upd.get(("apps", appid)))})
         res.append(o)
-    dfiles = desktop_files_by_pkg()
+    dfiles = desktop_files_now()
     for pkg, files in sorted(dfiles.items()):
-        if pkg not in ctx.status:
+        if pkg not in ctx.status or pkg in ctx.by_vpkg:
             continue
         for path in files:
             did = os.path.basename(path)
@@ -1741,16 +2404,24 @@ def cmd_installed(args):
                 continue
             seen_pkgs.add((pkg, o["name"]))
             res.append(o)
-    ar = arch_status()
+    for pkg, e in sorted(ctx.by_vpkg.items()):
+        if pkg in ctx.status:
+            res.append(compact(e, {"installed": True, "installedVer": ctx.status[pkg]["ver"], "size": human(ctx.status[pkg]["size"]), "update": bool(upd.get(("system", pkg)))}))
+    ar = arch_now()
     if ar and ar["enabled"]:
         for name, p in sorted(arch_installed().items()):
             o = arch_obj(p, str(p.get("repo", "")).lower() == "aur" or bool(p.get("aur")), ctx.by_pkg, {name: p})
             o.update({"installed": True, "installedVer": str(p.get("version") or "")})
             res.append(o)
-    for a in agents_list() or []:
+    for e in nix_profile_now():
+        twin = ctx.by_nix.get(e["attr"])
+        o = compact(twin) if twin else {"key": "nix:" + e["attr"], "src": "nix", "id": e["attr"], "pkg": e["attr"], "name": e["attr"], "summary": e.get("description", ""), "icon": "theme:package-x-generic"}
+        o.update({"key": "nix:" + e["attr"], "src": "nix", "pkg": e["attr"], "installed": True, "installedVer": e.get("version", ""), "update": bool(e.get("update"))})
+        res.append(o)
+    for a in agents_now() or []:
         if a.get("installed"):
             res.append(compact(a, {"installed": True}))
-    for m in local_models_list():
+    for m in models_now():
         if m.get("installed"):
             res.append(compact(m, {"installed": True}))
     res.sort(key=lambda o: (o.get("name") or "").lower())
@@ -1761,7 +2432,7 @@ def cmd_updates(args):
     ctx = Ctx()
     upd = pending_updates()
     st = {}
-    rc, so, _ = run(["/usr/sbin/kwick-update", "status", "--json"], timeout=20) if os.path.exists("/usr/sbin/kwick-update") else (1, "", "")
+    rc, so, _ = update_status()
     try:
         st = json.loads(so) if rc == 0 else {}
     except ValueError:
@@ -1770,28 +2441,37 @@ def cmd_updates(args):
     dfiles = None
     for (kind, name), u in upd.items():
         if kind == "apps":
+            if name not in ctx.fp:
+                continue
             e = ctx.by_key.get("flathub:" + name) or ctx.lookup(name)
             o = compact(e) if e else {"key": "flathub:" + name, "src": "flathub", "id": name, "name": u.get("summary") or name, "icon": "theme:" + name}
             o.update({"key": "flathub:" + name, "src": "flathub", "id": name, "from": u["from"], "to": u["to"], "size": u["size"], "security": u["security"], "notes": (e or {}).get("notes", "")})
             apps.append(o)
         else:
+            v = ctx.by_vpkg.get(name)
+            if v and name in ctx.status:
+                o = compact(v)
+                o.update({"key": v["key"], "src": "vendor", "pkg": name, "from": u["from"], "to": u["to"], "size": u["size"], "security": u["security"], "notes": ""})
+                apps.append(o)
+                system.append({"name": name, "from": u["from"], "to": u["to"], "size": u["size"], "security": u["security"], "summary": u["summary"]})
+                continue
             e = ctx.by_pkg.get(name)
             if not e:
                 if dfiles is None:
-                    dfiles = desktop_files_by_pkg()
+                    dfiles = desktop_files_now()
                 for path in dfiles.get(name, []):
                     d = read_desktop(path)
                     if d and d.get("NoDisplay") != "true" and d.get("Name"):
                         e = {"key": "apt:" + name, "src": "apt", "id": name, "pkg": name, "name": d["Name"], "icon": "theme:" + d.get("Icon", "") if d.get("Icon") else ""}
                         break
             item = {"name": name, "from": u["from"], "to": u["to"], "size": u["size"], "security": u["security"], "summary": u["summary"]}
-            if e:
+            if e and name in ctx.status:
                 o = compact(e)
                 o.update({"key": e["key"], "src": "apt", "pkg": name, "from": u["from"], "to": u["to"], "size": u["size"], "security": u["security"], "notes": e.get("notes", "")})
                 apps.append(o)
             system.append(item)
     arch = []
-    ar = arch_status()
+    ar = arch_now()
     if ar and ar["enabled"]:
         d = arch_json(["upgrade", "--check", "--json"], timeout=120)
         for p in arch_list(d):
@@ -1810,18 +2490,34 @@ def cmd_updates(args):
             o = arch_obj(p, True, ctx.by_pkg, {name: p})
             o.update({"from": str(p.get("from") or ""), "to": str(p.get("to") or ""), "needsReview": True, "installed": False})
             arch.append(o)
+    nixu = []
+    for e in nix_profile_now():
+        if not e.get("update"):
+            continue
+        twin = ctx.by_nix.get(e["attr"])
+        o = compact(twin) if twin else {"key": "nix:" + e["attr"], "src": "nix", "id": e["attr"], "pkg": e["attr"], "name": e["attr"], "summary": e.get("description", ""), "icon": "theme:package-x-generic"}
+        o.update({"key": "nix:" + e["attr"], "src": "nix", "pkg": e["attr"], "installed": True, "from": e.get("version", ""), "to": e["update"], "security": False})
+        nixu.append(o)
+    nixu.sort(key=lambda o: (o.get("name") or "").lower())
     apps.sort(key=lambda o: (0 if o.get("security") else 1, (o.get("name") or "").lower()))
-    out({"apps": apps, "system": system, "arch": arch, "checked": st.get("checked", 0), "job": st.get("job"), "release_available": st.get("release_available"), "release_latest": st.get("release_latest"), "error": st.get("error", ""), "available": bool(st)})
+    out({"apps": apps, "system": system, "arch": arch, "nix": nixu, "checked": st.get("checked", 0), "job": st.get("job"), "release_available": st.get("release_available"), "release_latest": st.get("release_latest"), "error": st.get("error", ""), "available": bool(st)})
+
+
+def update_status():
+    if not os.path.exists("/usr/sbin/kwick-update"):
+        return 1, "", ""
+    files = [UPDATE] + [os.path.join(UPDATE, n) for n in ("updates", "state", "job", "progress", "result")] + ["/etc/kwick-release", "/etc/kwick/update.conf"]
+    return warm("updstatus", lambda: stamp(*files), lambda: run(["/usr/sbin/kwick-update", "status", "--json"], timeout=20), 5)
 
 
 def read_job(d):
     res = {"running": False}
     try:
-        p = open(os.path.join(d, "job")).read().split()
+        p = read_text(os.path.join(d, "job")).split()
         if p and os.path.isdir("/proc/" + p[0]):
             res = {"running": True, "kind": p[1] if len(p) > 1 else "", "target": p[2] if len(p) > 2 else "", "since": int(p[3]) if len(p) > 3 and p[3].isdigit() else 0}
             try:
-                pct, _, msg = open(os.path.join(d, "progress")).read().strip().partition("\t")
+                pct, _, msg = read_text(os.path.join(d, "progress")).strip().partition("\t")
                 res["progress"] = int(pct) if pct.lstrip("-").isdigit() else -1
                 res["message"] = msg
             except OSError:
@@ -1829,7 +2525,7 @@ def read_job(d):
     except OSError:
         pass
     try:
-        r = open(os.path.join(d, "result")).read().strip().split(" ", 4)
+        r = read_text(os.path.join(d, "result")).strip().split(" ", 4)
         if len(r) >= 4:
             res["result"] = {"kind": r[0], "rc": int(r[1]) if r[1].lstrip("-").isdigit() else 1, "time": int(r[2]) if r[2].isdigit() else 0, "target": r[3], "message": r[4] if len(r) > 4 else ""}
     except OSError:
@@ -1882,6 +2578,23 @@ def cmd_userjob(args):
             cmd, target = [exe, "upgrade", "--yes", "--json"], "arch:*"
         elif act in ("enable", "disable") and not names:
             cmd, target = [exe, act, "--json"], "arch:*"
+        else:
+            out({"ok": False, "error": "unsupported"})
+            return
+    elif tool == "nix":
+        exe = nix_exe()
+        if not exe:
+            out({"ok": False, "error": "Nix support is not installed"})
+            return
+        if any(not NIX_ATTR.match(n) for n in names):
+            out({"ok": False, "error": "invalid name"})
+            return
+        if act == "install" and len(names) == 1:
+            cmd, target = [exe, "install", names[0], "--progress"] + (["--unfree"] if "--unfree" in flags else []), "nix:" + names[0]
+        elif act == "remove" and len(names) == 1:
+            cmd, target = [exe, "remove", names[0], "--progress"], "nix:" + names[0]
+        elif act == "upgrade" and len(names) <= 1:
+            cmd, target = [exe, "upgrade"] + names + ["--progress"], "nix:" + (names[0] if names else "*")
         else:
             out({"ok": False, "error": "unsupported"})
             return
@@ -1942,6 +2655,7 @@ def cmd_userjob(args):
             elif tail:
                 last = tail
             rc = p.wait()
+            p.stdout.close()
         except OSError as e:
             last, rc = str(e), 127
     msg = last if rc else "Done"
@@ -1953,7 +2667,7 @@ def cmd_userjob(args):
     if rc in ARCH_RC and tool == "arch":
         msg = ARCH_RC[rc] + (": " + msg if msg and msg.lower() not in ARCH_RC[rc].lower() else "")
     with open(os.path.join(d, "result"), "w") as f:
-        f.write("%s %d %d %s %s\n" % (act, rc, int(time.time()), target, re.sub(r"^kwick-arch:\s*", "", msg)))
+        f.write("%s %d %d %s %s\n" % (act, rc, int(time.time()), target, re.sub(r"^kwick-(arch|nix):\s*", "", msg)))
     for n in ("job", "progress"):
         try:
             os.unlink(os.path.join(d, n))
@@ -1971,11 +2685,16 @@ def desktop_exec(path):
     return cmd
 
 
-APP_DIRS = (os.path.join(HOME, ".local/share/applications"), os.path.join(HOME, ".local/share/flatpak/exports/share/applications"), "/var/lib/flatpak/exports/share/applications", "/usr/local/share/applications", "/usr/share/applications")
+NIX_APPS = os.path.join(HOME, ".nix-profile/share/applications")
+APP_DIRS = (os.path.join(HOME, ".local/share/applications"), os.path.join(HOME, ".local/share/flatpak/exports/share/applications"), "/var/lib/flatpak/exports/share/applications", "/usr/local/share/applications", "/usr/share/applications", NIX_APPS, "/nix/var/nix/profiles/default/share/applications")
 
 
 def spawn(cmd):
-    subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, env=dict(os.environ), cwd=HOME)
+    env = dict(os.environ)
+    nb = os.path.join(HOME, ".nix-profile/bin")
+    if os.path.isdir(nb) and nb not in env.get("PATH", "").split(":"):
+        env["PATH"] = nb + ":" + env.get("PATH", "/usr/local/bin:/usr/bin:/bin")
+    subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, env=env, cwd=HOME)
 
 
 def cmd_launch(args):
@@ -1991,8 +2710,13 @@ def cmd_launch(args):
         ctx = Ctx(live=False)
         e = ctx.by_key.get(key) or (ctx.by_pkg.get(ident) if src in ("apt", "arch", "aur") else None)
         cands += list((e or {}).get("desktop") or [])
+        if src == "nix":
+            for el in nix_els_now():
+                if el["attr"] == ident and el.get("store"):
+                    cands = [os.path.basename(p) for p in sorted(glob.glob(os.path.join(el["store"], "share/applications/*.desktop")))] + cands
         pkg = (e or {}).get("pkg") or ident
-        cands += [os.path.basename(p) for p in desktop_files_by_pkg().get(pkg, [])]
+        if src != "nix":
+            cands += [os.path.basename(p) for p in desktop_files_now().get(pkg, [])]
         if src in ("arch", "aur"):
             for dp in glob.glob("/usr/local/share/applications/*.desktop"):
                 dd = read_desktop(dp) or {}
@@ -2001,7 +2725,7 @@ def cmd_launch(args):
             cands.append(pkg + ".desktop")
             cands.append("kwick-arch-" + pkg + ".desktop")
     for c in cands:
-        for base in APP_DIRS:
+        for base in (APP_DIRS[-2:] + APP_DIRS[:-2] if src == "nix" else APP_DIRS):
             p = os.path.join(base, c if c.endswith(".desktop") else c + ".desktop")
             if not os.path.isfile(p):
                 continue
@@ -2027,6 +2751,14 @@ def cmd_launch(args):
 
 def cmd_refresh(args):
     r = refresh_dep11(force="--force" in args)
+    m = nixmod()
+    if m is not None and nix_on():
+        p = m.index_path()
+        if not p or time.time() - (m.load_meta(p).get("built") or 0) > 7 * 86400:
+            try:
+                r["nix"] = m.build(if_stale=REFRESH_AGE)
+            except Exception as e:
+                r["nix"] = {"ok": False, "error": "%s: %s" % (type(e).__name__, e)}
     before = (load_json(INDEX + ".meta", {}) or {}).get("built", 0)
     index(rebuild="--rebuild" in args, check_only=True)
     meta = load_json(INDEX + ".meta", {}) or {}
@@ -2082,9 +2814,153 @@ def cmd_appstream(args):
     out({"updated": ok, "stale": appstream_stale()})
 
 
+def cmd_state(args):
+    import hashlib
+    st = (stamp(os.path.join(DPKG, "status")), fp_stamp(), stamp(nix_manifest()), stamp(VENDOR_SOURCES), stamp(os.path.join(UPDATE, "updates")))
+    out({"stamp": hashlib.sha1(repr(st).encode()).hexdigest()[:16]})
+
+
+def cmd_index(args):
+    index(rebuild="--rebuild" in args, check_only=True)
+    out({"ok": True})
+
+
+SERVED = ("home", "sources", "browse", "search", "search-arch", "app", "installed", "updates", "job", "launch", "appearance", "state")
+
+
+BUSY = {"n": 0, "last": 0.0}
+BUSY_LOCK = threading.Lock()
+
+
+def idle(quiet=0.3):
+    while BUSY["n"] > 0 or time.monotonic() - BUSY["last"] < quiet:
+        time.sleep(0.05)
+
+
+def nix_raw():
+    m = nixmod()
+    if m is not None and nix_on() and m.index_path():
+        m.raw(m.index_path())
+
+
+def prewarm():
+    fpath = INDEX + ".full"
+    steps = [Ctx, curated, lambda: search_lines(catalog()["apps"]), pkg_data, lambda: warm("fulloffs", lambda: stamp(fpath), lambda: full_offsets(fpath)), desktop_files_now, agents_now, nix_status_now, arch_now, update_status, nix_profile_now, nix_raw]
+    for step in steps:
+        idle()
+        try:
+            step()
+        except Exception:
+            pass
+    idle()
+    import gc
+    gc.collect()
+    gc.freeze()
+    for _, remote, _ in flatpak_sources():
+        idle(2)
+        try:
+            fp_table(remote)
+        except Exception:
+            pass
+
+
+def serve_one(req, write):
+    with BUSY_LOCK:
+        BUSY["n"] += 1
+    try:
+        serve_req(req, write)
+    finally:
+        with BUSY_LOCK:
+            BUSY["n"] -= 1
+            BUSY["last"] = time.monotonic()
+
+
+def serve_req(req, write):
+    LOCAL.req = req
+    LOCAL.sink = []
+    rid = req.get("id")
+    cmd = str(req.get("cmd") or "")
+    args = [str(a) for a in req.get("args") or []]
+    rc = 0
+    try:
+        if cmd == "invalidate":
+            forget(*[str(n) for n in args])
+            out({"ok": True})
+        elif cmd == "ping":
+            out({"ok": True, "pid": os.getpid()})
+        elif cmd in SERVED:
+            CMDS[cmd](args)
+        else:
+            out({"error": "unknown command " + cmd})
+            rc = 2
+    except Cancelled:
+        write({"id": rid, "cancelled": True})
+        return
+    except Exception as e:
+        out({"error": "%s: %s" % (type(e).__name__, e)})
+        rc = 1
+    finally:
+        LOCAL.req = None
+    sink, LOCAL.sink = LOCAL.sink, None
+    res = sink[-1] if sink else None
+    write({"id": rid, "rc": rc, "out": res})
+    if req.get("save") and rc == 0 and cmd in ("appearance", "sources", "home") and not args and isinstance(res, dict) and not res.get("error"):
+        try:
+            os.makedirs(CACHE, exist_ok=True)
+            write_json(os.path.join(CACHE, "ui-%s.json" % cmd), res)
+        except OSError:
+            pass
+
+
+def cmd_serve(args):
+    SERVE["on"] = True
+    proto = os.fdopen(os.dup(1), "w", encoding="utf-8")
+    null = os.open(os.devnull, os.O_RDWR)
+    os.dup2(null, 1)
+    sys.stdout = open(os.devnull, "w")
+    wlock = threading.Lock()
+
+    def write(o):
+        line = json.dumps(o, separators=(",", ":"), ensure_ascii=False)
+        with wlock:
+            try:
+                proto.write(line + "\n")
+                proto.flush()
+            except (OSError, ValueError):
+                os._exit(0)
+
+    groups = {}
+    if "--no-prewarm" not in args:
+        threading.Thread(target=prewarm, daemon=True).start()
+    stdin = sys.stdin.buffer
+    while True:
+        line = stdin.readline()
+        if not line:
+            break
+        try:
+            req = json.loads(line.decode("utf-8", "replace"))
+        except ValueError:
+            continue
+        if not isinstance(req, dict):
+            continue
+        g = req.get("group")
+        if req.get("cmd") == "cancel":
+            old = groups.pop(g, None) if g else None
+            if old is not None:
+                old["cancel"] = True
+            continue
+        if g:
+            old = groups.get(g)
+            if old is not None:
+                old["cancel"] = True
+            groups[g] = req
+        threading.Thread(target=serve_one, args=(req, write), daemon=True).start()
+    os._exit(0)
+
+
 def cmd_appearance(args):
     cfg = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "kwick")
-    rd = lambda n, d: (open(os.path.join(cfg, n)).read().strip() if os.path.isfile(os.path.join(cfg, n)) else "") or d
+    rd = lambda n, d: (read_text(os.path.join(cfg, n)).strip() if os.path.isfile(os.path.join(cfg, n)) else "") or d
     accent = ""
     accent_text = ""
     fill = ""
@@ -2128,6 +3004,9 @@ CMDS = {
     "refresh": cmd_refresh,
     "appstream": cmd_appstream,
     "appearance": cmd_appearance,
+    "index": cmd_index,
+    "state": cmd_state,
+    "serve": cmd_serve,
 }
 
 

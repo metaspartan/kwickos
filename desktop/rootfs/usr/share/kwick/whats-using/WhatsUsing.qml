@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import org.kde.plasma.plasma5support as P5
+import "file:///usr/share/kwick/qml/touch"
 
 Window {
     id: win
@@ -293,6 +294,8 @@ Window {
         MouseArea {
             id: m
             anchors.fill: parent
+            anchors.topMargin: (b.height - Touch.hit(b.height)) / 2
+            anchors.bottomMargin: (b.height - Touch.hit(b.height)) / 2
             hoverEnabled: true
             enabled: b.active
             onClicked: b.clicked()

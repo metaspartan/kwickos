@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
+import "file:///usr/share/kwick/qml/touch"
 
 FocusScope {
     id: b
@@ -9,7 +10,7 @@ FocusScope {
     property string placeholder: "Choose…"
     signal picked(string id)
     implicitWidth: 240
-    implicitHeight: 30
+    implicitHeight: Touch.pick(30, 38)
     activeFocusOnTab: enabled
     opacity: enabled ? 1 : 0.45
 
@@ -73,6 +74,8 @@ FocusScope {
     MouseArea {
         id: ma
         anchors.fill: parent
+        anchors.topMargin: Touch.pick(0, -3)
+        anchors.bottomMargin: Touch.pick(0, -3)
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: { b.forceActiveFocus(); pop.open() }
@@ -121,7 +124,7 @@ FocusScope {
                 required property var modelData
                 required property int index
                 width: lv.width
-                height: modelData.sub ? 44 : 30
+                height: modelData.sub ? 44 : Touch.hit(30)
                 Rectangle {
                     anchors.fill: parent
                     radius: 6

@@ -5,6 +5,7 @@ import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasma5support as P5Support
 import org.kde.plasma.components as PlasmaComponents3
 import org.kde.kirigami as Kirigami
+import "file:///usr/share/kwick/qml/touch"
 
 PlasmoidItem {
     id: root
@@ -47,7 +48,7 @@ PlasmoidItem {
 
         property date month: new Date(root.now.getFullYear(), root.now.getMonth(), 1)
         readonly property date first: new Date(month.getFullYear(), month.getMonth(), 1 - month.getDay())
-        readonly property int cell: 32
+        readonly property int cell: Touch.pick(32, 40)
         readonly property color ink: Kirigami.Theme.textColor
         readonly property color accent: Kirigami.Theme.focusColor
 
@@ -56,7 +57,7 @@ PlasmoidItem {
         }
 
         Layout.minimumWidth: cell * 7 + 24
-        Layout.minimumHeight: 44 + 24 + cell * 6 + 12
+        Layout.minimumHeight: Touch.grow(44, 16) + 24 + cell * 6 + 12
         Layout.preferredWidth: Layout.minimumWidth
         Layout.preferredHeight: Layout.minimumHeight
         Layout.maximumWidth: Layout.minimumWidth
@@ -76,7 +77,7 @@ PlasmoidItem {
 
         PlasmaComponents3.Label {
             x: 14
-            y: 10
+            y: Touch.pick(10, 14)
             height: 24
             verticalAlignment: Text.AlignVCenter
             text: Qt.formatDate(cal.month, "MMMM") + " <font color=\"" + Qt.rgba(cal.ink.r, cal.ink.g, cal.ink.b, 0.55) + "\">" + Qt.formatDate(cal.month, "yyyy") + "</font>"
@@ -88,7 +89,7 @@ PlasmoidItem {
         Row {
             anchors.right: parent.right
             anchors.rightMargin: 8
-            y: 10
+            y: Touch.pick(10, 4)
             spacing: 0
 
             Repeater {
@@ -100,8 +101,8 @@ PlasmoidItem {
                 delegate: MouseArea {
                     id: nav
                     required property var modelData
-                    width: modelData.step === 0 ? 14 : 24
-                    height: 24
+                    width: modelData.step === 0 ? Touch.pick(14, 32) : Touch.hit(24)
+                    height: Touch.hit(24)
                     hoverEnabled: true
                     onClicked: modelData.step === 0 ? cal.month = new Date(root.now.getFullYear(), root.now.getMonth(), 1) : cal.shift(modelData.step)
                     Rectangle {
@@ -133,7 +134,7 @@ PlasmoidItem {
 
         Row {
             x: 12
-            y: 44
+            y: Touch.grow(44, 16)
             Repeater {
                 model: 7
                 delegate: PlasmaComponents3.Label {
@@ -152,7 +153,7 @@ PlasmoidItem {
 
         Grid {
             x: 12
-            y: 68
+            y: Touch.grow(68, 16)
             columns: 7
             Repeater {
                 model: 42

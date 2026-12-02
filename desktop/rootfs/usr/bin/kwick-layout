@@ -1011,6 +1011,8 @@ tiling() {
   fi
   [ -f "$C/hypr/kwick-keys.conf" ] || : > "$C/hypr/kwick-keys.conf"
   [ -f "$C/sway/kwick-keys.conf" ] || : > "$C/sway/kwick-keys.conf"
+  [ -f "$C/hypr/kwick-a11y.conf" ] || : > "$C/hypr/kwick-a11y.conf"
+  [ -f "$C/sway/kwick-a11y.conf" ] || : > "$C/sway/kwick-a11y.conf"
   for wm in hyprland sway; do sub $wm "$T/$want/waybar.jsonc" > "$C/waybar/$wm.jsonc"; done
   sub x "$T/$want/style.css" > "$C/waybar/style.css"
   rm -rf "$C/waybar/icons"
@@ -1053,6 +1055,7 @@ tiling() {
   pkill -f 'kwick-dock-watch' 2>/dev/null
   (setsid /usr/lib/kwick/dock-watch >/dev/null 2>&1 &)
   (mako >/dev/null 2>&1 &)
+  grep -qsx 'manual=on' "$cfg/focus" && command -v kwick-focus >/dev/null 2>&1 && (kwick-focus restore >/dev/null 2>&1 &)
   true
 }
 
@@ -1130,4 +1133,5 @@ case $de in
   *kde*) kde ;; *gnome*) gnome ;; *hyprland*|*sway*) tiling ;;
   *) echo "Layout '$want' saved; it is applied at your next desktop login." ;;
 esac
+[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/kwick/a11y" ] && command -v kwick-a11y >/dev/null 2>&1 && kwick-a11y apply >/dev/null 2>&1
 echo "layout: $want"

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import "file:///usr/share/kwick/qml/touch"
 
 ColumnLayout {
     id: page
@@ -95,6 +96,62 @@ ColumnLayout {
         }
     }
 
+    SectionTitle { text: "TOUCH TARGETS" }
+    Card {
+        Cell {
+            title: "Larger touch targets"
+            subtitle: "Menus, buttons, switches, sliders and scroll bars in KwickOS apps, the panels and Qt apps grow to at least " + (page.st.size === "large" ? "52" : "44") + " pixels. Automatic follows tablet mode."
+            Seg {
+                options: [{ id: "auto", label: "Automatic" }, { id: "on", label: "Always" }, { id: "off", label: "Off" }]
+                current: page.st.targets || "auto"
+                onPicked: (id) => page.set("targets", id)
+            }
+        }
+        Cell {
+            title: "Target size"
+            subtitle: "Large suits bigger fingers, gloves and wall-mounted screens."
+            opacity: page.st.targets === "off" ? 0.4 : 1
+            Seg {
+                options: [{ id: "standard", label: "Standard" }, { id: "large", label: "Large" }]
+                current: page.st.size || "standard"
+                onPicked: (id) => page.set("size", id)
+            }
+        }
+        Cell {
+            last: true
+            title: "Right now"
+            Rectangle {
+                readonly property bool on: Touch.active
+                implicitWidth: sizeBadge.implicitWidth + 20
+                implicitHeight: 22
+                radius: 11
+                color: on ? Qt.rgba(Theme.good.r, Theme.good.g, Theme.good.b, 0.16) : Theme.light ? Theme.line : Theme.control
+                Text {
+                    id: sizeBadge
+                    anchors.centerIn: parent
+                    text: parent.on ? "Touch sized" : "Pointer sized"
+                    color: parent.on ? Theme.good : Theme.text
+                    font.family: Theme.sans
+                    font.pixelSize: 12
+                    font.weight: Font.Medium
+                }
+            }
+        }
+    }
+
+    SectionTitle { text: "TOUCH AND HOLD" }
+    Card {
+        Cell {
+            last: true
+            title: "Touch and hold to right-click"
+            subtitle: "Opens the context menu in Qt apps and in KwickOS panels and apps. Kirigami and GTK apps always do this."
+            Toggle {
+                checked: page.st.hold !== "off"
+                onToggled: (v) => page.set("hold", v ? "on" : "off")
+            }
+        }
+    }
+
     SectionTitle { text: "KEYBOARD" }
     Card {
         Cell {
@@ -117,6 +174,28 @@ ColumnLayout {
                 text: "Show"
                 enabled: page.found("oskhave") && page.st.osk !== "off"
                 onClicked: Sys.run("kwick-touch keyboard show")
+            }
+        }
+    }
+
+    SectionTitle { text: "GESTURES" }
+    Card {
+        Cell {
+            title: "Swipe in from the screen edges"
+            subtitle: !page.found("touchscreen") ? "Needs a touchscreen." : page.session === "gnome" ? "GNOME keeps its own edge swipes." : "The touchscreen gestures listed below that start at an edge."
+            Toggle {
+                enabled: page.session !== "gnome"
+                checked: page.st.edges !== "off"
+                onToggled: (v) => page.set("edges", v ? "on" : "off")
+            }
+        }
+        Cell {
+            last: true
+            title: "Tap to click"
+            subtitle: page.found("touchpad") ? "Tap the " + page.padName.toLowerCase() + " with one finger to click, two fingers to right-click." : "No " + page.padName.toLowerCase() + " connected. Applies when one is."
+            Toggle {
+                checked: page.st.tap !== "off"
+                onToggled: (v) => page.set("tap", v ? "on" : "off")
             }
         }
     }

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import "file:///usr/share/kwick/qml/touch"
 
 FocusScope {
     id: p
@@ -118,7 +119,7 @@ FocusScope {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 34
         width: langRow.implicitWidth + 30
-        height: 34
+        height: Touch.hit(34)
         activeFocusOnTab: true
         KeyNavigation.tab: installBtn
 

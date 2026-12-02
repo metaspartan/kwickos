@@ -6,6 +6,7 @@ import org.kde.plasma.components as PlasmaComponents3
 import org.kde.plasma.plasma5support as P5Support
 import org.kde.notificationmanager as NotificationManager
 import org.kde.kirigami as Kirigami
+import "file:///usr/share/kwick/qml/touch"
 
 PlasmoidItem {
     id: root
@@ -29,7 +30,7 @@ PlasmoidItem {
 
     function settings(module) {
         root.expanded = false
-        run("kcmshell6 " + module + " || systemsettings " + module)
+        run("kwick-settings " + module + " || kcmshell6 " + module)
     }
 
     function setFocus(on) {
@@ -301,8 +302,8 @@ PlasmoidItem {
                         ]
                         delegate: MouseArea {
                             required property var modelData
-                            implicitWidth: 24
-                            implicitHeight: 24
+                            implicitWidth: Touch.hit(24)
+                            implicitHeight: Touch.hit(24)
                             enabled: !!root.media && root.media.active
                             opacity: enabled ? 1 : 0.35
                             cursorShape: Qt.PointingHandCursor

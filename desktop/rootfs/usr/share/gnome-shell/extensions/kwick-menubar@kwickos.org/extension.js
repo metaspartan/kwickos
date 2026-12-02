@@ -186,7 +186,7 @@ export default class KwickMenubar extends Extension {
                 logError(e);
             }
         });
-        this._item(menu, 'KwickOS Settings', () => {
+        this._item(menu, 'Settings', () => {
             const app = Shell.AppSystem.get_default().lookup_app('kwick-settings.desktop');
             if (app)
                 app.activate();

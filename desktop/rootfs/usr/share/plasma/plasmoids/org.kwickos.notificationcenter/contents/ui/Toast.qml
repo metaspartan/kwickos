@@ -1,6 +1,7 @@
 import QtQuick
 import org.kde.kirigami as Kirigami
 import "file:///usr/share/kwick/qml/fluent"
+import "file:///usr/share/kwick/qml/touch"
 
 MouseArea {
     id: toast
@@ -28,7 +29,21 @@ MouseArea {
 
     height: content.implicitHeight + 28
     hoverEnabled: true
+    drag.target: Touch.active ? toast : null
+    drag.axis: Drag.XAxis
     onClicked: toast.activated()
+    onReleased: {
+        if (!Touch.active)
+            return
+        if (Math.abs(toast.x) > toast.width / 3)
+            toast.dismissed()
+        toast.x = 0
+    }
+
+    Behavior on x {
+        enabled: Touch.active && !toast.drag.active
+        NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+    }
 
     Rectangle {
         anchors.fill: parent
@@ -67,7 +82,7 @@ MouseArea {
                 text: toast.ago()
                 font.pixelSize: Fluent.caption
                 level: 2
-                visible: !toast.containsMouse
+                visible: !toast.containsMouse && !Touch.active
             }
         }
 
@@ -108,12 +123,12 @@ MouseArea {
 
     IconButton {
         anchors.right: parent.right
-        anchors.rightMargin: 6
-        y: 6
-        width: 28
-        height: 28
+        anchors.rightMargin: Touch.pick(6, 0)
+        y: Touch.pick(6, 0)
+        width: Touch.hit(28)
+        height: Touch.hit(28)
         iconSize: 12
-        visible: toast.containsMouse
+        visible: toast.containsMouse || Touch.active
         icon: "window-close-symbolic"
         onClicked: toast.dismissed()
     }

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Focus, Night Shift and Accessibility
+Comment=Runs the Do Not Disturb schedule and applies the accessibility colour filter for this session
+Exec=/usr/lib/kwick/session-settings
+NoDisplay=true
+X-KDE-autostart-phase=2
+OnlyShowIn=KDE;GNOME;

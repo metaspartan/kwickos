@@ -238,6 +238,17 @@ Tools and the capability each needs:
 
 The resource `kwickos://docs/inference` serves [INFERENCE.md](INFERENCE.md).
 
+`packages_search`, `packages_installed` and `packages_install` take an optional `source`: `debian` (the default, apt) or `nix`
+(nixpkgs through `kwick-nix`, when the user has turned Nix on; [NIX.md](NIX.md)). Nix installs go into the user's own Nix profile, so
+after the consent dialog no administrator password is asked; names must be nixpkgs attribute paths (`ripgrep`, `kdePackages.kate`),
+never flake references. `system_upgrade` with the scope `nix` upgrades that profile. When Nix is off the request is refused before
+the user is asked, with a hint to turn it on in the Store.
+
+The source `vendor` (also `official`) covers the apps KwickOS installs from their makers' apt repositories ([VENDOR.md](VENDOR.md)):
+`packages_search` lists the catalog entries that match (`chrome`, `docker`, `vscode`, ...), `packages_installed` returns
+`kwick-vendor status --json`, and `packages_install` takes those app names, adds the pinned repository and installs the app through
+`kwick-agents-priv vendor-install` after the user approves it (administrator password asked).
+
 File tools work only below the folder the agent was started in and folders granted with `kwick-agents folders NAME add PATH`. Paths
 are resolved through symlinks before the check, and the file is then opened beneath the granted folder with `os.Root` (openat
 without following links out of it), so a symlink swapped in after the check, or a dangling link, cannot lead outside; the opened file
@@ -258,14 +269,16 @@ commands are run with argument vectors, never through a shell.
 |---|---|---|
 | appearance | `layout`, `appearance`, `corner_radius`, `accent`, `highlight`, `sidebar_icons`, `wallpaper_tinting`, `wallpaper`, `fonts` | `kwick-layout` (`accent` falls back to `kwriteconfig6`/`plasma-apply-colorscheme`/`gsettings` without it), `plasma-apply-wallpaperimage`/`gsettings`/`swaymsg`/`hyprctl hyprpaper`, `kwick-fonts apply` |
 | dock | `dock.position`, `dock.size`, `dock.autohide`, `dock.floating`, `dock.magnify`, `dock.apps` | `kwick-dock` (`sync` for the app list), then `kwick-dock apply` |
+| apps | `apps.style` (KDE; `window` or `fullscreen`) | `kwick-apps style` |
 | hotcorners | `hotcorners.top_left`, `hotcorners.top_right`, `hotcorners.bottom_left`, `hotcorners.bottom_right` (KDE and GNOME; values `none`, `mission-control`, `app-windows`, `all-windows`, `desktop`, `launcher`, `lock`, `spotlight`; GNOME only top-left `none`/`mission-control`) | `kwick-hotcorners set` |
 | effects | `effects.preset`, `effects.desktop_switch`, `effects.alt_tab`, `effects.open_close`, `effects.open_close_duration`, `effects.wobbly_amount`, `effects.wobbly_sway`, `effects.flame_style`, `effects.flame_height`, `effects.cube_depth`, `effects.flip_style`, `effects.wobbly`, `lamp`, `blur`, `transparency`, `sheet`, `dim`, `overview`, `cube`, `liquidglass` | `kwick-effects` |
 | desktop | `desktop.default_session` (privileged), `desktop.shell` | `kwick-agents-priv session` (runs `kwick-desktop switch`), `kwick-desktop shell` (only for installed shells of the login session) |
 | terminal | `shell.login` (privileged), `shell.prompt` | `kwick-agents-priv login-shell` (runs `kwick-shell --user` for the calling user only), `kwick-shell prompt` |
-| display | `display.night_light`, `display.brightness`, `display.scale` | KWin `NightColor` with `kwriteconfig6 --notify` or GNOME `night-light-enabled`; PowerDevil `org.kde.ScreenBrightness` or `brightnessctl`; `kscreen-doctor`, `swaymsg output`, `hyprctl keyword monitor` |
-| sound | `sound.volume`, `sound.mute` | `wpctl` on the default sink |
-| notifications | `notifications.do_not_disturb` | Plasma `plasmanotifyrc [DoNotDisturb] Until` (what Focus in Quick Settings writes), GNOME `show-banners` |
-| network | `network.wifi`, `bluetooth.enabled`, `nearby.visibility`, `nearby.name` | `nmcli radio wifi`, `kwick-bluetooth power`, `kwick-nearby --set` |
+| display | `display.night_light`, `display.night_shift`, `display.night_shift_from`, `display.night_shift_to`, `display.night_shift_warmth`, `display.keep_awake`, `display.brightness`, `display.scale` | `kwick-night` (KWin `NightColor`, GNOME Night Light or `wlsunset`; `display.night_light` falls back to `kwriteconfig6`/`gsettings` without it), `kwick-awake`; PowerDevil `org.kde.ScreenBrightness` or `brightnessctl`; `kscreen-doctor`, `swaymsg output`, `hyprctl keyword monitor` |
+| sound | `sound.volume`, `sound.mute`, `sound.output_device`, `sound.input_device`, `sound.input_volume`, `sound.balance`, `sound.alert_sound`, `sound.alert_volume`, `sound.ui_sounds`, `sound.volume_feedback`, `sound.startup_sound`, `sound.mono`, `sound.noise_suppression`, `sound.allow_above_100`, `sound.lower_during_calls`, `sound.sample_rate` | `wpctl` on the default sink for volume and mute; `kwick-sound set` for the rest (devices by the name shown in Settings, a PipeWire node name or a unique part of the name; `kwick-sound devices` lists them) |
+| notifications | `notifications.do_not_disturb`, `notifications.focus_schedule`, `notifications.focus_from`, `notifications.focus_to`, `notifications.focus_days` | `kwick-focus` (Plasma `plasmanotifyrc [DoNotDisturb] Until`, what Focus in Quick Settings writes; GNOME `show-banners`; mako's `do-not-disturb` mode); without it Plasma and GNOME directly |
+| accessibility | `accessibility.zoom`, `accessibility.color_filter`, `accessibility.reduce_motion`, `accessibility.pointer_size`, `accessibility.text_size`, `accessibility.sticky_keys` | `kwick-a11y`; a value the session cannot do (grayscale on Plasma, zoom or sticky keys on sway) is refused with the list of what works |
+| network | `network.wifi`, `wifi.join`, `wifi.hotspot`, `bluetooth.enabled`, `bluetooth.connect`, `bluetooth.disconnect`, `bluetooth.discoverable`, `bluetooth.name`, `nearby.visibility`, `nearby.name` | `nmcli radio wifi`; `kwick-network connect` (saved or open networks only, so agents never handle Wi-Fi passwords) and `kwick-network hotspot`; `kwick-bluetooth power`, `connect`/`disconnect` (paired devices by name or address), `discoverable`, `name`; `kwick-nearby --set` |
 | power | `power.profile`, `power.battery_profile`, `power.ac_profile`, `power.low_power_at`, `power.charge_limit`, `power.charge_limit_percent`, `power.battery_saving` (all but `power.profile` only on machines with a battery) | power-profiles-daemon over D-Bus (`ActiveProfile`), `powerprofilesctl` as fallback; `kwick-power status --json` and `kwick-power set` (system-wide, polkit lets administrators in the active session change them without a password; see [POWER.md](POWER.md)) |
 | touch | `touch.tablet_mode`, `touch.on_screen_keyboard`, `touch.rotation` | `kwick-touch` |
 | updates | `updates.check`, `updates.download`, `updates.install_system`, `updates.install_security`, `updates.install_apps`, `updates.notify`, `updates.interval_hours` (all privileged) | `kwick-agents-priv auto-update` (runs `kwick-update auto set` or `kwick-update auto interval`) |

@@ -1,0 +1,4 @@
+lo:b72f6235-a96f-44ca-baeb-38d589960e3e:loopback:lo:yes:no:0:1796207035
+Home\: 5G:223d4af3-66d9-4755-922d-3b73793183d9:802-11-wireless::no:yes:10:0
+Hotspot:84a92a90-6369-48a8-b37c-9c7c804748c2:802-11-wireless::no:yes:0:0
+Office:7ddff7ab-a3be-4047-ab4d-89a7644097ae:802-11-wireless::no:yes:0:0

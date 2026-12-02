@@ -4,6 +4,7 @@ import org.kde.plasma.plasmoid
 import org.kde.plasma.plasma5support as P5Support
 import org.kde.ksvg as KSvg
 import org.kde.kirigami as Kirigami
+import "file:///usr/share/kwick/qml/touch"
 
 PlasmoidItem {
     id: root
@@ -28,7 +29,7 @@ PlasmoidItem {
     fullRepresentation: MouseArea {
         id: button
 
-        Layout.minimumWidth: icon.width + frame.margins.left + frame.margins.right
+        Layout.minimumWidth: Touch.hit(icon.width + frame.margins.left + frame.margins.right)
         Layout.preferredWidth: Layout.minimumWidth
         Layout.maximumWidth: Layout.minimumWidth
         Layout.fillHeight: true

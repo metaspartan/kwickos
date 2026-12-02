@@ -91,6 +91,10 @@ watcher opens an issue labelled `security` and `secwatch`. Each issue carries a 
 updates one issue instead of opening another, and the watcher closes the issue when the finding is gone. Titles and details
 are escaped, so upstream text cannot mention users or break the formatting.
 
+The vendor apt repositories ([VENDOR.md](VENDOR.md)) are checked on every run as well: a key in `config/vendor/keys` that
+no longer matches the sha256 pinned in `config/vendor/repos.tsv` is a high finding, an expired vendor signing key opens an
+issue, and one that expires within 45 days is listed in the summary.
+
 ### Adding or changing a component
 
 Add a row to `config/secwatch/components.tsv` (columns are documented by the existing rows), add its signers to

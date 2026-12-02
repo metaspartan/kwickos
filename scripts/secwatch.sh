@@ -62,17 +62,25 @@ fetch_sig() {
 	return 0
 }
 
+NIXPIN=$SRC/config/nix.env
+nix_pin() { sed -n "s/^$1=\([0-9A-Za-z._-]*\)$/\1/p" "$NIXPIN" 2>/dev/null | head -n 1; }
+nix_var() { case $1 in nixamd64) echo NIX_SHA256_AMD64 ;; nixarm64) echo NIX_SHA256_ARM64 ;; nixriscv64) echo NIX_SHA256_RISCV64 ;; esac; }
+nix_system() { case $1 in nixamd64) echo x86_64-linux ;; nixarm64) echo aarch64-linux ;; nixriscv64) echo riscv64-linux ;; esac; }
+nixcache_keys() { awk -F'\t' -v g="$1" '$1 == g && $2 == "nixcache" { print $3 }' "$CFG/signers.tsv"; }
+
 bb_ver() { sed -n 's/^BB_VER=\${BB_VER:-\([0-9.]*\)}$/\1/p' "$SRC/scripts/build-userland.sh" | head -n 1; }
 bb_sha() { sed -n 's/^BB_SHA256=\${BB_SHA256:-\([0-9a-f]\{64\}\)}$/\1/p' "$SRC/scripts/build-userland.sh" | head -n 1; }
 cur_ver() {
 	case $1 in
 	busybox) bb_ver ;;
+	nixamd64 | nixarm64 | nixriscv64) nix_pin NIX_VERSION ;;
 	*) awk -v n="$1" '$1 == n { print $2 }' "$SOURCES" ;;
 	esac
 }
 cur_sha() {
 	case $1 in
 	busybox) bb_sha ;;
+	nixamd64 | nixarm64 | nixriscv64) nix_pin "$(nix_var "$1")" ;;
 	*) awk -v n="$1" '$1 == n { print $3 }' "$SOURCES" ;;
 	esac
 }
@@ -124,6 +132,15 @@ verify_pgp() {
 	allowed=$(signers_of "$grp")
 	case " ${allowed//$'\n'/ } " in *" $fp "*) ;; *) return 1 ;; esac
 	SIGNER=$fp
+	return 0
+}
+
+verify_nixcache() {
+	local file=$1 script=$2 grp=$3 name=$4 keys out
+	keys=$(nixcache_keys "$grp")
+	[ -n "$keys" ] || { log "$grp: no pinned binary cache key"; return 1; }
+	out=$(python3 "$SRC/scripts/nix-tarball-verify.py" "$(nix_system "$name")" "$file" "$script" $keys 2>/dev/null) || return 1
+	SIGNER=${out%% *}
 	return 0
 }
 
@@ -236,6 +253,10 @@ fetch_verify() {
 	sigstore)
 		http -o "$sigfile" "$(tmpl "$sigt" "$v" "$t")" 2>/dev/null || return 2
 		verify_sigstore "$file" "$sigfile" "$grp" "$v" || return 1
+		;;
+	nixcache)
+		http -o "$sigfile" "$(tmpl "$sigt" "$v" "$t")" 2>/dev/null || return 2
+		verify_nixcache "$file" "$sigfile" "$grp" "$name" || return 1
 		;;
 	none) SIGNER="" ;;
 	*) return 1 ;;
@@ -400,6 +421,33 @@ scan_keys() {
 	done
 }
 
+scan_vendor_keys() {
+	local vcfg=$SRC/config/vendor repo vendor uri suite comps arches keys sums fprs foreign k sum got exp now best name
+	[ -f "$vcfg/repos.tsv" ] || return 0
+	now=$(date +%s)
+	while IFS=$'	' read -r repo vendor uri suite comps arches keys sums fprs foreign; do
+		case $repo in '' | '#'*) continue ;; esac
+		IFS=, read -r -a ka <<<"$keys"
+		IFS=, read -r -a sa <<<"$sums"
+		best=0
+		for i in "${!ka[@]}"; do
+			k=${ka[$i]}
+			sum=${sa[$i]:-}
+			got=$(sha256sum "$vcfg/keys/$k" 2>/dev/null | cut -d' ' -f1)
+			[ "$got" = "$sum" ] || finding "vendor-key:$repo:$k" high "vendor key $k for the $vendor repository does not match its pin" "config/vendor/keys/$k has sha256 ${got:-missing}, config/vendor/repos.tsv pins $sum"
+			exp=$(gpg --batch --show-keys --with-colons "$vcfg/keys/$k" 2>/dev/null | awk -F: '($1 == "pub" || $1 == "sub") && $12 ~ /s/ { if ($7 == "") { print "never"; exit } if ($7 > m) m = $7 } END { if (m) print m }' | head -n 1)
+			[ "$exp" = never ] && { best=never; continue; }
+			[ "$best" != never ] && [ -n "$exp" ] && [ "$exp" -gt "$best" ] && best=$exp
+		done
+		[ "$best" = never ] || [ "$best" = 0 ] && continue
+		if [ "$best" -lt "$now" ]; then
+			finding "vendor-key:$repo" high "the $vendor repository key has expired" "every signing key in config/vendor/keys for $repo expired on $(date -u -d "@$best" +%F); fetch the vendor's new key, check its fingerprint and update config/vendor/repos.tsv"
+		elif [ "$best" -lt $((now + 45 * 86400)) ]; then
+			summary "- the $vendor repository key ($repo) expires on $(date -u -d "@$best" +%F); refresh config/vendor/keys once the vendor publishes the next one"
+		fi
+	done <"$vcfg/repos.tsv"
+}
+
 scan_cacert_age() {
 	local d age
 	d=$(cur_ver cacert)
@@ -425,7 +473,9 @@ cmd_scan() {
 		[ ${#f[@]} -eq 13 ] || die "components.tsv: malformed row for ${f[0]:-?}"
 		scan_component "${f[@]}"
 	done < "$CFG/components.tsv"
+	nix_prune
 	scan_keys
+	scan_vendor_keys
 	scan_cacert_age
 	echo ok > "$OUT/status"
 	summary ""
@@ -516,6 +566,14 @@ apply_one() {
 		store_sig busybox "$old" "$new"
 		return 0
 	fi
+	case $name in
+	nixamd64 | nixarm64 | nixriscv64)
+		case $(nix_pin NIX_VERSION) in "$old" | "$new") ;; *) return 1 ;; esac
+		sed -i "s/^NIX_VERSION=.*/NIX_VERSION=$new/; s/^$(nix_var "$name")=.*/$(nix_var "$name")=$sha/" "$NIXPIN"
+		[ "$(cur_ver "$name")" = "$new" ] && [ "$(cur_sha "$name")" = "$sha" ]
+		return
+		;;
+	esac
 	[ "$(cur_ver "$name")" = "$old" ] || return 1
 	tmp=$(mktemp)
 	awk -v n="$name" -v v="$new" -v s="$sha" -v u="$url" 'BEGIN { OFS = " " } $1 == n { $2 = v; $3 = s; $4 = u } { print }' "$SOURCES" > "$tmp" && cat "$tmp" > "$SOURCES"
@@ -536,6 +594,24 @@ cmd_apply() {
 			;;
 		esac
 	done < "$plan"
+	nix_consistent "$plan" || die "a Nix bump must update the tarball of every architecture together; refusing a partial bump"
+	return 0
+}
+
+nix_prune() {
+	nix_consistent "$OUT/plan.tsv" && return 0
+	grep -vE "^bump${TAB}nix(amd64|arm64|riscv64)${TAB}" "$OUT/plan.tsv" > "$OUT/plan.tsv.new"
+	mv "$OUT/plan.tsv.new" "$OUT/plan.tsv"
+	finding "nix:partial" medium "Nix: not every architecture's tarball could be verified" "a newer Nix was verified for some architectures only; the pin in config/nix.env moves only when the x86_64, aarch64 and riscv64 tarballs all verify against the cache.nixos.org signature"
+	summary "- Nix: bump held back until every architecture verifies"
+}
+
+nix_consistent() {
+	local n
+	grep -qE "^bump${TAB}nix(amd64|arm64|riscv64)${TAB}" "$1" || return 0
+	for n in nixamd64 nixarm64 nixriscv64; do
+		grep -qE "^bump${TAB}$n${TAB}" "$1" || return 1
+	done
 	return 0
 }
 

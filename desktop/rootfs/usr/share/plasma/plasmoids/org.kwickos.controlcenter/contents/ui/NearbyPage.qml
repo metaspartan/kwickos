@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import org.kde.plasma.components as PlasmaComponents3
 import org.kde.kirigami as Kirigami
 import "file:///usr/share/kwick/qml/menu"
+import "file:///usr/share/kwick/qml/touch"
 
 ColumnLayout {
     id: page
@@ -23,8 +24,8 @@ ColumnLayout {
         spacing: 6
 
         MouseArea {
-            implicitWidth: 22
-            implicitHeight: 22
+            implicitWidth: Touch.hit(22)
+            implicitHeight: Touch.hit(22)
             cursorShape: Qt.PointingHandCursor
             onClicked: page.back()
 
@@ -72,7 +73,7 @@ ColumnLayout {
             readonly property bool current: !!page.nearby && page.nearby.mode === modelData.id
 
             Layout.fillWidth: true
-            implicitHeight: Math.round(Kirigami.Units.gridUnit * 2.2)
+            implicitHeight: Touch.hit(Math.round(Kirigami.Units.gridUnit * 2.2))
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: page.nearby.setMode(modelData.id)

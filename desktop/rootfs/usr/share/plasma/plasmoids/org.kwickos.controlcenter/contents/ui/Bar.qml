@@ -1,5 +1,6 @@
 import QtQuick
 import org.kde.kirigami as Kirigami
+import "file:///usr/share/kwick/qml/touch"
 
 Item {
     id: bar
@@ -11,7 +12,7 @@ Item {
     signal moved(real value)
     signal iconClicked()
 
-    implicitHeight: 24
+    implicitHeight: Touch.pick(24, 36)
     opacity: active ? 1 : 0.4
 
     function setFrom(x) {
@@ -44,6 +45,8 @@ Item {
 
     MouseArea {
         anchors.fill: parent
+        anchors.topMargin: Touch.pick(0, -4)
+        anchors.bottomMargin: Touch.pick(0, -4)
         enabled: bar.active
         cursorShape: Qt.PointingHandCursor
         onPressed: mouse => {

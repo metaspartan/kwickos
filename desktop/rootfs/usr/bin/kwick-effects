@@ -290,6 +290,9 @@ kde_tabbox_get() {
   esac
 }
 
+a11yconf() { echo "${XDG_CONFIG_HOME:-$HOME/.config}/kwick/a11y"; }
+reduced_motion() { grep -qsx 'motion=reduced' "$(a11yconf)"; }
+
 preset_kde() {
   set_fx liquidglass_user ""
   case $1 in
@@ -308,6 +311,7 @@ preset_kde() {
             kw kwinrc Effect-diminactive Strength 22 ;;
   esac
   [ "$1" != full ] && { kw kwinrc Effect-blur BlurStrength 7; kw kwinrc Effect-blur NoiseStrength 2; }
+  reduced_motion && { a=$(a11yconf); { grep -v '^motion_factor=' "$a"; echo "motion_factor=$factor"; } > "$a.new" && mv -f "$a.new" "$a"; factor=0; }
   kw kdeglobals KDE AnimationDurationFactor "$factor"
   return 0
 }
@@ -429,6 +433,7 @@ preset_gnome() {
     fluid)  anim=true;  w=on  l=on  c=off bl=on  o=scale ;;
     full)   anim=true;  w=on  l=on  c=on  bl=on  o=fire ;;
   esac
+  reduced_motion && anim=false
   gsettings set org.gnome.desktop.interface enable-animations $anim 2>/dev/null || true
   [ $w = on ] && gnome_wobbly_apply
   gx_set wobbly $w; gx_set lamp $l; gx_set cube $c; gx_set blur $bl

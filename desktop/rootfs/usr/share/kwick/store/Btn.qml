@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import "file:///usr/share/kwick/qml/touch"
 
 Rectangle {
     id: b
@@ -47,6 +48,10 @@ Rectangle {
     MouseArea {
         id: area
         anchors.fill: parent
+        anchors.leftMargin: (b.width - Touch.hit(b.width)) / 2
+        anchors.rightMargin: (b.width - Touch.hit(b.width)) / 2
+        anchors.topMargin: (b.height - Touch.hit(b.height)) / 2
+        anchors.bottomMargin: (b.height - Touch.hit(b.height)) / 2
         hoverEnabled: true
         enabled: b.enabled
         cursorShape: Qt.PointingHandCursor

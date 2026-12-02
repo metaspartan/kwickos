@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import org.kde.plasma.components as PlasmaComponents3
 import org.kde.kirigami as Kirigami
 import "file:///usr/share/kwick/qml/menu"
+import "file:///usr/share/kwick/qml/touch"
 
 MouseArea {
     id: row
@@ -19,7 +20,7 @@ MouseArea {
     signal toggled(bool on)
 
     Layout.fillWidth: true
-    implicitHeight: content.implicitHeight + 12
+    implicitHeight: Touch.hit(content.implicitHeight + 12)
     hoverEnabled: true
     onClicked: toggled(!on)
 

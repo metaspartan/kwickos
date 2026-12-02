@@ -6,6 +6,7 @@ import org.kde.kirigami as Kirigami
 import org.kde.coreaddons as KCoreAddons
 import org.kde.plasma.private.sessions as Sessions
 import "file:///usr/share/kwick/qml/fluent"
+import "file:///usr/share/kwick/qml/touch"
 
 FocusScope {
     id: panel
@@ -70,8 +71,8 @@ FocusScope {
             x: 32
             y: 20
             width: parent.width - 64
-            height: 32
-            radius: 16
+            height: Touch.hit(32)
+            radius: Touch.pick(16, 22)
             color: Fluent.textBox
             border.width: 1
             border.color: Fluent.controlStroke
@@ -85,6 +86,12 @@ FocusScope {
                 source: "system-search-symbolic"
                 isMask: true
                 color: Fluent.text2
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                enabled: Touch.active
+                onClicked: search.forceActiveFocus()
             }
 
             TextInput {
@@ -381,7 +388,7 @@ FocusScope {
             x: 44
             anchors.verticalCenter: parent.verticalCenter
             width: who.implicitWidth + 24
-            height: 40
+            height: Touch.hit(40)
             hoverEnabled: true
             onClicked: userMenu.popup(this, 0, -userMenu.implicitHeight - 4)
 
@@ -449,8 +456,8 @@ FocusScope {
             anchors.right: parent.right
             anchors.rightMargin: 52
             anchors.verticalCenter: parent.verticalCenter
-            width: 40
-            height: 40
+            width: Touch.hit(40)
+            height: Touch.hit(40)
             icon: "system-shutdown-symbolic"
             onClicked: powerMenu.popup(this, width - powerMenu.implicitWidth, -powerMenu.implicitHeight - 4)
         }
@@ -466,7 +473,7 @@ FocusScope {
 
     MenuPopup {
         id: userMenu
-        MenuEntry { text: "Change account settings"; onTriggered: { userMenu.close(); panel.start.close(); panel.start.exec("kcmshell6 kcm_users || systemsettings kcm_users") } }
+        MenuEntry { text: "Change account settings"; onTriggered: { userMenu.close(); panel.start.close(); panel.start.exec("kwick-settings kcm_users || kcmshell6 kcm_users") } }
         MenuEntry { text: "Lock"; visible: session.canLock; onTriggered: { userMenu.close(); panel.start.close(); session.lock() } }
         MenuEntry { text: "Sign out"; visible: session.canLogout; onTriggered: { userMenu.close(); panel.start.close(); session.requestLogout() } }
     }

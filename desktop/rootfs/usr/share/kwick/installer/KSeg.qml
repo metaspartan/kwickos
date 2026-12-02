@@ -1,4 +1,5 @@
 import QtQuick
+import "file:///usr/share/kwick/qml/touch"
 
 FocusScope {
     id: seg
@@ -6,7 +7,7 @@ FocusScope {
     property string current
     property bool fill: false
     signal picked(string id)
-    implicitHeight: 32
+    implicitHeight: Touch.hit(32)
     implicitWidth: row.implicitWidth + 6
     activeFocusOnTab: enabled
     opacity: enabled ? 1 : 0.45
@@ -62,7 +63,7 @@ FocusScope {
                     required property var modelData
                     required property int index
                     readonly property bool on: seg.current === modelData.id
-                    width: seg.fill ? (seg.width - 6) / seg.options.length : label.implicitWidth + 28
+                    width: seg.fill ? (seg.width - 6) / seg.options.length : label.implicitWidth + Touch.pick(28, 36)
                     height: seg.height - 6
                     Text {
                         id: label
@@ -82,8 +83,8 @@ FocusScope {
                     }
                     MouseArea {
                         anchors.fill: parent
-                        anchors.topMargin: -6
-                        anchors.bottomMargin: -6
+                        anchors.topMargin: Touch.pick(-6, -3)
+                        anchors.bottomMargin: Touch.pick(-6, -3)
                         cursorShape: Qt.PointingHandCursor
                         onClicked: { seg.forceActiveFocus(); seg.picked(item.modelData.id) }
                     }

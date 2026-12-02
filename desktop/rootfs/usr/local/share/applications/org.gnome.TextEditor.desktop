@@ -3,6 +3,7 @@ Type=Application
 Name=Text Editor
 Comment=Plain text and code editor
 Icon=kwick-editor
+NotShowIn=KDE;
 Exec=gnome-text-editor %U
 Categories=System;Utility;TextEditor;
 Keywords=gnome-text-editor;text;txt;editor;textedit;notepad;code;markdown;

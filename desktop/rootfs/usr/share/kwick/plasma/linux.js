@@ -72,6 +72,11 @@ t.writeConfig("launchers", launchers);
 t.writeConfig("showOnlyCurrentDesktop", "false");
 t.writeConfig("iconSpacing", "2");
 t.writeConfig("maxStripes", "1");
+if (knownWidgetTypes.indexOf("org.kde.plasma.icon") >= 0) {
+    var showApps = dock.addWidget("org.kde.plasma.icon");
+    showApps.currentConfigGroup = [];
+    showApps.writeConfig("url", "file:///usr/share/applications/kwick-apps.desktop");
+}
 var dw = dock.addWidget("org.kde.plasma.marginsseparator");
 dw.currentConfigGroup = ["General"];
 dw.writeConfig("margin", "4");

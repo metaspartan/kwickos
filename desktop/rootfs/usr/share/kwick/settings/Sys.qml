@@ -38,6 +38,7 @@ QtObject {
     property bool dockAutohide: false
     property bool dockFloating: true
     property bool dockMagnify: true
+    property string appsStyle: "window"
     property var pinned: []
 
     property bool hasBattery: false
@@ -94,11 +95,11 @@ QtObject {
         return out
     }
 
-    function parseState(text) {
+    function parseState(text, cached) {
         var s = sections(text)
         if (s.layout && s.layout.length) sys.layout = s.layout[0].trim()
         if (s.preset && s.preset.length) sys.preset = s.preset[0].trim()
-        if (s.appearance && s.appearance.length) Theme.light = s.appearance[0].trim() === "light"
+        if (!cached && s.appearance && s.appearance.length) Theme.light = s.appearance[0].trim() === "light"
         var f = {}
         ;(s.status || []).forEach(function (l) {
             var p = l.trim().split(/\s+/)
@@ -146,7 +147,8 @@ QtObject {
         if (s.highlight && s.highlight.length) sys.highlightName = s.highlight[0].trim()
         if (s.sidebar && s.sidebar.length) sys.sidebarIcons = s.sidebar[0].trim()
         if (s.tint && s.tint.length) sys.tint = s.tint[0].trim() === "on"
-        if (s.colors && s.colors.length) applyColors(s.colors.join(""))
+        if (!cached && s.colors && s.colors.length) applyColors(s.colors.join(""))
+        if (s.battery) sys.hasBattery = s.battery.indexOf("yes") >= 0
     }
 
     function applyColors(text) {
@@ -198,7 +200,7 @@ QtObject {
 
     function hotLabel(a) {
         if (a === "launcher")
-            return sys.layout === "windows" ? "Start Menu" : sys.layout === "macos" ? "Launchpad" : "Application Launcher"
+            return sys.layout === "windows" ? "Start Menu" : sys.layout === "macos" ? "Apps" : "Application Launcher"
         if (a === "mission-control" && sys.layout === "windows" && sys.hotLabels[a] === "Mission Control")
             return "Task View"
         return sys.hotLabels[a] || a
@@ -240,8 +242,49 @@ QtObject {
         sys.gaming = g
     }
 
+    readonly property string stateCache: StandardPaths.writableLocation(StandardPaths.GenericCacheLocation).toString().replace("file://", "") + "/kwick/settings-state"
+    property bool refreshBusy: false
+    property bool refreshAgain: false
+
+    function loadCache() {
+        const req = new XMLHttpRequest()
+        req.open("GET", "file://" + stateCache, false)
+        try {
+            req.send()
+            if (req.responseText.indexOf("[layout]") === 0)
+                parseState(req.responseText, true)
+        } catch (e) {
+        }
+    }
+
     function refresh() {
-        run("sh " + dir + "helpers/state.sh", parseState)
+        if (sys.refreshBusy) {
+            sys.refreshAgain = true
+            return
+        }
+        sys.refreshBusy = true
+        const c = "'" + stateCache.replace(/'/g, "'\\''") + "'"
+        run("out=$(sh " + dir + "helpers/state.sh; echo '[battery]'; kwick-power has-battery >/dev/null 2>&1 && echo yes); printf '%s\\n' \"$out\"; mkdir -p \"$(dirname " + c + ")\" 2>/dev/null && printf '%s\\n' \"$out\" > " + c + ".$$ 2>/dev/null && mv -f " + c + ".$$ " + c + " 2>/dev/null", function (out) {
+            sys.refreshBusy = false
+            parseState(out)
+            if (sys.refreshAgain) {
+                sys.refreshAgain = false
+                refresh()
+            }
+        })
+    }
+
+    property string stamp: ""
+
+    function checkStale() {
+        run("c=${XDG_CONFIG_HOME:-$HOME/.config}; stat -L -c '%n %Y %s' \"$c\"/kwick/* \"$c\"/kwinrc \"$c\"/kdeglobals \"$c\"/kwinrulesrc /etc/passwd /usr/share/wayland-sessions /usr/share/xsessions 2>/dev/null; qdbus6 org.kde.KWin /Compositor org.kde.kwin.Compositing.active 2>/dev/null", function (out) {
+            if (out === sys.stamp)
+                return
+            const first = sys.stamp === ""
+            sys.stamp = out
+            if (!first)
+                refresh()
+        })
     }
 
     property string seenLayout: ""
@@ -274,12 +317,12 @@ QtObject {
 
     function refreshAll() {
         refresh()
+        checkStale()
         run("sh " + dir + "helpers/dock.sh", parseDock)
         refreshHot()
         run("sh " + dir + "helpers/apps.sh", parseApps)
         run("sh " + dir + "helpers/fonts.sh", parseFonts)
         run("sh " + dir + "helpers/gaming.sh", parseGaming)
-        run("kwick-power has-battery && echo yes", function (out) { sys.hasBattery = out.trim() === "yes" })
     }
 
     function setLayout(l) {
@@ -369,6 +412,14 @@ QtObject {
     function setDockAutohide(on) { sys.dockAutohide = on; dockRun("autohide " + (on ? "on" : "off")) }
     function setDockFloating(on) { sys.dockFloating = on; dockRun("floating " + (on ? "on" : "off")) }
     function setDockMagnify(on) { sys.dockMagnify = on; dockRun("magnify " + (on ? "on" : "off")) }
+    function refreshAppsStyle() {
+        run("kwick-apps style", function (out) {
+            var v = String(out).trim()
+            if (v === "window" || v === "fullscreen")
+                sys.appsStyle = v
+        })
+    }
+    function setAppsStyle(v) { sys.appsStyle = v; run("kwick-apps style " + v, refreshAppsStyle) }
     function pin(id) {
         if (sys.pinned.indexOf(id) < 0) sys.pinned = sys.pinned.concat([id])
         dockRun("pin " + id)

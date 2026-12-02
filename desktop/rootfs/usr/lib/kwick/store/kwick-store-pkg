@@ -19,7 +19,12 @@ usage: kwick-store-pkg ACTION SOURCE NAME...
   remove flatpak APPID         uninstall a system-wide Flatpak app
   update flatpak APPID         update a system-wide Flatpak app
   install agent MODULE         run kwick-agents install MODULE
+  enable nix                   turn on Nix (kwick-nix enable)
+  disable nix                  turn off Nix and delete /nix (kwick-nix disable --yes)
   remove agent MODULE          run kwick-agents remove MODULE
+  install vendor APP           add the vendor repository and install APP (kwick-vendor install)
+  remove vendor APP [--keep-repo]  remove APP and, unless kept, its vendor repository
+  update vendor APP            upgrade APP's packages from its vendor repository
 EOF
 }
 
@@ -32,6 +37,7 @@ valid() {
 	app) printf '%s' "$2" | grep -Eq '^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+){2,}$' ;;
 	remote) printf '%s' "$2" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$' ;;
 	module) printf '%s' "$2" | grep -Eq '^[a-z0-9][a-z0-9_-]{0,63}$' ;;
+	vendor) printf '%s' "$2" | grep -Eq '^[a-z0-9][a-z0-9-]{0,31}$' ;;
 	*) return 1 ;;
 	esac
 }
@@ -44,6 +50,10 @@ busy_pid() {
 job_begin() {
 	mkdir -p "$VAR"
 	chmod 755 "$VAR"
+	if command -v flock >/dev/null 2>&1; then
+		exec 8>"$VAR/lock"
+		flock -n 8 || die "another install is running"
+	fi
 	[ -n "$(busy_pid "$VAR/job")" ] && die "another install is running"
 	[ -n "$(busy_pid "$UPD/job")" ] && die "The Updates app is installing updates; try again when it finishes"
 	JOBKIND=$1
@@ -68,7 +78,15 @@ job_end() {
 progress() { printf '%s\t%s\n' "$1" "$2" >"$VAR/progress"; }
 
 last_error() {
-	grep -E '^(E:|error:|Error:|kwick-agents:|kwick-store:)' "$VAR/log" 2>/dev/null | tail -n 1 | sed -e 's/^E: //' -e 's/^[Ee]rror: //'
+	if grep -Eqi "no space left on device|not enough free space|enough free space in" "$VAR/log" 2>/dev/null; then
+		echo "there is not enough free disk space"
+		return
+	fi
+	if grep -Eqi "network is unreachable|could not resolve|temporary failure in name resolution|no such host|connection refused|connection timed out|i/o timeout|could not connect to" "$VAR/log" 2>/dev/null; then
+		echo "could not reach the download server; check the internet connection"
+		return
+	fi
+	grep -E '^(E:|error:|Error:|kwick-agents:|kwick-store:|kwick-nix:|kwick-vendor:)' "$VAR/log" 2>/dev/null | tail -n 1 | sed -e 's/^E: //' -e 's/^[Ee]rror: //' -e 's/^kwick-nix: //' -e 's/^kwick-vendor: //'
 }
 
 feed() {
@@ -88,6 +106,7 @@ feed() {
 		kind == "apt" && /^Unpacking / { unp++; emit(total ? 45 + 30 * unp / total : last + 1, "Installing " $2 "…"); next }
 		kind == "apt" && /^Setting up / { cfg++; emit(total ? 75 + 22 * cfg / total : last + 1, "Configuring " $3 "…"); next }
 		kind == "apt" && /^Removing / { emit(last + 4, "Removing " $2 "…"); next }
+		/^Waiting for (dpkg frontend lock|cache lock|the lock)/ { emit(last, "Waiting for another installer to finish…"); next }
 		kind == "flatpak" && /(^|[ \t])[0-9]+\/[0-9]+([^0-9.\/]|$)/ {
 			if (match($0, /(^|[ \t])[0-9]+\/[0-9]+([^0-9.\/]|$)/)) { cnt = substr($0, RSTART, RLENGTH); gsub(/[^0-9\/]/, "", cnt); split(cnt, op, "/"); cur = op[1]; ops = op[2] }
 			pct = 0
@@ -97,6 +116,7 @@ feed() {
 		}
 		kind == "flatpak" && /^(Installing|Updating|Uninstalling)/ { emit(last + 2, $0); next }
 		kind == "agent" && /^== / { emit(last + 10, "Setting up " $2 "…"); next }
+		kind == "nix" && /^\[[0-9]+%\] / { p = substr($0, 2, index($0, "%") - 2) + 0; m = substr($0, index($0, "] ") + 2); emit(p, m); next }
 		kind == "agent" && /[0-9]+(\.[0-9])?%/ { if (match($0, /[0-9]+(\.[0-9])?%/)) emit(10 + 0.8 * substr($0, RSTART, RLENGTH - 1), "Downloading…"); next }
 	'
 }
@@ -106,7 +126,7 @@ run_fed() {
 	shift
 	rm -f "$VAR/rc"
 	{
-		"$@" </dev/null 2>&1
+		"$@" </dev/null 8>&- 2>&1
 		echo "__rc $?"
 	} | feed "$kind"
 	rc=$(cat "$VAR/rc" 2>/dev/null)
@@ -166,7 +186,7 @@ remove:flatpak)
 	[ $# = 1 ] && valid app "$1" || die "expected an app ID"
 	job_begin remove "flathub:$1" "Removing $1…"
 	if run_fed flatpak flatpak uninstall -y --noninteractive --system "$1"; then
-		flatpak uninstall -y --noninteractive --system --unused >/dev/null 2>&1
+		flatpak uninstall -y --noninteractive --system --unused </dev/null >/dev/null 8>&- 2>&1
 		job_end 0 "Removed $1"
 	else job_end 1 "$(last_error)"; fi
 	;;
@@ -180,6 +200,21 @@ install:agent | remove:agent)
 	command -v kwick-agents >/dev/null || die "kwick-agents is not installed"
 	job_begin "$act" "agent:$1" "Preparing $1…"
 	if run_fed agent kwick-agents "$act" "$1"; then job_end 0 "$([ "$act" = install ] && echo Installed || echo Removed) $1"; else job_end 1 "$(last_error)"; fi
+	;;
+install:vendor | remove:vendor | update:vendor)
+	keep=
+	[ "$act" = remove ] && [ "${2:-}" = --keep-repo ] && [ $# = 2 ] && keep=--keep-repo && set -- "$1"
+	[ $# = 1 ] && valid vendor "$1" || die "expected one vendor app name"
+	command -v kwick-vendor >/dev/null || die "kwick-vendor is not installed"
+	job_begin "$act" "vendor:$1" "Preparing $1…"
+	if run_fed apt kwick-vendor "$act" "$1" $keep; then job_end 0 "$([ "$act" = install ] && echo Installed || { [ "$act" = remove ] && echo Removed || echo Updated; }) $1"; else job_end 1 "$(last_error)"; fi
+	;;
+enable:nix | disable:nix)
+	[ $# = 0 ] || die "expected no names"
+	command -v kwick-nix >/dev/null || die "kwick-nix is not installed"
+	job_begin "$act" "nix:*" "$([ "$act" = enable ] && echo "Turning on Nix…" || echo "Removing Nix…")"
+	if [ "$act" = enable ]; then set -- enable; else set -- disable --yes; fi
+	if run_fed nix kwick-nix "$@"; then job_end 0 "$([ "$act" = enable ] && echo "Nix is on" || echo "Nix is removed")"; else job_end 1 "$(last_error)"; fi
 	;;
 *)
 	usage >&2

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import "file:///usr/share/kwick/qml/touch"
 
 PageFrame {
     id: p
@@ -169,7 +170,7 @@ PageFrame {
                     color: Theme.text
                     font.family: Theme.sans
                     font.pixelSize: Theme.bodySize
-                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Inst.autologin = !Inst.autologin }
+                    MouseArea { anchors.fill: parent; anchors.topMargin: Touch.pick(0, -14); anchors.bottomMargin: Touch.pick(0, -14); cursorShape: Qt.PointingHandCursor; onClicked: Inst.autologin = !Inst.autologin }
                 }
                 KToggle {
                     id: autoToggle

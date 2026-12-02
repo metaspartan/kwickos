@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
+import "file:///usr/share/kwick/qml/touch"
 
 ColumnLayout {
     id: page
@@ -367,7 +368,7 @@ ColumnLayout {
         border.width: 1.2
         border.color: infoArea.containsMouse ? Theme.text : Theme.sub
         Text { anchors.centerIn: parent; anchors.verticalCenterOffset: -0.5; text: "i"; color: infoArea.containsMouse ? Theme.text : Theme.sub; font.family: Theme.sans; font.pixelSize: 12; font.weight: Font.DemiBold }
-        MouseArea { id: infoArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: parent.clicked() }
+        MouseArea { id: infoArea; anchors.fill: parent; anchors.margins: Touch.pick(0, -12); hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: parent.clicked() }
     }
 
     component Tile: Rectangle {
@@ -425,7 +426,7 @@ ColumnLayout {
         property bool dim: false
         default property alias trailing: srSlot.data
         Layout.fillWidth: true
-        implicitHeight: Math.max(40, srText.implicitHeight + 16)
+        implicitHeight: Math.max(40, srText.implicitHeight + 16, Touch.active ? srSlot.implicitHeight + 8 : 0)
         ColumnLayout {
             id: srText
             anchors.left: parent.left
@@ -794,7 +795,7 @@ ColumnLayout {
                                 }
                             }
                             Btn {
-                                visible: rowArea.containsMouse || browseArea.containsMouse
+                                visible: rowArea.containsMouse || browseArea.containsMouse || Touch.active
                                 text: "Browse"
                                 onClicked: page.openItem(row.modelData, page.cfg === "root" ? "/" : "")
                                 MouseArea { id: browseArea; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.NoButton }
@@ -860,7 +861,7 @@ ColumnLayout {
                         Rectangle { x: 60; anchors.verticalCenter: parent.verticalCenter; width: 10; height: 10; radius: 5; color: Theme.accent }
                     }
                     Repeater {
-                        model: page.days.slice(0, Math.max(1, Math.floor((ruler.height - 50) / 24)))
+                        model: page.days.slice(0, Math.max(1, Math.floor((ruler.height - 50) / Touch.hit(24))))
                         delegate: Item {
                             id: dm
                             required property var modelData
@@ -870,7 +871,7 @@ ColumnLayout {
                                 return ruler.at >= dm.modelData.index && ruler.at < next
                             }
                             width: ruler.width
-                            height: 24
+                            height: Touch.hit(24)
                             Text {
                                 anchors.right: parent.right
                                 anchors.rightMargin: 40
@@ -1094,7 +1095,7 @@ ColumnLayout {
                     radius: 13
                     color: closeArea.containsMouse ? Theme.hover : "transparent"
                     Text { anchors.centerIn: parent; text: "✕"; color: Theme.sub; font.pixelSize: 12 }
-                    MouseArea { id: closeArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: viewer.close() }
+                    MouseArea { id: closeArea; anchors.fill: parent; anchors.margins: Touch.pick(0, -9); hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: viewer.close() }
                 }
             }
 
@@ -1116,14 +1117,14 @@ ColumnLayout {
                         Flickable {
                             Layout.fillWidth: true
                             Layout.leftMargin: 14
-                            implicitHeight: 40
+                            implicitHeight: Touch.hit(40)
                             contentWidth: crumbRow.implicitWidth
                             clip: true
                             flickableDirection: Flickable.HorizontalFlick
                             boundsBehavior: Flickable.StopAtBounds
                             Row {
                                 id: crumbRow
-                                height: 40
+                                height: Touch.hit(40)
                                 spacing: 2
                                 Repeater {
                                     model: viewer.crumbs
@@ -1131,13 +1132,13 @@ ColumnLayout {
                                         id: cr
                                         required property var modelData
                                         required property int index
-                                        height: 40
+                                        height: Touch.hit(40)
                                         spacing: 2
                                         Text { visible: cr.index > 0; anchors.verticalCenter: parent.verticalCenter; text: "›"; color: Theme.faint; font.pixelSize: 15 }
                                         Rectangle {
                                             anchors.verticalCenter: parent.verticalCenter
                                             width: crt.implicitWidth + 14
-                                            height: 24
+                                            height: Touch.hit(24)
                                             radius: 6
                                             color: crArea.containsMouse ? Theme.hover : "transparent"
                                             Text {
@@ -1162,7 +1163,7 @@ ColumnLayout {
                             font.pixelSize: 12
                         }
                         Toggle {
-                            scale: 0.8
+                            scale: Touch.pick(0.8, 1)
                             checked: viewer.showHidden
                             onToggled: function (v) { viewer.showHidden = v; files.currentIndex = -1 }
                         }
@@ -1199,7 +1200,7 @@ ColumnLayout {
                             required property int index
                             readonly property bool sel: files.currentIndex === fe.index
                             width: ListView.view.width
-                            height: 34
+                            height: Touch.hit(34)
                             color: sel ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, Theme.light ? 0.14 : 0.28) : feArea.containsMouse ? Theme.hover : (fe.index % 2 ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.025) : "transparent")
                             RowLayout {
                                 anchors.fill: parent
@@ -1239,7 +1240,7 @@ ColumnLayout {
                                         anchors.verticalCenter: parent.verticalCenter
                                         visible: (feArea.containsMouse || fe.sel) && fe.modelData.readable && !page.busy && !page.st.booted
                                         text: "Restore"
-                                        implicitHeight: 24
+                                        implicitHeight: Touch.hit(24)
                                         onClicked: viewer.restoreEntry(fe.modelData)
                                     }
                                 }

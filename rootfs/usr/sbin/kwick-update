@@ -32,9 +32,10 @@ usage() {
 usage: kwick-update <command> [options]
 
   status [--json]                cached result of the last check, settings and the running task
-  check [--quiet]                refresh apt (and Flatpak) and list what can be updated
-  upgrade [all|system|apps|security|arch]
-                                 install updates; a new kernel is tried once before it becomes the default
+  check [--quiet]                refresh apt (and Flatpak and the nixpkgs index) and list what can be updated
+  upgrade [all|system|apps|security|arch|nix]
+                                 install updates; a new kernel is tried once before it becomes the default;
+                                 apps includes Flathub and the Nix profiles of every user when Nix is on
   cve [--json]                   known CVEs of installed packages (Debian security tracker, Arch environment)
   download                       fetch system updates without installing them
   auto [show|on|off]             automatic checks through crond (on by default, security and KwickOS updates install on their own)
@@ -230,6 +231,18 @@ DEBSEC=${KWICK_DEBSEC:-/usr/lib/kwick/debsec}
 
 arch_on() { [ -x "$ARCH_CLI" ] && grep -q '"enabled": true' /var/lib/kwick/arch/state.json 2>/dev/null; }
 
+NIX_CLI=${KWICK_NIX_CLI:-/usr/bin/kwick-nix}
+NIX_BIN=${KWICK_NIX_BIN:-/nix/var/nix/profiles/default/bin/nix}
+
+nix_on() { [ -x "$NIX_CLI" ] && [ -x "$NIX_BIN" ]; }
+
+collect_nix() {
+	nix_on || return 0
+	"$NIX_CLI" _tsv 2>/dev/null | awk -F'\t' '$1 == "nix" && NF >= 7'
+}
+
+nix_json() { if nix_on; then printf '{"enabled":true}'; else printf '{"enabled":false}'; fi; }
+
 collect_arch() {
 	arch_on || return 0
 	"$ARCH_CLI" _tsv 2>/dev/null
@@ -258,6 +271,7 @@ collect() {
 		collect_apt
 		collect_flatpak
 		collect_arch
+		collect_nix
 	} >"$VAR/updates.new"
 	mv "$VAR/updates.new" "$VAR/updates"
 	chmod 644 "$VAR/updates"
@@ -286,6 +300,10 @@ cmd_check() {
 	if have flatpak; then
 		progress 70 "Checking Flatpak apps…"
 		flatpak update --appstream --system >/dev/null 2>&1
+	fi
+	if nix_on; then
+		progress 72 "Refreshing the nixpkgs index…"
+		"$NIX_CLI" index --if-stale 21600 --quiet >/dev/null 2>>"$VAR/log" || log "the nixpkgs index could not be refreshed"
 	fi
 	check_cve
 	progress 85 "Reading the update list…"
@@ -338,9 +356,10 @@ security_pkgs() { awk -F'\t' '$1 == "system" && $7 == 1 { print $2 }' "$VAR/upda
 cmd_upgrade() {
 	need_root upgrade
 	what=${1:-all}
-	case $what in all | system | apps | security | arch) ;; *) die "upgrade what? all, system, apps, security or arch" ;; esac
+	case $what in all | system | apps | security | arch | nix) ;; *) die "upgrade what? all, system, apps, security, arch or nix" ;; esac
+	[ "$what" != nix ] || nix_on || die "Nix is off (kwick-nix enable)"
 	job_begin upgrade "Preparing…"
-	if have dpkg && [ "$what" != apps ] && [ "$what" != arch ] && [ -n "$(dpkg --audit 2>/dev/null)" ]; then
+	if have dpkg && [ "$what" != apps ] && [ "$what" != arch ] && [ "$what" != nix ] && [ -n "$(dpkg --audit 2>/dev/null)" ]; then
 		progress 1 "Finishing an interrupted update…"
 		log "finishing packages an earlier update left unconfigured"
 		dpkg --configure -a >>"$VAR/log" 2>&1 || log "dpkg --configure -a did not finish"
@@ -356,7 +375,10 @@ cmd_upgrade() {
 	case $what in all | system) sys=$(count_of system) ;; security) sys=$(count_of security) ;; esac
 	case $what in all | apps) app=$(count_of apps) ;; esac
 	case $what in all | arch) arc=$(count_of arch) ;; esac
-	total=$((sys + app + arc))
+	nx=0
+	case $what in all | apps | nix) nix_on && nx=$(count_of nix) ;; esac
+	[ "$what" = nix ] && [ "$nx" = 0 ] && nx=1
+	total=$((sys + app + arc + nx))
 	[ "$total" -gt 0 ] || { collect; job_end 0 "Everything is up to date"; return 0; }
 	split=$((sys * 92 / total))
 	rc=0
@@ -397,6 +419,13 @@ cmd_upgrade() {
 			[ "$what" = arch ] && rc=1
 		fi
 		"$ARCH_CLI" upgrade --check --json >/dev/null 2>>"$VAR/log"
+	fi
+	if [ "$nx" -gt 0 ] && nix_on; then
+		progress 95 "Updating Nix packages…"
+		if ! "$NIX_CLI" upgrade --all-users >>"$VAR/log" 2>&1; then
+			log "Nix profile updates did not finish: $(grep '^kwick-nix:' "$VAR/log" | tail -n 1 | sed 's/^kwick-nix: //')"
+			[ "$what" = nix ] && rc=1
+		fi
 	fi
 	if [ -n "$snap_pre" ]; then
 		progress 97 "Taking a snapshot…"
@@ -689,6 +718,7 @@ cmd_status() {
 		[ -n "$(st_get error)" ] && printf 'check error    %s\n' "$(st_get error)"
 		printf 'updates        %s (system %s, security %s, apps %s)\n' "$(count_of)" "$(count_of system)" "$(count_of security)" "$(count_of apps)"
 		[ "$(count_of arch)" -gt 0 ] && printf 'arch updates   %s\n' "$(count_of arch)"
+		[ "$(count_of nix)" -gt 0 ] && printf 'nix updates    %s\n' "$(count_of nix)"
 		[ -s "$VAR/cve.json" ] && printf 'known CVEs     %s\n' "$(sed -n 's/.*"fixable":\([0-9]*\),"open":{"high":\([0-9]*\),"medium":\([0-9]*\).*/\1 fixable by an update, open without a fix: \2 high, \3 medium (kwick-update cve)/p' "$VAR/cve.json")"
 		printf 'automatic      %s\n' "$([ "$CHECK" = 1 ] && echo "checks every ${INTERVAL}h" || echo off)"
 		[ -n "$jp" ] && printf 'running        %s %s%% %s\n' "$jk" "$pp" "$pm"
@@ -715,7 +745,7 @@ cmd_status() {
 		printf '{"kind":"%s","name":"%s","from":"%s","to":"%s","size":%s,"summary":"%s","security":%s}' \
 			"$k" "$(jstr "$n")" "$(jstr "$f")" "$(jstr "$t")" "${s:-0}" "$(jstr "$d")" "$(jbool "$sec")"
 	done <"$VAR/updates"
-	printf '],"cve":%s,"arch":%s}\n' "$(cve_json)" "$(arch_json)"
+	printf '],"cve":%s,"arch":%s,"nix":%s}\n' "$(cve_json)" "$(arch_json)" "$(nix_json)"
 }
 
 cmd_cve() {

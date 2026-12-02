@@ -1,0 +1,22 @@
+#!/bin/sh
+cfg=${XDG_CONFIG_HOME:-$HOME/.config}/kwick
+if [ -n "${1:-}" ]; then
+  case $1 in hyprland) export XDG_CURRENT_DESKTOP=${XDG_CURRENT_DESKTOP:-Hyprland} ;; sway) export XDG_CURRENT_DESKTOP=${XDG_CURRENT_DESKTOP:-sway} ;; esac
+fi
+val() { [ -f "$cfg/$1" ] || return 1; while IFS='=' read -r k v; do [ "$k" = "$2" ] && { echo "$v"; return 0; }; done < "$cfg/$1"; return 1; }
+tiling=
+case ${1:-} in hyprland|sway) tiling=1 ;; esac
+[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}${SWAYSOCK:-}" ] && tiling=1
+if [ -n "$tiling" ]; then
+  s=$(val night schedule) && [ "$s" != off ] && kwick-night session
+  [ -f "$cfg/a11y" ] && kwick-a11y session
+  [ "$(val focus manual)" = on ] && kwick-focus restore &
+else
+  [ "$(val a11y filter)" = invert ] && kwick-a11y session
+fi
+s=$(val focus schedule)
+u=$(val focus until)
+if [ "$s" = on ] || [ "${u:-0}" != 0 ]; then
+  exec kwick-focus session
+fi
+exit 0

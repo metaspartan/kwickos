@@ -1,4 +1,5 @@
 import QtQuick
+import "file:///usr/share/kwick/qml/touch"
 
 MouseArea {
     id: toggle
@@ -6,8 +7,8 @@ MouseArea {
     property bool checked: false
     signal toggled(bool value)
 
-    implicitWidth: 40
-    implicitHeight: 20
+    implicitWidth: Touch.pick(40, 48)
+    implicitHeight: Touch.pick(20, 24)
     hoverEnabled: true
     onClicked: toggle.toggled(!checked)
 
@@ -21,8 +22,8 @@ MouseArea {
     }
 
     Rectangle {
-        readonly property int size: toggle.containsMouse || toggle.pressed ? 14 : 12
-        width: toggle.pressed ? 17 : size
+        readonly property int size: Math.round((toggle.containsMouse || toggle.pressed ? 14 : 12) * Touch.knob)
+        width: toggle.pressed ? Math.round(17 * Touch.knob) : size
         height: size
         radius: size / 2
         anchors.verticalCenter: parent.verticalCenter
@@ -30,5 +31,12 @@ MouseArea {
         color: toggle.checked ? Fluent.onAccent : Fluent.text2
         Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
         Behavior on width { NumberAnimation { duration: 100 } }
+    }
+
+    MouseArea {
+        anchors.fill: parent
+        anchors.margins: -10
+        enabled: Touch.active
+        onClicked: toggle.toggled(!toggle.checked)
     }
 }

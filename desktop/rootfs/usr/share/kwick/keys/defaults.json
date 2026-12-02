@@ -50,6 +50,18 @@
       "keys": { "*": ["Meta+K"], "macos": ["Meta+/"], "tiling": ["Meta+K", "Meta+/"] }
     },
     {
+      "id": "apps",
+      "title": "Apps",
+      "subtitle": "All your apps in a full-screen grid",
+      "category": "search",
+      "keywords": "launchpad launcher applications grid show apps",
+      "command": "kwick-apps",
+      "sessions": ["kde"],
+      "layouts": ["macos", "linux"],
+      "kde": { "component": "kwick-apps", "action": "toggle", "friendly": "Apps" },
+      "keys": { "macos": ["F4"], "linux": ["Meta+A"] }
+    },
+    {
       "id": "launcher",
       "title": "App Launcher",
       "category": "search",
@@ -423,6 +435,33 @@
       "keywords": "touch virtual keyboard tablet",
       "command": "kwick-touch keyboard toggle",
       "keys": { "windows": ["Meta+Ctrl+O"] }
+    },
+    {
+      "id": "focus.toggle",
+      "title": "Do Not Disturb",
+      "subtitle": "Silence notifications, or let them through again",
+      "category": "system",
+      "keywords": "focus dnd notifications quiet silence",
+      "command": "kwick-focus toggle",
+      "keys": {}
+    },
+    {
+      "id": "night.toggle",
+      "title": "Night Shift",
+      "subtitle": "Warmer screen colors on or off",
+      "category": "system",
+      "keywords": "night light warm blue light color temperature",
+      "command": "kwick-night toggle",
+      "keys": {}
+    },
+    {
+      "id": "awake.toggle",
+      "title": "Keep Awake",
+      "subtitle": "Keep the computer and display from sleeping",
+      "category": "system",
+      "keywords": "caffeinate caffeine amphetamine stay awake sleep idle",
+      "command": "kwick-awake toggle",
+      "keys": {}
     },
     {
       "id": "agents.stop",

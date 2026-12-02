@@ -6,6 +6,7 @@ import org.kde.plasma.plasma5support as P5Support
 import org.kde.notificationmanager as NotificationManager
 import org.kde.kirigami as Kirigami
 import "file:///usr/share/kwick/qml/fluent"
+import "file:///usr/share/kwick/qml/touch"
 
 PlasmoidItem {
     id: root
@@ -102,7 +103,7 @@ PlasmoidItem {
         MouseArea {
             id: peek
             Layout.fillHeight: true
-            Layout.preferredWidth: 12
+            Layout.preferredWidth: Touch.pick(12, 24)
             hoverEnabled: true
             onClicked: exec.connectSource("qdbus6 org.kde.kglobalaccel /component/kwin org.kde.kglobalaccel.Component.invokeShortcut 'Show Desktop'")
 
@@ -113,7 +114,7 @@ PlasmoidItem {
                 width: 1
                 height: 16
                 color: Fluent.text3
-                visible: peek.containsMouse
+                visible: peek.containsMouse || Touch.active
             }
         }
     }

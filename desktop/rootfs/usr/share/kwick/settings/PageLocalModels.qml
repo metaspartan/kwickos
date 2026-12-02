@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import "file:///usr/share/kwick/qml/touch"
 
 ColumnLayout {
     id: page
@@ -707,7 +708,7 @@ ColumnLayout {
         Rectangle {
             Layout.fillWidth: true
             Layout.topMargin: 4
-            implicitHeight: 32
+            implicitHeight: Touch.hit(32)
             radius: 8
             color: Theme.field
             border.width: 1

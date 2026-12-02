@@ -6,12 +6,17 @@ case $page in
   software|software-update|software_update|update|updates|kernel|kernels)
     [ -x /usr/bin/kwick-software-update ] && exec /usr/bin/kwick-software-update ;;
 esac
-export QT_QUICK_CONTROLS_STYLE=Basic
 export QML_XHR_ALLOW_FILE_READ=1
 export KWICK_SETTINGS_PAGE=$page
 export KWICK_SETTINGS_DIR=$dir
 if [ -x /usr/lib/kwick/kwick-settings-app ]; then
-  exec /usr/lib/kwick/kwick-settings-app --page "$page"
+  style=Basic
+  for d in /usr/lib/*/qt6/qml/org/kde/desktop /usr/lib/qt6/qml/org/kde/desktop; do
+    [ -d "$d" ] && style=org.kde.desktop && break
+  done
+  export QT_QUICK_CONTROLS_STYLE=${KWICK_SETTINGS_STYLE:-$style}
+  KWICK_APP_SINGLE=1 exec /usr/lib/kwick/kwick-settings-app --page "$page"
 fi
+export QT_QUICK_CONTROLS_STYLE=Basic
 qml=$(command -v qml6 || command -v qml) || { echo "kwick-settings needs qml6 (apt install qml-qt6)" >&2; exit 1; }
 exec "$qml" -a widget "$dir/Main.qml" -- --page "$page"

@@ -7,3 +7,4 @@ Exec=kwick-settings effects
 Categories=Settings;DesktopSettings;Qt;
 Keywords=wobbly;lamp;flame;cube;blur;animation;
 Terminal=false
+NoDisplay=true

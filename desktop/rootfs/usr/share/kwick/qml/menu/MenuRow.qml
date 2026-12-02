@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import org.kde.plasma.components as PlasmaComponents3
 import org.kde.kirigami as Kirigami
+import "file:///usr/share/kwick/qml/touch"
 
 MouseArea {
     id: item
@@ -9,7 +10,7 @@ MouseArea {
     property alias text: label.text
 
     Layout.fillWidth: true
-    implicitHeight: Math.round(Kirigami.Units.gridUnit * 1.35)
+    implicitHeight: Touch.hit(Math.round(Kirigami.Units.gridUnit * 1.35))
     hoverEnabled: true
 
     Rectangle {

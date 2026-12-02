@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import "file:///usr/share/kwick/qml/touch"
 
 Item {
     id: chart
@@ -165,7 +166,8 @@ Item {
         height: chart.plotBottom
         hoverEnabled: true
         onPositionChanged: mouse => chart.hover = Math.max(0, Math.min(chart.series.length - 1, Math.floor(mouse.x / (width / Math.max(1, chart.series.length)))))
-        onExited: chart.hover = -1
+        onPressed: mouse => { if (Touch.active) chart.hover = Math.max(0, Math.min(chart.series.length - 1, Math.floor(mouse.x / (width / Math.max(1, chart.series.length))))) }
+        onExited: if (!Touch.active) chart.hover = -1
     }
 
     Rectangle {

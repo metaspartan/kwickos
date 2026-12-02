@@ -1,0 +1,1753 @@
+#!/usr/bin/python3 -I
+import json
+import os
+import re
+import secrets
+import select
+import shutil
+import socket
+import subprocess
+import sys
+import time
+import uuid as uuidlib
+
+PROG = "kwick-network"
+HOME = os.path.expanduser("~")
+CONFIG = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
+SYS = os.environ.get("KWICK_SYS", "/sys")
+ETC = os.environ.get("KWICK_ETC", "/etc")
+RUN = os.environ.get("KWICK_RUN", "/run")
+NMCLI = os.environ.get("KWICK_NMCLI", "nmcli")
+
+USAGE = """usage: kwick-network <command> [args]
+
+  status [--json]                 Wi-Fi, hotspot and connectivity summary
+  state                           everything the Network settings page shows, as JSON
+  watch [--timeout S]             wait until NetworkManager reports a change
+  scan                            ask the Wi-Fi devices for a fresh scan
+  wifi on|off                     switch Wi-Fi
+  connect <ssid|uuid>             join a known or open network
+  join --ssid S [options]         join a network with a password or 802.1X login
+       --security open|owe|wep|psk|sae|eap  --hidden  --device D
+       --eap peap|ttls|tls|pwd  --phase2 mschapv2|pap|gtc|md5
+       --identity U  --anonymous A  --ca-cert PATH  --secret-file F
+  disconnect <device>             disconnect a device
+  up <uuid> | down <uuid>         activate or deactivate a connection
+  forget <uuid>                   delete a saved network
+  apply <uuid> <json>             several set changes at once, one reconnect
+  set <uuid> <key> <value...>     autoconnect on|off, priority N, metered yes|no|auto,
+                                  mac permanent|stable|random|default, ipv4 auto|manual|off ADDR/P GW,
+                                  ipv6 auto|manual|link-local|off ADDR/P GW, dns auto|LIST,
+                                  dot default|on|opportunistic|off, rename NAME
+  password <uuid>                 print the saved Wi-Fi password
+  share <uuid> [--json]           Wi-Fi QR code for a saved network
+  hotspot on|off|status|configure [--ssid S] [--band auto|2.4|5] [--secret-file F]
+  proxy [none|auto|pac URL|manual HOST:PORT [BYPASS]]
+  qr <text>                       QR code rows for any text
+"""
+
+
+def die(msg, code=1):
+    sys.stderr.write("%s: %s\n" % (PROG, msg))
+    sys.exit(code)
+
+
+def env_c():
+    e = dict(os.environ)
+    e["LC_ALL"] = "C"
+    e["LANG"] = "C"
+    return e
+
+
+def run(args, input=None, timeout=30):
+    try:
+        p = subprocess.run(args, input=input, capture_output=True, text=True, timeout=timeout, env=env_c())
+        return p.returncode, p.stdout, p.stderr
+    except FileNotFoundError:
+        return 127, "", "%s is not installed" % args[0]
+    except subprocess.TimeoutExpired:
+        return 124, "", "timed out"
+
+
+def nm(*args, input=None, timeout=30):
+    return run([NMCLI] + list(args), input=input, timeout=timeout)
+
+
+def split_terse(line):
+    out = []
+    cur = []
+    esc = False
+    for ch in line:
+        if esc:
+            cur.append(ch)
+            esc = False
+        elif ch == "\\":
+            esc = True
+        elif ch == ":":
+            out.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+    out.append("".join(cur))
+    return out
+
+
+def unescape(v):
+    if "\\:" not in v and "\\\\" not in v:
+        return v
+    return re.sub(r"\\(.)", r"\1", v)
+
+
+def rows(text, fields):
+    out = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        parts = split_terse(line)
+        if len(parts) < len(fields):
+            parts += [""] * (len(fields) - len(parts))
+        out.append(dict(zip(fields, parts)))
+    return out
+
+
+def records(text, first):
+    out = []
+    cur = None
+    for line in text.splitlines():
+        if ":" not in line:
+            continue
+        key, _, val = line.partition(":")
+        key = key.strip()
+        val = unescape(val.strip())
+        if val == "--":
+            val = ""
+        m = re.match(r"^(.*)\[(\d+)\]$", key)
+        if key == first or cur is None:
+            cur = {}
+            out.append(cur)
+        if m:
+            cur.setdefault(m.group(1), []).append(val)
+        else:
+            cur[key] = val
+    return out
+
+
+def first_word(v):
+    v = (v or "").strip()
+    return v.split(" ", 1)[0] if v else ""
+
+
+def num(v, default=0):
+    m = re.match(r"^\s*(-?\d+)", str(v or ""))
+    return int(m.group(1)) if m else default
+
+
+def yes(v):
+    return str(v).strip().lower() in ("yes", "true", "on", "1", "enabled")
+
+
+def band_of(freq):
+    f = num(freq)
+    if f <= 0:
+        return ""
+    if f < 3000:
+        return "2.4 GHz"
+    if f < 5925:
+        return "5 GHz"
+    return "6 GHz"
+
+
+def security_info(sec):
+    toks = set((sec or "").replace("--", "").split())
+    enterprise = "802.1X" in toks
+    if "WPA3" in toks and ("WPA2" in toks or "WPA1" in toks) and not enterprise:
+        label, mgmt = "WPA2/WPA3 Personal", "psk"
+    elif "WPA3" in toks:
+        label, mgmt = ("WPA3 Enterprise", "eap") if enterprise else ("WPA3 Personal", "sae")
+    elif "WPA2" in toks:
+        label, mgmt = ("WPA2 Enterprise", "eap") if enterprise else ("WPA2 Personal", "psk")
+    elif "WPA1" in toks:
+        label, mgmt = ("WPA Enterprise", "eap") if enterprise else ("WPA Personal", "psk")
+    elif "WEP" in toks:
+        label, mgmt = "WEP", "wep"
+    elif "OWE" in toks or "OWE-TM" in toks:
+        label, mgmt = "Enhanced Open", "owe"
+    elif enterprise:
+        label, mgmt = "802.1X", "eap"
+    else:
+        label, mgmt = "None", "open"
+    return {"label": label, "kind": mgmt, "secure": mgmt not in ("open", "owe"), "enterprise": mgmt == "eap"}
+
+
+def keymgmt_security(km, eap=""):
+    km = (km or "").strip()
+    if km in ("", "none"):
+        return {"label": "None", "kind": "open"}
+    if km == "owe":
+        return {"label": "Enhanced Open", "kind": "owe"}
+    if km == "sae":
+        return {"label": "WPA3 Personal", "kind": "sae"}
+    if km == "wpa-psk":
+        return {"label": "WPA2 Personal", "kind": "psk"}
+    if km in ("wpa-eap", "wpa-eap-suite-b-192", "ieee8021x"):
+        return {"label": "WPA2 Enterprise" if km == "wpa-eap" else "WPA3 Enterprise" if km != "ieee8021x" else "Dynamic WEP", "kind": "eap"}
+    return {"label": km, "kind": km}
+
+
+def parse_general(text):
+    r = rows(text, ["running", "state", "connectivity", "networking", "wifi_hw", "wifi"])
+    if not r:
+        return {"running": False}
+    g = r[0]
+    return {
+        "running": g["running"] == "running",
+        "state": g["state"],
+        "connectivity": g["connectivity"],
+        "networking": yes(g["networking"]),
+        "wifi_hw": yes(g["wifi_hw"]),
+        "wifi": yes(g["wifi"]),
+    }
+
+
+DEV_FIELDS = ["device", "type", "state", "connection", "uuid"]
+SKIP_TYPES = {"loopback", "bridge", "tun", "wireguard", "veth", "dummy", "wifi-p2p", "macvlan", "vlan", "ip-tunnel", "vrf", "team", "bond", "ovs-interface", "ovs-bridge", "ovs-port", "vxlan", "ppp"}
+USB_DRIVERS = {"rndis_host", "cdc_ether", "cdc_ncm", "ipheth", "cdc_eem", "cdc_mbim", "r8152", "ax88179_178a", "asix", "smsc95xx", "lan78xx", "cdc_subset", "aqc111"}
+TETHER_DRIVERS = {"rndis_host", "ipheth", "cdc_ncm", "cdc_eem"}
+
+
+def kind_of(dev):
+    t = dev.get("type", "")
+    drv = dev.get("driver", "")
+    if t == "wifi":
+        return "wifi"
+    if t == "bt":
+        return "bluetooth"
+    if t in ("gsm", "cdma", "modem", "wwan"):
+        return "mobile"
+    if t == "ethernet":
+        if drv == "thunderbolt-net" or drv == "thunderbolt_net":
+            return "thunderbolt"
+        if drv in TETHER_DRIVERS:
+            return "tether"
+        if drv in USB_DRIVERS:
+            return "usb"
+        return "ethernet"
+    return t or "other"
+
+
+def label_of(dev):
+    k = dev["kind"]
+    if k == "wifi":
+        return "Wi-Fi"
+    if k == "ethernet":
+        return "Ethernet"
+    if k == "usb":
+        return "USB Ethernet"
+    if k == "tether":
+        return "iPhone USB" if dev.get("driver") == "ipheth" else "USB Tethering"
+    if k == "thunderbolt":
+        return "Thunderbolt Bridge"
+    if k == "bluetooth":
+        return "Bluetooth PAN"
+    if k == "mobile":
+        return "Mobile Broadband"
+    return dev.get("device", "")
+
+
+def state_word(s):
+    s = (s or "").strip()
+    if s.startswith("connected"):
+        return "connected"
+    if s.startswith("connecting"):
+        return "connecting"
+    if s.startswith("deactivating"):
+        return "disconnecting"
+    if s in ("unavailable",):
+        return "unavailable"
+    if s.startswith("unmanaged"):
+        return "unmanaged"
+    return "disconnected"
+
+
+def addr_only(cidr):
+    return cidr.split("/", 1)[0] if cidr else ""
+
+
+def prefix_mask(p):
+    try:
+        p = int(p)
+    except ValueError:
+        return ""
+    if p < 0 or p > 32:
+        return ""
+    m = (0xFFFFFFFF << (32 - p)) & 0xFFFFFFFF if p else 0
+    return ".".join(str((m >> s) & 255) for s in (24, 16, 8, 0))
+
+
+def read_int(path):
+    try:
+        with open(path) as f:
+            return int(f.read().strip() or 0)
+    except (OSError, ValueError):
+        return 0
+
+
+def parse_devices(status_text, show_text):
+    details = {}
+    for r in records(show_text, "GENERAL.DEVICE"):
+        name = r.get("GENERAL.DEVICE", "")
+        if name:
+            details[name] = r
+    out = []
+    for d in rows(status_text, DEV_FIELDS):
+        if d["type"] in SKIP_TYPES or not d["device"]:
+            continue
+        r = details.get(d["device"], {})
+        ip4 = r.get("IP4.ADDRESS", [])
+        ip6 = [a for a in r.get("IP6.ADDRESS", [])]
+        dev = {
+            "device": d["device"],
+            "type": d["type"],
+            "state": state_word(d["state"]),
+            "raw_state": d["state"],
+            "connection": d["connection"],
+            "uuid": d["uuid"],
+            "driver": r.get("GENERAL.DRIVER", ""),
+            "vendor": r.get("GENERAL.VENDOR", ""),
+            "product": r.get("GENERAL.PRODUCT", ""),
+            "hwaddr": r.get("GENERAL.HWADDR", ""),
+            "mtu": num(r.get("GENERAL.MTU", "")),
+            "speed": r.get("CAPABILITIES.SPEED", "") if r.get("CAPABILITIES.SPEED", "") not in ("unknown", "") else "",
+            "metered": first_word(r.get("GENERAL.METERED", "")),
+            "ip4": [a for a in ip4],
+            "address": addr_only(ip4[0]) if ip4 else "",
+            "mask": prefix_mask(ip4[0].split("/", 1)[1]) if ip4 and "/" in ip4[0] else "",
+            "gateway": r.get("IP4.GATEWAY", ""),
+            "dns": r.get("IP4.DNS", []),
+            "domains": r.get("IP4.DOMAIN", []),
+            "ip6": ip6,
+            "gateway6": r.get("IP6.GATEWAY", ""),
+            "dns6": r.get("IP6.DNS", []),
+        }
+        dev["kind"] = kind_of(dev)
+        dev["label"] = label_of(dev)
+        dev["rx"] = read_int(os.path.join(SYS, "class", "net", d["device"], "statistics", "rx_bytes"))
+        dev["tx"] = read_int(os.path.join(SYS, "class", "net", d["device"], "statistics", "tx_bytes"))
+        out.append(dev)
+    order = {"ethernet": 0, "wifi": 1, "usb": 2, "tether": 3, "thunderbolt": 4, "bluetooth": 5, "mobile": 6}
+    out.sort(key=lambda x: (0 if x["state"] == "connected" else 1, order.get(x["kind"], 9), x["device"]))
+    return out
+
+
+CON_FIELDS = ["name", "uuid", "type", "device", "active", "autoconnect", "priority", "timestamp"]
+
+
+def norm_type(t):
+    return {"802-11-wireless": "wifi", "802-3-ethernet": "ethernet", "vpn": "vpn", "wireguard": "wireguard", "bluetooth": "bluetooth", "gsm": "gsm", "loopback": "loopback"}.get(t, t)
+
+
+def parse_connections(text):
+    out = []
+    for c in rows(text, CON_FIELDS):
+        if not c["uuid"]:
+            continue
+        out.append({
+            "name": c["name"],
+            "uuid": c["uuid"],
+            "type": norm_type(c["type"]),
+            "device": c["device"],
+            "active": yes(c["active"]),
+            "autoconnect": yes(c["autoconnect"]),
+            "priority": num(c["priority"]),
+            "timestamp": num(c["timestamp"]),
+        })
+    return out
+
+
+def split_list(v):
+    if isinstance(v, list):
+        return [x for x in v if x]
+    return [x.strip() for x in re.split(r"[,\s]+", v or "") if x.strip()]
+
+
+def mac_mode(v):
+    v = (v or "").strip()
+    if v in ("", "default", "preserve"):
+        return "default"
+    if v in ("permanent", "stable", "random"):
+        return v
+    return "fixed"
+
+
+def parse_profiles(text):
+    out = {}
+    for r in records(text, "connection.id"):
+        u = r.get("connection.uuid", "")
+        if not u:
+            continue
+        sec = keymgmt_security(r.get("802-11-wireless-security.key-mgmt", ""), r.get("802-1x.eap", ""))
+        out[u] = {
+            "uuid": u,
+            "name": r.get("connection.id", ""),
+            "type": norm_type(r.get("connection.type", "")),
+            "autoconnect": yes(r.get("connection.autoconnect", "yes")),
+            "priority": num(r.get("connection.autoconnect-priority", "0")),
+            "metered": first_word(r.get("connection.metered", "")) or "unknown",
+            "dot": first_word(r.get("connection.dns-over-tls", "")) or "-1",
+            "timestamp": num(r.get("connection.timestamp", "0")),
+            "ssid": r.get("802-11-wireless.ssid", ""),
+            "mode": r.get("802-11-wireless.mode", "") or ("infrastructure" if "802-11-wireless.ssid" in r else ""),
+            "hidden": yes(r.get("802-11-wireless.hidden", "no")),
+            "band": r.get("802-11-wireless.band", ""),
+            "mac": mac_mode(r.get("802-11-wireless.cloned-mac-address", r.get("802-3-ethernet.cloned-mac-address", ""))),
+            "security": sec["label"],
+            "security_kind": sec["kind"],
+            "eap": split_list(r.get("802-1x.eap", "")),
+            "identity": r.get("802-1x.identity", ""),
+            "ipv4": {
+                "method": r.get("ipv4.method", "auto") or "auto",
+                "addresses": split_list(r.get("ipv4.addresses", "")),
+                "gateway": r.get("ipv4.gateway", ""),
+                "dns": split_list(r.get("ipv4.dns", "")),
+                "ignore_auto_dns": yes(r.get("ipv4.ignore-auto-dns", "no")),
+            },
+            "ipv6": {
+                "method": r.get("ipv6.method", "auto") or "auto",
+                "addresses": split_list(r.get("ipv6.addresses", "")),
+                "gateway": r.get("ipv6.gateway", ""),
+                "dns": split_list(r.get("ipv6.dns", "")),
+                "ignore_auto_dns": yes(r.get("ipv6.ignore-auto-dns", "no")),
+            },
+        }
+    return out
+
+
+AP_FIELDS = ["inuse", "ssid", "bssid", "mode", "chan", "freq", "rate", "signal", "security", "device"]
+
+
+def parse_aps(text):
+    out = []
+    for a in rows(text, AP_FIELDS):
+        out.append({
+            "inuse": a["inuse"].strip() == "*",
+            "ssid": a["ssid"],
+            "bssid": a["bssid"],
+            "mode": a["mode"],
+            "channel": num(a["chan"]),
+            "freq": num(a["freq"]),
+            "band": band_of(a["freq"]),
+            "rate": a["rate"],
+            "signal": num(a["signal"]),
+            "security": a["security"].replace("--", "").strip(),
+            "device": a["device"],
+        })
+    return out
+
+
+def bars(signal):
+    if signal >= 75:
+        return 3
+    if signal >= 50:
+        return 2
+    if signal >= 25:
+        return 1
+    return 0
+
+
+def group_networks(aps, known_by_ssid):
+    by = {}
+    for a in aps:
+        if not a["ssid"] or a["mode"] not in ("", "Infra", "infrastructure"):
+            continue
+        g = by.get(a["ssid"])
+        if g is None:
+            sec = security_info(a["security"])
+            g = by[a["ssid"]] = {"ssid": a["ssid"], "signal": a["signal"], "security": sec["label"], "security_kind": sec["kind"], "secure": sec["secure"], "enterprise": sec["enterprise"], "bands": [], "active": False, "bssid": a["bssid"], "channel": a["channel"], "band": a["band"], "rate": a["rate"], "device": a["device"]}
+        if a["band"] and a["band"] not in g["bands"]:
+            g["bands"].append(a["band"])
+        if a["inuse"] or (a["signal"] > g["signal"] and not g["active"]):
+            g.update({"signal": a["signal"], "bssid": a["bssid"], "channel": a["channel"], "band": a["band"], "rate": a["rate"], "device": a["device"]})
+        if a["inuse"]:
+            g["active"] = True
+    out = []
+    for g in by.values():
+        k = known_by_ssid.get(g["ssid"])
+        g["known"] = k is not None
+        g["uuid"] = k["uuid"] if k else ""
+        g["bars"] = bars(g["signal"])
+        g["bands"].sort()
+        out.append(g)
+    out.sort(key=lambda g: (not g["active"], not g["known"], -g["signal"], g["ssid"].lower()))
+    return out
+
+
+def resolved_active():
+    return os.path.exists(os.path.join(RUN, "systemd", "resolve", "io.systemd.Resolve")) or os.path.exists(os.path.join(RUN, "systemd", "resolve", "stub-resolv.conf"))
+
+
+def resolv_servers():
+    out = []
+    try:
+        with open(os.path.join(ETC, "resolv.conf")) as f:
+            for line in f:
+                p = line.split()
+                if len(p) >= 2 and p[0] == "nameserver":
+                    out.append(p[1])
+    except OSError:
+        pass
+    return out
+
+
+def firewall():
+    if shutil.which("firewall-cmd"):
+        rc, out, _ = run(["firewall-cmd", "--state"], timeout=5)
+        return {"kind": "firewalld", "name": "firewalld", "active": rc == 0 and out.strip() == "running", "app": "firewall-config" if shutil.which("firewall-config") else ""}
+    ufw = os.path.join(ETC, "ufw", "ufw.conf")
+    if os.path.exists(ufw):
+        on = False
+        try:
+            with open(ufw) as f:
+                on = any(re.match(r"^\s*ENABLED\s*=\s*yes", l, re.I) for l in f)
+        except OSError:
+            pass
+        return {"kind": "ufw", "name": "UFW", "active": on, "app": "gufw" if shutil.which("gufw") else ""}
+    if shutil.which("opensnitchd"):
+        rc, _, _ = run(["pgrep", "-x", "opensnitchd"], timeout=5)
+        return {"kind": "opensnitch", "name": "OpenSnitch", "active": rc == 0, "app": "opensnitch-ui" if shutil.which("opensnitch-ui") else ""}
+    return {"kind": "none", "name": "", "active": False, "app": ""}
+
+
+def ini_read(path):
+    out = {}
+    group = ""
+    try:
+        with open(path) as f:
+            for line in f:
+                line = line.rstrip("\n")
+                m = re.match(r"^\[(.*)\]\s*$", line)
+                if m:
+                    group = m.group(1)
+                    continue
+                if "=" in line and not line.lstrip().startswith("#"):
+                    k, _, v = line.partition("=")
+                    out.setdefault(group, {})[k.strip()] = v
+    except OSError:
+        pass
+    return out
+
+
+def ini_write(path, group, values):
+    lines = []
+    try:
+        with open(path) as f:
+            lines = f.read().splitlines()
+    except OSError:
+        pass
+    out = []
+    cur = None
+    done = set()
+    for line in lines:
+        m = re.match(r"^\[(.*)\]\s*$", line)
+        if m:
+            if cur == group:
+                for k, v in values.items():
+                    if k not in done:
+                        out.append("%s=%s" % (k, v))
+                        done.add(k)
+            cur = m.group(1)
+            out.append(line)
+            continue
+        if cur == group and "=" in line:
+            k = line.partition("=")[0].strip()
+            if k in values:
+                if k not in done:
+                    out.append("%s=%s" % (k, values[k]))
+                    done.add(k)
+                continue
+        out.append(line)
+    if cur == group:
+        for k, v in values.items():
+            if k not in done:
+                out.append("%s=%s" % (k, v))
+                done.add(k)
+    if len(done) < len(values):
+        if out and out[-1] != "":
+            out.append("")
+        out.append("[%s]" % group)
+        for k, v in values.items():
+            if k not in done:
+                out.append("%s=%s" % (k, v))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".kwick-network"
+    with open(tmp, "w") as f:
+        f.write("\n".join(out) + "\n")
+    os.replace(tmp, path)
+
+
+def kde_proxy_value(host, port):
+    if not host:
+        return ""
+    if "://" not in host:
+        host = "http://" + host
+    return "%s %s" % (host, port) if port else host
+
+
+def parse_kde_proxy(v):
+    v = (v or "").strip()
+    if not v:
+        return "", ""
+    m = re.match(r"^(?:[a-z]+://)?([^\s:/]+|\[[^\]]+\])(?::(\d+))?(?:/\S*)?(?:\s+(\d+))?$", v)
+    if not m:
+        return v, ""
+    return m.group(1), m.group(3) or m.group(2) or ""
+
+
+def proxy_get():
+    p = ini_read(os.path.join(CONFIG, "kioslaverc")).get("Proxy Settings", {})
+    t = num(p.get("ProxyType", "0"))
+    mode = {0: "none", 1: "manual", 2: "pac", 3: "auto", 4: "env"}.get(t, "none")
+    host, port = parse_kde_proxy(p.get("httpProxy", ""))
+    return {"mode": mode, "pac": p.get("Proxy Config Script", ""), "host": host, "port": port, "bypass": p.get("NoProxyFor", "")}
+
+
+def proxy_set(mode, arg="", bypass=""):
+    path = os.path.join(CONFIG, "kioslaverc")
+    vals = {}
+    if mode == "none":
+        vals["ProxyType"] = "0"
+    elif mode == "auto":
+        vals["ProxyType"] = "3"
+    elif mode == "pac":
+        if not re.match(r"^(https?|file)://\S+$", arg):
+            die("pac needs an http://, https:// or file:// URL")
+        vals["ProxyType"] = "2"
+        vals["Proxy Config Script"] = arg
+    elif mode == "manual":
+        m = re.match(r"^([A-Za-z0-9.\-]+|\[[0-9A-Fa-f:]+\]):(\d{1,5})$", arg)
+        if not m or not 0 < int(m.group(2)) < 65536:
+            die("manual needs HOST:PORT")
+        v = kde_proxy_value(m.group(1), m.group(2))
+        vals.update({"ProxyType": "1", "httpProxy": v, "httpsProxy": v, "ftpProxy": v})
+        if bypass and not re.match(r"^[A-Za-z0-9.,*:/\-\[\]\s]*$", bypass):
+            die("bypass list may only hold host names, addresses and *")
+        vals["NoProxyFor"] = ",".join(x.strip() for x in bypass.split(",") if x.strip())
+    else:
+        die("unknown proxy mode %s" % mode, 2)
+    ini_write(path, "Proxy Settings", vals)
+    if shutil.which("dbus-send"):
+        run(["dbus-send", "--type=signal", "/KIO/Scheduler", "org.kde.KIO.Scheduler.reparseSlaveConfiguration", "string:"], timeout=5)
+    if shutil.which("gsettings"):
+        rc, out, _ = run(["gsettings", "list-schemas"], timeout=5)
+        if rc == 0 and "org.gnome.system.proxy" in out.split():
+            gmode = {"none": "none", "auto": "auto", "pac": "auto", "manual": "manual"}[mode]
+            run(["gsettings", "set", "org.gnome.system.proxy", "mode", gmode], timeout=5)
+            if mode == "pac":
+                run(["gsettings", "set", "org.gnome.system.proxy", "autoconfig-url", arg], timeout=5)
+            if mode == "auto":
+                run(["gsettings", "set", "org.gnome.system.proxy", "autoconfig-url", ""], timeout=5)
+            if mode == "manual":
+                host, port = arg.rsplit(":", 1)
+                for s in ("http", "https", "ftp"):
+                    run(["gsettings", "set", "org.gnome.system.proxy." + s, "host", host.strip("[]")], timeout=5)
+                    run(["gsettings", "set", "org.gnome.system.proxy." + s, "port", port], timeout=5)
+                hosts = [x.strip() for x in bypass.split(",") if x.strip()]
+                run(["gsettings", "set", "org.gnome.system.proxy", "ignore-hosts", "[" + ", ".join("'%s'" % h for h in hosts) + "]"], timeout=5)
+
+
+def gather():
+    rc, out, err = nm("-t", "-f", "RUNNING,STATE,CONNECTIVITY,NETWORKING,WIFI-HW,WIFI", "general", "status")
+    gen = parse_general(out) if rc == 0 else {"running": False}
+    st = {"nm": gen.get("running", False), "installed": rc != 127, "general": gen}
+    if not st["nm"]:
+        st.update({"devices": [], "wifi": {"available": False, "enabled": False, "hw": False, "devices": [], "current": None, "networks": [], "known": []}, "hotspot": {"supported": False, "active": False}, "vpn": [], "other": []})
+    else:
+        _, sout, _ = nm("-t", "-f", ",".join(f.upper() if f != "uuid" else "CON-UUID" for f in DEV_FIELDS), "device", "status")
+        _, dout, _ = nm("-t", "-f", "GENERAL,CAPABILITIES,IP4,IP6", "device", "show")
+        _, cout, _ = nm("-t", "-f", "NAME,UUID,TYPE,DEVICE,ACTIVE,AUTOCONNECT,AUTOCONNECT-PRIORITY,TIMESTAMP", "connection", "show")
+        devices = parse_devices(sout, dout)
+        cons = parse_connections(cout)
+        want = [c["uuid"] for c in cons if c["type"] in ("wifi", "ethernet") or c["active"]]
+        profiles = {}
+        if want:
+            args = ["-t", "-f", "connection,802-11-wireless,802-11-wireless-security,802-1x,802-3-ethernet,ipv4,ipv6", "connection", "show"]
+            for u in want:
+                args += ["uuid", u]
+            _, pout, _ = nm(*args)
+            profiles = parse_profiles(pout)
+        aps = []
+        if any(d["kind"] == "wifi" for d in devices):
+            _, aout, _ = nm("-t", "-f", "IN-USE,SSID,BSSID,MODE,CHAN,FREQ,RATE,SIGNAL,SECURITY,DEVICE", "device", "wifi", "list", "--rescan", "no")
+            aps = parse_aps(aout)
+        st.update(assemble(gen, devices, cons, profiles, aps))
+    st["dns"] = {"resolved": resolved_active(), "servers": resolv_servers()}
+    st["firewall"] = firewall()
+    st["proxy"] = proxy_get()
+    st["hostname"] = socket.gethostname()
+    return st
+
+
+def assemble(gen, devices, cons, profiles, aps):
+    active = {c["uuid"] for c in cons if c["active"]}
+    known = []
+    hotspot = {"supported": any(d["kind"] == "wifi" for d in devices), "active": False, "uuid": "", "ssid": "", "band": "", "device": "", "security": ""}
+    for c in cons:
+        p = profiles.get(c["uuid"])
+        if c["type"] != "wifi" or not p:
+            continue
+        if p["mode"] == "ap":
+            if not hotspot["uuid"] or c["active"]:
+                hotspot.update({"uuid": c["uuid"], "ssid": p["ssid"], "band": {"a": "5", "bg": "2.4"}.get(p["band"], "auto"), "active": c["active"], "device": c["device"], "security": p["security"]})
+            continue
+        if p["mode"] not in ("", "infrastructure"):
+            continue
+        k = dict(p)
+        k.update({"active": c["uuid"] in active, "device": c["device"]})
+        known.append(k)
+    known.sort(key=lambda k: (-k["priority"], -k["timestamp"], k["ssid"].lower()))
+    known_by_ssid = {}
+    for k in known:
+        if k["ssid"] not in known_by_ssid:
+            known_by_ssid[k["ssid"]] = k
+    networks = group_networks(aps, known_by_ssid)
+    for k in known:
+        k["in_range"] = any(n["ssid"] == k["ssid"] for n in networks)
+    wdevs = [d for d in devices if d["kind"] == "wifi"]
+    current = None
+    for d in wdevs:
+        if d["state"] in ("connected", "connecting") and d["uuid"] and d["uuid"] != hotspot["uuid"]:
+            p = profiles.get(d["uuid"], {})
+            ap = next((n for n in networks if n["active"] and n["device"] == d["device"]), None) or next((n for n in networks if n["ssid"] == p.get("ssid")), None)
+            current = {
+                "device": d["device"],
+                "uuid": d["uuid"],
+                "ssid": p.get("ssid") or d["connection"],
+                "state": d["state"],
+                "signal": ap["signal"] if ap else 0,
+                "bars": ap["bars"] if ap else 0,
+                "security": ap["security"] if ap else p.get("security", ""),
+                "band": ap["band"] if ap else "",
+                "channel": ap["channel"] if ap else 0,
+                "bssid": ap["bssid"] if ap else "",
+                "rate": ap["rate"] if ap else "",
+            }
+            break
+    wifi = {
+        "available": len(wdevs) > 0,
+        "hw": gen.get("wifi_hw", False),
+        "enabled": gen.get("wifi", False) and gen.get("wifi_hw", False),
+        "devices": [d["device"] for d in wdevs],
+        "current": current,
+        "networks": [n for n in networks if not (current and n["ssid"] == current["ssid"])] if current else networks,
+        "known": known,
+    }
+    vpn = [{"name": c["name"], "uuid": c["uuid"], "type": c["type"], "active": c["active"]} for c in cons if c["type"] in ("vpn", "wireguard")]
+    for d in devices:
+        p = profiles.get(d["uuid"])
+        d["profile"] = p if p else None
+    return {"devices": devices, "wifi": wifi, "hotspot": hotspot, "vpn": vpn, "connectivity": gen.get("connectivity", "")}
+
+
+def status():
+    st = gather()
+    w = st.get("wifi", {})
+    cur = w.get("current") or {}
+    return {
+        "running": st["nm"],
+        "connectivity": st.get("connectivity", ""),
+        "wifi": {"available": w.get("available", False), "enabled": w.get("enabled", False), "ssid": cur.get("ssid", ""), "signal": cur.get("signal", 0), "known": [k["ssid"] for k in w.get("known", [])]},
+        "hotspot": st.get("hotspot", {}).get("active", False),
+        "wired": any(d["kind"] == "ethernet" and d["state"] == "connected" for d in st.get("devices", [])),
+    }
+
+
+def wifi_escape(s):
+    return re.sub(r'([\\;,:"])', r"\\\1", s)
+
+
+def wifi_payload(ssid, password, kind, hidden=False):
+    t = {"open": "nopass", "owe": "nopass", "wep": "WEP", "sae": "SAE"}.get(kind, "WPA")
+    p = "WIFI:T:%s;S:%s;" % (t, wifi_escape(ssid))
+    if t != "nopass":
+        p += "P:%s;" % wifi_escape(password)
+    if hidden:
+        p += "H:true;"
+    return p + ";"
+
+
+ECC_M_CODEWORDS = (-1, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26, 26, 26, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28)
+ECC_M_BLOCKS = (-1, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16, 17, 17, 18, 20, 21, 23, 25, 26, 28, 29, 31, 33, 35, 37, 38, 40, 43, 45, 47, 49)
+
+
+def _gf_mul(x, y):
+    z = 0
+    for i in reversed(range(8)):
+        z = (z << 1) ^ ((z >> 7) * 0x11D)
+        z ^= ((y >> i) & 1) * x
+    return z
+
+
+def _rs_divisor(degree):
+    result = [0] * (degree - 1) + [1]
+    root = 1
+    for _ in range(degree):
+        for j in range(degree):
+            result[j] = _gf_mul(result[j], root)
+            if j + 1 < degree:
+                result[j] ^= result[j + 1]
+        root = _gf_mul(root, 0x02)
+    return result
+
+
+def _rs_remainder(data, divisor):
+    result = [0] * len(divisor)
+    for b in data:
+        factor = b ^ result.pop(0)
+        result.append(0)
+        for i, coef in enumerate(divisor):
+            result[i] ^= _gf_mul(coef, factor)
+    return result
+
+
+def _raw_modules(ver):
+    result = (16 * ver + 128) * ver + 64
+    if ver >= 2:
+        n = ver // 7 + 2
+        result -= (25 * n - 10) * n - 55
+        if ver >= 7:
+            result -= 36
+    return result
+
+
+def _data_codewords(ver):
+    return _raw_modules(ver) // 8 - ECC_M_CODEWORDS[ver] * ECC_M_BLOCKS[ver]
+
+
+def _align_positions(ver, size):
+    if ver == 1:
+        return []
+    n = ver // 7 + 2
+    step = (ver * 8 + n * 3 + 5) // (n * 4 - 4) * 2
+    result = [size - 7 - i * step for i in range(n - 1)] + [6]
+    return list(reversed(result))
+
+
+class QR:
+    def __init__(self, data, mask=-1):
+        if isinstance(data, str):
+            data = data.encode("utf-8")
+        for ver in range(1, 41):
+            cc = 8 if ver <= 9 else 16
+            if 4 + cc + len(data) * 8 <= _data_codewords(ver) * 8:
+                break
+        else:
+            raise ValueError("data too long for a QR code")
+        self.version = ver
+        self.size = ver * 4 + 17
+        bits = []
+
+        def put(val, n):
+            for i in reversed(range(n)):
+                bits.append((val >> i) & 1)
+
+        put(4, 4)
+        put(len(data), cc)
+        for b in data:
+            put(b, 8)
+        cap = _data_codewords(ver) * 8
+        put(0, min(4, cap - len(bits)))
+        put(0, (8 - len(bits) % 8) % 8)
+        pad = 0xEC
+        while len(bits) < cap:
+            put(pad, 8)
+            pad ^= 0xEC ^ 0x11
+        words = [int("".join(map(str, bits[i:i + 8])), 2) for i in range(0, len(bits), 8)]
+        self.modules = [[False] * self.size for _ in range(self.size)]
+        self.function = [[False] * self.size for _ in range(self.size)]
+        self._draw_functions()
+        self._draw_codewords(self._interleave(words))
+        if mask < 0:
+            best = None
+            for m in range(8):
+                self._apply_mask(m)
+                self._draw_format(m)
+                p = self._penalty()
+                if best is None or p < best[0]:
+                    best = (p, m)
+                self._apply_mask(m)
+            mask = best[1]
+        self.mask = mask
+        self._apply_mask(mask)
+        self._draw_format(mask)
+
+    def _set(self, x, y, dark):
+        self.modules[y][x] = bool(dark)
+        self.function[y][x] = True
+
+    def _draw_functions(self):
+        s = self.size
+        for i in range(s):
+            self._set(6, i, i % 2 == 0)
+            self._set(i, 6, i % 2 == 0)
+        for cx, cy in ((3, 3), (s - 4, 3), (3, s - 4)):
+            for dy in range(-4, 5):
+                for dx in range(-4, 5):
+                    xx, yy = cx + dx, cy + dy
+                    if 0 <= xx < s and 0 <= yy < s:
+                        self._set(xx, yy, max(abs(dx), abs(dy)) not in (2, 4))
+        pos = _align_positions(self.version, s)
+        n = len(pos)
+        for i in range(n):
+            for j in range(n):
+                if (i == 0 and j == 0) or (i == 0 and j == n - 1) or (i == n - 1 and j == 0):
+                    continue
+                for dy in range(-2, 3):
+                    for dx in range(-2, 3):
+                        self._set(pos[i] + dx, pos[j] + dy, max(abs(dx), abs(dy)) != 1)
+        self._draw_format(0)
+        if self.version >= 7:
+            rem = self.version
+            for _ in range(12):
+                rem = (rem << 1) ^ ((rem >> 11) * 0x1F25)
+            b = self.version << 12 | rem
+            for i in range(18):
+                bit = (b >> i) & 1
+                a = s - 11 + i % 3
+                c = i // 3
+                self._set(a, c, bit)
+                self._set(c, a, bit)
+
+    def _draw_format(self, mask):
+        data = 0 << 3 | mask
+        rem = data
+        for _ in range(10):
+            rem = (rem << 1) ^ ((rem >> 9) * 0x537)
+        b = (data << 10 | rem) ^ 0x5412
+        s = self.size
+        bit = lambda i: (b >> i) & 1
+        for i in range(6):
+            self._set(8, i, bit(i))
+        self._set(8, 7, bit(6))
+        self._set(8, 8, bit(7))
+        self._set(7, 8, bit(8))
+        for i in range(9, 15):
+            self._set(14 - i, 8, bit(i))
+        for i in range(8):
+            self._set(s - 1 - i, 8, bit(i))
+        for i in range(8, 15):
+            self._set(8, s - 15 + i, bit(i))
+        self._set(8, s - 8, True)
+
+    def _interleave(self, data):
+        ver = self.version
+        nblocks = ECC_M_BLOCKS[ver]
+        ecclen = ECC_M_CODEWORDS[ver]
+        raw = _raw_modules(ver) // 8
+        nshort = nblocks - raw % nblocks
+        shortlen = raw // nblocks
+        div = _rs_divisor(ecclen)
+        blocks = []
+        k = 0
+        for i in range(nblocks):
+            n = shortlen - ecclen + (0 if i < nshort else 1)
+            dat = data[k:k + n]
+            k += n
+            ecc = _rs_remainder(dat, div)
+            if i < nshort:
+                dat = dat + [0]
+            blocks.append(dat + ecc)
+        out = []
+        for i in range(len(blocks[0])):
+            for j, blk in enumerate(blocks):
+                if i != shortlen - ecclen or j >= nshort:
+                    out.append(blk[i])
+        return out
+
+    def _draw_codewords(self, data):
+        s = self.size
+        i = 0
+        right = s - 1
+        while right >= 1:
+            if right == 6:
+                right = 5
+            for vert in range(s):
+                for j in range(2):
+                    x = right - j
+                    upward = ((right + 1) & 2) == 0
+                    y = s - 1 - vert if upward else vert
+                    if not self.function[y][x] and i < len(data) * 8:
+                        self.modules[y][x] = bool((data[i >> 3] >> (7 - (i & 7))) & 1)
+                        i += 1
+            right -= 2
+
+    def _apply_mask(self, mask):
+        f = (
+            lambda x, y: (x + y) % 2 == 0,
+            lambda x, y: y % 2 == 0,
+            lambda x, y: x % 3 == 0,
+            lambda x, y: (x + y) % 3 == 0,
+            lambda x, y: (x // 3 + y // 2) % 2 == 0,
+            lambda x, y: x * y % 2 + x * y % 3 == 0,
+            lambda x, y: (x * y % 2 + x * y % 3) % 2 == 0,
+            lambda x, y: ((x + y) % 2 + x * y % 3) % 2 == 0,
+        )[mask]
+        for y in range(self.size):
+            for x in range(self.size):
+                if not self.function[y][x] and f(x, y):
+                    self.modules[y][x] = not self.modules[y][x]
+
+    def _finder_count(self, h):
+        n = h[1]
+        core = n > 0 and h[2] == h[4] == h[5] == n and h[3] == n * 3
+        return (1 if core and h[0] >= n * 4 and h[6] >= n else 0) + (1 if core and h[6] >= n * 4 and h[0] >= n else 0)
+
+    def _finder_add(self, run, h):
+        if h[0] == 0:
+            run += self.size
+        h.pop()
+        h.insert(0, run)
+
+    def _finder_end(self, color, run, h):
+        if color:
+            self._finder_add(run, h)
+            run = 0
+        run += self.size
+        self._finder_add(run, h)
+        return self._finder_count(h)
+
+    def _penalty(self):
+        s = self.size
+        m = self.modules
+        result = 0
+        for line in (m, [list(c) for c in zip(*m)]):
+            for row in line:
+                color = False
+                run = 0
+                h = [0] * 7
+                for v in row:
+                    if v == color:
+                        run += 1
+                        if run == 5:
+                            result += 3
+                        elif run > 5:
+                            result += 1
+                    else:
+                        self._finder_add(run, h)
+                        if not color:
+                            result += self._finder_count(h) * 40
+                        color = v
+                        run = 1
+                result += self._finder_end(color, run, h) * 40
+        for y in range(s - 1):
+            for x in range(s - 1):
+                c = m[y][x]
+                if c == m[y][x + 1] == m[y + 1][x] == m[y + 1][x + 1]:
+                    result += 3
+        dark = sum(sum(1 for v in r if v) for r in m)
+        total = s * s
+        k = (abs(dark * 20 - total * 10) + total - 1) // total - 1
+        result += k * 10
+        return result
+
+    def rows(self):
+        return ["".join("1" if v else "0" for v in r) for r in self.modules]
+
+
+def qr_json(text):
+    q = QR(text)
+    return {"size": q.size, "version": q.version, "rows": q.rows()}
+
+
+def read_secret(path):
+    if not path:
+        return ""
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        die("cannot read the secret file")
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+    for line in text.splitlines():
+        k, _, v = line.partition("=")
+        if k.strip() == "secret":
+            v = v.strip().strip('"')
+            try:
+                return bytes.fromhex(v).decode("utf-8")
+            except ValueError:
+                die("the secret file is not valid")
+    return text.rstrip("\n")
+
+
+def wifi_settings(ssid, kind, secret="", hidden=False, eap="peap", phase2="mschapv2", identity="", anonymous="", ca_cert="", mode="infrastructure", band="", cid=None, con_name=None):
+    cid = cid or str(uuidlib.uuid4())
+    s = {
+        "connection": {"id": ("s", con_name or ssid), "uuid": ("s", cid), "type": ("s", "802-11-wireless"), "autoconnect": ("b", mode != "ap")},
+        "802-11-wireless": {"ssid": ("ay", ssid.encode("utf-8")), "mode": ("s", mode)},
+        "ipv4": {"method": ("s", "shared" if mode == "ap" else "auto")},
+        "ipv6": {"method": ("s", "ignore" if mode == "ap" else "auto")},
+    }
+    if hidden:
+        s["802-11-wireless"]["hidden"] = ("b", True)
+    if band in ("a", "bg"):
+        s["802-11-wireless"]["band"] = ("s", band)
+    if kind == "open":
+        return s
+    sec = {}
+    if kind == "owe":
+        sec["key-mgmt"] = ("s", "owe")
+    elif kind == "wep":
+        sec["key-mgmt"] = ("s", "none")
+        sec["wep-key0"] = ("s", secret)
+        sec["wep-key-type"] = ("u", 1 if len(secret) in (10, 26) and re.match(r"^[0-9A-Fa-f]+$", secret) else 2)
+    elif kind in ("psk", "sae"):
+        sec["key-mgmt"] = ("s", "sae" if kind == "sae" else "wpa-psk")
+        sec["psk"] = ("s", secret)
+        if mode == "ap":
+            sec["proto"] = ("as", ["rsn"])
+            sec["pairwise"] = ("as", ["ccmp"])
+            sec["group"] = ("as", ["ccmp"])
+    elif kind == "eap":
+        sec["key-mgmt"] = ("s", "wpa-eap")
+        x = {"eap": ("as", [eap]), "identity": ("s", identity)}
+        if anonymous:
+            x["anonymous-identity"] = ("s", anonymous)
+        if ca_cert:
+            x["ca-cert"] = ("ay", b"file://" + ca_cert.encode("utf-8") + b"\0")
+        if eap in ("peap", "ttls"):
+            x["phase2-auth"] = ("s", phase2)
+        if eap != "tls":
+            x["password"] = ("s", secret)
+        s["802-1x"] = x
+    else:
+        die("unknown security %s" % kind, 2)
+    s["802-11-wireless-security"] = sec
+    s["802-11-wireless"]["security"] = ("s", "802-11-wireless-security")
+    return s
+
+
+NMCLI_KEYS = {
+    ("connection", "id"): "connection.id", ("connection", "uuid"): None, ("connection", "type"): None, ("connection", "autoconnect"): "connection.autoconnect",
+    ("802-11-wireless", "ssid"): None, ("802-11-wireless", "mode"): "802-11-wireless.mode", ("802-11-wireless", "hidden"): "802-11-wireless.hidden",
+    ("802-11-wireless", "band"): "802-11-wireless.band", ("802-11-wireless", "security"): None,
+}
+
+
+def nmcli_add_args(s):
+    w = s["802-11-wireless"]
+    args = ["connection", "add", "type", "wifi", "con-name", s["connection"]["id"][1], "ssid", w["ssid"][1].decode("utf-8")]
+    for setting, props in s.items():
+        for k, (sig, v) in props.items():
+            key = NMCLI_KEYS.get((setting, k), "%s.%s" % (setting, k))
+            if key is None:
+                continue
+            if sig == "b":
+                v = "yes" if v else "no"
+            elif sig == "as":
+                v = ",".join(v)
+            elif sig == "ay":
+                v = v.rstrip(b"\0").decode("utf-8")
+                if v.startswith("file://"):
+                    v = v[7:]
+            args += [key, str(v)]
+    return args
+
+
+def dbus_add(s):
+    try:
+        import gi
+        gi.require_version("Gio", "2.0")
+        from gi.repository import Gio, GLib
+    except (ImportError, ValueError):
+        return None
+    conv = {}
+    for setting, props in s.items():
+        conv[setting] = {k: GLib.Variant(sig, v) for k, (sig, v) in props.items()}
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+        bus.call_sync("org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager/Settings", "org.freedesktop.NetworkManager.Settings", "AddConnection",
+                      GLib.Variant("(a{sa{sv}})", (conv,)), GLib.VariantType("(o)"), Gio.DBusCallFlags.ALLOW_INTERACTIVE_AUTHORIZATION, 120000, None)
+    except GLib.Error as e:
+        msg = e.message
+        if "NotAuthorized" in msg or "not authorized" in msg.lower() or "Insufficient privileges" in msg:
+            die("not allowed to add networks")
+        die(re.sub(r"^GDBus\.Error:[^ ]+ ", "", msg))
+    return True
+
+
+def add_connection(s):
+    if dbus_add(s) is None:
+        rc, out, err = nm(*nmcli_add_args(s), timeout=60)
+        if rc != 0:
+            die(nm_error(err or out))
+    return s["connection"]["uuid"][1]
+
+
+def nm_error(text):
+    t = (text or "").strip().splitlines()
+    t = [l for l in t if l.strip()]
+    msg = t[-1] if t else "NetworkManager reported an error"
+    msg = re.sub(r"^Error:\s*", "", msg)
+    low = msg.lower()
+    if "secrets were required" in low or "no secrets" in low or "802.1x supplicant" in low or "(7)" in low:
+        return "The password is incorrect or the network refused the login."
+    if "no suitable device" in low:
+        return "No Wi-Fi device is free to join this network."
+    if "no network with ssid" in low:
+        return "The network is out of range."
+    if "not authorized" in low or "insufficient privileges" in low:
+        return "Not allowed to change this network."
+    if "timeout" in low or "timed out" in low:
+        return "The network did not answer in time."
+    if "ip configuration could not be reserved" in low or "ip config" in low:
+        return "Connected, but no IP address was received."
+    return msg
+
+
+def wifi_device(prefer=""):
+    if prefer:
+        return prefer
+    _, out, _ = nm("-t", "-f", "DEVICE,TYPE,STATE", "device", "status")
+    for d in rows(out, ["device", "type", "state"]):
+        if d["type"] == "wifi" and not d["state"].startswith("unavailable"):
+            return d["device"]
+    for d in rows(out, ["device", "type", "state"]):
+        if d["type"] == "wifi":
+            return d["device"]
+    return ""
+
+
+def activate(cid, device="", fresh=False):
+    args = ["-w", "45", "connection", "up", "uuid", cid]
+    if device:
+        args += ["ifname", device]
+    rc, out, err = nm(*args, timeout=60)
+    if rc != 0:
+        if fresh:
+            nm("connection", "delete", "uuid", cid, timeout=20)
+        die(nm_error(err or out))
+    print("connected")
+
+
+def find_known(ref):
+    _, cout, _ = nm("-t", "-f", "NAME,UUID,TYPE,DEVICE,ACTIVE,AUTOCONNECT,AUTOCONNECT-PRIORITY,TIMESTAMP", "connection", "show")
+    cons = [c for c in parse_connections(cout) if c["type"] == "wifi"]
+    for c in cons:
+        if c["uuid"] == ref:
+            return c["uuid"]
+    if not cons:
+        return ""
+    args = ["-t", "-f", "connection,802-11-wireless", "connection", "show"]
+    for c in cons:
+        args += ["uuid", c["uuid"]]
+    _, pout, _ = nm(*args)
+    best = None
+    for p in parse_profiles(pout).values():
+        if p["ssid"] == ref and p["mode"] in ("", "infrastructure"):
+            if best is None or (p["priority"], p["timestamp"]) > (best["priority"], best["timestamp"]):
+                best = p
+    return best["uuid"] if best else ""
+
+
+def cmd_connect(ref, device=""):
+    cid = find_known(ref)
+    dev = wifi_device(device)
+    if cid:
+        return activate(cid, dev)
+    nm("device", "wifi", "rescan", timeout=15)
+    _, aout, _ = nm("-t", "-f", "IN-USE,SSID,BSSID,MODE,CHAN,FREQ,RATE,SIGNAL,SECURITY,DEVICE", "device", "wifi", "list")
+    nets = group_networks(parse_aps(aout), {})
+    n = next((x for x in nets if x["ssid"] == ref), None)
+    if not n:
+        die("no network called %s is in range" % ref)
+    if n["secure"]:
+        die("%s needs a password; join it once in Settings > Network" % ref)
+    cid = add_connection(wifi_settings(ref, n["security_kind"]))
+    activate(cid, dev or n["device"], fresh=True)
+
+
+def cmd_join(argv):
+    opts = {"security": "psk", "hidden": False, "device": "", "eap": "peap", "phase2": "mschapv2", "identity": "", "anonymous": "", "ca_cert": "", "secret_file": "", "ssid": ""}
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--hidden":
+            opts["hidden"] = True
+        elif a.startswith("--") and a[2:].replace("-", "_") in opts and i + 1 < len(argv):
+            opts[a[2:].replace("-", "_")] = argv[i + 1]
+            i += 1
+        else:
+            die("unknown option %s" % a, 2)
+        i += 1
+    ssid = opts["ssid"]
+    if not ssid or len(ssid.encode("utf-8")) > 32:
+        die("the network name must be 1 to 32 bytes")
+    if opts["security"] not in ("open", "owe", "wep", "psk", "sae", "eap"):
+        die("unknown security %s" % opts["security"], 2)
+    if opts["eap"] not in ("peap", "ttls", "tls", "pwd"):
+        die("unknown EAP method %s" % opts["eap"], 2)
+    if opts["phase2"] not in ("mschapv2", "pap", "gtc", "md5", "chap", "mschap"):
+        die("unknown inner authentication %s" % opts["phase2"], 2)
+    secret = read_secret(opts["secret_file"])
+    k = opts["security"]
+    if k in ("psk", "sae") and not (8 <= len(secret) <= 63 or re.match(r"^[0-9A-Fa-f]{64}$", secret)):
+        die("Wi-Fi passwords are 8 to 63 characters")
+    if k == "wep" and len(secret) not in (5, 10, 13, 26):
+        die("WEP keys are 5 or 13 characters, or 10 or 26 hex digits")
+    if k == "eap" and not opts["identity"]:
+        die("enter a user name")
+    old = find_known(ssid)
+    s = wifi_settings(ssid, k, secret, opts["hidden"], opts["eap"], opts["phase2"], opts["identity"], opts["anonymous"], opts["ca_cert"])
+    cid = add_connection(s)
+    dev = wifi_device(opts["device"])
+    args = ["-w", "45", "connection", "up", "uuid", cid]
+    if dev:
+        args += ["ifname", dev]
+    rc, out, err = nm(*args, timeout=60)
+    if rc != 0:
+        nm("connection", "delete", "uuid", cid, timeout=20)
+        die(nm_error(err or out))
+    if old and old != cid:
+        nm("connection", "delete", "uuid", old, timeout=20)
+    print("connected")
+
+
+IPV4_PAT = re.compile(r"^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$")
+IPV6_PAT = re.compile(r"^[0-9A-Fa-f:]+(%[A-Za-z0-9]+)?$")
+
+
+def valid_ip(a, six=False):
+    if six:
+        return bool(IPV6_PAT.match(a)) and ":" in a
+    return bool(IPV4_PAT.match(a))
+
+
+def valid_cidr(a, six=False):
+    if "/" not in a:
+        return False
+    ip, _, p = a.partition("/")
+    if not p.isdigit():
+        return False
+    return valid_ip(ip, six) and 0 <= int(p) <= (128 if six else 32)
+
+
+def set_args(key, vals):
+    v = vals[0] if vals else ""
+    if key == "autoconnect":
+        if v not in ("on", "off", "yes", "no"):
+            die("autoconnect takes on or off", 2)
+        return ["connection.autoconnect", "yes" if v in ("on", "yes") else "no"], False
+    if key == "priority":
+        if not re.match(r"^-?\d{1,3}$", v) or not -999 <= int(v) <= 999:
+            die("priority is a number from -999 to 999", 2)
+        return ["connection.autoconnect-priority", v], False
+    if key == "metered":
+        m = {"yes": "yes", "on": "yes", "no": "no", "off": "no", "auto": "unknown", "unknown": "unknown"}.get(v)
+        if not m:
+            die("metered takes yes, no or auto", 2)
+        return ["connection.metered", m], False
+    if key == "mac":
+        if v not in ("permanent", "stable", "random", "default"):
+            die("mac takes permanent, stable, random or default", 2)
+        return ["802-11-wireless.cloned-mac-address", "" if v == "default" else v], True
+    if key == "rename":
+        name = " ".join(vals).strip()
+        if not name or len(name) > 64 or any(ord(c) < 32 for c in name):
+            die("names are 1 to 64 characters", 2)
+        return ["connection.id", name], False
+    if key in ("ipv4", "ipv6"):
+        six = key == "ipv6"
+        methods = {"auto": "auto", "dhcp": "auto", "manual": "manual", "off": "disabled" if six else "disabled", "link-local": "link-local"}
+        if v not in methods or (v == "link-local" and not six):
+            die("%s takes auto, manual%s or off" % (key, ", link-local" if six else ""), 2)
+        if v == "manual":
+            if len(vals) < 2 or not valid_cidr(vals[1], six):
+                die("manual needs ADDRESS/PREFIX", 2)
+            gw = vals[2] if len(vals) > 2 else ""
+            if gw and not valid_ip(gw, six):
+                die("the router address is not valid", 2)
+            return [key + ".method", "manual", key + ".addresses", vals[1], key + ".gateway", gw], True
+        return [key + ".method", methods[v], key + ".addresses", "", key + ".gateway", ""], True
+    if key == "dns":
+        if v == "auto" or not vals:
+            return ["ipv4.dns", "", "ipv4.ignore-auto-dns", "no", "ipv6.dns", "", "ipv6.ignore-auto-dns", "no"], True
+        servers = split_list(" ".join(vals))
+        four = [s for s in servers if valid_ip(s)]
+        six = [s for s in servers if valid_ip(s, True)]
+        if len(four) + len(six) != len(servers) or not servers:
+            die("DNS servers must be IP addresses", 2)
+        return ["ipv4.dns", ",".join(four), "ipv4.ignore-auto-dns", "yes" if four else "no", "ipv6.dns", ",".join(six), "ipv6.ignore-auto-dns", "yes" if six else "no"], True
+    if key == "dot":
+        m = {"default": "-1", "off": "no", "no": "no", "opportunistic": "opportunistic", "on": "yes", "yes": "yes"}.get(v)
+        if not m:
+            die("dot takes default, on, opportunistic or off", 2)
+        return ["connection.dns-over-tls", m], True
+    die("unknown setting %s" % key, 2)
+
+
+def cmd_apply(cid, items):
+    if not isinstance(items, list) or not items:
+        die("apply needs a list of changes", 2)
+    args = []
+    reapply = False
+    for it in items:
+        if not isinstance(it, list) or not it or not all(isinstance(x, str) for x in it):
+            die("each change is a list of strings", 2)
+        if it[0] == "dot" and not resolved_active():
+            die("DNS over TLS needs systemd-resolved, which is not running")
+        a, r = set_args(it[0], it[1:])
+        args += a
+        reapply = reapply or r
+    rc, out, err = nm("connection", "modify", "uuid", cid, *args)
+    if rc != 0:
+        die(nm_error(err or out))
+    if reapply:
+        _, cout, _ = nm("-t", "-f", "NAME,UUID,TYPE,DEVICE,ACTIVE,AUTOCONNECT,AUTOCONNECT-PRIORITY,TIMESTAMP", "connection", "show", "--active")
+        if any(c["uuid"] == cid for c in parse_connections(cout)):
+            rc, out, err = nm("-w", "30", "connection", "up", "uuid", cid, timeout=45)
+            if rc != 0:
+                die(nm_error(err or out))
+    print("ok")
+
+
+def saved_password(cid):
+    rc, out, err = nm("-s", "-t", "-f", "802-11-wireless-security.psk,802-11-wireless-security.wep-key0,802-11-wireless-security.key-mgmt,802-11-wireless.ssid,802-11-wireless.hidden", "connection", "show", "uuid", cid)
+    if rc != 0:
+        die(nm_error(err or out))
+    r = records(out, "802-11-wireless-security.psk")
+    d = {}
+    for x in r:
+        d.update(x)
+    return d
+
+
+def cmd_share(cid):
+    d = saved_password(cid)
+    ssid = d.get("802-11-wireless.ssid", "")
+    if not ssid:
+        die("not a Wi-Fi network")
+    sec = keymgmt_security(d.get("802-11-wireless-security.key-mgmt", ""))
+    pw = d.get("802-11-wireless-security.psk", "") or d.get("802-11-wireless-security.wep-key0", "")
+    if sec["kind"] == "eap":
+        die("enterprise networks cannot be shared with a code")
+    if sec["kind"] not in ("open", "owe") and not pw:
+        die("the password is not stored on this computer")
+    payload = wifi_payload(ssid, pw, sec["kind"], yes(d.get("802-11-wireless.hidden", "no")))
+    out = qr_json(payload)
+    out.update({"ssid": ssid, "password": pw, "security": sec["label"]})
+    return out
+
+
+def hotspot_find():
+    _, cout, _ = nm("-t", "-f", "NAME,UUID,TYPE,DEVICE,ACTIVE,AUTOCONNECT,AUTOCONNECT-PRIORITY,TIMESTAMP", "connection", "show")
+    cons = [c for c in parse_connections(cout) if c["type"] == "wifi"]
+    if not cons:
+        return None
+    args = ["-t", "-f", "connection,802-11-wireless,802-11-wireless-security", "connection", "show"]
+    for c in cons:
+        args += ["uuid", c["uuid"]]
+    _, pout, _ = nm(*args)
+    act = {c["uuid"]: c["active"] for c in cons}
+    aps = [p for p in parse_profiles(pout).values() if p["mode"] == "ap"]
+    aps.sort(key=lambda p: (not act.get(p["uuid"]), p["name"] != "Hotspot"))
+    if not aps:
+        return None
+    p = aps[0]
+    p["active"] = act.get(p["uuid"], False)
+    return p
+
+
+def gen_password():
+    alpha = "abcdefghijkmnpqrstuvwxyz23456789"
+    return "-".join("".join(secrets.choice(alpha) for _ in range(4)) for _ in range(3))
+
+
+def default_ssid():
+    h = socket.gethostname().split(".")[0] or "KwickOS"
+    return (h if h.lower() != "localhost" else "KwickOS")[:24] + " Hotspot"
+
+
+def hotspot_create(ssid, band, secret):
+    s = wifi_settings(ssid, "psk", secret, mode="ap", band={"5": "a", "2.4": "bg"}.get(band, ""), con_name="Hotspot")
+    return add_connection(s)
+
+
+def cmd_hotspot(argv):
+    sub = argv[0] if argv else "status"
+    opts = {"ssid": "", "band": "", "secret_file": "", "device": ""}
+    i = 1
+    while i < len(argv):
+        k = argv[i][2:].replace("-", "_") if argv[i].startswith("--") else ""
+        if k in opts and i + 1 < len(argv):
+            opts[k] = argv[i + 1]
+            i += 2
+            continue
+        die("unknown option %s" % argv[i], 2)
+    if opts["band"] and opts["band"] not in ("auto", "2.4", "5"):
+        die("band is auto, 2.4 or 5", 2)
+    h = hotspot_find()
+    if sub == "status":
+        out = {"exists": h is not None, "active": bool(h and h["active"]), "ssid": h["ssid"] if h else default_ssid(), "uuid": h["uuid"] if h else "", "band": {"a": "5", "bg": "2.4"}.get(h["band"], "auto") if h else "auto"}
+        if h:
+            try:
+                d = saved_password(h["uuid"])
+                out["password"] = d.get("802-11-wireless-security.psk", "")
+                out.update(qr_json(wifi_payload(h["ssid"], out["password"], "psk")))
+            except SystemExit:
+                out["password"] = ""
+        print(json.dumps(out))
+        return
+    if sub == "off":
+        if h and h["active"]:
+            rc, out, err = nm("connection", "down", "uuid", h["uuid"], timeout=30)
+            if rc != 0:
+                die(nm_error(err or out))
+        print("off")
+        return
+    if sub in ("on", "configure"):
+        secret = read_secret(opts["secret_file"])
+        if secret and not 8 <= len(secret) <= 63:
+            die("hotspot passwords are 8 to 63 characters")
+        ssid = opts["ssid"] or (h["ssid"] if h else default_ssid())
+        if len(ssid.encode("utf-8")) > 32 or not ssid:
+            die("the network name must be 1 to 32 bytes")
+        band = opts["band"] or ({"a": "5", "bg": "2.4"}.get(h["band"], "auto") if h else "auto")
+        was = bool(h and h["active"])
+        if h and (opts["ssid"] or opts["band"] or secret):
+            if not secret:
+                try:
+                    secret = saved_password(h["uuid"]).get("802-11-wireless-security.psk", "")
+                except SystemExit:
+                    secret = ""
+            nm("connection", "delete", "uuid", h["uuid"], timeout=20)
+            h = None
+        if not h:
+            cid = hotspot_create(ssid, band, secret or gen_password())
+        else:
+            cid = h["uuid"]
+        if sub == "on" or was:
+            dev = wifi_device(opts["device"])
+            if not dev:
+                die("no Wi-Fi device can host a hotspot")
+            rc, out, err = nm("-w", "30", "connection", "up", "uuid", cid, "ifname", dev, timeout=45)
+            if rc != 0:
+                die(nm_error(err or out))
+        print("on" if sub == "on" or was else "saved")
+        return
+    die("hotspot takes on, off, status or configure", 2)
+
+
+def watch(timeout):
+    try:
+        import gi
+        gi.require_version("Gio", "2.0")
+        from gi.repository import Gio, GLib
+    except (ImportError, ValueError):
+        return watch_nmcli(timeout)
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+    except Exception:
+        return watch_nmcli(timeout)
+    loop = GLib.MainLoop()
+    state = {"event": "", "timer": 0}
+
+    def fire():
+        loop.quit()
+        return False
+
+    def on_signal(conn, sender, path, iface, name, params):
+        if not wanted_signal(iface, name, params.unpack() if params is not None else ()):
+            return
+        if not state["event"]:
+            state["event"] = name
+            GLib.timeout_add(400, fire)
+
+    bus.signal_subscribe("org.freedesktop.NetworkManager", None, None, None, None, Gio.DBusSignalFlags.NONE, on_signal)
+    GLib.timeout_add_seconds(max(1, timeout), fire)
+    loop.run()
+    print(state["event"] or "timeout")
+
+
+QUIET_PROPS = {"Strength", "LastSeen", "TxBytes", "RxBytes", "RefreshRateMs", "Bitrate"}
+
+
+def wanted_signal(iface, name, args):
+    if name == "PropertiesChanged" and iface == "org.freedesktop.DBus.Properties":
+        if len(args) >= 2 and isinstance(args[1], dict):
+            if args[0] in ("org.freedesktop.NetworkManager.AccessPoint", "org.freedesktop.NetworkManager.Device.Statistics"):
+                return False
+            return any(k not in QUIET_PROPS for k in args[1])
+        return True
+    if name == "PropertiesChanged":
+        if args and isinstance(args[0], dict):
+            return any(k not in QUIET_PROPS for k in args[0])
+        return True
+    return True
+
+
+def watch_nmcli(timeout):
+    try:
+        p = subprocess.Popen([NMCLI, "monitor"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env_c())
+    except FileNotFoundError:
+        time.sleep(max(1, timeout))
+        print("timeout")
+        return
+    end = time.time() + max(1, timeout)
+    event = ""
+    try:
+        while time.time() < end:
+            r, _, _ = select.select([p.stdout], [], [], max(0.05, end - time.time()))
+            if not r:
+                break
+            line = p.stdout.readline()
+            if not line:
+                time.sleep(max(0.0, min(5, end - time.time())))
+                break
+            if line.strip():
+                event = line.strip()
+                end = min(end, time.time() + 0.4)
+    finally:
+        p.kill()
+        p.wait()
+    print(event or "timeout")
+
+
+def fixture(cmd, rest):
+    with open(os.environ["KWICK_NETWORK_FIXTURE"], encoding="utf-8") as f:
+        fx = json.load(f)
+    st = fx.get("state", {})
+    secrets_ = fx.get("secrets", {})
+    if cmd == "state":
+        print(json.dumps(st))
+    elif cmd == "status":
+        cur = (st.get("wifi") or {}).get("current") or {}
+        print(json.dumps({"running": st.get("nm", False), "connectivity": st.get("connectivity", ""), "wifi": {"available": st.get("wifi", {}).get("available", False), "enabled": st.get("wifi", {}).get("enabled", False), "ssid": cur.get("ssid", ""), "signal": cur.get("signal", 0), "known": [k["ssid"] for k in st.get("wifi", {}).get("known", [])]}, "hotspot": st.get("hotspot", {}).get("active", False), "wired": any(d.get("kind") == "ethernet" and d.get("state") == "connected" for d in st.get("devices", []))}))
+    elif cmd == "watch":
+        time.sleep(num(rest[1], 90) if len(rest) > 1 else 90)
+        print("timeout")
+    elif cmd in ("password", "share"):
+        k = next((k for k in st.get("wifi", {}).get("known", []) if k["uuid"] == (rest[0] if rest else "")), None)
+        if not k:
+            die("no such network")
+        pw = secrets_.get(k["uuid"], "")
+        if cmd == "password":
+            print(pw)
+        else:
+            out = qr_json(wifi_payload(k["ssid"], pw, k.get("security_kind", "psk"), k.get("hidden", False)))
+            out.update({"ssid": k["ssid"], "password": pw, "security": k.get("security", "")})
+            print(json.dumps(out))
+    elif cmd == "hotspot" and (not rest or rest[0] == "status"):
+        h = dict(fx.get("hotspot", {}))
+        if h:
+            h.update(qr_json(wifi_payload(h.get("ssid", ""), h.get("password", ""), "psk")))
+        print(json.dumps(h))
+    elif cmd == "proxy" and not rest:
+        print(json.dumps(st.get("proxy", {})))
+    elif cmd == "qr":
+        print(json.dumps(qr_json(" ".join(rest))))
+    else:
+        print("ok")
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        sys.stdout.write(USAGE)
+        return
+    cmd, rest = argv[0], argv[1:]
+    if os.environ.get("KWICK_NETWORK_FIXTURE"):
+        return fixture(cmd, rest)
+    if cmd == "state":
+        print(json.dumps(gather()))
+    elif cmd == "status":
+        s = status()
+        if rest and rest[0] == "--json":
+            print(json.dumps(s))
+        else:
+            print("wifi %s" % ("on" if s["wifi"]["enabled"] else "off"))
+            print("network %s" % (s["wifi"]["ssid"] or "-"))
+            print("hotspot %s" % ("on" if s["hotspot"] else "off"))
+    elif cmd == "watch":
+        t = 90
+        if len(rest) >= 2 and rest[0] == "--timeout":
+            t = num(rest[1], 90)
+        watch(t)
+    elif cmd == "scan":
+        nm("device", "wifi", "rescan", timeout=20)
+        print("ok")
+    elif cmd == "wifi":
+        if not rest or rest[0] not in ("on", "off"):
+            die("wifi takes on or off", 2)
+        rc, out, err = nm("radio", "wifi", rest[0])
+        if rc != 0:
+            die(nm_error(err or out))
+        print(rest[0])
+    elif cmd == "connect":
+        if not rest:
+            die("connect needs a network name", 2)
+        cmd_connect(rest[0], rest[2] if len(rest) > 2 and rest[1] == "--device" else "")
+    elif cmd == "join":
+        cmd_join(rest)
+    elif cmd == "disconnect":
+        if not rest:
+            die("disconnect needs a device", 2)
+        rc, out, err = nm("device", "disconnect", rest[0])
+        if rc != 0:
+            die(nm_error(err or out))
+        print("ok")
+    elif cmd in ("up", "down"):
+        if not rest:
+            die("%s needs a connection" % cmd, 2)
+        if cmd == "up":
+            activate(rest[0], rest[1] if len(rest) > 1 else "")
+        else:
+            rc, out, err = nm("connection", "down", "uuid", rest[0])
+            if rc != 0:
+                die(nm_error(err or out))
+            print("ok")
+    elif cmd == "forget":
+        if not rest:
+            die("forget needs a connection", 2)
+        rc, out, err = nm("connection", "delete", "uuid", rest[0])
+        if rc != 0:
+            die(nm_error(err or out))
+        print("ok")
+    elif cmd == "set":
+        if len(rest) < 2:
+            die("set needs a connection and a key", 2)
+        cmd_apply(rest[0], [[rest[1]] + rest[2:]])
+    elif cmd == "apply":
+        if len(rest) < 2:
+            die("apply needs a connection and a JSON list of changes", 2)
+        try:
+            items = json.loads(rest[1])
+        except ValueError:
+            die("apply needs a JSON list of changes", 2)
+        cmd_apply(rest[0], items)
+    elif cmd == "password":
+        if not rest:
+            die("password needs a connection", 2)
+        d = saved_password(rest[0])
+        print(d.get("802-11-wireless-security.psk", "") or d.get("802-11-wireless-security.wep-key0", ""))
+    elif cmd == "share":
+        if not rest:
+            die("share needs a connection", 2)
+        print(json.dumps(cmd_share(rest[0])))
+    elif cmd == "hotspot":
+        cmd_hotspot(rest)
+    elif cmd == "proxy":
+        if not rest:
+            print(json.dumps(proxy_get()))
+        else:
+            proxy_set(rest[0], rest[1] if len(rest) > 1 else "", rest[2] if len(rest) > 2 else "")
+            print("ok")
+    elif cmd == "qr":
+        print(json.dumps(qr_json(" ".join(rest))))
+    else:
+        sys.stderr.write(USAGE)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

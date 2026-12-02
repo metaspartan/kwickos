@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import "file:///usr/share/kwick/qml/touch"
 
 RowLayout {
     id: c
@@ -17,10 +18,11 @@ RowLayout {
         border.width: c.checked ? 0 : 1.5
         border.color: Look.faint
         Glyph { anchors.centerIn: parent; visible: c.checked; name: "check"; size: 13; stroke: 2.4; color: Look.win && !Look.light ? "#000000" : "#ffffff" }
-        MouseArea { anchors.fill: parent; anchors.margins: -4; cursorShape: Qt.PointingHandCursor; onClicked: c.checked = !c.checked }
+        MouseArea { anchors.fill: parent; anchors.margins: Touch.pick(-4, -13); cursorShape: Qt.PointingHandCursor; onClicked: c.checked = !c.checked }
     }
     Text {
         Layout.fillWidth: true
+        Layout.minimumHeight: Touch.hit(0)
         text: c.text
         color: Look.text
         font.family: Look.sans

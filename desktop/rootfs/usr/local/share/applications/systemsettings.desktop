@@ -1,11 +1,13 @@
 [Desktop Entry]
 Type=Application
-Name=System Settings
+Name=Settings
 GenericName=System Settings
 Comment=Display, network, sound, accounts and more
-Icon=preferences-system
+Icon=kwick-settings
 Exec=systemsettings %u
 Categories=Qt;KDE;Settings;
 Keywords=settings;preferences;system;configuration;
 StartupNotify=true
 Terminal=false
+NoDisplay=true
+X-DBUS-StartupType=Unique

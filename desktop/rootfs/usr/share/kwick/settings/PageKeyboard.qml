@@ -2,6 +2,7 @@ import QtQuick
 import QtCore
 import QtQuick.Layouts
 import QtQuick.Dialogs
+import "file:///usr/share/kwick/qml/touch"
 
 ColumnLayout {
     id: page
@@ -291,7 +292,7 @@ ColumnLayout {
 
         Rectangle {
             Layout.fillWidth: true
-            implicitHeight: 30
+            implicitHeight: Touch.hit(30)
             radius: 8
             color: Theme.field
             border.width: 1
@@ -439,7 +440,7 @@ ColumnLayout {
                                 id: field
                                 readonly property bool hot: hover.containsMouse && !row.modelData.fixed
                                 Layout.preferredWidth: Math.max(132, caps.implicitWidth + 20)
-                                implicitHeight: 30
+                                implicitHeight: Touch.hit(30)
                                 radius: 8
                                 color: row.modelData.fixed ? "transparent" : row.rec ? Theme.field : field.hot ? Theme.controlHover : Theme.light ? Theme.bg : Theme.field
                                 border.width: row.rec ? 2 : row.modelData.fixed ? 0 : 1

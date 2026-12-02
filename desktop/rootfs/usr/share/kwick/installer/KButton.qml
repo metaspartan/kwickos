@@ -1,4 +1,5 @@
 import QtQuick
+import "file:///usr/share/kwick/qml/touch"
 
 FocusScope {
     id: b
@@ -15,7 +16,7 @@ FocusScope {
 
     property bool keyDown: false
     implicitWidth: Math.max(large ? 200 : 96, label.implicitWidth + (large ? 48 : 36))
-    implicitHeight: large ? 44 : 34
+    implicitHeight: large ? 44 : Touch.hit(34)
     activeFocusOnTab: enabled
     opacity: enabled ? 1 : 0.42
     Behavior on opacity { NumberAnimation { duration: 160 } }
@@ -82,8 +83,8 @@ FocusScope {
     MouseArea {
         id: area
         anchors.fill: parent
-        anchors.topMargin: -5
-        anchors.bottomMargin: -5
+        anchors.topMargin: Touch.pick(-5, 0)
+        anchors.bottomMargin: Touch.pick(-5, 0)
         hoverEnabled: true
         enabled: b.enabled && !b.busy
         cursorShape: Qt.PointingHandCursor

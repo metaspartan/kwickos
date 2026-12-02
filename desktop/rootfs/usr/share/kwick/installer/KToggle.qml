@@ -1,11 +1,12 @@
 import QtQuick
+import "file:///usr/share/kwick/qml/touch"
 
 FocusScope {
     id: t
     property bool checked: false
     signal toggled(bool value)
-    implicitWidth: 42
-    implicitHeight: 24
+    implicitWidth: Touch.pick(42, 54)
+    implicitHeight: Touch.pick(24, 32)
     activeFocusOnTab: enabled
     opacity: enabled ? 1 : 0.4
 

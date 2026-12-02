@@ -1,5 +1,6 @@
 import QtQuick
 import org.kde.kirigami as Kirigami
+import "file:///usr/share/kwick/qml/touch"
 
 MouseArea {
     id: glyph
@@ -26,5 +27,12 @@ MouseArea {
         source: glyph.icon
         isMask: true
         color: glyph.on ? "#ffffff" : Kirigami.Theme.textColor
+    }
+
+    MouseArea {
+        anchors.fill: parent
+        anchors.margins: -Math.max(0, (Touch.target - glyph.size) / 2)
+        enabled: Touch.active
+        onClicked: mouse => glyph.clicked(mouse)
     }
 }

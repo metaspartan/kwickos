@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import "file:///usr/share/kwick/qml/touch"
 
 ColumnLayout {
     id: d
@@ -12,7 +13,7 @@ ColumnLayout {
     FocusScope {
         id: head
         Layout.fillWidth: true
-        implicitHeight: 28
+        implicitHeight: Touch.hit(28)
         activeFocusOnTab: true
 
         Rectangle {
@@ -51,7 +52,7 @@ ColumnLayout {
         MouseArea {
             id: hover
             anchors.fill: headRow
-            anchors.margins: -6
+            anchors.margins: Touch.pick(-6, -14)
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: d.open = !d.open

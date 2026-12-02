@@ -1,0 +1,17 @@
+#!/bin/sh
+real=/usr/bin/systemsettings
+[ "${KWICK_REAL_SYSTEMSETTINGS:-}" = 1 ] && exec "$real" "$@"
+command -v kwick-settings >/dev/null 2>&1 || exec "$real" "$@"
+page=
+while [ $# -gt 0 ]; do
+  case $1 in
+    -h|--help|-v|--version|--list|-l|--help-all) exec "$real" "$@" ;;
+    --args|--platform|--qwindowtitle|-qwindowtitle|--style|-style|--display|-display) shift ;;
+    -*) ;;
+    systemsettings:*) [ -n "$page" ] || page=${1#systemsettings:}; page=${page#//} ;;
+    *) [ -n "$page" ] || page=$1 ;;
+  esac
+  [ $# -gt 0 ] && shift
+done
+page=${page%.desktop}
+exec kwick-settings "$page"

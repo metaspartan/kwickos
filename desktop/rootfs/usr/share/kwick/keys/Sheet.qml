@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import org.kde.plasma.plasma5support as P5
+import "file:///usr/share/kwick/qml/touch"
 
 Item {
     id: sheet
@@ -215,7 +216,7 @@ Item {
                 anchors.rightMargin: 22
                 anchors.verticalCenter: parent.verticalCenter
                 width: 300
-                height: 34
+                height: Touch.hit(34)
                 radius: sheet.layout === "windows" ? 5 : 9
                 color: sheet.dark ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(0, 0, 0, 0.045)
                 border.width: input.activeFocus ? 2 : 1
@@ -348,7 +349,7 @@ Item {
                                         readonly property bool current: !!sheet.flat[sheet.sel] && sheet.flat[sheet.sel].id === modelData.id
                                         readonly property bool can: sheet.runnable(modelData)
                                         Layout.fillWidth: true
-                                        implicitHeight: 32
+                                        implicitHeight: Touch.hit(32)
                                         radius: sheet.layout === "windows" ? 4 : 7
                                         color: current ? Qt.rgba(sheet.accent.r, sheet.accent.g, sheet.accent.b, sheet.dark ? 0.32 : 0.16) : "transparent"
 
@@ -465,7 +466,7 @@ Item {
                     MouseArea {
                         id: link
                         anchors.fill: parent
-                        anchors.margins: -6
+                        anchors.margins: Touch.pick(-6, -15)
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: sheet.customize()

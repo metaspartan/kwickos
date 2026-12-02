@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Crashed Processes Viewer
+Exec=drkonqi-coredump-gui
+Icon=tools-report-bug
+Terminal=false
+NoDisplay=true

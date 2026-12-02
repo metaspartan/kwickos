@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import "file:///usr/share/kwick/qml/fluent"
+import "file:///usr/share/kwick/qml/touch"
 
 Item {
     id: header
@@ -11,7 +12,7 @@ Item {
     property string actionIcon: "arrow-right"
     signal triggered()
 
-    implicitHeight: 32
+    implicitHeight: Touch.hit(32)
 
     FluentText {
         anchors.left: parent.left
@@ -26,7 +27,7 @@ Item {
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         width: row.implicitWidth + 16
-        height: 24
+        height: Touch.hit(24)
         hoverEnabled: true
         onClicked: header.triggered()
 

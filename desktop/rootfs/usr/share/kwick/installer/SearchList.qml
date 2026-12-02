@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
+import "file:///usr/share/kwick/qml/touch"
 
 ColumnLayout {
     id: sl
@@ -92,7 +93,7 @@ ColumnLayout {
                 required property int index
                 readonly property bool on: sl.current === modelData.id
                 width: list.width
-                height: modelData.sub ? 48 : 38
+                height: modelData.sub ? 48 : Touch.hit(38)
 
                 Rectangle {
                     anchors.fill: parent

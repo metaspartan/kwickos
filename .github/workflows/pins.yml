@@ -36,7 +36,7 @@ jobs:
             files=$(git diff --name-only "origin/$BASE_REF...HEAD")
             pins=false
             lean=false
-            if printf '%s\n' "$files" | grep -qE '^(config/musl-lean/|config/secwatch/|scripts/secwatch|scripts/build-userland\.sh$|\.github/workflows/(pins|security-watch)\.yml$)'; then pins=true; fi
+            if printf '%s\n' "$files" | grep -qE '^(config/musl-lean/|config/secwatch/|scripts/secwatch|scripts/nix-tarball-verify\.py$|config/nix\.env$|scripts/build-userland\.sh$|\.github/workflows/(pins|security-watch)\.yml$)'; then pins=true; fi
             if printf '%s\n' "$files" | grep -qE '^(config/musl-lean/|scripts/build-musl-lean\.sh$|scripts/mkleancurlpkg\.sh$)'; then lean=true; fi
           fi
           echo "pins=$pins" >> "$GITHUB_OUTPUT"

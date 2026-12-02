@@ -1,15 +1,16 @@
 [Desktop Entry]
 Type=Application
-Name=KwickOS Settings
-GenericName=Layout, effects, dock and fonts
-Comment=Desktop layout, accent color, window effects, dock, fonts, GPU and gaming
+Name=Settings
+GenericName=System Settings
+Comment=Appearance, dock, displays, network, Bluetooth, sound, users and everything else on your computer
 Icon=kwick-settings
 Exec=kwick-settings
 Categories=Settings;DesktopSettings;Qt;
-Keywords=layout;theme;effects;animation;wobbly;cube;dock;fonts;gpu;steam;update;upgrade;kernel;
+Keywords=settings;preferences;system settings;control center;configuration;layout;theme;effects;dock;fonts;gpu;steam;update;upgrade;kernel;network;wifi;bluetooth;sound;audio;printers;users;date;time;language;region;mouse;trackpad;keyboard;wallpaper;notifications;kde;plasma;
 StartupWMClass=org.kwickos.settings.qml
+SingleMainWindow=true
 Terminal=false
-Actions=Appearance;Dock;Effects;SoftwareUpdate;
+Actions=Appearance;Dock;Network;Bluetooth;Sound;SoftwareUpdate;
 
 [Desktop Action Appearance]
 Name=Appearance
@@ -19,9 +20,17 @@ Exec=kwick-settings appearance
 Name=Dock
 Exec=kwick-settings dock
 
-[Desktop Action Effects]
-Name=Effects
-Exec=kwick-settings effects
+[Desktop Action Network]
+Name=Network
+Exec=kwick-settings network
+
+[Desktop Action Bluetooth]
+Name=Bluetooth
+Exec=kwick-settings bluetooth
+
+[Desktop Action Sound]
+Name=Sound
+Exec=kwick-settings sound
 
 [Desktop Action SoftwareUpdate]
 Name=Updates

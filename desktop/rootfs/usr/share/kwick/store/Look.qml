@@ -67,11 +67,21 @@ QtObject {
     readonly property int section: mac ? 19 : win ? 20 : 17
 
     function sourceName(s) {
-        return { flathub: "Flathub", apt: "Debian", arch: "Arch Linux", aur: "AUR", agent: "KwickOS Agents", model: "Local AI" }[s] || s || ""
+        return { flathub: "Flathub", apt: "Debian", nix: "Nix", arch: "Arch Linux", aur: "AUR", agent: "KwickOS Agents", model: "Local AI", vendor: "Vendor" }[s] || s || ""
+    }
+
+    function vendorOf(a) {
+        if (!a) return ""
+        if (a.src === "vendor" && a.vendor) return a.vendor
+        return a.alt && a.alt.vendor && a.alt.vendor.vendor ? a.alt.vendor.vendor : ""
+    }
+
+    function sourceLabel(s, a) {
+        return s === "vendor" && vendorOf(a) ? vendorOf(a) : sourceName(s)
     }
 
     function sourceTint(s) {
-        return { flathub: light ? "#2a6ad4" : "#5aa1ff", apt: light ? "#c70036" : "#ff5a7a", arch: light ? "#1478b8" : "#3ab0f0", aur: light ? "#b25000" : "#ff9f0a", agent: light ? "#8944ab" : "#bf5af2", model: light ? "#8944ab" : "#bf5af2" }[s] || sub
+        return { flathub: light ? "#2a6ad4" : "#5aa1ff", apt: light ? "#c70036" : "#ff5a7a", nix: light ? "#4a6fb5" : "#7eb2e8", arch: light ? "#1478b8" : "#3ab0f0", aur: light ? "#b25000" : "#ff9f0a", agent: light ? "#8944ab" : "#bf5af2", model: light ? "#8944ab" : "#bf5af2", vendor: light ? "#1d7a46" : "#32d17a" }[s] || sub
     }
 
     function readCfg(name) {

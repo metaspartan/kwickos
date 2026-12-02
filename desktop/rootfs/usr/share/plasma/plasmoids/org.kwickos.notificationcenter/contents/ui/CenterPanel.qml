@@ -5,6 +5,7 @@ import org.kde.plasma.plasmoid
 import org.kde.notificationmanager as NotificationManager
 import org.kde.kirigami as Kirigami
 import "file:///usr/share/kwick/qml/fluent"
+import "file:///usr/share/kwick/qml/touch"
 
 FocusScope {
     id: panel
@@ -49,7 +50,7 @@ FocusScope {
                     id: clear
                     visible: panel.history.count > 0
                     width: clearLabel.implicitWidth + 20
-                    height: 32
+                    height: Touch.hit(32)
                     hoverEnabled: true
                     onClicked: panel.history.clear(NotificationManager.Notifications.ClearExpired)
 
@@ -199,7 +200,7 @@ FocusScope {
 
                 FluentText {
                     width: 64
-                    height: 32
+                    height: Touch.hit(32)
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                     text: panel.focusMinutes + " mins"
@@ -225,7 +226,7 @@ FocusScope {
                 anchors.rightMargin: 16
                 anchors.verticalCenter: parent.verticalCenter
                 width: startRow.implicitWidth + 24
-                height: 32
+                height: Touch.hit(32)
                 hoverEnabled: true
                 onClicked: panel.nc.setQuiet(panel.nc.quiet ? 0 : panel.focusMinutes)
 

@@ -1,6 +1,7 @@
 import QtQuick
 import org.kde.kirigami as Kirigami
 import "file:///usr/share/kwick/qml/fluent"
+import "file:///usr/share/kwick/qml/touch"
 
 Item {
     id: tile
@@ -29,7 +30,7 @@ Item {
 
         MouseArea {
             id: main
-            width: tile.split ? parent.width - 36 : parent.width
+            width: tile.split ? parent.width - Touch.pick(36, 45) : parent.width
             height: parent.height
             enabled: tile.available
             hoverEnabled: true

@@ -1,5 +1,6 @@
 import QtQuick
 import org.kde.kirigami as Kirigami
+import "file:///usr/share/kwick/qml/touch"
 
 MouseArea {
     id: button
@@ -8,8 +9,8 @@ MouseArea {
     property int iconSize: 16
     property bool checked: false
 
-    implicitWidth: 32
-    implicitHeight: 32
+    implicitWidth: Touch.hit(32)
+    implicitHeight: Touch.hit(32)
     hoverEnabled: true
 
     Subtle {

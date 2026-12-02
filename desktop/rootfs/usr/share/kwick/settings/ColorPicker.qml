@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
+import "file:///usr/share/kwick/qml/touch"
 
 Popup {
     id: picker
@@ -69,9 +70,9 @@ Popup {
             Rectangle {
                 x: picker.sat * field.width - width / 2
                 y: (1 - picker.val) * field.height - height / 2
-                width: 14
-                height: 14
-                radius: 7
+                width: Math.round(14 * Touch.knob)
+                height: width
+                radius: width / 2
                 color: picker.value
                 border.width: 2
                 border.color: "#ffffff"
@@ -108,17 +109,17 @@ Popup {
             Rectangle {
                 x: picker.hue * hueBar.width - width / 2
                 anchors.verticalCenter: parent.verticalCenter
-                width: 16
-                height: 16
-                radius: 8
+                width: Math.round(16 * Touch.knob)
+                height: width
+                radius: width / 2
                 color: Qt.hsva(picker.hue, 1, 1, 1)
                 border.width: 2
                 border.color: "#ffffff"
             }
             MouseArea {
                 anchors.fill: parent
-                anchors.topMargin: -6
-                anchors.bottomMargin: -6
+                anchors.topMargin: Touch.pick(-6, -16)
+                anchors.bottomMargin: Touch.pick(-6, -16)
                 cursorShape: Qt.PointingHandCursor
                 function pick(m) { picker.hue = Math.max(0, Math.min(0.999, m.x / width)) }
                 onPressed: (m) => pick(m)
@@ -139,7 +140,7 @@ Popup {
             }
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 26
+                Layout.preferredHeight: Touch.hit(26)
                 radius: 7
                 color: Theme.field
                 border.width: 1

@@ -45,7 +45,7 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: 12
         Seg {
-            options: [{ id: "all", label: "All" }].concat(["flathub", "apt", "arch", "aur", "agent", "model"].filter(function (s) { return page.present[s] }).map(function (s) { return { id: s, label: Look.sourceName(s) } })).concat([{ id: "system", label: "Included with KwickOS" }])
+            options: [{ id: "all", label: "All" }].concat(["flathub", "vendor", "apt", "nix", "arch", "aur", "agent", "model"].filter(function (s) { return page.present[s] }).map(function (s) { return { id: s, label: Look.sourceName(s) } })).concat([{ id: "system", label: "Included with KwickOS" }])
             current: page.filter
             onPicked: function (id) { page.filter = id }
         }
@@ -76,7 +76,7 @@ ColumnLayout {
                     app: modelData
                     last: index === page.shown.length - 1
                     removable: !modelData.system && Store.isInstalled(modelData)
-                    detail: (modelData.installedVer ? modelData.installedVer : "") + (modelData.size ? "  ·  " + modelData.size : "") + (modelData.system ? "  ·  Included with KwickOS" : "")
+                    detail: [modelData.installedVer || "", modelData.size || "", modelData.system ? "Included with KwickOS" : ""].filter(function (x) { return x !== "" }).join("  ·  ")
                     onRemoveClicked: ApplicationWindow.window.confirmRemove(modelData)
                 }
             }

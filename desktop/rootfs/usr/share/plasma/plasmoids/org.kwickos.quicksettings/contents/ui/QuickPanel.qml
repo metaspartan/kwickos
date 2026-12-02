@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import "file:///usr/share/kwick/qml/fluent"
+import "file:///usr/share/kwick/qml/touch"
 
 FocusScope {
     id: panel
@@ -88,7 +89,7 @@ FocusScope {
         Item {
             Layout.fillWidth: true
             Layout.topMargin: 12
-            Layout.preferredHeight: 40
+            Layout.preferredHeight: Touch.hit(40)
             visible: !!panel.qs.display && panel.qs.display.available
 
             Kirigami.Icon {
@@ -113,7 +114,7 @@ FocusScope {
         Item {
             Layout.fillWidth: true
             Layout.topMargin: 4
-            Layout.preferredHeight: 40
+            Layout.preferredHeight: Touch.hit(40)
             visible: !!panel.qs.sound && panel.qs.sound.available
 
             IconButton {

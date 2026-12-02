@@ -34,7 +34,7 @@ kwick-layout sidebar 2>/dev/null
 echo "[tint]"
 kwick-layout tint 2>/dev/null
 echo "[colors]"
-kwick-layout colors --json 2>/dev/null
+cat "${XDG_CONFIG_HOME:-$HOME/.config}/kwick/colors.json" 2>/dev/null || kwick-layout colors --json 2>/dev/null
 echo "[gpu]"
 kwick-gpu 2>&1 | head -6
 echo "[sessions]"

@@ -14,7 +14,7 @@ for f in boot-ok debsec ntp-event; do
   sed 's/\r$//' "$SRC/rootfs/usr/lib/kwick/$f" > "$P/usr/lib/kwick/$f"; chmod 755 "$P/usr/lib/kwick/$f"
 done
 sed 's/\r$//' "$SRC/rootfs/etc/apt/apt.conf.d/80kwick-snapshot" > "$P/etc/apt/apt.conf.d/80kwick-snapshot"; chmod 644 "$P/etc/apt/apt.conf.d/80kwick-snapshot"
-for f in usr/bin/kwick-shell usr/bin/kwick-vpn usr/bin/kfetch usr/lib/kwick/shell-helper usr/lib/kwick/shell-env; do
+for f in usr/bin/kwick-shell usr/bin/kwick-vpn usr/bin/kfetch usr/lib/kwick/shell-helper usr/lib/kwick/shell-env usr/bin/kwick-nix usr/lib/kwick/nix/kwick-nix-index usr/bin/kwick-vendor; do
   mkdir -p "$P/$(dirname "$f")"; sed 's/\r$//' "$SRC/rootfs/$f" > "$P/$f"; chmod 755 "$P/$f"
 done
 mkdir -p "$P/usr/lib/kwick/base"
@@ -23,7 +23,9 @@ for f in add-shell remove-shell; do
 done
 for f in usr/share/kwick/shell/prompt.sh usr/share/kwick/shell/starship.toml usr/share/kwick/shell/kwick.ps1 usr/share/kwick/zsh/kwick.zsh \
   usr/share/fish/vendor_conf.d/kwick.fish usr/share/elvish/lib/kwick.elv usr/share/nushell/vendor/autoload/kwick.nu \
-  etc/xonsh/rc.d/kwick.xsh etc/ashrc etc/profile.d/30-kwick-shells.sh etc/skel/.zshrc etc/skel/.config/elvish/rc.elv; do
+  etc/xonsh/rc.d/kwick.xsh etc/ashrc etc/profile.d/30-kwick-shells.sh etc/skel/.zshrc etc/skel/.config/elvish/rc.elv \
+  etc/profile.d/40-kwick-nix.sh usr/lib/systemd/system/nix-daemon.service usr/lib/systemd/system/kwick-nix-gc.service \
+  usr/lib/systemd/system/kwick-nix-gc.timer usr/lib/systemd/system/kwick-nix-index.service usr/lib/systemd/system/kwick-nix-index.timer usr/lib/systemd/system/docker.service.d/10-kwick-kinit.conf; do
   mkdir -p "$P/$(dirname "$f")"; sed 's/\r$//' "$SRC/rootfs/$f" > "$P/$f"; chmod 644 "$P/$f"
 done
 PQCONF="etc/ssh/sshd_config.d/40-kwick-pq.conf etc/ssh/ssh_config.d/40-kwick-pq.conf etc/ssl/openssl.cnf.d/kwick-pq.cnf etc/apt/apt.conf.d/80kwick-openssl-pq"
@@ -31,6 +33,8 @@ for f in $PQCONF usr/share/kwick/ssh/kex-compat.conf; do
   mkdir -p "$P/$(dirname "$f")"; sed 's/\r$//' "$SRC/rootfs/$f" > "$P/$f"; chmod 644 "$P/$f"
 done
 sed 's/\r$//' "$SRC/rootfs/usr/lib/kwick/openssl-pq" > "$P/usr/lib/kwick/openssl-pq"; chmod 755 "$P/usr/lib/kwick/openssl-pq"
+mkdir -p "$P/usr/lib/kwick/nix"; sed 's/\r$//' "$SRC/config/nix.env" > "$P/usr/lib/kwick/nix/nix.env"; chmod 644 "$P/usr/lib/kwick/nix/nix.env"
+mkdir -p "$P/usr/lib/kwick/vendor/keys"; for t in repos.tsv apps.tsv; do sed 's/\r$//' "$SRC/config/vendor/$t" > "$P/usr/lib/kwick/vendor/$t"; done; cp "$SRC"/config/vendor/keys/* "$P/usr/lib/kwick/vendor/keys/"; chmod 644 "$P"/usr/lib/kwick/vendor/*.tsv "$P"/usr/lib/kwick/vendor/keys/*
 if [ -f "$SRC/keys/kwickos-archive-pq.pub" ]; then
   grep -q '^Format: kwickos-pq-public-key-v1$' "$SRC/keys/kwickos-archive-pq.pub" || { echo "mkupdatepkg: keys/kwickos-archive-pq.pub is not a KwickOS ML-DSA public key" >&2; exit 1; }
   mkdir -p "$P/usr/share/keyrings"; sed 's/\r$//' "$SRC/keys/kwickos-archive-pq.pub" > "$P/usr/share/keyrings/kwickos-archive-pq.pub"; chmod 644 "$P/usr/share/keyrings/kwickos-archive-pq.pub"
@@ -78,6 +82,10 @@ if [ ! -e /var/lib/kwick/update/ntpd-enabled ]; then
   : > /var/lib/kwick/update/ntpd-enabled
 fi
 [ -f /etc/kwick/update.conf ] || /usr/sbin/kwick-update auto init >/dev/null 2>&1 || true
+for f in /etc/timezone /etc/vconsole.conf /etc/hostname /etc/hosts /etc/locale.conf; do
+  [ -f "$f" ] && [ ! -L "$f" ] && chmod 644 "$f"
+done
+[ -f /etc/machine-id ] && [ ! -L /etc/machine-id ] && chmod 444 /etc/machine-id
 for f in add-shell remove-shell; do
   [ -e /usr/sbin/$f ] || [ -L /usr/sbin/$f ] || cp /usr/lib/kwick/base/$f /usr/sbin/$f
 done

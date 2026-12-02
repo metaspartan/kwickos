@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+GenericName=System Settings
+Exec=systemsettings
+Icon=kwick-settings
+Terminal=false
+NoDisplay=true

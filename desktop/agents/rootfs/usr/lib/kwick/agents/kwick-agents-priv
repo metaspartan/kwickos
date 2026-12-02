@@ -30,6 +30,19 @@ case $op in
     rc=$?
     log "install exit=$rc"
     exit $rc ;;
+  vendor-install)
+    if [ $# -lt 1 ] || [ $# -gt 20 ]; then echo "usage: vendor-install APP..." >&2; exit 2; fi
+    for a; do
+      case $a in -*|*[!a-z0-9-]*|'') echo "kwick-agents-priv: invalid vendor app name: $a" >&2; exit 2 ;; esac
+    done
+    command -v kwick-vendor >/dev/null 2>&1 || { echo "kwick-vendor is not installed" >&2; exit 1; }
+    log "vendor-install $*"
+    rc=0
+    for a; do
+      kwick-vendor install "$a" || { rc=$?; break; }
+    done
+    log "vendor-install exit=$rc"
+    exit $rc ;;
   upgrade)
     s=${1:-all}
     case $s in all|system|apps|security) ;; *) echo "kwick-agents-priv: invalid scope: $s" >&2; exit 2 ;; esac
@@ -83,6 +96,6 @@ case $op in
     log "auto-update exit=$rc"
     exit $rc ;;
   *)
-    echo "usage: kwick-agents-priv [--agent NAME] install PKG... | upgrade [all|system|apps|security] | snapshot DESCRIPTION | session kde|gnome|hyprland|sway | login-shell SHELL | auto-update KEY on|off | auto-update interval HOURS" >&2
+    echo "usage: kwick-agents-priv [--agent NAME] install PKG... | vendor-install APP... | upgrade [all|system|apps|security] | snapshot DESCRIPTION | session kde|gnome|hyprland|sway | login-shell SHELL | auto-update KEY on|off | auto-update interval HOURS" >&2
     exit 2 ;;
 esac

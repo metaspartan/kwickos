@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import "file:///usr/share/kwick/qml/touch"
 
 ColumnLayout {
     id: page
@@ -120,7 +121,7 @@ ColumnLayout {
             subtitle: "Shown to the people who send you files"
             Rectangle {
                 implicitWidth: 230
-                implicitHeight: 28
+                implicitHeight: Touch.hit(28)
                 radius: 7
                 color: Theme.field
                 border.width: 1
@@ -160,7 +161,7 @@ ColumnLayout {
             Rectangle {
                 visible: page.st.requirePin || pinInput.activeFocus
                 implicitWidth: 110
-                implicitHeight: 28
+                implicitHeight: Touch.hit(28)
                 radius: 7
                 color: Theme.field
                 border.width: 1

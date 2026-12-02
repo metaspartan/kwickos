@@ -1,4 +1,5 @@
 import QtQuick
+import "file:///usr/share/kwick/qml/touch"
 
 Item {
     id: s
@@ -9,7 +10,7 @@ Item {
     signal released(real value)
     readonly property bool pressed: area.pressed
     implicitWidth: 200
-    implicitHeight: 24
+    implicitHeight: Touch.hit(24)
 
     readonly property real pos: (value - from) / (to - from)
 
@@ -17,22 +18,22 @@ Item {
         id: track
         anchors.verticalCenter: parent.verticalCenter
         width: parent.width
-        height: 5
-        radius: 2.5
+        height: Touch.pick(5, 6)
+        radius: height / 2
         color: Theme.track
         Rectangle {
             width: knob.x + knob.width / 2
             height: parent.height
-            radius: 2.5
+            radius: height / 2
             color: Theme.accent
         }
     }
 
     Rectangle {
         id: knob
-        width: 20
-        height: 20
-        radius: 10
+        width: Math.round(20 * Touch.knob)
+        height: width
+        radius: width / 2
         anchors.verticalCenter: parent.verticalCenter
         x: s.pos * (s.width - width)
         color: "#ffffff"
@@ -43,6 +44,7 @@ Item {
     MouseArea {
         id: area
         anchors.fill: parent
+        preventStealing: Touch.active
         cursorShape: Qt.PointingHandCursor
         function set(mx) {
             var p = Math.max(0, Math.min(1, (mx - knob.width / 2) / (s.width - knob.width)))

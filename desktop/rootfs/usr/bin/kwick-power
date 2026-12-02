@@ -473,6 +473,7 @@ sleep_hook() {
   mkdir -p "$RUN"
   case $1 in
     pre)
+      has_battery || return 0
       snap
       [ "$s_batteries" -gt 0 ] || return 0
       printf 'at\t%s\npct\t%s\nac\t%s\nmode\t%s\n' "$(now)" "$s_percent" "$s_ac" "${2:-suspend}" > "$RUN/sleep-pre" ;;
@@ -542,8 +543,14 @@ session() {
     sway) off='swaymsg "output * power off"'; on='swaymsg "output * power on"' ;;
     *) die "session needs hyprland or sway" ;;
   esac
+  k='kwick-awake held ||'
   if ! has_battery; then
-    exec swayidle -w timeout 600 'swaylock -f' timeout 900 "$off" resume "$on" before-sleep 'swaylock -f'
+    sock=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY:-wayland-1}
+    while :; do
+      swayidle -w timeout 600 "$k swaylock -f" timeout 900 "$k $off" resume "$on" before-sleep 'swaylock -f'
+      [ -S "$sock" ] || exit 0
+      sleep 1
+    done
   fi
   sock=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY:-wayland-1}
   pid=; src=; warned=; crit=0
@@ -554,9 +561,9 @@ session() {
     if [ "$s" != "$src" ] || ! kill -0 "${pid:-0}" 2>/dev/null; then
       [ -n "$pid" ] && kill "$pid" 2>/dev/null
       if [ "$s" = battery ]; then
-        swayidle -w timeout 240 'swaylock -f' timeout 300 "$off" resume "$on" timeout 900 'loginctl suspend' before-sleep 'swaylock -f' &
+        swayidle -w timeout 240 "$k swaylock -f" timeout 300 "$k $off" resume "$on" timeout 900 "$k loginctl suspend" before-sleep 'swaylock -f' &
       else
-        swayidle -w timeout 600 'swaylock -f' timeout 900 "$off" resume "$on" before-sleep 'swaylock -f' &
+        swayidle -w timeout 600 "$k swaylock -f" timeout 900 "$k $off" resume "$on" before-sleep 'swaylock -f' &
       fi
       pid=$!; src=$s
     fi

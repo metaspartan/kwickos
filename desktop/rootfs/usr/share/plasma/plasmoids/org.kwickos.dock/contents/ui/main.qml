@@ -11,6 +11,7 @@ import org.kde.plasma.plasma5support as P5Support
 import org.kde.kirigami as Kirigami
 import org.kde.ksvg as KSvg
 import org.kde.taskmanager as TaskManager
+import "file:///usr/share/kwick/qml/touch"
 
 PlasmoidItem {
     id: root
@@ -63,8 +64,9 @@ PlasmoidItem {
         const raw = Array.isArray(v) ? v : (v ? [v] : []);
         for (let i = 0; i < raw.length; ++i) {
             String(raw[i]).split(",").forEach(s => {
-                if (s.trim().length > 0) {
-                    list.push(s.trim());
+                const u = s.trim().replace(/^(applications:|file:\/\/.*\/)(org\.kde\.systemsettings|kdesystemsettings|systemsettings)\.desktop$/, "applications:kwick-settings.desktop");
+                if (u.length > 0 && list.indexOf(u) < 0) {
+                    list.push(u);
                 }
             });
         }
@@ -111,6 +113,10 @@ PlasmoidItem {
             } else if (best) {
                 tasksModel.requestActivate(best);
             }
+            return;
+        }
+        if (!task.running && String(task.model.LauncherUrlWithoutIcon).endsWith("kwick-apps.desktop")) {
+            exe.run("gdbus call --session --dest org.kwickos.Apps --object-path /Apps --method org.kwickos.Apps.Toggle || kwick-apps");
             return;
         }
         if (!task.running) {
@@ -579,11 +585,19 @@ PlasmoidItem {
                     onEntered: root.setHover(task, task.model.AppName || task.model.display)
                     onExited: root.clearHover(task)
                     onClicked: mouseEvent => {
+                        if (hold.fired) {
+                            return;
+                        }
                         if (mouseEvent.button === Qt.RightButton) {
                             root.openMenu(task);
                         } else {
                             root.activate(task);
                         }
+                    }
+
+                    Hold {
+                        id: hold
+                        onHeld: root.openMenu(task)
                     }
                 }
             }
@@ -652,11 +666,19 @@ PlasmoidItem {
                 onEntered: root.setHover(trash, "Trash")
                 onExited: root.clearHover(trash)
                 onClicked: mouseEvent => {
+                    if (trashHold.fired) {
+                        return;
+                    }
                     if (mouseEvent.button === Qt.RightButton) {
                         root.popupMenu(trashMenu, trash);
                     } else {
                         Qt.openUrlExternally("trash:/");
                     }
+                }
+
+                Hold {
+                    id: trashHold
+                    onHeld: root.popupMenu(trashMenu, trash)
                 }
             }
         }

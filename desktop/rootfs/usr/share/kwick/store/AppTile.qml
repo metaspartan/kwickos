@@ -80,7 +80,7 @@ Item {
                 Layout.fillWidth: true
                 Repeater {
                     model: t.app ? (t.app.srcs || [t.app.src]).slice(0, 2) : []
-                    delegate: Badge { required property var modelData; src: modelData }
+                    delegate: Badge { required property var modelData; src: modelData; label: Look.sourceLabel(modelData, t.app) }
                 }
                 Item { Layout.fillWidth: true }
                 Text { text: Store.isInstalled(t.app) ? "Installed" : "Free"; color: Look.sub; font.family: Look.sans; font.pixelSize: 12 }

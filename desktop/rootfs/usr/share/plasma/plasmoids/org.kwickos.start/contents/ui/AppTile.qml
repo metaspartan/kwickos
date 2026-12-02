@@ -1,6 +1,7 @@
 import QtQuick
 import org.kde.kirigami as Kirigami
 import "file:///usr/share/kwick/qml/fluent"
+import "file:///usr/share/kwick/qml/touch"
 
 MouseArea {
     id: tile
@@ -15,10 +16,17 @@ MouseArea {
     hoverEnabled: true
     acceptedButtons: Qt.LeftButton | Qt.RightButton
     onClicked: mouse => {
+        if (hold.fired)
+            return
         if (mouse.button === Qt.RightButton)
             tile.menu(mouse.x, mouse.y)
         else
             tile.launch()
+    }
+
+    Hold {
+        id: hold
+        onHeld: p => tile.menu(p.x, p.y)
     }
 
     Subtle {

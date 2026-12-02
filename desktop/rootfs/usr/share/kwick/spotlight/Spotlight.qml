@@ -1,5 +1,6 @@
 import QtQuick
 import org.kde.kirigami as Kirigami
+import "file:///usr/share/kwick/qml/touch"
 
 Item {
     id: root
@@ -15,7 +16,7 @@ Item {
     readonly property int fieldHeight: 52
     readonly property real radius: Math.min(fieldHeight / 2, Math.round(26 * ratio))
     readonly property real rowRadius: Math.round(8 * ratio)
-    readonly property int rowHeight: 34
+    readonly property int rowHeight: Touch.hit(34)
     readonly property int topHeight: 50
     readonly property int sectionHeight: 26
     readonly property int pad: 8
@@ -299,7 +300,7 @@ Item {
                 anchors.right: parent.right
                 anchors.rightMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 4
+                spacing: Touch.pick(4, Touch.target - 32)
                 opacity: root.empty || spotlight.mode !== "" ? 1 : 0
                 visible: opacity > 0
                 Behavior on opacity { NumberAnimation { duration: 120 } }
@@ -331,6 +332,7 @@ Item {
                         }
 
                         TapHandler {
+                            margin: (Touch.hit(chip.width) - chip.width) / 2
                             onTapped: root.toggleMode(chip.modelData.name)
                         }
                     }

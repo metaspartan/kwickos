@@ -1,5 +1,6 @@
 import QtQuick
 import org.kde.kirigami as Kirigami
+import "file:///usr/share/kwick/qml/touch"
 
 Item {
     id: sw
@@ -8,8 +9,8 @@ Item {
 
     signal toggled(bool on)
 
-    implicitWidth: 26
-    implicitHeight: 15
+    implicitWidth: Touch.pick(26, 34)
+    implicitHeight: Touch.pick(15, 20)
 
     Rectangle {
         anchors.fill: parent
@@ -32,7 +33,7 @@ Item {
 
     MouseArea {
         anchors.fill: parent
-        anchors.margins: -4
+        anchors.margins: Touch.pick(-4, -12)
         cursorShape: Qt.PointingHandCursor
         onClicked: sw.toggled(!sw.checked)
     }

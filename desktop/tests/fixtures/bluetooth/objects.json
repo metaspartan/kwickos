@@ -1,0 +1,26 @@
+{
+  "/org/bluez/hci0": {
+    "org.bluez.Adapter1": {"Address": "5C:F3:70:11:22:33", "AddressType": "public", "Name": "kwickos", "Alias": "Carsen's KwickOS", "Class": 7078144, "Powered": true, "Discoverable": false, "DiscoverableTimeout": 180, "Pairable": true, "Discovering": true, "UUIDs": []},
+    "org.bluez.Media1": {}
+  },
+  "/org/bluez/hci0/dev_AC_80_0A_12_34_56": {
+    "org.bluez.Device1": {"Address": "AC:80:0A:12:34:56", "AddressType": "public", "Name": "WH-1000XM5", "Alias": "Carsen's Headphones", "Class": 2360344, "Icon": "audio-headset", "Paired": true, "Bonded": true, "Trusted": true, "Blocked": false, "LegacyPairing": false, "Connected": true, "UUIDs": ["0000110b-0000-1000-8000-00805f9b34fb", "0000111e-0000-1000-8000-00805f9b34fb", "0000110e-0000-1000-8000-00805f9b34fb"], "Adapter": "/org/bluez/hci0", "ServicesResolved": true},
+    "org.bluez.Battery1": {"Percentage": 80, "Source": "org.bluez.Device1"},
+    "org.bluez.MediaControl1": {"Connected": true}
+  },
+  "/org/bluez/hci0/dev_F4_73_35_AA_BB_CC": {
+    "org.bluez.Device1": {"Address": "F4:73:35:AA:BB:CC", "AddressType": "public", "Name": "Keyboard K380", "Alias": "Keyboard K380", "Class": 9536, "Paired": true, "Trusted": true, "Connected": false, "UUIDs": ["00001124-0000-1000-8000-00805f9b34fb"], "Adapter": "/org/bluez/hci0"}
+  },
+  "/org/bluez/hci0/dev_D0_03_4B_01_02_03": {
+    "org.bluez.Device1": {"Address": "D0:03:4B:01:02:03", "AddressType": "public", "Name": "Pixel 9", "Alias": "Pixel 9", "Class": 5898764, "Icon": "phone", "Paired": false, "Trusted": false, "Connected": false, "RSSI": -48, "UUIDs": ["00001105-0000-1000-8000-00805f9b34fb"], "Adapter": "/org/bluez/hci0"}
+  },
+  "/org/bluez/hci0/dev_E1_11_22_33_44_55": {
+    "org.bluez.Device1": {"Address": "E1:11:22:33:44:55", "AddressType": "random", "Alias": "E1-11-22-33-44-55", "Paired": false, "Connected": false, "RSSI": -90, "Adapter": "/org/bluez/hci0"}
+  },
+  "/org/bluez/hci0/dev_C8_69_CD_00_00_01": {
+    "org.bluez.Device1": {"Address": "C8:69:CD:00:00:01", "AddressType": "random", "Name": "JBL Flip 6", "Alias": "JBL Flip 6", "Appearance": 2113, "Paired": false, "Connected": false, "RSSI": -62, "UUIDs": ["0000110b-0000-1000-8000-00805f9b34fb"], "Adapter": "/org/bluez/hci0"}
+  },
+  "/org/bluez/hci0/dev_00_11_22_33_44_66": {
+    "org.bluez.Device1": {"Address": "00:11:22:33:44:66", "Alias": "00-11-22-33-44-66", "Paired": false, "Connected": false, "Adapter": "/org/bluez/hci0"}
+  }
+}

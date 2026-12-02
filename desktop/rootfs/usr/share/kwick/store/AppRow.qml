@@ -84,7 +84,7 @@ Item {
                 }
                 Repeater {
                     model: r.app ? (r.app.srcs || [r.app.src]) : []
-                    delegate: Badge { required property var modelData; src: modelData }
+                    delegate: Badge { required property var modelData; src: modelData; label: Look.sourceLabel(modelData, r.app) }
                 }
                 Badge {
                     visible: !!(r.app && r.app.security)

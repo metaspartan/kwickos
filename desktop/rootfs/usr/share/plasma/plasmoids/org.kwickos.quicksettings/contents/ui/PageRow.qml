@@ -1,6 +1,7 @@
 import QtQuick
 import org.kde.kirigami as Kirigami
 import "file:///usr/share/kwick/qml/fluent"
+import "file:///usr/share/kwick/qml/touch"
 
 MouseArea {
     id: row
@@ -13,7 +14,7 @@ MouseArea {
 
     x: 8
     width: parent ? parent.width - 16 : 0
-    height: detail !== "" ? 52 : 40
+    height: Touch.hit(detail !== "" ? 52 : 40)
     hoverEnabled: true
 
     Subtle {

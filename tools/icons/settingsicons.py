@@ -229,3 +229,64 @@ BOX = {
     "mouse": (26, 8, 74, 92), "speaker": (22, 8, 78, 92), "printer": (8, 10, 92, 90), "phone": (26, 6, 74, 94), "gamepad": (4, 22, 96, 78),
     "harddisk": (8, 26, 92, 74), "users": (8, 18, 92, 88), "accounts": (8, 18, 92, 88), "user": (8, 18, 92, 88),
 }
+
+
+def rounded_gear(cx, cy, ro, ri, n, tip=0.34, root=0.5):
+    import math
+    pts = []
+    pitch = 2 * math.pi / n
+    for i in range(n):
+        a = pitch * i - math.pi / 2
+        for da, r in ((-root / 2, ri), (-tip / 2, ro), (tip / 2, ro), (root / 2, ri)):
+            pts.append((cx + r * math.cos(a + da * pitch), cy + r * math.sin(a + da * pitch)))
+    return "M" + " L".join(f"{x:.2f},{y:.2f}" for x, y in pts) + "Z"
+
+
+def o_settings(tone, c1, c2, d):
+    fluent = d == DD
+    if fluent:
+        body = [(0, "#a3aec0"), (0.55, "#6b778c"), (1, "#3d4656")]
+        rim = "#2e3542"
+        face = [(0, "#ffffff"), (0.72, "#e6ebf2"), (1, "#b3bdcc")]
+        well = [(0, "#163f8c"), (1, "#2f7be6")]
+        inner = [(0, "#ffffff"), (1, "#c3cddc")]
+        hub = [(0, "#1f6fd6"), (1, "#0f3f8f")]
+    else:
+        tint = mix("#6c717b", c1, 0.35)
+        body = [(0, mix(tint, "#ffffff", 0.28)), (0.5, tint), (1, mix(tint, "#000000", 0.55))]
+        rim = mix(tint, "#000000", 0.7)
+        face = [(0, "#ffffff"), (0.7, "#e2e5ea"), (1, "#a6acb7")]
+        well = [(0, "#22252b"), (1, "#4e535d")]
+        inner = [(0, "#fbfbfc"), (0.6, "#d9dde3"), (1, "#9aa1ad")]
+        hub = [(0, "#5a5f69"), (1, "#202329")]
+    outer = rounded_gear(50, 50, 45, 37.5, 12)
+    cog = rounded_gear(50, 50, 20.5, 15.8, 8, 0.36, 0.52)
+    defs = (
+        lg("o1", body)
+        + lg("o2", [(0, "#fff", 0.75), (0.45, "#fff", 0.0), (1, "#fff", 0.12)])
+        + rg("o3", face, 0.42, 0.3, 0.78)
+        + lg("o4", well)
+        + lg("o5", inner)
+        + rg("o6", hub, 0.4, 0.3, 0.75)
+    )
+    body_svg = (
+        f'<path d="{outer}" fill="{rim}" stroke="{rim}" stroke-opacity="0.85" stroke-width="4.4" stroke-linejoin="round"/>'
+        f'<path d="{outer}" fill="url(#o1)" stroke="url(#o1)" stroke-width="3.2" stroke-linejoin="round"/>'
+        f'<path d="{outer}" fill="none" stroke="url(#o2)" stroke-width="1.3" stroke-linejoin="round"/>'
+        '<circle cx="50" cy="50" r="33.5" fill="#000" fill-opacity="0.28" transform="translate(0 1)"/>'
+        '<circle cx="50" cy="50" r="33" fill="url(#o3)"/>'
+        '<circle cx="50" cy="50" r="29.2" fill="none" stroke="#000" stroke-opacity="0.12" stroke-width="1"/>'
+        '<circle cx="50" cy="50" r="24.5" fill="url(#o4)"/>'
+        '<path d="M26.5 47a23.6 23.6 0 0 1 47 0" fill="none" stroke="#000" stroke-opacity="0.35" stroke-width="2.2"/>'
+        '<circle cx="50" cy="50" r="24.5" fill="none" stroke="#fff" stroke-opacity="0.5" stroke-width="0.9"/>'
+        f'<path d="{cog}" fill="#000" fill-opacity="0.35" stroke="#000" stroke-opacity="0.35" stroke-width="2.4" stroke-linejoin="round" transform="translate(0 1.2)"/>'
+        f'<path d="{cog}" fill="url(#o5)" stroke="url(#o5)" stroke-width="2.2" stroke-linejoin="round"/>'
+        '<circle cx="50" cy="50" r="7.2" fill="url(#o6)"/>'
+        '<circle cx="50" cy="50" r="7.2" fill="none" stroke="#000" stroke-opacity="0.3" stroke-width="0.8"/>'
+        '<ellipse cx="48.6" cy="47.6" rx="2.6" ry="1.7" fill="#fff" fill-opacity="0.45"/>'
+    )
+    return defs, body_svg, f'<path d="{outer}" fill="S" stroke="S" stroke-width="3.2" stroke-linejoin="round"/>'
+
+
+OBJECTS["settingsgear"] = o_settings
+BOX["settingsgear"] = (3, 3, 97, 97)

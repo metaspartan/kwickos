@@ -9,9 +9,10 @@ ColumnLayout {
     readonly property var debApps: (u.apps || []).filter(function (a) { return a.src === "apt" })
     readonly property var system: u.system || []
     readonly property var arch: u.arch || []
+    readonly property var nix: u.nix || []
     readonly property int security: system.filter(function (s) { return s.security }).length
-    readonly property int total: apps.length + system.length + arch.length
-    readonly property bool working: !!Store.ops["__all__"] || !!Store.ops["__arch__"] || Store.checking
+    readonly property int total: apps.length + system.length + arch.length + nix.length
+    readonly property bool working: !!Store.ops["__all__"] || !!Store.ops["__arch__"] || !!Store.ops["__nix__"] || Store.checking
     spacing: 16
 
     function bytes(n) {
@@ -106,7 +107,7 @@ ColumnLayout {
             Glyph { anchors.centerIn: parent; name: "check"; size: 36; stroke: 2.6; color: Look.good }
         }
         Text { Layout.alignment: Qt.AlignHCenter; text: "Your apps are up to date"; color: Look.text; font.family: Look.display; font.pixelSize: 20; font.weight: Font.DemiBold }
-        Text { Layout.alignment: Qt.AlignHCenter; text: "Apps from Flathub, Debian" + (Store.archOn ? ", Arch Linux" : "") + " and KwickOS are checked together."; color: Look.sub; font.family: Look.sans; font.pixelSize: 13 }
+        Text { Layout.alignment: Qt.AlignHCenter; text: "Apps from Flathub, Debian" + (Store.nixOn ? ", Nix" : "") + (Store.archOn ? ", Arch Linux" : "") + " and KwickOS are checked together."; color: Look.sub; font.family: Look.sans; font.pixelSize: 13 }
     }
 
     component Section: Text {
@@ -147,7 +148,23 @@ ColumnLayout {
                 app: modelData
                 updateMode: true
                 last: index === page.apps.length + page.debApps.length - 1
-                detail: (modelData.from ? modelData.from + "  →  " : "") + (modelData.to || "") + (modelData.size ? "  ·  " + page.bytes(modelData.size) : "")
+                detail: [(modelData.from ? modelData.from + "  →  " : "") + (modelData.to || ""), modelData.size ? page.bytes(modelData.size) : ""].filter(function (x) { return x !== "" }).join("  ·  ")
+            }
+        }
+    }
+
+    Section { visible: page.nix.length > 0; text: "Nix" }
+    Group {
+        visible: page.nix.length > 0
+        Repeater {
+            model: page.nix
+            delegate: AppRow {
+                required property var modelData
+                required property int index
+                app: modelData
+                updateMode: true
+                last: index === page.nix.length - 1
+                detail: (modelData.from ? modelData.from + "  →  " : "") + (modelData.to || "")
             }
         }
     }
@@ -193,7 +210,7 @@ ColumnLayout {
                 }
                 Text {
                     Layout.fillWidth: true
-                    text: page.system.length + " package" + (page.system.length === 1 ? "" : "s") + "  ·  " + page.bytes(page.system.reduce(function (a, s) { return a + (s.size || 0) }, 0)) + ".  Kernels, restarts and automatic updates are in the Updates app."
+                    text: [page.system.length + " package" + (page.system.length === 1 ? "" : "s"), page.bytes(page.system.reduce(function (a, s) { return a + (s.size || 0) }, 0))].filter(function (x) { return x !== "" }).join("  ·  ") + ".  Kernels, restarts and automatic updates are in the Updates app."
                     color: Look.sub
                     font.family: Look.sans
                     font.pixelSize: 12

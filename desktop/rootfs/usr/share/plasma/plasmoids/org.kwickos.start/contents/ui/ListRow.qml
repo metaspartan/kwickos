@@ -1,6 +1,7 @@
 import QtQuick
 import org.kde.kirigami as Kirigami
 import "file:///usr/share/kwick/qml/fluent"
+import "file:///usr/share/kwick/qml/touch"
 
 MouseArea {
     id: row
@@ -13,14 +14,21 @@ MouseArea {
     signal launch()
     signal menu(real x, real y)
 
-    height: detail !== "" ? 48 : 40
+    height: Touch.hit(detail !== "" ? 48 : 40)
     hoverEnabled: true
     acceptedButtons: Qt.LeftButton | Qt.RightButton
     onClicked: mouse => {
+        if (hold.fired)
+            return
         if (mouse.button === Qt.RightButton)
             row.menu(mouse.x, mouse.y)
         else
             row.launch()
+    }
+
+    Hold {
+        id: hold
+        onHeld: p => row.menu(p.x, p.y)
     }
 
     Subtle {

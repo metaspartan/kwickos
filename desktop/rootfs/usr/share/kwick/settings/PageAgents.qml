@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
+import "file:///usr/share/kwick/qml/touch"
 
 ColumnLayout {
     id: page
@@ -498,7 +499,7 @@ ColumnLayout {
         Rectangle {
             Layout.fillWidth: true
             Layout.topMargin: 4
-            implicitHeight: 32
+            implicitHeight: Touch.hit(32)
             radius: 8
             color: Theme.field
             border.width: 1
@@ -520,19 +521,19 @@ ColumnLayout {
         Flow {
             Layout.fillWidth: true
             Layout.topMargin: 8
-            spacing: 6
+            spacing: Touch.grow(6, 4)
             Repeater {
                 model: page.keySuggest
                 delegate: Rectangle {
                     required property var modelData
                     width: chip.implicitWidth + 16
-                    height: 24
-                    radius: 12
+                    height: Touch.pick(24, 34)
+                    radius: height / 2
                     color: keyName.text === modelData ? Theme.accent : Theme.control
                     border.width: Theme.light ? 1 : 0
                     border.color: Theme.lineStrong
                     Text { id: chip; anchors.centerIn: parent; text: modelData; color: keyName.text === modelData ? "#ffffff" : Theme.controlText; font.family: Theme.mono; font.pixelSize: 11 }
-                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: keyName.text = modelData }
+                    MouseArea { anchors.fill: parent; anchors.topMargin: Touch.pick(0, -5); anchors.bottomMargin: Touch.pick(0, -5); cursorShape: Qt.PointingHandCursor; onClicked: keyName.text = modelData }
                 }
             }
         }

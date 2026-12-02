@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import "file:///usr/share/kwick/qml/touch"
 
 ColumnLayout {
     id: page
@@ -24,6 +25,7 @@ ColumnLayout {
     readonly property var updates: st.updates || []
     readonly property var system: updates.filter(function (u) { return u.kind === "system" })
     readonly property var apps: updates.filter(function (u) { return u.kind === "apps" })
+    readonly property var nixUpdates: updates.filter(function (u) { return u.kind === "nix" })
     readonly property int security: system.filter(function (u) { return u.security }).length
     readonly property bool hasUpdates: updates.length > 0 || !!st.release_available
     readonly property var auto: st.auto || ({})
@@ -286,7 +288,7 @@ ColumnLayout {
         border.width: 1.2
         border.color: infoArea.containsMouse ? Theme.text : Theme.sub
         Text { anchors.centerIn: parent; anchors.verticalCenterOffset: -0.5; text: "i"; color: infoArea.containsMouse ? Theme.text : Theme.sub; font.family: Theme.sans; font.pixelSize: 12; font.weight: Font.DemiBold }
-        MouseArea { id: infoArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: parent.clicked() }
+        MouseArea { id: infoArea; anchors.fill: parent; anchors.margins: Touch.pick(0, -12); hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: parent.clicked() }
     }
 
     component Bar: Rectangle {
@@ -551,7 +553,7 @@ ColumnLayout {
                         color: Theme.accent
                         font.family: Theme.sans
                         font.pixelSize: 11
-                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { page.showLog = true; page.readLog() } }
+                        MouseArea { anchors.fill: parent; anchors.topMargin: Touch.pick(0, -15); anchors.bottomMargin: Touch.pick(0, -15); cursorShape: Qt.PointingHandCursor; onClicked: { page.showLog = true; page.readLog() } }
                     }
                 }
             }
@@ -579,7 +581,7 @@ ColumnLayout {
                     color: Theme.accent
                     font.family: Theme.sans
                     font.pixelSize: 12
-                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Qt.openUrlExternally("https://github.com/metaspartan/kwickos/releases") }
+                    MouseArea { anchors.fill: parent; anchors.topMargin: Touch.pick(0, -14); anchors.bottomMargin: Touch.pick(0, -14); cursorShape: Qt.PointingHandCursor; onClicked: Qt.openUrlExternally("https://github.com/metaspartan/kwickos/releases") }
                 }
             }
         }
@@ -605,6 +607,18 @@ ColumnLayout {
             tint: Theme.accent
             action: "apps"
             items: page.apps
+            host: page
+        }
+
+        Group {
+            visible: page.nixUpdates.length > 0
+            key: "nix"
+            title: "Nix Packages"
+            subtitle: page.summary(page.nixUpdates, "nixpkgs, every user's profile")
+            glyph: "icons/dock.svg"
+            tint: Theme.accent
+            action: "nix"
+            items: page.nixUpdates
             host: page
         }
 

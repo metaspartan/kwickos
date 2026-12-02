@@ -1,4 +1,5 @@
 import QtQuick
+import "file:///usr/share/kwick/qml/touch"
 
 Rectangle {
     id: sf
@@ -7,7 +8,7 @@ Rectangle {
     property alias input: input
     signal accepted(string text)
     signal cleared()
-    implicitHeight: Look.mac ? 28 : Look.win ? 34 : 34
+    implicitHeight: Touch.hit(Look.mac ? 28 : Look.win ? 34 : 34)
     radius: Look.win ? 4 : Look.mac ? 7 : 8
     color: Look.field
     border.width: Look.win ? 1 : input.activeFocus && !Look.mac ? 2 : 0
@@ -75,6 +76,6 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         color: Look.faint
         Glyph { anchors.centerIn: parent; name: "close"; size: 10; stroke: 2; color: Look.field }
-        MouseArea { anchors.fill: parent; anchors.margins: -4; cursorShape: Qt.PointingHandCursor; onClicked: { input.text = ""; sf.cleared() } }
+        MouseArea { anchors.fill: parent; anchors.margins: Touch.pick(-4, -14); cursorShape: Qt.PointingHandCursor; onClicked: { input.text = ""; sf.cleared() } }
     }
 }

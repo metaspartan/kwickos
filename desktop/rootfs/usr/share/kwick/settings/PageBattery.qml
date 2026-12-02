@@ -399,7 +399,7 @@ ColumnLayout {
             Btn {
                 visible: Sys.backend === "kde"
                 text: "Power Management…"
-                onClicked: Sys.run("kcmshell6 kcm_powerdevilprofilesconfig || systemsettings kcm_powerdevilprofilesconfig")
+                onClicked: win.openModule("kcm_powerdevilprofilesconfig")
             }
         }
     }

@@ -117,25 +117,48 @@ func toolTable() []tool {
 			Description: "Which capabilities this agent has (allow, ask or deny), which folders it may use and whether it runs in a sandbox.",
 			fn:          toolPermissions},
 		{Name: "packages_installed", Title: "Installed packages", Cap: "system.read", ReadOnly: true,
-			Description: "Installed Debian packages with versions. Optional shell-style pattern such as 'linux-image*' or 'python3'.",
-			Schema:      obj(map[string]any{"pattern": str("Package name or glob; empty lists everything (first 500)")}),
+			Description: "Installed Debian packages with versions. Optional shell-style pattern such as 'linux-image*' or 'python3'. With source 'nix', the packages in the user's Nix profile and their available updates. With source 'vendor', the vendor repositories that are on (Google, Docker, Microsoft, ...) and the vendor apps installed from them.",
+			Schema:      obj(map[string]any{"pattern": str("Package name or glob; empty lists everything (first 500)"), "source": str("Where to look", "debian", "nix", "vendor")}),
 			fn:          toolPkgInstalled},
 		{Name: "packages_search", Title: "Search packages", Cap: "system.read", ReadOnly: true,
-			Description: "Search the configured apt repositories (KwickOS and Debian 13) by name and description.",
-			Schema:      obj(map[string]any{"query": str("Words to search for")}, "query"),
+			Description: "Search the configured apt repositories (KwickOS and Debian 13) by name and description, nixpkgs with source 'nix' when the user has turned Nix on, or with source 'vendor' the apps KwickOS can install from their makers' official apt repositories (Google Chrome, Docker Engine, Visual Studio Code, Microsoft Edge, Brave, Spotify, Tailscale, 1Password, Signal).",
+			Schema:      obj(map[string]any{"query": str("Words to search for"), "source": str("Where to search", "debian", "nix", "vendor")}, "query"),
 			fn:          toolPkgSearch},
 		{Name: "packages_updates", Title: "Available updates", Cap: "system.read", ReadOnly: true,
 			Description: "Result of the last update check from kwick-update (system packages, apps, kernels, settings).",
 			fn:          toolUpdates},
 		{Name: "packages_install", Title: "Install packages", Cap: "packages.manage", Destructive: false,
-			Description: "Install Debian packages with apt. The user approves the request and an administrator password is asked.",
-			Schema:      obj(map[string]any{"packages": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "minItems": 1, "maxItems": 20}}, "packages"),
+			Description: "Install Debian packages with apt (the user approves the request and an administrator password is asked), or, with source 'nix', nixpkgs packages into the user's own Nix profile (the user approves; no password). With source 'vendor', packages are vendor app names from packages_search (for example chrome, docker, vscode): KwickOS adds that vendor's pinned apt repository and installs the app with apt (administrator password asked).",
+			Schema:      obj(map[string]any{"packages": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "minItems": 1, "maxItems": 20}, "source": str("Where to install from", "debian", "nix", "vendor")}, "packages"),
 			fn:          toolPkgInstall, detail: func(s *Server, a map[string]any) string {
+				if src, _ := pkgSource(a); src == "nix" {
+					return "Install from nixpkgs into your Nix profile: " + strings.Join(argStrings(a, "packages"), " ")
+				} else if src == "vendor" {
+					return "Add the vendor's official apt repository and install: " + strings.Join(argStrings(a, "packages"), " ")
+				}
 				return "Install packages: " + strings.Join(argStrings(a, "packages"), " ")
-			}, precheck: func(s *Server, a map[string]any) error { return validPkgs(argStrings(a, "packages")) }},
+			}, precheck: func(s *Server, a map[string]any) error {
+				src, err := pkgSource(a)
+				if err != nil {
+					return err
+				}
+				if src == "nix" {
+					if err := validNixAttrs(argStrings(a, "packages")); err != nil {
+						return err
+					}
+					return nixReady()
+				}
+				if src == "vendor" {
+					if err := validVendorApps(argStrings(a, "packages")); err != nil {
+						return err
+					}
+					return vendorReady()
+				}
+				return validPkgs(argStrings(a, "packages"))
+			}},
 		{Name: "system_upgrade", Title: "Install system updates", Cap: "packages.manage", Destructive: true,
-			Description: "Install pending updates with kwick-update (a new kernel is tried once before it becomes the default).",
-			Schema:      obj(map[string]any{"scope": str("What to update", "all", "system", "apps", "security")}),
+			Description: "Install pending updates with kwick-update (a new kernel is tried once before it becomes the default). Scope 'nix' upgrades the user's own Nix profile instead, with no administrator password.",
+			Schema:      obj(map[string]any{"scope": str("What to update", "all", "system", "apps", "security", "nix")}),
 			fn:          toolUpgrade, detail: func(s *Server, a map[string]any) string {
 				sc := argStr(a, "scope")
 				if sc == "" {
@@ -446,7 +469,143 @@ func installedPackages() []dpkgPkg {
 	return out
 }
 
+var (
+	nixAttrRe     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_'+-]*(\.[A-Za-z_][A-Za-z0-9_'+-]*){0,4}$`)
+	nixProfileBin = "/nix/var/nix/profiles/default/bin/nix"
+)
+
+func pkgSource(a map[string]any) (string, error) {
+	switch argStr(a, "source") {
+	case "", "debian", "apt":
+		return "debian", nil
+	case "nix", "nixpkgs":
+		return "nix", nil
+	case "vendor", "official":
+		return "vendor", nil
+	}
+	return "", fmt.Errorf("source must be debian, nix or vendor")
+}
+
+var (
+	vendorAppRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
+	runPriv     = runPrivileged
+)
+
+func validVendorApps(p []string) error {
+	if len(p) == 0 {
+		return fmt.Errorf("packages is empty")
+	}
+	if len(p) > 20 {
+		return fmt.Errorf("at most 20 apps per request")
+	}
+	for _, x := range p {
+		if !vendorAppRe.MatchString(x) {
+			return fmt.Errorf("%q is not a vendor app name (see packages_search with source vendor)", x)
+		}
+	}
+	return nil
+}
+
+func vendorReady() error {
+	if lookPath("kwick-vendor") == "" {
+		return fmt.Errorf("kwick-vendor is not installed on this system")
+	}
+	return nil
+}
+
+func vendorJSON(args ...string) (any, error) {
+	if err := vendorReady(); err != nil {
+		return nil, err
+	}
+	j, err := runJSON(30*time.Second, "kwick-vendor", args...)
+	if err != nil {
+		return nil, err
+	}
+	var v any
+	if err := json.Unmarshal(j, &v); err != nil {
+		return nil, fmt.Errorf("kwick-vendor %s: %v", args[0], err)
+	}
+	return v, nil
+}
+
+func vendorSearch(q []string) (toolResult, error) {
+	v, err := vendorJSON("list", "--json")
+	if err != nil {
+		return toolResult{}, err
+	}
+	m, _ := v.(map[string]any)
+	apps, _ := m["apps"].([]any)
+	res := []any{}
+	for _, x := range apps {
+		app, ok := x.(map[string]any)
+		if !ok {
+			continue
+		}
+		hay := strings.ToLower(fmt.Sprint(app["app"], " ", app["name"], " ", app["vendor"], " ", app["summary"], " ", app["packages"]))
+		all := true
+		for _, w := range q {
+			if !strings.Contains(hay, strings.ToLower(w)) {
+				all = false
+				break
+			}
+		}
+		if all {
+			res = append(res, app)
+		}
+	}
+	return toolResult{Data: map[string]any{"count": len(res), "results": res, "arch": m["arch"], "install_with": "packages_install with source vendor and the app name"}}, nil
+}
+
+func validNixAttrs(p []string) error {
+	if len(p) == 0 {
+		return fmt.Errorf("packages is empty")
+	}
+	if len(p) > 20 {
+		return fmt.Errorf("at most 20 packages per request")
+	}
+	for _, x := range p {
+		if !nixAttrRe.MatchString(x) {
+			return fmt.Errorf("%q is not a nixpkgs attribute name", x)
+		}
+	}
+	return nil
+}
+
+func nixReady() error {
+	if lookPath("kwick-nix") == "" {
+		return fmt.Errorf("kwick-nix is not installed")
+	}
+	if !exists(nixProfileBin) {
+		return fmt.Errorf("Nix is off; the user can turn it on in the Store under Sources, or with: sudo kwick-nix enable")
+	}
+	return nil
+}
+
+func nixJSON(timeout time.Duration, args ...string) (toolResult, error) {
+	if err := nixReady(); err != nil {
+		return toolResult{}, err
+	}
+	j, err := runJSON(timeout, "kwick-nix", args...)
+	if err != nil {
+		return toolResult{}, err
+	}
+	var v any
+	json.Unmarshal(j, &v)
+	return toolResult{Data: v}, nil
+}
+
 func toolPkgInstalled(s *Server, a map[string]any) (toolResult, error) {
+	if src, err := pkgSource(a); err != nil {
+		return toolResult{}, err
+	} else if src == "nix" {
+		return nixJSON(60*time.Second, "list", "--json")
+	} else if src == "vendor" {
+		v, err := vendorJSON("status", "--json")
+		if err != nil {
+			return toolResult{}, err
+		}
+		return toolResult{Data: v}, nil
+	}
 	pat := argStr(a, "pattern")
 	var out []dpkgPkg
 	for _, p := range installedPackages() {
@@ -493,6 +652,16 @@ func toolPkgSearch(s *Server, a map[string]any) (toolResult, error) {
 		if strings.HasPrefix(w, "-") {
 			return toolResult{}, fmt.Errorf("invalid query")
 		}
+	}
+	src, err := pkgSource(a)
+	if err != nil {
+		return toolResult{}, err
+	}
+	if src == "nix" {
+		return nixJSON(60*time.Second, append(append([]string{"search"}, q...), "--json")...)
+	}
+	if src == "vendor" {
+		return vendorSearch(q)
 	}
 	out, err := runTimeout(60*time.Second, "apt-cache", append([]string{"search", "--"}, q...)...)
 	if err != nil {
@@ -565,8 +734,47 @@ func runPrivileged(agent string, args ...string) (string, error) {
 	return out, nil
 }
 
+func nixRun(timeout time.Duration, args ...string) (string, error) {
+	if err := nixReady(); err != nil {
+		return "", err
+	}
+	out, err := runTimeout(timeout, "kwick-nix", args...)
+	s := string(out)
+	if len(s) > 20000 {
+		s = "..." + s[len(s)-20000:]
+	}
+	if err != nil {
+		return s, fmt.Errorf("kwick-nix %s failed: %v %s", args[0], err, strings.TrimSpace(s))
+	}
+	return s, nil
+}
+
 func toolPkgInstall(s *Server, a map[string]any) (toolResult, error) {
 	p := argStrings(a, "packages")
+	if src, err := pkgSource(a); err != nil {
+		return toolResult{}, err
+	} else if src == "nix" {
+		if err := validNixAttrs(p); err != nil {
+			return toolResult{}, err
+		}
+		out, err := nixRun(60*time.Minute, append([]string{"install"}, p...)...)
+		if err != nil {
+			return toolResult{}, err
+		}
+		return toolResult{Text: out, Data: map[string]any{"installed": p, "source": "nix", "log": out}}, nil
+	} else if src == "vendor" {
+		if err := validVendorApps(p); err != nil {
+			return toolResult{}, err
+		}
+		if err := vendorReady(); err != nil {
+			return toolResult{}, err
+		}
+		out, err := runPriv(s.agent, append([]string{"vendor-install"}, p...)...)
+		if err != nil {
+			return toolResult{}, err
+		}
+		return toolResult{Text: out, Data: map[string]any{"installed": p, "source": "vendor", "log": out}}, nil
+	}
 	out, err := runPrivileged(s.agent, append([]string{"install"}, p...)...)
 	if err != nil {
 		return toolResult{}, err
@@ -581,8 +789,14 @@ func toolUpgrade(s *Server, a map[string]any) (toolResult, error) {
 	}
 	switch sc {
 	case "all", "system", "apps", "security":
+	case "nix":
+		out, err := nixRun(60*time.Minute, "upgrade")
+		if err != nil {
+			return toolResult{}, err
+		}
+		return toolResult{Data: map[string]any{"scope": sc, "log": out}}, nil
 	default:
-		return toolResult{}, fmt.Errorf("scope must be all, system, apps or security")
+		return toolResult{}, fmt.Errorf("scope must be all, system, apps, security or nix")
 	}
 	out, err := runPrivileged(s.agent, "upgrade", sc)
 	if err != nil {
@@ -770,6 +984,10 @@ func desktopDirs() []string {
 		}
 	}
 	dirs = append(dirs, "/var/lib/flatpak/exports/share/applications")
+	if home, err := os.UserHomeDir(); err == nil {
+		dirs = append(dirs, filepath.Join(home, ".nix-profile/share/applications"))
+	}
+	dirs = append(dirs, "/nix/var/nix/profiles/default/share/applications")
 	return dirs
 }
 
@@ -1031,6 +1249,11 @@ func userCommand(args []string) string {
 	switch args[0] {
 	case "install":
 		return "apt install " + strings.Join(args[1:], " ")
+	case "vendor-install":
+		if len(args) == 2 {
+			return "kwick-vendor install " + args[1]
+		}
+		return "sh -c 'for a in " + strings.Join(args[1:], " ") + "; do kwick-vendor install $a || exit 1; done'"
 	case "upgrade":
 		return "kwick-update upgrade " + strings.Join(args[1:], " ")
 	case "snapshot":

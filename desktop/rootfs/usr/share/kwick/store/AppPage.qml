@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Effects
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
+import "file:///usr/share/kwick/qml/touch"
 
 ColumnLayout {
     id: page
@@ -13,6 +14,7 @@ ColumnLayout {
     property bool moreDesc: false
     readonly property var a: Object.assign({}, seed, d, { key: page.key })
     readonly property bool archLike: a.src === "arch" || a.src === "aur"
+    readonly property bool vendor: a.src === "vendor"
     readonly property var perms: d.permissions || []
     readonly property var sec: d.security || null
     readonly property var sandbox: d.sandbox || null
@@ -27,11 +29,14 @@ ColumnLayout {
     }
     spacing: Look.mac ? 22 : 20
 
-    function load() {
-        page.loading = true
-        page.error = ""
+    function load(quiet) {
+        if (!quiet) {
+            page.loading = true
+            page.error = ""
+        }
         Store.call("app " + Store.q(page.key), function (j) {
             page.loading = false
+            if (quiet && (!j || j.error)) return
             if (!j || j.error) {
                 page.error = j && j.error ? j.error : "Could not load this app."
                 return
@@ -47,6 +52,14 @@ ColumnLayout {
     Connections {
         target: Store
         function onChanged(k) { if (k === page.key) page.load() }
+        function onResync() { page.load(true) }
+    }
+
+    function niceLicense(l) {
+        l = String(l || "")
+        if (/^LicenseRef-proprietary/i.test(l)) return "Proprietary"
+        if (/^LicenseRef-/i.test(l)) return "Custom licence"
+        return l
     }
 
     function riskTint(r) {
@@ -128,15 +141,33 @@ ColumnLayout {
                 elide: Text.ElideRight
             }
             Text {
-                visible: text !== ""
+                visible: text !== "" && !page.vendor
                 text: page.a.dev || ""
                 color: Look.mac ? Look.accentText : Look.sub
                 font.family: Look.sans
                 font.pixelSize: 13
             }
+            RowLayout {
+                visible: page.vendor
+                spacing: 6
+                Glyph { name: "verified"; size: 15; stroke: 1.7; color: Look.sourceTint("vendor") }
+                Text {
+                    text: "From " + (page.a.vendor || "the vendor")
+                    color: Look.sourceTint("vendor")
+                    font.family: Look.sans
+                    font.pixelSize: 13
+                    font.weight: Font.DemiBold
+                }
+                Text {
+                    text: "·  official repository"
+                    color: Look.sub
+                    font.family: Look.sans
+                    font.pixelSize: 13
+                }
+            }
             Text {
                 visible: Look.win && text !== ""
-                text: [Look.sourceName(page.a.src), page.sizeText, page.version, page.sandbox ? page.sandbox.rating : ""].filter(function (x) { return x }).join("   ·   ")
+                text: [Look.sourceLabel(page.a.src, page.a), page.sizeText, page.version, page.sandbox ? page.sandbox.rating : ""].filter(function (x) { return x }).join("   ·   ")
                 color: Look.faint
                 font.family: Look.sans
                 font.pixelSize: 12
@@ -166,6 +197,13 @@ ColumnLayout {
                     font.pixelSize: 12
                 }
                 Text {
+                    visible: page.vendor && !Store.isInstalled(page.a) && !Store.ops[page.key] && !!page.d.packages
+                    text: page.d.repoOn ? "The " + (page.a.vendor || "") + " repository is on" : "Adds the " + (page.a.vendor || "") + " repository"
+                    color: Look.sub
+                    font.family: Look.sans
+                    font.pixelSize: 12
+                }
+                Text {
                     visible: !!Store.ops[page.key]
                     text: Store.ops[page.key] ? Store.ops[page.key].message || "" : ""
                     color: Look.sub
@@ -180,10 +218,10 @@ ColumnLayout {
 
     Flow {
         Layout.fillWidth: true
-        visible: (page.d.alts || []).length > 0 || page.archLike || page.a.src === "flathub" || page.a.src === "apt"
+        visible: (page.d.alts || []).length > 0 || page.archLike || page.a.src === "flathub" || page.a.src === "apt" || page.a.src === "nix" || page.vendor
         spacing: 8
         Repeater {
-            model: [{ key: page.key, src: page.a.src, ver: page.d.remoteVer || page.a.ver || "", installed: Store.isInstalled(page.a), current: true }].concat(page.d.alts || [])
+            model: [{ key: page.key, src: page.a.src, vendor: page.a.vendor || "", ver: page.d.remoteVer || page.a.ver || "", installed: Store.isInstalled(page.a), current: true }].concat(page.d.alts || [])
             delegate: Rectangle {
                 id: chip
                 required property var modelData
@@ -198,18 +236,31 @@ ColumnLayout {
                     anchors.centerIn: parent
                     spacing: 6
                     Rectangle { implicitWidth: 8; implicitHeight: 8; radius: 4; color: Look.sourceTint(chip.modelData.src) }
-                    Text { text: Look.sourceName(chip.modelData.src) + (chip.modelData.ver ? "  " + chip.modelData.ver : ""); color: Look.text; font.family: Look.sans; font.pixelSize: 12 }
+                    Text { text: (chip.modelData.src === "vendor" && chip.modelData.vendor ? "From " + chip.modelData.vendor : Look.sourceName(chip.modelData.src)) + (chip.modelData.ver ? "  " + chip.modelData.ver : ""); color: Look.text; font.family: Look.sans; font.pixelSize: 12 }
                     Glyph { visible: chip.modelData.installed; name: "check"; size: 12; stroke: 2; color: Look.good }
                 }
                 MouseArea {
                     id: chipArea
                     anchors.fill: parent
+                    anchors.topMargin: (chip.height - Touch.hit(chip.height)) / 2
+                    anchors.bottomMargin: (chip.height - Touch.hit(chip.height)) / 2
                     hoverEnabled: true
                     cursorShape: chip.modelData.current ? Qt.ArrowCursor : Qt.PointingHandCursor
                     onClicked: if (!chip.modelData.current) page.ApplicationWindow.window.openApp({ key: chip.modelData.key, src: chip.modelData.src, name: page.a.name, icon: page.a.icon }, true)
                 }
             }
         }
+    }
+
+    Text {
+        visible: page.vendor && !!page.d.hint
+        Layout.fillWidth: true
+        text: page.d.hint || ""
+        color: Look.sub
+        font.family: Look.sans
+        font.pixelSize: 12
+        wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
     }
 
     Rectangle { visible: Look.mac; Layout.fillWidth: true; height: 1; color: Look.line }
@@ -222,9 +273,9 @@ ColumnLayout {
         readonly property var cells: [
             { label: "SIZE", value: page.sizeText || "—", sub: page.d.download ? "download" : page.d.installedSize ? "installed" : "", glyph: "size" },
             { label: "VERSION", value: page.version || "—", sub: page.d.update ? "update available" : "", glyph: "tag" },
-            { label: "SOURCE", value: Look.sourceName(page.a.src), sub: page.a.src === "flathub" ? (page.a.verified ? "verified" : "community") : page.a.src === "apt" ? (page.d.section || "") : page.a.repo || "", glyph: "download" },
+            { label: "SOURCE", value: Look.sourceLabel(page.a.src, page.a), sub: page.a.src === "flathub" ? (page.a.verified ? "verified" : "community") : page.a.src === "apt" ? (page.d.section || "") : page.vendor ? "official repo" : page.a.repo && page.a.repo !== page.a.src ? page.a.repo : page.a.src === "aur" ? "user repository" : "", glyph: "download" },
             { label: "SANDBOX", value: !page.sandbox ? "—" : page.a.src !== "flathub" ? "None" : page.sandbox.level >= 2 ? "Weak" : page.sandbox.level === 1 ? "Partial" : "Strict", sub: !page.sandbox ? "" : (page.d.permissions || []).length ? page.d.permissions.length + (page.d.permissions.length === 1 ? " permission" : " permissions") : page.sandbox.rating, glyph: "shield" },
-            { label: page.archLike ? "RISK" : "LICENSE", value: page.archLike ? (page.d.risk || page.a.risk || "—") : (page.d.license || page.a.license || "—").split(" ")[0], sub: page.archLike ? (page.d.cve || []).length + " known CVEs" : "", glyph: "lock" }
+            { label: page.archLike ? "RISK" : "LICENSE", value: page.archLike ? (page.d.risk || page.a.risk || "—") : (page.niceLicense(page.d.license || page.a.license) || "—").split(" ")[0], sub: page.archLike ? (page.d.cve || []).length + " known CVEs" : "", glyph: "lock" }
         ]
         Repeater {
             model: strip.cells
@@ -377,7 +428,7 @@ ColumnLayout {
             color: Look.accentText
             font.family: Look.sans
             font.pixelSize: 13
-            MouseArea { anchors.fill: parent; anchors.margins: -4; cursorShape: Qt.PointingHandCursor; onClicked: page.moreDesc = true }
+            MouseArea { anchors.fill: parent; anchors.margins: Touch.pick(-4, -14); cursorShape: Qt.PointingHandCursor; onClicked: page.moreDesc = true }
         }
     }
 
@@ -519,6 +570,8 @@ ColumnLayout {
                         spacing: 8
                         Rectangle { implicitWidth: 6; implicitHeight: 6; radius: 3; color: Look.bad }
                         Text {
+                            Layout.minimumHeight: Touch.hit(0)
+                            verticalAlignment: Touch.pick(Text.AlignTop, Text.AlignVCenter)
                             text: cv.cid + (typeof cv.modelData === "object" && cv.modelData.severity ? "  ·  " + cv.modelData.severity : "")
                             color: Look.accentText
                             font.family: Look.mono
@@ -542,13 +595,14 @@ ColumnLayout {
             columnSpacing: 24
             rowSpacing: 14
             readonly property var rows: [
-                ["Source", Look.sourceName(page.a.src) + (page.a.repo ? " (" + page.a.repo + ")" : page.d.remote && page.d.remote !== "flathub" ? " (" + page.d.remote + ")" : "")],
+                ["Source", page.vendor ? (page.a.vendor || "Vendor") + " repository" + (page.d.source ? " (" + page.d.source.uri.replace(/^https?:\/\//, "") + " " + page.d.source.suite + ")" : "") : Look.sourceName(page.a.src) + (page.a.repo && page.a.repo !== page.a.src ? " (" + page.a.repo + ")" : page.d.remote && page.d.remote !== "flathub" ? " (" + page.d.remote + ")" : "")],
+                ["Signing key", page.vendor && page.d.source ? (page.d.source.fingerprints || []).map(function (f) { return f.slice(-16) }).join(", ") : ""],
                 ["Developer", page.a.dev || ""],
                 ["Size", page.d.installedSize ? page.d.installedSize + " installed" + (page.d.download ? ", " + page.d.download + " download" : "") : page.d.download || ""],
                 ["Category", page.category],
                 ["Version", page.version],
-                ["License", page.d.license || page.a.license || ""],
-                ["Package", page.a.src === "flathub" ? page.a.id : page.d.pkg || page.a.pkg || page.a.id || ""],
+                ["License", page.niceLicense(page.d.license || page.a.license)],
+                ["Package", page.a.src === "flathub" ? page.a.id : page.vendor && page.d.packages ? page.d.packages.join(", ") : page.d.pkg || page.a.pkg || page.a.id || ""],
                 ["Runtime", page.d.runtimeName || ""],
                 ["Installed", Store.isInstalled(page.a) ? (page.d.installedVer ? "Yes, " + page.d.installedVer : "Yes") + (page.d.scope === "user" ? " (just for you)" : "") : "No"]
             ].filter(function (r) { return !!r[1] })
@@ -569,6 +623,8 @@ ColumnLayout {
             spacing: 6
             Glyph { name: "external"; size: 14; stroke: 1.8; color: Look.accentText }
             Text {
+                Layout.minimumHeight: Touch.hit(0)
+                verticalAlignment: Touch.pick(Text.AlignTop, Text.AlignVCenter)
                 text: "Website"
                 color: Look.accentText
                 font.family: Look.sans

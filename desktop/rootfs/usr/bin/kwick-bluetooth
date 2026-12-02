@@ -19,6 +19,20 @@ usage: kwick-bluetooth <command> [args]
   toggle <address>        connect or disconnect
   menu                    pick a device or action from a fuzzel menu
   settings                open the Bluetooth settings of the running desktop
+
+  state                   adapter, paired and nearby devices as JSON (BlueZ D-Bus)
+  watch [--timeout S]     wait until BlueZ reports a change
+  scan [--seconds N]      look for nearby devices
+  pair <address>          pair, trust and connect; answer prompts with reply
+  prompt <address>        wait for the next pairing prompt (JSON)
+  reply <address> yes|no|PIN   answer a pairing prompt
+  cancel <address>        cancel pairing
+  remove <address>        forget a device
+  rename <address> [name] set or reset a device name
+  name <name>             set this computer's Bluetooth name
+  discoverable on|off     let nearby devices find this computer
+  trust <address> on|off  allow a device to connect without asking
+  profile <address> <profile>  switch an audio device between A2DP and headset
 EOF
 }
 
@@ -109,6 +123,7 @@ device_name() { n=$(device_line "$1" | cut -f2); echo "${n:-$1}"; }
 notify() { have notify-send && notify-send -a Bluetooth -i bluetooth-active-symbolic ${3:+-u "$3"} "$1" "$2"; true; }
 
 cmd_settings() {
+  have kwick-settings && [ -x /usr/lib/kwick/kwick-settings-app ] && exec kwick-settings bluetooth
   de=$(printf '%s' "${XDG_CURRENT_DESKTOP:-}" | tr 'A-Z' 'a-z')
   kcm=$(find /usr/lib -name 'kcm_bluetooth.so' 2>/dev/null | head -n 1)
   case $de in
@@ -169,6 +184,8 @@ case $cmd in
   toggle) cmd_toggle "$@" ;;
   menu) cmd_menu ;;
   settings) cmd_settings ;;
+  state|watch|scan|pair|prompt|reply|cancel|remove|rename|name|discoverable|trust|profile)
+    exec python3 -I "${KWICK_BLUEZ:-/usr/lib/kwick/bluez}" "$cmd" "$@" ;;
   ""|-h|--help|help) usage ;;
   *) usage >&2; exit 2 ;;
 esac

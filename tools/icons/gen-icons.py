@@ -511,8 +511,8 @@ def build():
             shutil.rmtree(os.path.join(OUT, "scalable", d))
         shutil.rmtree(os.path.join(OUT, "small"), ignore_errors=True)
 
-    pref("preferences-system kwick-settings preferences-other preferences-system-settings applications-system-settings", "gear", "gray")
-    pref("org.kde.systemsettings systemsettings", "sliders", "slate")
+    pref("preferences-system kwick-settings preferences-system-settings applications-system-settings org.kde.systemsettings systemsettings", "settingsgear", "gray")
+    pref("preferences-other", "gear", "gray")
     pref("preferences-desktop org.kde.plasma.settings.open preferences-desktop-plasma preferences-desktop-personal", "desktop", "indigo")
     pref("preferences-desktop-wallpaper preferences-desktop-wallpaper-symbolic", "image", "teal")
     pref("preferences-desktop-theme-global systemsettings-quick-settings preferences-desktop-color preferences-desktop-theme preferences-desktop-plasma-theme preferences-desktop-theme-applications preferences-desktop-plasma preferences-desktop-theme-style preferences-desktop-appearance kcm_colors kcm_style kcm_lookandfeel", "palette", "violet")
@@ -585,6 +585,7 @@ def build():
     app("utilities-terminal org.kde.konsole konsole kwick-terminal org.gnome.Terminal org.gnome.Console gnome-terminal foot utilities-terminal-symbolic", "terminal", "night", dark=True)
     app("accessories-text-editor kwick-editor org.kde.kate kate org.gnome.TextEditor org.kde.kwrite kwrite gedit text-editor", "pencilpage", "orange")
     app("org.kde.discover kwick-software plasmadiscover system-software-install org.gnome.Software gnome-software discover org.kde.discover.notifier", "bag", "blue")
+    app("kwick-homebrew", "pkg", "yellow")
     app("org.kde.gwenview kwick-image-viewer gwenview org.gnome.Loupe eog image-viewer org.kde.gwenview_importer", "image", "teal")
     app("org.kde.okular kwick-document-viewer okular org.gnome.Evince org.gnome.Papers evince papers document-viewer application-pdf-viewer okularApplication_pdf", "book", "red")
     app("org.kde.ark kwick-archive-manager ark file-roller org.gnome.FileRoller package-x-generic utilities-file-archiver", "archive", "yellow")
@@ -858,7 +859,7 @@ def build():
     with open(os.path.join(OUT, "index.theme"), "w", newline="\n") as f:
         f.write("\n".join(idx))
     if isinstance(STYLE, Mac):
-        for nm, gl, pl in (("layout", "layout", "blue"), ("dock", "dock", "indigo"), ("effects", "flame", "orange"), ("fonts", "font", "indigo"), ("desktop", "display", "blue"), ("gpu", "chip", "green"), ("gaming", "gamepad", "violet"), ("touch", "touch", "teal"), ("about", "info", "sky"), ("update", "gear", "gray"), ("battery", "battery", "green")):
+        for nm, gl, pl in (("layout", "layout", "blue"), ("dock", "dock", "indigo"), ("effects", "flame", "orange"), ("fonts", "font", "indigo"), ("desktop", "display", "blue"), ("gpu", "chip", "green"), ("gaming", "gamepad", "violet"), ("touch", "touch", "teal"), ("about", "info", "sky"), ("update", "gear", "gray"), ("battery", "battery", "green"), ("network", "wifi", "blue"), ("bluetooth", "bluetooth", "blue"), ("sound", "speaker", "pink"), ("notifications", "bell", "red"), ("wallpaper", "image", "teal"), ("mouse", "mouse", "gray"), ("trackpad", "touchpad", "gray"), ("keyboardlayout", "globe", "gray"), ("printers", "printer", "gray"), ("users", "users", "gray"), ("datetime", "clock", "orange"), ("region", "globe", "blue"), ("defaultapps", "apps", "indigo"), ("loginitems", "autostart", "green"), ("energy", "battery", "green"), ("kde", "sliders", "slate")):
             sp = os.path.join(ROOT, "desktop/rootfs/usr/share/kwick/settings/icons", "obj-" + nm + ".svg")
             with open(sp, "w", newline="\n") as f:
                 f.write(FI.free_icon(gl, STYLE.colors, pl, glyph_markup, ID.DV, shadow=False))

@@ -1,6 +1,8 @@
 import QtQuick
+import QtCore
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
+import "file:///usr/share/kwick/qml/touch"
 
 ApplicationWindow {
     id: win
@@ -77,7 +79,7 @@ ApplicationWindow {
         }
         Store.call("search " + Store.q(q), function (j) {
             patch({ items: j && j.items ? j.items : [], packages: j && j.packages ? j.packages : [], agents: j && j.agents ? j.agents : [], loading: false })
-        })
+        }, "search")
         if (Store.archOn) {
             var left = 2
             var err = ""
@@ -88,8 +90,32 @@ ApplicationWindow {
                     if (j && j.error) err = j.error
                     if (j && j.items) got[flag ? "aur" : "arch"] = j.items
                     patch({ arch: got.arch, aur: got.aur, archLoading: left > 0, archError: err })
-                })
+                }, flag ? "aur" : "arch")
             })
+        }
+    }
+
+    function refreshList() {
+        var c = win.cur
+        if (c.view !== "list") return
+        var arg = c.search ? "search " + Store.q(c.query) : c.cat ? "browse " + Store.q(c.cat) : ""
+        if (arg === "") return
+        Store.call(arg, function (j) {
+            if (!j || !j.items) return
+            var s = win.stack.slice()
+            for (var i = 0; i < s.length; i++) {
+                if ((c.search && s[i].seq === c.seq) || (!c.search && s[i].cat === c.cat))
+                    s[i] = Object.assign({}, s[i], c.search ? { items: j.items, packages: j.packages || [], agents: j.agents || [] } : { items: j.items })
+            }
+            win.stack = s
+        }, c.search ? "search" : "")
+    }
+
+    Connections {
+        target: Store
+        function onResync() {
+            win.loadHome()
+            win.refreshList()
         }
     }
 
@@ -120,7 +146,8 @@ ApplicationWindow {
     function confirmRemove(app) {
         removeDlg.app = app
         removeDlg.title = "Remove " + app.name + "?"
-        removeDlg.body = app.src === "flathub" ? "The app is removed for everyone on this computer. Its settings in your home folder stay." : app.src === "agent" ? "The agent and the files KwickOS installed for it are removed." : app.src === "model" ? "The downloaded model file is deleted from this computer. You can download it again later." : app.src === "arch" || app.src === "aur" ? "The package is removed from the Arch environment." : "The Debian package " + (app.pkg || app.id) + " is removed. Packages that only it needed stay installed."
+        removeDlg.body = app.src === "flathub" ? "The app is removed for everyone on this computer. Its settings in your home folder stay." : app.src === "agent" ? "The agent and the files KwickOS installed for it are removed." : app.src === "model" ? "The downloaded model file is deleted from this computer. You can download it again later." : app.src === "arch" || app.src === "aur" ? "The package is removed from the Arch environment." : app.src === "nix" ? "The package is removed from your Nix profile. Its files are deleted at the next Nix garbage collection." : app.src === "nixsource" ? "Nix is turned off and /nix is deleted, with every Nix package and the Nix profile of every user on this computer." : app.src === "vendor" ? "The app is removed for everyone on this computer. Its settings in your home folder stay." : "The Debian package " + (app.pkg || app.id) + " is removed. Packages that only it needed stay installed."
+        removeDlg.dropRepo = true
         removeDlg.open()
     }
 
@@ -146,23 +173,70 @@ ApplicationWindow {
         })
     }
 
+    function cached(name) {
+        const req = new XMLHttpRequest()
+        req.open("GET", "file://" + Store.uiCache + name + ".json", false)
+        try {
+            req.send()
+            const j = JSON.parse(req.responseText)
+            return j && !j.error ? j : null
+        } catch (e) {
+            return null
+        }
+    }
+
+    function cachedCall(name, cb) {
+        Store.call(name, cb, "", true)
+    }
+
+    function applyAppearance(j) {
+        if (j) {
+            if (["macos", "windows", "linux"].indexOf(j.layout) >= 0) Look.layout = j.layout
+            Look.light = j.appearance === "light"
+            if (j.accent) Look.systemAccent = j.accent
+            if (j.accentText) Look.systemAccentText = j.accentText
+            if (j.fill) Look.systemFill = j.fill
+            if (j.sidebar) Look.sidebarIcons = j.sidebar
+        }
+    }
+
+    Connections {
+        target: typeof Platform !== "undefined" ? Platform : null
+        function onShownChanged() { win.boot() }
+    }
+
     Component.onCompleted: {
         Qt.application.domain = "store.kwickos.org"
         win.visible = true
-        Store.call("appearance", function (j) {
-            if (j) {
-                if (["macos", "windows", "linux"].indexOf(j.layout) >= 0) Look.layout = j.layout
-                Look.light = j.appearance === "light"
-                if (j.accent) Look.systemAccent = j.accent
-                if (j.accentText) Look.systemAccentText = j.accentText
-                if (j.fill) Look.systemFill = j.fill
-                if (j.sidebar) Look.sidebarIcons = j.sidebar
+        Store.workerUp()
+        const ca = win.cached("appearance")
+        if (ca) {
+            const lay = Look.layout, lt = Look.light
+            win.applyAppearance(ca)
+            Look.layout = lay
+            Look.light = lt
+        }
+        const cs = win.cached("sources")
+        if (cs) Store.sources = cs
+        const ch = win.cached("home")
+        if (ch) {
+            win.home = ch
+            win.homeLoading = false
+        }
+        if (typeof Platform === "undefined" || Platform.shown !== false)
+            win.boot()
+    }
+
+    function boot() {
+        win.cachedCall("appearance", win.applyAppearance)
+        win.cachedCall("sources", function (j) {
+            if (j && !j.error) {
+                Store.sources = j
+                Store.sourcesLoaded = true
             }
-        })
-        Store.loadSources(function () {
             Store.run("printenv KWICK_STORE_ARGS", function (out) { win.startup(out) })
         })
-        Store.call("home", function (j) {
+        win.cachedCall("home", function (j) {
             win.homeLoading = false
             if (j && !j.error) win.home = j
             else if (j && j.error) Store.say("Could not read the catalog: " + j.error, true)
@@ -224,7 +298,7 @@ ApplicationWindow {
         property bool on: win.root === item.id
         property int badge: 0
         Layout.fillWidth: true
-        implicitHeight: 32
+        implicitHeight: Touch.hit(32)
         radius: 7
         color: on ? Look.selected : niArea.containsMouse ? Look.hover : "transparent"
         RowLayout {
@@ -341,13 +415,20 @@ ApplicationWindow {
                         Glyph { anchors.centerIn: parent; name: "person"; size: 16; stroke: 1.6; color: Look.sub }
                     }
                     ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         spacing: 0
                         Text { text: "Sources"; color: Look.text; font.family: Look.sans; font.pixelSize: 12; font.weight: Font.Medium }
                         Text {
-                            text: ["Flathub", "Debian"].concat(Store.archOn ? ["Arch"] : []).concat(Store.agentsOn ? ["Agents"] : []).join(" · ")
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: ["Flathub", "Debian"].concat(Store.nixOn ? ["Nix"] : []).concat(Store.vendorOn ? ["Vendors"] : []).concat(Store.archOn ? ["Arch"] : []).concat(Store.agentsOn ? ["Agents"] : []).join("\u00a0· ")
                             color: Look.sub
                             font.family: Look.sans
                             font.pixelSize: 11
+                            wrapMode: Text.WordWrap
+                            maximumLineCount: 2
+                            elide: Text.ElideRight
                         }
                     }
                 }
@@ -388,8 +469,8 @@ ApplicationWindow {
                     spacing: 10
                     Rectangle {
                         visible: win.stack.length > 1
-                        implicitWidth: 36
-                        implicitHeight: 32
+                        implicitWidth: Touch.hit(36)
+                        implicitHeight: Touch.hit(32)
                         radius: 4
                         color: wb.containsMouse ? Look.hover : "transparent"
                         Glyph { anchors.centerIn: parent; name: "back"; size: 16; stroke: 1.8; color: Look.text }
@@ -420,8 +501,8 @@ ApplicationWindow {
                     anchors.rightMargin: 6
                     spacing: 6
                     Rectangle {
-                        implicitWidth: 34
-                        implicitHeight: 34
+                        implicitWidth: Touch.hit(34)
+                        implicitHeight: Touch.hit(34)
                         radius: 6
                         color: win.stack.length > 1 ? (gba.containsMouse ? Look.hover : "transparent") : gnuSearch.shown ? Look.selected : gsa.containsMouse ? Look.hover : "transparent"
                         Glyph { anchors.centerIn: parent; name: win.stack.length > 1 ? "back" : "search"; size: 16; stroke: 1.9; color: Look.text }
@@ -439,7 +520,7 @@ ApplicationWindow {
                                 required property var modelData
                                 readonly property bool on: win.root === modelData.id || (modelData.id === "home" && (win.root === "categories" || win.root.indexOf("cat:") === 0 || win.root === "search"))
                                 width: tr.implicitWidth + 28
-                                height: 34
+                                height: Touch.hit(34)
                                 radius: 6
                                 color: on ? Look.selected : ta.containsMouse ? Look.hover : "transparent"
                                 RowLayout {
@@ -513,7 +594,7 @@ ApplicationWindow {
                     radius: 6
                     color: mb.containsMouse ? Look.hover : "transparent"
                     Glyph { anchors.centerIn: parent; name: "back"; size: 17; stroke: 2; color: Look.sub }
-                    MouseArea { id: mb; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.back() }
+                    MouseArea { id: mb; anchors.fill: parent; anchors.leftMargin: (parent.width - Touch.hit(parent.width)) / 2; anchors.rightMargin: (parent.width - Touch.hit(parent.width)) / 2; anchors.topMargin: (parent.height - Touch.hit(parent.height)) / 2; anchors.bottomMargin: (parent.height - Touch.hit(parent.height)) / 2; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.back() }
                 }
 
                 Flickable {
@@ -585,9 +666,21 @@ ApplicationWindow {
 
     StoreDialog {
         id: removeDlg
+        property bool dropRepo: true
+        readonly property bool isVendor: !!app && app.src === "vendor"
         confirmText: "Remove"
         danger: true
-        onConfirmed: Store.remove(app)
+        onConfirmed: {
+            if (isVendor) Store.enqueue("remove", app, { keepRepo: !dropRepo })
+            else Store.remove(app)
+        }
+        Check {
+            visible: removeDlg.isVendor
+            Layout.fillWidth: true
+            checked: removeDlg.dropRepo
+            onCheckedChanged: removeDlg.dropRepo = checked
+            text: "Also remove the " + Look.vendorOf(removeDlg.app) + " repository when no other app needs it"
+        }
     }
 
     StoreDialog {

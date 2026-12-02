@@ -77,7 +77,8 @@ tools; they call the same backends as KwickOS Settings and check every value fir
 Useful keys: `layout` (macos, windows, linux), `appearance`, `accent`, `wallpaper` (absolute path of an image), `corner_radius`, `fonts`,
 `dock.position`, `dock.size`, `dock.autohide`, `dock.apps` (desktop ids from `apps_list`, in order), `effects.preset`, `effects.<name>`,
 `desktop.default_session`, `desktop.shell`, `shell.login`, `shell.prompt`, `display.night_light`, `display.brightness`, `display.scale`,
-`sound.volume`, `sound.mute`, `notifications.do_not_disturb`, `network.wifi`, `bluetooth.enabled`, `nearby.visibility`, `nearby.name`,
+`sound.volume`, `sound.mute`, `sound.output_device`, `sound.input_device` (names as `kwick-sound devices` prints them),
+`sound.alert_sound`, `sound.noise_suppression`, `notifications.do_not_disturb`, `network.wifi`, `bluetooth.enabled`, `nearby.visibility`, `nearby.name`,
 `power.profile`, `touch.tablet_mode`, `updates.check`, `updates.install_security`, `updates.interval_hours`. Layout and appearance
 changes take 10 to 60 seconds; do not repeat the request while it runs.
 
@@ -153,6 +154,14 @@ much weaker than you: give it short, self-contained prompts and check its output
 ## Installing software for a task
 
 * Debian packages: `packages_search`, then `packages_install` (the user approves).
+* Nix packages, when the user has turned Nix on (`system_info` lists `kwick-nix`; `kwick-nix status --json` says `"enabled": true`):
+  `packages_search` and `packages_install` with `"source": "nix"` and nixpkgs attribute names such as `ripgrep` or `kdePackages.kate`.
+  They go into the user's own Nix profile, so no administrator password is asked (the user still approves). `system_upgrade` with
+  scope `nix` upgrades that profile. Never install Nix yourself; ask the user to turn it on in the Store under Sources.
+* Apps from their makers (Google Chrome, Docker Engine, VS Code, Edge, Brave, Spotify, Tailscale, 1Password, Signal):
+  `packages_search` with `"source": "vendor"` lists the app names for this machine, and `packages_install` with that source and
+  names such as `chrome` or `docker` adds the vendor's pinned apt repository and installs the app (the user approves, then an
+  administrator password). Prefer this over adding a vendor repository by hand.
 * Python tools: use a virtual environment in the project (`uv venv`, `uv pip install`). `uv` is in your PATH when you were installed
   with a Python runtime; otherwise ask the user to `kwick-agents install uv`.
 * Node.js tools: `npx` works when you run on the kwick-agents Node.js runtime; install into the project, not globally.

@@ -1,4 +1,5 @@
 import QtQuick
+import "file:///usr/share/kwick/qml/touch"
 
 Rectangle {
     id: b
@@ -7,9 +8,9 @@ Rectangle {
     property bool enabled: true
     property bool danger: false
     signal clicked()
-    implicitWidth: label.implicitWidth + 28
-    implicitHeight: 30
-    radius: 8
+    implicitWidth: Touch.hit(label.implicitWidth + 28)
+    implicitHeight: Touch.hit(30)
+    radius: Touch.pick(8, 10)
     readonly property bool filled: primary && enabled
     readonly property color ink: !enabled ? Theme.faint : danger ? Theme.bad : filled ? "#ffffff" : Theme.controlText
     color: !enabled ? Theme.control
@@ -56,15 +57,15 @@ Rectangle {
         text: b.text
         color: b.ink
         font.family: Theme.sans
-        font.pixelSize: 13
+        font.pixelSize: Touch.pick(13, 14)
         font.weight: Font.Medium
     }
 
     MouseArea {
         id: area
         anchors.fill: parent
-        anchors.topMargin: -7
-        anchors.bottomMargin: -7
+        anchors.topMargin: Touch.pick(-7, 0)
+        anchors.bottomMargin: Touch.pick(-7, 0)
         hoverEnabled: true
         enabled: b.enabled
         cursorShape: Qt.PointingHandCursor

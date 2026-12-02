@@ -7,6 +7,7 @@ import org.kde.plasma.extras as PlasmaExtras
 import org.kde.ksvg as KSvg
 import org.kde.kirigami as Kirigami
 import org.kde.taskmanager as TaskManager
+import "file:///usr/share/kwick/qml/touch"
 
 PlasmoidItem {
     id: root
@@ -112,7 +113,7 @@ PlasmoidItem {
     fullRepresentation: MouseArea {
         id: area
 
-        Layout.minimumWidth: label.implicitWidth + Kirigami.Units.largeSpacing * 2
+        Layout.minimumWidth: Touch.hit(label.implicitWidth + Kirigami.Units.largeSpacing * 2)
         Layout.preferredWidth: Layout.minimumWidth
         Layout.maximumWidth: Layout.minimumWidth
         Layout.fillHeight: true

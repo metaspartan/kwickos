@@ -42,7 +42,7 @@ ColumnLayout {
 
     Seg {
         visible: page.search && Object.keys(page.present).length > 1
-        options: [{ id: "all", label: "All" }].concat(["flathub", "apt", "arch", "aur", "agent", "model"].filter(function (s) { return page.present[s] }).map(function (s) { return { id: s, label: Look.sourceName(s) } }))
+        options: [{ id: "all", label: "All" }].concat(["flathub", "vendor", "apt", "nix", "arch", "aur", "agent", "model"].filter(function (s) { return page.present[s] }).map(function (s) { return { id: s, label: Look.sourceName(s) } }))
         current: page.filter
         onPicked: function (id) { page.filter = id; page.limit = 60 }
     }
@@ -92,7 +92,7 @@ ColumnLayout {
                     required property int index
                     app: page.filter !== "all" && modelData.src !== page.filter && modelData.alt && modelData.alt[page.filter] ? Object.assign({}, modelData, modelData.alt[page.filter]) : modelData
                     last: index === page.shown.length - 1
-                    detail: modelData.plain ? "Debian package  ·  " + (modelData.summary || "") : modelData.src === "aur" ? (modelData.summary || "") + (modelData.votes !== undefined ? "  ·  " + modelData.votes + " votes" : "") : ""
+                    detail: modelData.plain ? [modelData.src === "nix" ? "Nix package" : "Debian package", modelData.summary || ""].filter(function (x) { return x !== "" }).join("  ·  ") : modelData.src === "aur" ? [modelData.summary || "", modelData.votes !== undefined ? modelData.votes + " votes" : ""].filter(function (x) { return x !== "" }).join("  ·  ") : ""
                 }
             }
         }

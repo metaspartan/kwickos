@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
 import QtQuick.Effects
+import "file:///usr/share/kwick/qml/touch"
 
 ColumnLayout {
     id: page
@@ -49,6 +50,10 @@ ColumnLayout {
                 MouseArea {
                     id: ha
                     anchors.fill: parent
+                    anchors.leftMargin: (parent.width - Touch.hit(parent.width)) / 2
+                    anchors.rightMargin: (parent.width - Touch.hit(parent.width)) / 2
+                    anchors.topMargin: (parent.height - Touch.hit(parent.height)) / 2
+                    anchors.bottomMargin: (parent.height - Touch.hit(parent.height)) / 2
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
@@ -288,6 +293,10 @@ ColumnLayout {
                 MouseArea {
                     id: arr
                     anchors.fill: parent
+                    anchors.leftMargin: (parent.width - Touch.hit(parent.width)) / 2
+                    anchors.rightMargin: (parent.width - Touch.hit(parent.width)) / 2
+                    anchors.topMargin: (parent.height - Touch.hit(parent.height)) / 2
+                    anchors.bottomMargin: (parent.height - Touch.hit(parent.height)) / 2
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: page.heroIndex = (page.heroIndex + parent.modelData + page.featured.length) % page.featured.length
@@ -298,7 +307,7 @@ ColumnLayout {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 14
-            spacing: 7
+            spacing: Touch.grow(7, Touch.target - 14)
             Repeater {
                 model: page.featured.length
                 delegate: Rectangle {
@@ -308,7 +317,7 @@ ColumnLayout {
                     radius: 3.5
                     color: index === page.heroIndex ? "#ffffff" : Qt.rgba(1, 1, 1, 0.45)
                     Behavior on width { NumberAnimation { duration: 180 } }
-                    MouseArea { anchors.fill: parent; anchors.margins: -4; onClicked: page.heroIndex = parent.index }
+                    MouseArea { anchors.fill: parent; anchors.margins: Touch.pick(-4, (7 - Touch.target) / 2); onClicked: page.heroIndex = parent.index }
                 }
             }
         }
@@ -338,7 +347,7 @@ ColumnLayout {
                             size: 16
                             stroke: 2
                             color: Look.text
-                            MouseArea { anchors.fill: parent; anchors.margins: -6; cursorShape: Qt.PointingHandCursor; onClicked: sec.ApplicationWindow.window.openList(sec.modelData.title, sec.modelData.items) }
+                            MouseArea { anchors.fill: parent; anchors.margins: Touch.pick(-6, -14); cursorShape: Qt.PointingHandCursor; onClicked: sec.ApplicationWindow.window.openList(sec.modelData.title, sec.modelData.items) }
                         }
                     }
                     Text { visible: sec.modelData.subtitle !== "" && !Look.gnu; text: sec.modelData.subtitle; color: Look.sub; font.family: Look.sans; font.pixelSize: 13 }
@@ -351,7 +360,7 @@ ColumnLayout {
                     font.family: Look.sans
                     font.pixelSize: 13
                     font.weight: Look.gnu ? Font.Bold : Font.Normal
-                    MouseArea { anchors.fill: parent; anchors.margins: -6; cursorShape: Qt.PointingHandCursor; onClicked: sec.ApplicationWindow.window.openList(sec.modelData.title, sec.modelData.items) }
+                    MouseArea { anchors.fill: parent; anchors.margins: Touch.pick(-6, -14); cursorShape: Qt.PointingHandCursor; onClicked: sec.ApplicationWindow.window.openList(sec.modelData.title, sec.modelData.items) }
                 }
             }
 
@@ -425,6 +434,47 @@ ColumnLayout {
     }
 
     Rectangle {
+        visible: Store.vendorOn && !page.only && !page.catsOnly && page.sections.length > 0
+        Layout.fillWidth: true
+        implicitHeight: vendorRow.implicitHeight + 32
+        radius: Look.radius
+        color: Look.card
+        border.width: Look.mac ? 0 : 1
+        border.color: Look.cardStroke
+        RowLayout {
+            id: vendorRow
+            anchors.fill: parent
+            anchors.margins: 16
+            spacing: 14
+            Rectangle {
+                implicitWidth: 44
+                implicitHeight: 44
+                radius: 10
+                color: Look.sourceTint("vendor")
+                Glyph { anchors.centerIn: parent; name: "vendor"; size: 24; stroke: 1.8; color: "#ffffff" }
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                Text { text: "Apps from their makers"; color: Look.text; font.family: Look.sans; font.pixelSize: 14; font.weight: Font.DemiBold }
+                Text {
+                    Layout.fillWidth: true
+                    text: ((Store.sources.vendor && Store.sources.vendor.vendors) || []).join(", ") + " publish their own apt repositories. KwickOS pins each signing key and adds a repository only when you install one of its apps; updates come with your system updates."
+                    color: Look.sub
+                    font.family: Look.sans
+                    font.pixelSize: 12
+                    wrapMode: Text.WordWrap
+                }
+            }
+            Btn {
+                text: "Browse"
+                flat: Look.mac
+                onClicked: vendorRow.ApplicationWindow.window.openCategory("vendor", "From the Makers")
+            }
+        }
+    }
+
+    Rectangle {
         visible: (Store.archInstalled || Store.archAvailable) && !page.only && !page.catsOnly && page.sections.length > 0
         Layout.fillWidth: true
         implicitHeight: archRow.implicitHeight + 32
@@ -468,6 +518,58 @@ ColumnLayout {
                     if (Store.archInstalled) Store.archEnable(reset)
                     else Store.archGet(reset)
                 }
+            }
+        }
+    }
+
+    Rectangle {
+        visible: (Store.nixOn || Store.nixAvailable) && !page.only && !page.catsOnly && page.sections.length > 0
+        Layout.fillWidth: true
+        implicitHeight: nixRow.implicitHeight + 32
+        radius: Look.radius
+        color: Look.card
+        border.width: Look.mac ? 0 : 1
+        border.color: Look.cardStroke
+        RowLayout {
+            id: nixRow
+            readonly property var op: Store.ops["__nixsource__"] || null
+            readonly property bool noCache: !!(Store.sources.nix && Store.sources.nix.cache === false)
+            anchors.fill: parent
+            anchors.margins: 16
+            spacing: 14
+            Rectangle {
+                implicitWidth: 44
+                implicitHeight: 44
+                radius: 10
+                color: Look.sourceTint("nix")
+                Glyph { anchors.centerIn: parent; name: "nix"; size: 24; stroke: 1.8; color: "#ffffff" }
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                Text { text: "Nix packages"; color: Look.text; font.family: Look.sans; font.pixelSize: 14; font.weight: Font.DemiBold }
+                Text {
+                    Layout.fillWidth: true
+                    text: (Store.nixOn ? "Search finds packages from nixpkgs " + (Store.sources.nix.branch || "") + " too. They go into your own Nix profile, with no administrator password." : "Get over 100,000 packages from nixpkgs, the collection NixOS uses, alongside Debian and Flathub.") + (nixRow.noCache ? " There is no binary cache for RISC-V, so every Nix package is built from source on this computer." : "")
+                    color: Look.sub
+                    font.family: Look.sans
+                    font.pixelSize: 12
+                    wrapMode: Text.WordWrap
+                }
+            }
+            Btn {
+                visible: !Store.nixOn
+                enabled: !nixRow.op
+                text: nixRow.op ? (nixRow.op.progress >= 0 ? "Turning On " + nixRow.op.progress + "%" : "Turning On…") : "Turn On"
+                primary: Look.win || Look.gnu
+                onClicked: Store.nixEnable()
+            }
+            Btn {
+                visible: Store.nixOn
+                enabled: !nixRow.op
+                flat: Look.mac
+                text: nixRow.op ? "Removing…" : "Turn Off…"
+                onClicked: nixRow.ApplicationWindow.window.confirmRemove({ key: "__nixsource__", src: "nixsource", id: "nix", name: "Nix" })
             }
         }
     }

@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import QtCore
 import org.kde.plasma.plasma5support as P5
 
 QtObject {
@@ -34,10 +35,15 @@ QtObject {
     readonly property bool archInstalled: !!(sources.arch && sources.arch.installed)
     readonly property bool archAvailable: !!(sources.arch && !sources.arch.installed && sources.arch.available)
     readonly property bool agentsOn: !!(sources.agents && sources.agents.installed)
-    readonly property int updateCount: (updates.apps || []).length + (updates.arch || []).length + ((updates.system || []).length > (updates.apps || []).filter(function (a) { return a.src === "apt" }).length ? 1 : 0)
+    readonly property bool nixOn: !!(sources.nix && sources.nix.installed && sources.nix.enabled)
+    readonly property bool vendorOn: !!(sources.vendor && sources.vendor.installed)
+    readonly property bool nixAvailable: !!(sources.nix && sources.nix.installed && sources.nix.supported && !sources.nix.enabled)
+    readonly property int updateCount: (updates.apps || []).length + (updates.arch || []).length + (updates.nix || []).length + ((updates.system || []).length > (updates.apps || []).filter(function (a) { return a.src === "apt" || a.src === "vendor" }).length ? 1 : 0)
     readonly property bool busy: active !== "" || queue.length > 0
 
     signal changed(string key)
+    signal resync()
+    property string stateStamp: ""
 
     onAgentsOnChanged: { if (s.agentsOn) s.pollDownloads() }
 
@@ -58,6 +64,36 @@ QtObject {
         repeat: true
         running: s.active !== "" || s.checking
         onTriggered: s.call("job", function (j) { if (j) s.onJob(j) })
+    }
+
+    readonly property bool appActive: Qt.application.state === Qt.ApplicationActive
+    onAppActiveChanged: if (s.appActive) s.pollState()
+
+    readonly property QtObject statePoll: Timer {
+        interval: s.appActive ? 3000 : 10000
+        repeat: true
+        triggeredOnStart: true
+        running: !!s.worker && s.worker.running
+        onTriggered: s.pollState()
+    }
+
+    function pollState() {
+        if (s.busy) return
+        s.call("state", function (j) {
+            if (!j || !j.stamp || s.busy) return
+            var was = s.stateStamp
+            s.stateStamp = j.stamp
+            if (was !== "" && was !== j.stamp) s.externalChange()
+        })
+    }
+
+    function externalChange() {
+        s.marks = {}
+        s.installedLoaded = false
+        s.loadInstalled()
+        s.loadUpdates()
+        s.revision++
+        s.resync()
     }
 
     readonly property QtObject downloadPoll: Timer {
@@ -149,12 +185,105 @@ QtObject {
         return "'" + String(x).replace(/'/g, "'\\''") + "'"
     }
 
-    function call(args, cb) {
-        s.run(s.bin + " " + args, function (out, code) {
+    readonly property var served: ["home", "sources", "browse", "search", "search-arch", "app", "installed", "updates", "job", "launch", "appearance", "state"]
+    property var worker: null
+    property int wseq: 0
+    property var wpending: ({})
+    property int wfails: 0
+
+    function split(args) {
+        var res = []
+        var cur = ""
+        var has = false
+        var quote = false
+        var str = String(args)
+        for (var i = 0; i < str.length; i++) {
+            var c = str[i]
+            if (quote) {
+                if (c === "'") quote = false
+                else cur += c
+            } else if (c === "'") {
+                quote = true
+                has = true
+            } else if (c === "\\" && i + 1 < str.length) {
+                cur += str[++i]
+                has = true
+            } else if (c === " ") {
+                if (has) res.push(cur)
+                cur = ""
+                has = false
+            } else {
+                cur += c
+                has = true
+            }
+        }
+        if (has) res.push(cur)
+        return res
+    }
+
+    function workerUp() {
+        if (typeof KwickWorkers === "undefined" || !KwickWorkers) return false
+        if (!s.worker) {
+            s.worker = KwickWorkers.create()
+            if (!s.worker) return false
+            s.worker.received.connect(s.workerLine)
+            s.worker.exited.connect(s.workerExit)
+        }
+        if (!s.worker.running && s.wfails < 5) s.worker.start(s.bin, ["serve"])
+        return s.worker.running
+    }
+
+    function workerLine(line) {
+        var j
+        try { j = JSON.parse(line) } catch (e) { return }
+        if (!j || j.id === undefined) return
+        var p = s.wpending[j.id]
+        if (!p) return
+        delete s.wpending[j.id]
+        if (j.cancelled) return
+        s.wfails = 0
+        if (p.cb) p.cb(j.out, j.rc, j.out === null || j.out === undefined ? "" : JSON.stringify(j.out))
+    }
+
+    function workerExit(code) {
+        s.wfails++
+        var left = s.wpending
+        s.wpending = {}
+        for (var id in left)
+            s.cli(left[id].args, left[id].cb, left[id].save)
+    }
+
+    function cli(args, cb, save) {
+        var cmd = s.bin + " " + args
+        if (save) {
+            var f = s.q(s.uiCache + args + ".json")
+            cmd = "out=$(" + cmd + "); rc=$?; printf '%s\\n' \"$out\"; [ $rc = 0 ] && mkdir -p \"$(dirname " + f + ")\" && printf '%s\\n' \"$out\" > " + f + ".$$ && mv -f " + f + ".$$ " + f + "; exit $rc"
+        }
+        s.run(cmd, function (out, code) {
             var j = null
             try { j = JSON.parse(out) } catch (e) { j = null }
             if (cb) cb(j, code, out)
         })
+    }
+
+    readonly property string uiCache: StandardPaths.writableLocation(StandardPaths.GenericCacheLocation).toString().replace("file://", "") + "/kwick/store/ui-"
+
+    function call(args, cb, group, save) {
+        var argv = s.split(args)
+        if (argv.length && s.served.indexOf(argv[0]) >= 0 && s.workerUp()) {
+            var id = ++s.wseq
+            s.wpending[id] = { args: args, cb: cb, save: !!save }
+            var req = { id: id, cmd: argv[0], args: argv.slice(1) }
+            if (group) req.group = group
+            if (save) req.save = true
+            if (s.worker.send(JSON.stringify(req))) return
+            delete s.wpending[id]
+        }
+        s.cli(args, cb, save)
+    }
+
+    function invalidate() {
+        if (s.worker && s.worker.running) s.worker.send(JSON.stringify({ id: 0, cmd: "invalidate", args: [] }))
     }
 
     function elevated(cmd) {
@@ -236,13 +365,13 @@ QtObject {
 
     function lastLine(out) {
         var l = String(out || "").split("\n").filter(function (x) { return x.trim() !== "" && !/^(sudo:|__rc|Error executing command)/.test(x) })
-        return l.length ? l[l.length - 1].replace(/^kwick-(store|update|arch|agents):\s*/, "") : ""
+        return l.length ? l[l.length - 1].replace(/^kwick-(store|update|arch|agents|nix):\s*/, "") : ""
     }
 
     function command(o) {
         var a = o.app
         var src = a.src
-        var id = a.src === "apt" ? (a.pkg || a.id) : a.id
+        var id = a.src === "apt" || a.src === "nix" ? (a.pkg || a.id) : a.id
         if (o.kind === "updateall")
             return s.elevated("/usr/sbin/kwick-update upgrade all --quiet")
         if (o.kind === "updatesys")
@@ -254,6 +383,11 @@ QtObject {
         }
         if (src === "apt")
             return s.elevated(s.pkg + " " + o.kind + " apt " + s.q(id))
+        if (src === "vendor") {
+            var vid = String(a.key || "").replace(/^vendor:/, "")
+            if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(vid)) return "false"
+            return s.elevated(s.pkg + " " + o.kind + " vendor " + s.q(vid) + (o.kind === "remove" && o.keepRepo ? " --keep-repo" : ""))
+        }
         if (src === "model" || (src === "agent" && id === "inference")) {
             if (!/^[A-Za-z0-9._:\/-]+$/.test(String(id))) return "false"
             if (src === "agent") return "kwick-agents inference " + (o.kind === "remove" ? "remove" : "install")
@@ -265,6 +399,15 @@ QtObject {
             if (o.kind === "update") return s.bin + " userjob arch upgrade"
             if (o.kind === "remove") return s.bin + " userjob arch remove " + s.q(id)
             return s.bin + " userjob arch install " + s.q(id) + (src === "aur" ? " --aur" : "") + (o.allowVulnerable ? " --allow-vulnerable" : "") + (src === "aur" && o.commit ? " " + s.q("--commit=" + o.commit) : "")
+        }
+        if (src === "nixsource")
+            return s.elevated(s.pkg + " " + (o.kind === "remove" ? "disable" : "enable") + " nix")
+        if (src === "nix") {
+            if (o.kind === "update" && (id === "*" || !id)) return s.bin + " userjob nix upgrade"
+            if (!/^[A-Za-z_][A-Za-z0-9_'+.-]*$/.test(String(id))) return "false"
+            if (o.kind === "update") return s.bin + " userjob nix upgrade " + s.q(id)
+            if (o.kind === "remove") return s.bin + " userjob nix remove " + s.q(id)
+            return s.bin + " userjob nix install " + s.q(id) + (a.unfree ? " --unfree" : "")
         }
         return ""
     }
@@ -287,6 +430,8 @@ QtObject {
         s.enqueue("updateall", a)
         if ((s.updates.arch || []).length)
             s.enqueue("update", { key: "__arch__", src: "arch", id: "*", name: "Arch packages" })
+        if ((s.updates.nix || []).length)
+            s.enqueue("update", { key: "__nix__", src: "nix", id: "*", name: "Nix packages" })
     }
 
     function next() {
@@ -317,6 +462,10 @@ QtObject {
                 else s.say((done.kind === "updateall" || done.kind === "updatesys") ? "Updates are installed." : (done.app.name + " is up to date."))
             }
             if (done.after) done.after(code === 0)
+            else if (key === "__nixsource__") s.loadSources()
+            s.invalidate()
+            s.stateStamp = ""
+            s.call("state", function (j) { if (j && j.stamp && s.stateStamp === "") s.stateStamp = j.stamp })
             s.revision++
             s.changed(key)
             s.installedLoaded = false
@@ -353,6 +502,13 @@ QtObject {
         s.run(s.bin + " userjob arch enable", function (out, code) {
             s.loadSources(cb)
         })
+    }
+
+    function nixEnable(cb) {
+        s.enqueue("install", { key: "__nixsource__", src: "nixsource", id: "nix", name: "Nix" }, { after: function (ok) {
+            s.loadSources(cb)
+            if (ok) s.call("refresh", function () { s.revision++ })
+        } })
     }
 
     function archGet(cb) {

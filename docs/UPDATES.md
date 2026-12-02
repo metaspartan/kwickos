@@ -103,6 +103,10 @@ A scheduled run checks at lower priority (`renice 10`), then, when the check fou
 or app updates as configured (not while the computer runs on battery) or only downloads them, and finally notifies the
 desktop. The result of the check stays the last task when there was nothing to install.
 
+When Nix is on ([NIX](NIX.md)), the check also refreshes the nixpkgs index and lists every user's Nix packages that have a newer
+version (kind `nix`); `upgrade nix` upgrades every user's profile, and `apps` and `all` include it, so `INSTALL_APPS=1` keeps Nix
+profiles current as well.
+
 Automatic updates are on by default for security fixes. A system without `/etc/kwick/update.conf` behaves as if it read
 
 ```

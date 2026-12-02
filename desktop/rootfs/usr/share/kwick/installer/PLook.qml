@@ -5,7 +5,7 @@ PageFrame {
     id: p
     icon: "icons/look.svg"
     title: "Choose Your Look"
-    subtitle: "Pick the desktop layout that feels like home. You can switch at any time in KwickOS Settings."
+    subtitle: "Pick the desktop layout that feels like home. You can switch at any time in Settings."
     maxWidth: 780
     firstFocus: cards
 

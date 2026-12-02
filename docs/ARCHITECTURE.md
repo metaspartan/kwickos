@@ -6,7 +6,7 @@ KwickOS is built from three small programs plus the upstream Linux kernel:
 |---|---|---|---|
 | **BusyBox 1.38** (+ KwickOS patches) | C / musl | ~1.1 MB | 340+ POSIX/Linux commands, shell (`sh`, `bash`→ash), networking (`ip`, `udhcpc`, `ifup`), syslog, cron, ntpd |
 | **kinit** | C / musl | ~130 KB | initramfs root finder, PID 1, service manager, `systemctl`/`service`/`journalctl`, Debian helpers, `systemd-sysusers`/`systemd-tmpfiles` |
-| **kpkg** | Go | ~4.9 MB | `apt`, `apt-get`, `apt-cache`, `apt-mark`, `dpkg`, `dpkg-query`, `dpkg-deb`, `update-alternatives`, ... on real Debian repositories |
+| **kpkg** | Go | ~4.9 MB | `apt`, `apt-get`, `apt-cache`, `apt-config`, `apt-mark`, `dpkg`, `dpkg-query`, `dpkg-deb`, `update-alternatives`, ... on real Debian repositories |
 | **Linux 7.3.x** | C | 6.8 MB (virt, EFI, kinit embedded) | `virt` (monolithic, module-free) and `generic` (defconfig + modules) flavors |
 
 Nothing in the base image is dynamically linked, so the base contains no libc
@@ -102,7 +102,8 @@ archive and pulls in only what nginx really needs (libc6, libssl, pcre2, ...).
 
 * **Security model** is Debian's. `InRelease` is verified with the Debian
   archive keys (RSA-4096 and Ed25519, using kpkg's own minimal OpenPGP
-  implementation); index files and every `.deb` are checked by SHA256;
+  implementation), or only the `Signed-By` keys of a source (vendor repositories, [VENDOR.md](VENDOR.md));
+  duplicate entries for one repository are merged with the stricter options; index files and every `.deb` are checked by SHA256;
   `Valid-Until` is enforced; `by-hash` downloads avoid mirror races. Because
   integrity doesn't depend on TLS, kpkg ships a 300-line HTTP/1.1 client
   instead of `net/http`+`crypto/tls`, which saves about 3.5 MB. `https://` sources

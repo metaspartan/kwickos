@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import "file:///usr/share/kwick/qml/touch"
 
 Item {
     id: sw
@@ -8,8 +9,8 @@ Item {
     property bool rainbow: false
     property string tip: ""
     signal clicked()
-    implicitWidth: 20
-    implicitHeight: 20
+    implicitWidth: Touch.pick(20, 28)
+    implicitHeight: Touch.pick(20, 28)
 
     Canvas {
         anchors.fill: parent
@@ -59,7 +60,7 @@ Item {
     MouseArea {
         id: area
         anchors.fill: parent
-        anchors.margins: -3
+        anchors.margins: Touch.pick(-3, -8)
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: sw.clicked()

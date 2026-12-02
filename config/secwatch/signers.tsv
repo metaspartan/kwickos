@@ -25,3 +25,4 @@ python	sigstore	3.13	thomas@python.org	https://accounts.google.com
 python	sigstore	3.14	hugo@python.org	https://github.com/login/oauth
 python	sigstore	3.15	hugo@python.org	https://github.com/login/oauth
 python	sigstore	3.16	savannah@python.org	https://github.com/login/oauth
+nix	nixcache	cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=

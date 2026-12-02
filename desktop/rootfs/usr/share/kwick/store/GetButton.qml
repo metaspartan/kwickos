@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import "file:///usr/share/kwick/qml/touch"
 
 Item {
     id: b
@@ -46,6 +47,10 @@ Item {
         MouseArea {
             id: area
             anchors.fill: parent
+            anchors.leftMargin: (b.width - Touch.hit(b.width)) / 2
+            anchors.rightMargin: (b.width - Touch.hit(b.width)) / 2
+            anchors.topMargin: (b.height - Touch.hit(b.height)) / 2
+            anchors.bottomMargin: (b.height - Touch.hit(b.height)) / 2
             hoverEnabled: true
             cursorShape: b.unavailable || (b.installed && !b.canOpen && !b.updateMode) ? Qt.ArrowCursor : Qt.PointingHandCursor
             onClicked: {

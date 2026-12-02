@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
+import "file:///usr/share/kwick/qml/touch"
 
 Rectangle {
     id: pick
@@ -26,8 +27,8 @@ Rectangle {
         return out
     }
     implicitWidth: Math.max(170, label.implicitWidth + (dot.visible ? 61 : 44))
-    implicitHeight: 26
-    radius: 7
+    implicitHeight: Touch.pick(26, 34)
+    radius: Touch.pick(7, 9)
     color: area.pressed ? Theme.controlPressed : area.containsMouse ? Theme.controlHover : Theme.control
     border.width: Theme.light ? 1 : 0
     border.color: Theme.lineStrong
@@ -91,6 +92,8 @@ Rectangle {
     MouseArea {
         id: area
         anchors.fill: parent
+        anchors.topMargin: Touch.pick(0, -5)
+        anchors.bottomMargin: Touch.pick(0, -5)
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: menu.open()
@@ -120,7 +123,7 @@ Rectangle {
                 readonly property bool compact: !header && !row.modelData.sub
                 readonly property bool swatch: !header && !!row.modelData.swatch
                 width: list.width
-                height: header ? 28 : compact ? 26 : 42
+                height: header ? 28 : compact ? Touch.hit(26) : Touch.hit(42)
                 Text {
                     visible: row.header
                     anchors.left: parent.left

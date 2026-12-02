@@ -685,14 +685,19 @@ def hotkey_chord(layout):
 
 
 def colors():
+    try:
+        v = json.loads(read(os.path.join(CONFIG, "kwick", "colors.json")) or "")
+        if isinstance(v, dict) and isinstance(v.get("dark"), dict):
+            return v
+    except ValueError:
+        pass
     code, out = run(["kwick-layout", "colors", "--json"], timeout=3)
-    for text in (out if code == 0 else "", read(os.path.join(CONFIG, "kwick", "colors.json")) or ""):
-        try:
-            v = json.loads(text)
-            if isinstance(v, dict):
-                return v
-        except ValueError:
-            pass
+    try:
+        v = json.loads(out if code == 0 else "")
+        if isinstance(v, dict):
+            return v
+    except ValueError:
+        pass
     return {}
 
 

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import "file:///usr/share/kwick/qml/touch"
 
 MouseArea {
     id: entry
@@ -11,7 +12,7 @@ MouseArea {
 
     Layout.fillWidth: true
     implicitWidth: label.implicitWidth + (icon !== "" ? 76 : 48)
-    implicitHeight: 36
+    implicitHeight: Touch.hit(36)
     hoverEnabled: true
     onClicked: entry.triggered()
 

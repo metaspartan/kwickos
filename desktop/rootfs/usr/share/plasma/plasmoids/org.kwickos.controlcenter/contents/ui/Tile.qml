@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import "file:///usr/share/kwick/qml/touch"
 
 Rectangle {
     id: tile
@@ -19,6 +20,6 @@ Rectangle {
         id: column
         anchors.fill: parent
         anchors.margins: tile.padding
-        spacing: 8
+        spacing: Touch.pick(8, 12)
     }
 }

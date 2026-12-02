@@ -7,6 +7,7 @@ import org.kde.plasma.plasma5support as P5Support
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.private.batterymonitor
 import org.kde.plasma.private.battery
+import "file:///usr/share/kwick/qml/touch"
 
 PlasmoidItem {
     id: root
@@ -79,7 +80,7 @@ PlasmoidItem {
 
     compactRepresentation: MouseArea {
         id: compact
-        readonly property real w: root.has ? row.implicitWidth + Kirigami.Units.smallSpacing * 3 : 0
+        readonly property real w: root.has ? Touch.hit(row.implicitWidth + Kirigami.Units.smallSpacing * 3) : 0
         Layout.minimumWidth: w
         Layout.preferredWidth: w
         Layout.maximumWidth: w
@@ -186,7 +187,7 @@ PlasmoidItem {
             Layout.fillWidth: true
             Layout.leftMargin: 4
             Layout.rightMargin: 4
-            implicitHeight: 28
+            implicitHeight: Touch.hit(28)
             hoverEnabled: true
             visible: profiles.profiles.indexOf("power-saver") >= 0
             onClicked: root.setLowPower(!root.lowPower)
@@ -240,7 +241,7 @@ PlasmoidItem {
             Layout.leftMargin: 4
             Layout.rightMargin: 4
             Layout.bottomMargin: 6
-            implicitHeight: 28
+            implicitHeight: Touch.hit(28)
             hoverEnabled: true
             onClicked: {
                 root.expanded = false

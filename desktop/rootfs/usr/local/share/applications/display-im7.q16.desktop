@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=ImageMagick (color depth=q16)
+Exec=display-im7.q16 %F
+Icon=display-im7.q16
+Terminal=false
+NoDisplay=true

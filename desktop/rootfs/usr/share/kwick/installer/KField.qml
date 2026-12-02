@@ -1,4 +1,5 @@
 import QtQuick
+import "file:///usr/share/kwick/qml/touch"
 
 FocusScope {
     id: f
@@ -13,7 +14,7 @@ FocusScope {
     signal edited()
     signal accepted()
     implicitWidth: 300
-    implicitHeight: Theme.controlHeight
+    implicitHeight: Touch.hit(Theme.controlHeight)
     activeFocusOnTab: true
 
     Rectangle {
@@ -91,7 +92,7 @@ FocusScope {
         Rectangle { anchors.centerIn: parent; width: 8; height: 1.6; radius: 0.8; color: Theme.field; rotation: -45 }
         MouseArea {
             anchors.fill: parent
-            anchors.margins: -4
+            anchors.margins: Touch.pick(-4, -14)
             cursorShape: Qt.PointingHandCursor
             onClicked: { input.text = ""; f.edited(); input.forceActiveFocus() }
         }

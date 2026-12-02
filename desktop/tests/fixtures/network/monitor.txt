@@ -1,0 +1,2 @@
+NetworkManager is running
+Office: connection profile changed

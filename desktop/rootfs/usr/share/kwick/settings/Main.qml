@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
 import QtQuick.Effects
+import "file:///usr/share/kwick/qml/touch"
 
 ApplicationWindow {
     id: win
@@ -10,7 +11,7 @@ ApplicationWindow {
     height: 760
     minimumWidth: 860
     minimumHeight: 560
-    title: "KwickOS Settings"
+    title: "Settings"
     color: Theme.tint ? "transparent" : Theme.bg
 
     function updateBlur() {
@@ -23,30 +24,93 @@ ApplicationWindow {
         function onTintChanged() { win.updateBlur() }
     }
 
-    property int current: 0
+    Connections {
+        target: typeof Platform !== "undefined" ? Platform : null
+        function onShownChanged() { Sys.refreshAll() }
+        function onActivated(page) {
+            if (page !== "")
+                win.openPage(page)
+            Platform.activate(win)
+        }
+    }
+
+    property string kcmOpen: ""
+    readonly property string activeKcm: kcmOpen !== "" ? kcmOpen : sub === "" ? (pages[current].kcm || "") : ""
+    readonly property bool kcmSupport: typeof Platform !== "undefined" && Platform.kcmSupport === true
+
+    function hasKcm(id) {
+        return kcmSupport && Platform.hasKcm(id)
+    }
+
+    function kdeMatches(q) {
+        if (!kcmSupport || q === "")
+            return false
+        return Platform.kcms().some(function (k) { return (k.name + " " + k.keywords + " " + k.id).toLowerCase().indexOf(q) >= 0 })
+    }
+
+    function openKcm(id) {
+        for (var i = 0; i < pages.length; i++)
+            if (pages[i].kcm === id && pageShown(pages[i])) { sub = ""; kcmOpen = ""; current = i; return }
+        if (!hasKcm(id))
+            return
+        sub = ""
+        kcmOpen = id
+    }
+
+    function openModule(id) {
+        if (hasKcm(id))
+            openKcm(id)
+        else
+            Sys.run("kcmshell6 " + id + " || /usr/bin/systemsettings " + id)
+    }
+
+    function pageShown(p) {
+        return (!p.battery || Sys.hasBattery) && (!p.noBattery || !Sys.hasBattery) && (!p.kcm || hasKcm(p.kcm)) && (!p.kde || kcmSupport)
+    }
+
+    property int current: Math.max(0, pages.findIndex(function (p) { return p.name === "Appearance" }))
     property string query: ""
     property string sub: ""
     readonly property var subs: ({ "PageLocalModels.qml": { name: "Local Models", parent: "Agents" } })
     readonly property var pages: [
-        { name: "Appearance", icon: "layout", color: "#0a84ff", page: "PageAppearance.qml" },
+        { name: "Network", icon: "network", color: "#0a84ff", page: "PageNetwork.qml", keys: "wifi wi-fi wireless wlan ethernet wired lan internet connections known networks join hidden network password share qr code hotspot internet sharing mobile hotspot tethering usb thunderbolt metered low data mode private address mac random proxy pac ip ipv4 ipv6 dhcp router dns dns over tls firewall data usage" },
+        { name: "Bluetooth", icon: "bluetooth", color: "#0a84ff", page: "PageBluetooth.qml", keys: "pair pairing devices headphones airpods earbuds speaker keyboard mouse controller gamepad battery discoverable connect disconnect forget audio profile a2dp headset" },
+        { name: "VPN", icon: "vpn", color: "#2c5aa0", page: "PageVPN.qml" },
+        { name: "Send Nearby", icon: "nearby", color: "#0a84ff", page: "PageNearby.qml", keys: "nearby share airdrop localsend quick share send receive files phone transfer pin" },
+        { name: "Notifications", icon: "notifications", color: "#ff453a", gap: true, kcm: "kcm_notifications", keys: "alerts banners popups badges" },
+        { name: "Sound", icon: "sound", color: "#ff375f", page: "PageSound.qml", keys: "audio volume mute speakers headphones headset airpods hdmi displayport bluetooth usb microphone mic input level output devices balance mono alert beep sound effects startup chime feedback app volume mixer per-app noise suppression echo cancellation boost above 100 surround spatial sample rate format profile codec ducking calls restart pipewire pulseaudio wireplumber" },
+        { name: "Focus", icon: "focus", color: "#6e5ad8", page: "PageFocus.qml", keys: "do not disturb dnd notifications silence quiet hours schedule bedtime sleep focus mode" },
+        { name: "Appearance", icon: "layout", color: "#0a84ff", gap: true, page: "PageAppearance.qml" },
         { name: "Dock", icon: "dock", color: "#5e5ce6", page: "PageDock.qml" },
         { name: "Effects", icon: "effects", color: "#bf5af2", page: "PageEffects.qml" },
         { name: "Fonts", icon: "fonts", color: "#8e8e93", page: "PageFonts.qml" },
+        { name: "Wallpaper", icon: "wallpaper", color: "#30b0c7", kcm: "kcm_wallpaper", keys: "background desktop picture image slideshow" },
+        { name: "Displays", icon: "displays", color: "#2f6fe0", page: "PageDisplays.qml", keys: "display night shift light warm warmer blue light colour color temperature sunset sunrise schedule keep awake caffeinate amphetamine stay awake sleep screen off resolution scale arrangement monitor" },
         { name: "Desktop Session", icon: "desktop", color: "#ff9f0a", page: "PageDesktop.qml" },
-        { name: "Battery", icon: "battery", color: "#30d158", page: "PageBattery.qml", battery: true, keys: "power energy charging charge limit low power mode saver sleep hibernate health cycles usage history laptop" },
-        { name: "Shells", icon: "shells", color: "#3c4048", page: "PageShells.qml", keys: "terminal zsh bash fish nushell nu elvish xonsh powershell pwsh ash prompt starship powerline quickshell dux dms noctalia hyprland plasma gnome sway waybar login shell" },
-        { name: "Touch & Tablet", icon: "touch", color: "#1f8f8a", page: "PageTouch.qml", keys: "touchscreen keyboard gestures rotation pen trackpad touchpad" },
+        { name: "Accessibility", icon: "accessibility", color: "#1a8cff", page: "PageAccessibility.qml", keys: "a11y zoom magnifier colour color filters grayscale greyscale invert colour blind color blind protanopia deuteranopia tritanopia reduce motion animations pointer cursor size larger text font size sticky keys vision" },
+        { name: "Touch & Tablet", icon: "touch", color: "#1f8f8a", page: "PageTouch.qml", keys: "touchscreen keyboard gestures rotation pen trackpad touchpad tap to click larger touch targets hit size right-click hold edge swipe tablet mode" },
+        { name: "Battery", icon: "battery", color: "#30d158", gap: true, page: "PageBattery.qml", battery: true, keys: "power energy charging charge limit low power mode saver sleep hibernate health cycles usage history laptop" },
+        { name: "Energy", icon: "energy", color: "#30d158", gap: true, kcm: "kcm_powerdevilprofilesconfig", noBattery: true, keys: "power sleep suspend screen off energy saver" },
         { name: "Keyboard", icon: "keyboard", color: "#8e8e93", page: "PageKeyboard.qml", keys: "shortcuts hotkeys keybindings bindings cheat sheet keys chords spotlight" },
+        { name: "Keyboard Layouts", icon: "keyboardlayout", color: "#8e8e93", kcm: "kcm_keyboard", keys: "input sources language layout repeat delay numlock compose" },
+        { name: "Mouse", icon: "mouse", color: "#8e8e93", kcm: "kcm_mouse", keys: "pointer speed acceleration scrolling buttons left handed" },
+        { name: "Trackpad", icon: "trackpad", color: "#8e8e93", kcm: "kcm_touchpad", keys: "touchpad tap to click two finger scrolling natural scrolling gestures" },
+        { name: "Printers", icon: "printers", color: "#8e8e93", kcm: "kcm_printer_manager", keys: "printer printing scanners cups queue" },
         { name: "GPU", icon: "gpu", color: "#30d158", page: "PageGpu.qml" },
         { name: "Gaming", icon: "gaming", color: "#ff453a", page: "PageGaming.qml" },
         { name: "Storage", icon: "storage", color: "#64d2ff", page: "PageStorage.qml" },
-        { name: "VPN", icon: "vpn", color: "#2c5aa0", page: "PageVPN.qml" },
-        { name: "Send Nearby", icon: "nearby", color: "#0a84ff", page: "PageNearby.qml", keys: "nearby share airdrop localsend quick share send receive files phone transfer pin" },
-        { name: "Agents", icon: "agents", color: "#5e5ce6", page: "PageAgents.qml", keys: "ai agents mcp claude codex gemini opencode ollama llama keys permissions sandbox local models inference gguf huggingface hugging face" },
+        { name: "Shells", icon: "shells", color: "#3c4048", page: "PageShells.qml", keys: "terminal zsh bash fish nushell nu elvish xonsh powershell pwsh ash prompt starship powerline quickshell dux dms noctalia hyprland plasma gnome sway waybar login shell" },
+        { name: "Users", icon: "users", color: "#8e8e93", gap: true, kcm: "kcm_users", keys: "accounts account password avatar login administrator" },
+        { name: "Date & Time", icon: "datetime", color: "#ff9f0a", kcm: "kcm_clock", keys: "clock time zone timezone ntp date" },
+        { name: "Language & Region", icon: "region", color: "#0a84ff", kcm: "kcm_regionandlang", keys: "language locale region formats currency numbers measurement units translation" },
+        { name: "Default Apps", icon: "defaultapps", color: "#5e5ce6", kcm: "kcm_componentchooser", keys: "default browser email client file manager terminal applications" },
+        { name: "Login Items", icon: "loginitems", color: "#30d158", kcm: "kcm_autostart", keys: "autostart startup apps login scripts" },
         { name: "Privacy & Security", icon: "privacy", color: "#0a84ff", page: "PagePrivacy.qml", keys: "camera microphone mic screen recording sharing location permissions flatpak portal firmware fwupd lvfs secure boot encryption security" },
-        { name: "About", icon: "about", color: "#64d2ff", page: "PageAbout.qml" },
+        { name: "Agents", icon: "agents", color: "#5e5ce6", page: "PageAgents.qml", keys: "ai agents mcp claude codex gemini opencode ollama llama keys permissions sandbox local models inference gguf huggingface hugging face" },
+        { name: "About", icon: "about", color: "#64d2ff", gap: true, page: "PageAbout.qml" },
         { name: "Updates", icon: "update", color: "#8e8e93", page: "PageUpdate.qml", keys: "software update upgrade kernel" },
-        { name: "Snapshots", icon: "snapshots", color: "#22b39a", page: "PageSnapshots.qml", keys: "time machine backup restore rollback undo btrfs history versions" }
+        { name: "Snapshots", icon: "snapshots", color: "#22b39a", page: "PageSnapshots.qml", keys: "time machine backup restore rollback undo btrfs history versions" },
+        { name: "More KDE Settings", icon: "kde", color: "#8e8e93", page: "PageKde.qml", kde: true, keys: "kde plasma system settings kcm" }
     ]
 
     function matches(p, q) {
@@ -58,7 +122,9 @@ ApplicationWindow {
         Qt.application.domain = "settings.kwickos.org"
         visible = true
         updateBlur()
-        Sys.refreshAll()
+        Sys.loadCache()
+        if (typeof Platform === "undefined" || Platform.shown !== false)
+            Sys.refreshAll()
         var args = Qt.application.arguments
         for (var i = 0; i < args.length - 1; i++) {
             if (args[i] === "--page") {
@@ -70,7 +136,17 @@ ApplicationWindow {
     }
 
     function openPage(name) {
-        var want = String(name || "").trim().toLowerCase().replace(/[-_]/g, " ")
+        var raw = String(name || "").trim()
+        if (/^kcm/.test(raw) && (hasKcm(raw) || pages.some(function (p) { return p.kcm === raw }))) {
+            openKcm(raw)
+            return
+        }
+        if (raw !== "" && hasKcm("kcm_" + raw) && !pages.some(function (p) { return p.page && p.name.toLowerCase() === raw.toLowerCase() })) {
+            openKcm("kcm_" + raw)
+            return
+        }
+        kcmOpen = ""
+        var want = raw.toLowerCase().replace(/[-_]/g, " ")
         if (want === "")
             return
         if (/^(local models?|local ai|inference)$/.test(want)) {
@@ -89,8 +165,10 @@ ApplicationWindow {
         interval: 6000
         running: win.active
         repeat: true
-        onTriggered: Sys.refresh()
+        onTriggered: Sys.checkStale()
     }
+
+    onActiveChanged: if (active && (typeof Platform === "undefined" || Platform.shown !== false)) Sys.checkStale()
 
     Rectangle {
         visible: Theme.tint
@@ -125,7 +203,7 @@ ApplicationWindow {
                     Layout.topMargin: 4
                     Layout.bottomMargin: 12
                     spacing: 10
-                    Image { source: "icons/app.svg"; sourceSize.width: 80; sourceSize.height: 80; Layout.preferredWidth: 40; Layout.preferredHeight: 40 }
+                    Image { asynchronous: true; source: "icons/app.svg"; sourceSize.width: 80; sourceSize.height: 80; Layout.preferredWidth: 40; Layout.preferredHeight: 40 }
                     ColumnLayout {
                         spacing: 0
                         Text { text: "KwickOS"; color: Theme.text; font.family: Theme.sans; font.pixelSize: 15; font.weight: Font.DemiBold }
@@ -136,7 +214,7 @@ ApplicationWindow {
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.bottomMargin: 10
-                    implicitHeight: 30
+                    implicitHeight: Touch.hit(30)
                     radius: 8
                     color: Theme.field
                     border.width: 1
@@ -198,11 +276,11 @@ ApplicationWindow {
                                 id: item
                                 required property var modelData
                                 required property int index
-                                readonly property bool on: win.current === index
+                                readonly property bool on: win.current === index && win.kcmOpen === ""
                                 Layout.fillWidth: true
-                                Layout.topMargin: index === 4 || modelData.name === "About" ? 10 : 0
-                                visible: (!modelData.battery || Sys.hasBattery) && (win.query === "" || modelData.name.toLowerCase().indexOf(win.query) >= 0 || win.matches(modelData, win.query))
-                                implicitHeight: 30
+                                Layout.topMargin: modelData.gap ? 10 : 0
+                                visible: win.pageShown(modelData) && (win.query === "" || modelData.name.toLowerCase().indexOf(win.query) >= 0 || win.matches(modelData, win.query) || (modelData.kde === true && win.kdeMatches(win.query)))
+                                implicitHeight: Touch.hit(30)
                                 radius: 6
                                 color: on ? Theme.sidebarSelection : hover.containsMouse ? Theme.hover : "transparent"
                                 onOnChanged: if (on) Qt.callLater(navFlick.reveal, item)
@@ -214,6 +292,7 @@ ApplicationWindow {
                                     Image {
                                         Layout.preferredWidth: 20
                                         Layout.preferredHeight: 20
+                                        asynchronous: true
                                         source: "icons/obj-" + item.modelData.icon + ".svg"
                                         sourceSize.width: 64
                                         sourceSize.height: 64
@@ -227,7 +306,7 @@ ApplicationWindow {
                                         elide: Text.ElideRight
                                     }
                                 }
-                                MouseArea { id: hover; anchors.fill: parent; hoverEnabled: true; onClicked: { win.sub = ""; win.current = item.index } }
+                                MouseArea { id: hover; anchors.fill: parent; hoverEnabled: true; onClicked: { win.sub = ""; win.kcmOpen = ""; win.current = item.index } }
                             }
                         }
                     }
@@ -274,18 +353,18 @@ ApplicationWindow {
                 Layout.bottomMargin: 14
                 spacing: 12
                 Rectangle {
-                    visible: win.sub !== ""
-                    Layout.preferredWidth: 32
-                    Layout.preferredHeight: 32
+                    visible: win.sub !== "" || win.kcmOpen !== ""
+                    Layout.preferredWidth: Touch.hit(32)
+                    Layout.preferredHeight: Touch.hit(32)
                     radius: 9
                     color: backArea.pressed ? Theme.controlPressed : backArea.containsMouse ? Theme.controlHover : Theme.control
                     border.width: Theme.light ? 1 : 0
                     border.color: Theme.lineStrong
                     Text { anchors.centerIn: parent; anchors.verticalCenterOffset: -1; text: "‹"; color: Theme.controlText; font.family: Theme.sans; font.pixelSize: 24 }
-                    MouseArea { id: backArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.sub = "" }
+                    MouseArea { id: backArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { win.sub = ""; win.kcmOpen = "" } }
                 }
                 Text {
-                    text: win.sub !== "" ? win.subs[win.sub].name : win.pages[win.current].name
+                    text: win.kcmOpen !== "" ? (Platform.kcmInfo(win.kcmOpen).name || win.kcmOpen) : win.sub !== "" ? win.subs[win.sub].name : win.pages[win.current].name
                     color: Theme.text
                     font.family: Theme.sans
                     font.pixelSize: 26
@@ -295,6 +374,7 @@ ApplicationWindow {
 
             Flickable {
                 id: flick
+                visible: win.activeKcm === ""
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
@@ -307,9 +387,19 @@ ApplicationWindow {
                     id: loader
                     x: 36
                     width: flick.width - 72
-                    source: win.sub !== "" ? win.sub : win.pages[win.current].page
+                    source: win.activeKcm !== "" ? "" : win.sub !== "" ? win.sub : win.pages[win.current].page
                     onLoaded: flick.contentY = 0
                 }
+            }
+
+            Loader {
+                id: kcmHost
+                visible: win.activeKcm !== ""
+                active: win.activeKcm !== "" || status === Loader.Ready
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                source: "KcmHost.qml"
+                Binding { target: kcmHost.item; property: "kcmId"; value: win.activeKcm; when: kcmHost.item !== null }
             }
         }
     }

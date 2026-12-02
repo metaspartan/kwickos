@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
+import "file:///usr/share/kwick/qml/touch"
 
 ApplicationWindow {
     id: win
@@ -44,7 +45,7 @@ ApplicationWindow {
             }
             Rectangle {
                 implicitWidth: storeRow.implicitWidth + 24
-                implicitHeight: 30
+                implicitHeight: Touch.hit(30)
                 radius: 8
                 color: storeArea.pressed ? Theme.controlPressed : storeArea.containsMouse ? Theme.controlHover : Theme.control
                 border.width: Theme.light ? 1 : 0

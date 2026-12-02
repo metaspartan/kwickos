@@ -1,0 +1,337 @@
+#!/bin/sh
+usage() {
+  cat <<'USAGE'
+usage: kwick-a11y [status] [--json]          accessibility settings and what this session supports
+       kwick-a11y zoom on|off                  keyboard shortcuts to zoom the screen
+       kwick-a11y zoom in|out|reset            zoom now
+       kwick-a11y filter none|grayscale|invert|protanopia|deuteranopia|tritanopia
+                                               colour filter for the whole screen
+       kwick-a11y motion full|reduced          reduce motion: turn off animations
+       kwick-a11y pointer default|large|larger|largest
+       kwick-a11y text default|large|larger|largest
+                                               text size: 100, 115, 130 or 150 percent
+       kwick-a11y sticky on|off                sticky keys: press modifier keys one at a time
+       kwick-a11y apply                        apply the settings to the running session
+USAGE
+}
+set -u
+cfg=${XDG_CONFIG_HOME:-$HOME/.config}
+conf=$cfg/kwick/a11y
+run=${XDG_RUNTIME_DIR:-/tmp}/kwick
+shaders=${KWICK_A11Y_SHADERS:-/usr/share/kwick/a11y}
+filters="none grayscale invert protanopia deuteranopia tritanopia"
+
+get() { v=$(sed -n "s/^$1=//p" "$conf" 2>/dev/null | tail -n 1); echo "${v:-$2}"; }
+put() {
+  mkdir -p "${conf%/*}"
+  { grep -v "^$1=" "$conf" 2>/dev/null; echo "$1=$2"; } > "$conf.new" && mv -f "$conf.new" "$conf"
+}
+del() { [ -f "$conf" ] && { grep -v "^$1=" "$conf" > "$conf.new"; mv -f "$conf.new" "$conf"; }; return 0; }
+die() { echo "kwick-a11y: $*" >&2; exit 1; }
+
+session() {
+  if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then echo hyprland
+  elif [ -n "${SWAYSOCK:-}" ]; then echo sway
+  else
+    case $(printf '%s' "${XDG_CURRENT_DESKTOP:-}" | tr 'A-Z' 'a-z') in
+      *kde*) echo kde ;; *gnome*) echo gnome ;; *hyprland*) echo hyprland ;; *sway*) echo sway ;; *) echo none ;;
+    esac
+  fi
+}
+de=$(session)
+
+kr() { kreadconfig6 --file "$1" --group "$2" --key "$3" 2>/dev/null; }
+kw() { kwriteconfig6 --notify --file "$1" --group "$2" --key "$3" "$4"; }
+kq() { qdbus6 "$@" >/dev/null 2>&1; }
+gs() { gsettings set "$@" 2>/dev/null; }
+gg() { gsettings get "$@" 2>/dev/null; }
+
+filters_for() {
+  case $de in
+    kde) echo "none invert protanopia deuteranopia tritanopia" ;;
+    gnome) echo "none grayscale invert" ;;
+    hyprland) echo "$filters" ;;
+    *) echo none ;;
+  esac
+}
+zoom_ok() { case $de in kde|gnome|hyprland) true ;; *) false ;; esac; }
+sticky_ok() { case $de in kde|gnome) true ;; *) false ;; esac; }
+motion_ok() { case $de in kde|gnome|hyprland|sway) true ;; *) false ;; esac; }
+
+pointer_px() {
+  case $1 in
+    large) echo 36 ;; larger) echo 48 ;; largest) echo 64 ;;
+    *) if [ "$de" = kde ]; then echo 28; else echo 24; fi ;;
+  esac
+}
+text_pct() { case $1 in large) echo 115 ;; larger) echo 130 ;; largest) echo 150 ;; *) echo 100 ;; esac; }
+
+zoom_default() { case $de in kde|gnome) echo on ;; *) echo off ;; esac; }
+zoom=$(get zoom "$(zoom_default)")
+filter=$(get filter none)
+motion=$(get motion full)
+pointer=$(get pointer default)
+text=$(get text default)
+sticky=$(get sticky off)
+
+kde_effect() {
+  if [ "$2" = on ]; then kq org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect "$1"
+  else kq org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect "$1"
+  fi
+}
+
+kde_invert() {
+  flag=$run/a11y-inverted
+  want=$1
+  have=off; [ -f "$flag" ] && have=on
+  [ "$want" = on ] && { kw kwinrc Plugins invertEnabled true; kde_effect invert on; }
+  if [ "$want" != "$have" ]; then
+    kq org.kde.kglobalaccel /component/kwin org.kde.kglobalaccel.Component.invokeShortcut Invert
+    mkdir -p "$run"
+    if [ "$want" = on ]; then : > "$flag"; else rm -f "$flag"; fi
+  fi
+}
+
+kde_filter() {
+  case $filter in
+    protanopia|deuteranopia|tritanopia)
+      case $filter in protanopia) m=0 ;; deuteranopia) m=1 ;; *) m=2 ;; esac
+      kw kwinrc Effect-colorblindnesscorrection Mode "$m"
+      kw kwinrc Plugins colorblindnesscorrectionEnabled true
+      kde_effect colorblindnesscorrection on
+      kq org.kde.KWin /Effects org.kde.kwin.Effects.reconfigureEffect colorblindnesscorrection
+      kde_invert off ;;
+    invert)
+      kw kwinrc Plugins colorblindnesscorrectionEnabled false
+      kde_effect colorblindnesscorrection off
+      kde_invert on ;;
+    *)
+      kw kwinrc Plugins colorblindnesscorrectionEnabled false
+      kde_effect colorblindnesscorrection off
+      kde_invert off ;;
+  esac
+}
+
+kde_motion() {
+  cur=$(kr kdeglobals KDE AnimationDurationFactor)
+  if [ "$motion" = reduced ]; then
+    case $cur in
+      0|0.0) [ -n "$(get motion_factor "")" ] || put motion_factor 0 ;;
+      "") put motion_factor 0.7 ;;
+      *) put motion_factor "$cur" ;;
+    esac
+    kw kdeglobals KDE AnimationDurationFactor 0
+  else
+    f=$(get motion_factor "")
+    if [ -n "$f" ]; then
+      case $cur in 0|0.0) kw kdeglobals KDE AnimationDurationFactor "$f" ;; esac
+      del motion_factor
+    fi
+  fi
+}
+
+scale_font() {
+  printf '%s\n' "$1" | awk -F, -v p="$2" 'BEGIN { OFS = "," } NF >= 2 && $2 + 0 > 0 { v = $2 * p / 100; v = int(v * 10 + 0.5) / 10; $2 = v; print; next } { print }'
+}
+
+kde_text() {
+  pct=$(text_pct "$text")
+  for gk in General:font General:menuFont General:toolBarFont General:smallestReadableFont WM:activeFont; do
+    g=${gk%%:*} k=${gk#*:} id=font_${g}_${k}
+    cur=$(kr kdeglobals "$g" "$k")
+    [ -n "$cur" ] || continue
+    written=$(get "${id}_set" "")
+    if [ -n "$written" ] && [ "$cur" = "$written" ]; then base=$(get "${id}_base" "$cur"); else base=$cur; fi
+    if [ "$pct" = 100 ]; then
+      [ "$cur" != "$base" ] && kw kdeglobals "$g" "$k" "$base"
+      del "${id}_base"; del "${id}_set"
+    else
+      new=$(scale_font "$base" "$pct")
+      put "${id}_base" "$base"; put "${id}_set" "$new"
+      [ "$cur" != "$new" ] && kw kdeglobals "$g" "$k" "$new"
+    fi
+  done
+  return 0
+}
+
+gtk_text() {
+  f=$(awk -v p="$(text_pct "$text")" 'BEGIN { printf "%.2f\n", p / 100 }')
+  gs org.gnome.desktop.interface text-scaling-factor "$f"
+}
+
+apply_kde() {
+  if [ "$zoom" = on ]; then kw kwinrc Plugins zoomEnabled true; kde_effect zoom on
+  else kw kwinrc Plugins zoomEnabled false; kde_effect zoom off
+  fi
+  kde_filter
+  kde_motion
+  if [ "$pointer" = default ]; then kwriteconfig6 --notify --file kcminputrc --group Mouse --key cursorSize --delete
+  else kw kcminputrc Mouse cursorSize "$(pointer_px "$pointer")"
+  fi
+  kde_text
+  kw kaccessrc Keyboard StickyKeys "$( [ "$sticky" = on ] && echo true || echo false)"
+  return 0
+}
+
+apply_gnome() {
+  mk=org.gnome.settings-daemon.plugins.media-keys
+  if [ "$zoom" = on ]; then
+    for k in magnifier magnifier-zoom-in magnifier-zoom-out; do gsettings reset "$mk" "$k" 2>/dev/null; done
+  else
+    for k in magnifier magnifier-zoom-in magnifier-zoom-out; do gs "$mk" "$k" "[]"; done
+  fi
+  mg=org.gnome.desktop.a11y.magnifier
+  case $filter in
+    grayscale) gs $mg color-saturation 0.0; gs $mg invert-lightness false; gs $mg mag-factor 1.0; gs org.gnome.desktop.a11y.applications screen-magnifier-enabled true ;;
+    invert) gs $mg color-saturation 1.0; gs $mg invert-lightness true; gs $mg mag-factor 1.0; gs org.gnome.desktop.a11y.applications screen-magnifier-enabled true ;;
+    *) gs $mg color-saturation 1.0; gs $mg invert-lightness false; gs org.gnome.desktop.a11y.applications screen-magnifier-enabled false ;;
+  esac
+  if [ "$motion" = reduced ]; then
+    [ "$(gg org.gnome.desktop.interface enable-animations)" = false ] || put motion_gnome true
+    gs org.gnome.desktop.interface enable-animations false
+  else
+    [ "$(get motion_gnome "")" = true ] && gs org.gnome.desktop.interface enable-animations true
+    del motion_gnome
+  fi
+  gs org.gnome.desktop.interface cursor-size "$(pointer_px "$pointer")"
+  gtk_text
+  gs org.gnome.desktop.a11y.keyboard stickykeys-enable "$( [ "$sticky" = on ] && echo true || echo false)"
+  return 0
+}
+
+hypr_conf() {
+  px=$(pointer_px "$pointer")
+  if [ "$filter" != none ]; then printf 'decoration {\n  screen_shader = %s/%s.frag\n}\n' "$shaders" "$filter"; fi
+  if [ "$motion" = reduced ]; then printf 'animations {\n  enabled = false\n}\n'; fi
+  if [ "$pointer" != default ]; then printf 'env = XCURSOR_SIZE,%s\nenv = HYPRCURSOR_SIZE,%s\nexec = hyprctl setcursor breeze_cursors %s\n' "$px" "$px" "$px"; fi
+  if [ "$zoom" = on ]; then
+    printf 'bind = SUPER ALT, equal, exec, kwick-a11y zoom in\nbind = SUPER ALT, minus, exec, kwick-a11y zoom out\nbind = SUPER ALT, 8, exec, kwick-a11y zoom reset\n'
+  fi
+}
+
+apply_hyprland() {
+  d=$cfg/hypr
+  mkdir -p "$d"
+  hypr_conf > "$d/kwick-a11y.conf.new" && mv -f "$d/kwick-a11y.conf.new" "$d/kwick-a11y.conf"
+  kde_text
+  gtk_text
+  gs org.gnome.desktop.interface cursor-size "$(pointer_px "$pointer")"
+  if command -v hyprctl >/dev/null 2>&1 && [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
+    hyprctl reload >/dev/null 2>&1
+    hyprctl setcursor breeze_cursors "$(pointer_px "$pointer")" >/dev/null 2>&1
+    [ "$zoom" = on ] || hyprctl keyword cursor:zoom_factor 1 >/dev/null 2>&1
+  fi
+  return 0
+}
+
+apply_sway() {
+  d=$cfg/sway
+  mkdir -p "$d"
+  px=$(pointer_px "$pointer")
+  printf 'seat * xcursor_theme breeze_cursors %s\n' "$px" > "$d/kwick-a11y.conf"
+  kde_text
+  gtk_text
+  gs org.gnome.desktop.interface cursor-size "$px"
+  [ -n "${SWAYSOCK:-}" ] && swaymsg "seat * xcursor_theme breeze_cursors $px" >/dev/null 2>&1
+  return 0
+}
+
+apply() {
+  case $de in
+    kde) apply_kde ;;
+    gnome) apply_gnome ;;
+    hyprland) apply_hyprland ;;
+    sway) apply_sway ;;
+  esac
+  return 0
+}
+
+zoom_now() {
+  case $de in
+    kde)
+      case $1 in in) a=view_zoom_in ;; out) a=view_zoom_out ;; *) a=view_actual_size ;; esac
+      kq org.kde.kglobalaccel /component/kwin org.kde.kglobalaccel.Component.invokeShortcut "$a" ;;
+    gnome)
+      f=$(gg org.gnome.desktop.a11y.magnifier mag-factor); f=${f:-1.0}
+      n=$(awk -v f="$f" -v a="$1" 'BEGIN { if (a == "in") f *= 1.5; else if (a == "out") f /= 1.5; else f = 1; if (f < 1) f = 1; if (f > 16) f = 16; printf "%.2f\n", f }')
+      gs org.gnome.desktop.a11y.magnifier mag-factor "$n"
+      if [ "$n" = 1.00 ] && [ "$filter" = none ]; then gs org.gnome.desktop.a11y.applications screen-magnifier-enabled false
+      else gs org.gnome.desktop.a11y.applications screen-magnifier-enabled true
+      fi ;;
+    hyprland)
+      f=$(hyprctl getoption cursor:zoom_factor -j 2>/dev/null | sed -n 's/.*"float": *\([0-9.]*\).*/\1/p'); f=${f:-1}
+      n=$(awk -v f="$f" -v a="$1" 'BEGIN { if (a == "in") f *= 1.5; else if (a == "out") f /= 1.5; else f = 1; if (f < 1) f = 1; if (f > 10) f = 10; printf "%.2f\n", f }')
+      hyprctl keyword cursor:zoom_factor "$n" >/dev/null 2>&1 ;;
+    *) die "zoom is not available in this session" ;;
+  esac
+}
+
+has() { case " $1 " in *" $2 "*) return 0 ;; esac; return 1; }
+tf() { if "$@"; then echo true; else echo false; fi; }
+
+status() {
+  if [ "${json:-}" = 1 ]; then
+    fl=$(for f in $(filters_for); do printf '"%s",' "$f"; done)
+    printf '{"session":"%s","zoom":%s,"filter":"%s","reduce_motion":%s,"pointer":"%s","pointer_px":%s,"text":"%s","text_percent":%s,"sticky_keys":%s,' \
+      "$de" "$( [ "$zoom" = on ] && echo true || echo false)" "$filter" "$( [ "$motion" = reduced ] && echo true || echo false)" \
+      "$pointer" "$(pointer_px "$pointer")" "$text" "$(text_pct "$text")" "$( [ "$sticky" = on ] && echo true || echo false)"
+    printf '"supported":{"zoom":%s,"filters":[%s],"reduce_motion":%s,"pointer":%s,"text":%s,"sticky_keys":%s}}\n' \
+      "$(tf zoom_ok)" "${fl%,}" "$(tf motion_ok)" "$(tf [ "$de" != none ])" "$(tf [ "$de" != none ])" "$(tf sticky_ok)"
+  else
+    echo "session|$de"
+    echo "zoom|$zoom"
+    echo "filter|$filter"
+    echo "motion|$motion"
+    echo "pointer|$pointer"
+    echo "text|$text"
+    echo "sticky|$sticky"
+    echo "zoomok|$(zoom_ok && echo yes || echo no)"
+    echo "filters|$(filters_for)"
+    echo "stickyok|$(sticky_ok && echo yes || echo no)"
+    echo "motionok|$(motion_ok && echo yes || echo no)"
+  fi
+}
+
+set_value() {
+  put "$1" "$2"
+  eval "$1=\$2"
+  apply
+  echo "$1: $2"
+}
+
+cmd=${1:-status}
+[ $# -gt 0 ] && shift
+case $cmd in
+  status) [ "${1:-}" = --json ] && json=1; status ;;
+  --json|json) json=1; status ;;
+  zoom)
+    case ${1:-} in
+      on|off) zoom_ok || die "zoom is not available in this session"; set_value zoom "$1" ;;
+      in|out|reset) zoom_now "$1" ;;
+      *) die "zoom on|off|in|out|reset" ;;
+    esac ;;
+  filter)
+    has "$filters" "${1:-}" || die "filter is one of: $filters"
+    [ "$1" = none ] || has "$(filters_for)" "$1" || die "$1 is not available in this session (available: $(filters_for))"
+    set_value filter "$1" ;;
+  motion)
+    case ${1:-} in full|reduced) set_value motion "$1" ;; on) set_value motion reduced ;; off) set_value motion full ;; *) die "motion is full or reduced" ;; esac ;;
+  pointer)
+    case ${1:-} in default|large|larger|largest) set_value pointer "$1" ;; *) die "pointer is default, large, larger or largest" ;; esac ;;
+  text)
+    case ${1:-} in
+      default|large|larger|largest) set_value text "$1" ;;
+      100) set_value text default ;; 115) set_value text large ;; 130) set_value text larger ;; 150) set_value text largest ;;
+      *) die "text is default, large, larger or largest (100, 115, 130 or 150)" ;;
+    esac ;;
+  sticky)
+    case ${1:-} in on|off) sticky_ok || die "sticky keys are not available in this session"; set_value sticky "$1" ;; *) die "sticky is on or off" ;; esac ;;
+  apply) apply ;;
+  session)
+    case $de in
+      kde) [ "$filter" = invert ] && kde_invert on ;;
+      hyprland) [ -f "$cfg/hypr/kwick-a11y.conf" ] || apply_hyprland ;;
+    esac ;;
+  -h|--help|help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac

@@ -1,11 +1,12 @@
 import QtQuick
+import "file:///usr/share/kwick/qml/touch"
 
 Item {
     id: seg
     property var options: []
     property string current
     signal picked(string id)
-    implicitHeight: Look.mac ? 26 : Look.win ? 32 : 34
+    implicitHeight: Touch.hit(Look.mac ? 26 : Look.win ? 32 : 34)
     implicitWidth: row.implicitWidth + (Look.win ? 0 : 6)
 
     Rectangle {
@@ -27,7 +28,7 @@ Item {
                 required property var modelData
                 readonly property bool on: seg.current === modelData.id
                 width: label.implicitWidth + (Look.win ? 26 : 22)
-                height: Look.win ? 32 : seg.height - 6
+                height: Look.win ? Touch.hit(32) : seg.height - 6
                 radius: Look.win ? 16 : Look.mac ? 5 : 6
                 color: Look.win ? (on ? Look.accent : ma.containsMouse ? Look.cardHover : Look.card) : on ? (Look.mac ? (Look.light ? "#ffffff" : "#5a5a5e") : Look.selected) : ma.containsMouse ? Look.hover : "transparent"
                 border.width: Look.win && !on ? 1 : 0
@@ -41,7 +42,7 @@ Item {
                     font.pixelSize: 13
                     font.weight: item.on ? Font.DemiBold : Font.Normal
                 }
-                MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: seg.picked(item.modelData.id) }
+                MouseArea { id: ma; anchors.fill: parent; anchors.topMargin: (item.height - Touch.hit(item.height)) / 2; anchors.bottomMargin: (item.height - Touch.hit(item.height)) / 2; anchors.leftMargin: (item.width - Touch.hit(item.width)) / 2; anchors.rightMargin: (item.width - Touch.hit(item.width)) / 2; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: seg.picked(item.modelData.id) }
             }
         }
     }

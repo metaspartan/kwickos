@@ -5,12 +5,12 @@ ARCH=${1:?arch}; SRC=${SRC:-/src}; OUT=${OUT:-/out}
 VER=$(kwick_version)
 P=$(mktemp -d); mkdir -p "$P/DEBIAN"
 cp -r --no-preserve=ownership "$SRC/desktop/rootfs/." "$P/"
-find "$P" -type f \( -path '*/usr/lib/kwick/*' -o -path '*/usr/bin/kwick-*' -o -path '*/etc/skel/.local/share/nautilus/scripts/*' -o -path '*/usr/lib/elogind/system-sleep/*' \) -exec chmod 755 {} +
+find "$P" -type f \( -path '*/usr/lib/kwick/*' -o -path '*/usr/bin/kwick-*' -o -path '*/usr/local/bin/systemsettings' -o -path '*/etc/skel/.local/share/nautilus/scripts/*' -o -path '*/usr/lib/elogind/system-sleep/*' \) -exec chmod 755 {} +
 T="$P/usr/share/kwick/tiling"; K="$P/etc/skel/.config"
 mkdir -p "$K/hypr" "$K/sway"
 cp "$T/common/hyprland.conf" "$K/hypr/hyprland.conf"
 cp "$T/macos/hyprland.conf" "$K/hypr/kwick-layout.conf"
-: > "$K/hypr/kwick-effects.conf"; : > "$K/hypr/kwick-bars.conf"; : > "$K/hypr/kwick-touch.conf"
+: > "$K/hypr/kwick-effects.conf"; : > "$K/hypr/kwick-bars.conf"; : > "$K/hypr/kwick-touch.conf"; : > "$K/hypr/kwick-a11y.conf"; : > "$K/sway/kwick-a11y.conf"
 cp "$T/common/sway.conf" "$K/sway/config"
 sed 's/@UI@/Inter/g' "$T/macos/sway.conf" > "$K/sway/kwick-layout.conf"
 for wm in hyprland sway; do

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import "file:///usr/share/kwick/qml/touch"
 
 ColumnLayout {
     id: page
@@ -341,7 +342,7 @@ ColumnLayout {
                     anchors.fill: parent
                     hoverEnabled: true
                     onEntered: page.previewShell = tr.modelData.name
-                    onExited: if (page.previewShell === tr.modelData.name) page.previewShell = ""
+                    onExited: if (!Touch.active && page.previewShell === tr.modelData.name) page.previewShell = ""
                 }
                 RowLayout {
                     anchors.fill: parent

@@ -40,7 +40,7 @@
   },
   "custom/settings": {
     "exec": "/usr/lib/kwick/dock-state 'org.kwickos.settings.qml|kwick-settings'",
-    "return-type": "json", "interval": 30, "signal": 9, "tooltip-format": "KwickOS Settings",
+    "return-type": "json", "interval": 30, "signal": 9, "tooltip-format": "Settings",
     "on-click": "/usr/lib/kwick/dock-state open 'org.kwickos.settings.qml|kwick-settings' kwick-settings"
   },
   "wlr/taskbar": {

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
+import "file:///usr/share/kwick/qml/touch"
 
 Popup {
     id: dlg
@@ -110,7 +111,7 @@ Popup {
                 radius: 7
                 color: ca.pressed ? Look.pressed : Look.light ? "#e3e3e6" : "#4a4a4d"
                 Text { anchors.centerIn: parent; text: dlg.cancelText; color: Look.text; font.family: Look.sans; font.pixelSize: 13; font.weight: Font.Medium }
-                MouseArea { id: ca; anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: dlg.close() }
+                MouseArea { id: ca; anchors.fill: parent; anchors.topMargin: (parent.height - Touch.hit(parent.height)) / 2; anchors.bottomMargin: (parent.height - Touch.hit(parent.height)) / 2; cursorShape: Qt.PointingHandCursor; onClicked: dlg.close() }
             }
             Rectangle {
                 Layout.fillWidth: true
@@ -120,7 +121,7 @@ Popup {
                 opacity: dlg.confirmEnabled ? 1 : 0.45
                 color: dlg.danger ? (oa.pressed ? Qt.darker(Look.bad, 1.1) : Look.bad) : (oa.pressed ? Qt.darker(Look.fill, 1.1) : Look.fill)
                 Text { anchors.centerIn: parent; text: dlg.confirmText; color: "#ffffff"; font.family: Look.sans; font.pixelSize: 13; font.weight: Font.Medium }
-                MouseArea { id: oa; anchors.fill: parent; enabled: dlg.confirmEnabled; cursorShape: Qt.PointingHandCursor; onClicked: { dlg.close(); dlg.confirmed() } }
+                MouseArea { id: oa; anchors.fill: parent; anchors.topMargin: (parent.height - Touch.hit(parent.height)) / 2; anchors.bottomMargin: (parent.height - Touch.hit(parent.height)) / 2; enabled: dlg.confirmEnabled; cursorShape: Qt.PointingHandCursor; onClicked: { dlg.close(); dlg.confirmed() } }
             }
         }
 
@@ -142,7 +143,7 @@ Popup {
                     radius: 20
                     color: ga.pressed ? Look.pressed : Look.openBg
                     Text { anchors.centerIn: parent; text: dlg.cancelText; color: Look.text; font.family: Look.sans; font.pixelSize: 14; font.weight: Font.Bold }
-                    MouseArea { id: ga; anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: dlg.close() }
+                    MouseArea { id: ga; anchors.fill: parent; anchors.topMargin: (parent.height - Touch.hit(parent.height)) / 2; anchors.bottomMargin: (parent.height - Touch.hit(parent.height)) / 2; cursorShape: Qt.PointingHandCursor; onClicked: dlg.close() }
                 }
                 Rectangle {
                     Layout.fillWidth: true
@@ -152,7 +153,7 @@ Popup {
                     opacity: dlg.confirmEnabled ? 1 : 0.45
                     color: dlg.danger ? (gb.pressed ? Qt.darker("#e01b24", 1.1) : "#e01b24") : (gb.pressed ? Qt.darker(Look.fill, 1.1) : Look.fill)
                     Text { anchors.centerIn: parent; text: dlg.confirmText; color: "#ffffff"; font.family: Look.sans; font.pixelSize: 14; font.weight: Font.Bold }
-                    MouseArea { id: gb; anchors.fill: parent; enabled: dlg.confirmEnabled; cursorShape: Qt.PointingHandCursor; onClicked: { dlg.close(); dlg.confirmed() } }
+                    MouseArea { id: gb; anchors.fill: parent; anchors.topMargin: (parent.height - Touch.hit(parent.height)) / 2; anchors.bottomMargin: (parent.height - Touch.hit(parent.height)) / 2; enabled: dlg.confirmEnabled; cursorShape: Qt.PointingHandCursor; onClicked: { dlg.close(); dlg.confirmed() } }
                 }
             }
         }

@@ -727,6 +727,20 @@ func settingsTable() []*setting {
 			get: dockBool("floating", "on"), set: dockSet("floating")},
 		{Key: "dock.magnify", Group: "dock", Title: "Magnify icons on hover", Type: "bool", Needs: []string{"kwick-dock"},
 			get: dockBool("magnify", "on"), set: dockSet("magnify")},
+		{Key: "apps.style", Group: "apps", Title: "Apps view style", Type: "enum", Values: []string{"window", "fullscreen"}, Desktops: []string{"kde"}, Needs: []string{"kwick-apps"},
+			Description: "How Apps (the Launchpad app grid, F4) opens in the macOS and Linux layouts: window is a centered glass panel with the menu bar and dock still usable (the macOS default), fullscreen covers the screen over the blurred wallpaper (the Linux default). Applies the next time Apps opens.",
+			get: func(c *setCtx) (any, error) {
+				out, err := c.out("kwick-apps", "style")
+				if err != nil {
+					return nil, err
+				}
+				v := strings.TrimSpace(out)
+				if v != "window" && v != "fullscreen" {
+					return nil, fmt.Errorf("kwick-apps style printed %q", v)
+				}
+				return v, nil
+			},
+			set: func(c *setCtx, v any) error { return c.run(10*time.Second, "kwick-apps", "style", v.(string)) }},
 		{Key: "dock.apps", Group: "dock", Title: "Apps in the dock", Type: "list", MaxItems: 30, Pattern: desktopIDPat, Needs: []string{"kwick-dock"},
 			Description: "Desktop file ids pinned to the dock, in order (ids come from apps_list).",
 			get: func(c *setCtx) (any, error) {
@@ -882,26 +896,6 @@ func settingsTable() []*setting {
 				return c.run(60*time.Second, "kwick-shell", "prompt", v.(string))
 			}},
 
-		{Key: "display.night_light", Group: "display", Title: "Night Light", Type: "bool", Desktops: []string{"kde", "gnome"},
-			Description: "Warmer screen colors to reduce blue light (always on while enabled).",
-			get: func(c *setCtx) (any, error) {
-				if desktopKind() == "gnome" {
-					return gsetGet(c, "org.gnome.settings-daemon.plugins.color", "night-light-enabled") == "true", nil
-				}
-				return kread(c, "kwinrc", "NightColor", "Active") == "true", nil
-			},
-			set: func(c *setCtx, v any) error {
-				on := v.(bool)
-				if desktopKind() == "gnome" {
-					return c.run(20*time.Second, "gsettings", "set", "org.gnome.settings-daemon.plugins.color", "night-light-enabled", strconv.FormatBool(on))
-				}
-				if on {
-					if err := c.run(20*time.Second, "kwriteconfig6", "--notify", "--file", "kwinrc", "--group", "NightColor", "--key", "Mode", "Constant"); err != nil {
-						return err
-					}
-				}
-				return c.run(20*time.Second, "kwriteconfig6", "--notify", "--file", "kwinrc", "--group", "NightColor", "--key", "Active", strconv.FormatBool(on))
-			}},
 		{Key: "display.brightness", Group: "display", Title: "Screen brightness", Type: "int", Min: 1, Max: 100, Step: 1, Desktops: desk,
 			Description: "Brightness of the built-in or first display in percent (needs a backlight or a DDC/CI monitor).",
 			get:         getBrightness, set: setBrightness},
@@ -935,30 +929,6 @@ func settingsTable() []*setting {
 					b = "1"
 				}
 				return c.run(20*time.Second, "wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", b)
-			}},
-
-		{Key: "notifications.do_not_disturb", Group: "notifications", Title: "Do Not Disturb (Focus)", Type: "bool", Desktops: []string{"kde", "gnome"},
-			Description: "Silence notification popups until turned off again.",
-			get: func(c *setCtx) (any, error) {
-				if desktopKind() == "gnome" {
-					return gsetGet(c, "org.gnome.desktop.notifications", "show-banners") == "false", nil
-				}
-				u := kread(c, "plasmanotifyrc", "DoNotDisturb", "Until")
-				if u == "" {
-					return false, nil
-				}
-				t, err := parseKDateTime(u)
-				return err == nil && t.After(time.Now()), nil
-			},
-			set: func(c *setCtx, v any) error {
-				on := v.(bool)
-				if desktopKind() == "gnome" {
-					return c.run(20*time.Second, "gsettings", "set", "org.gnome.desktop.notifications", "show-banners", strconv.FormatBool(!on))
-				}
-				if on {
-					return c.run(20*time.Second, "kwriteconfig6", "--notify", "--file", "plasmanotifyrc", "--group", "DoNotDisturb", "--key", "Until", dndUntil())
-				}
-				return c.run(20*time.Second, "kwriteconfig6", "--notify", "--file", "plasmanotifyrc", "--group", "DoNotDisturb", "--key", "Until", "--delete")
 			}},
 
 		{Key: "network.wifi", Group: "network", Title: "Wi-Fi", Type: "bool", Needs: []string{"nmcli"},
@@ -1024,6 +994,9 @@ func settingsTable() []*setting {
 			set: func(c *setCtx, v any) error { return c.run(60*time.Second, "kwick-touch", "rotation", v.(string)) }},
 	}
 	ss = append(ss, powerSettings()...)
+	ss = append(ss, deviceSettings()...)
+	ss = append(ss, networkSettings()...)
+	ss = append(ss, soundSettings()...)
 	for _, k := range []struct{ key, corner, title string }{
 		{"hotcorners.top_left", "top-left", "Hot corner: top left"},
 		{"hotcorners.top_right", "top-right", "Hot corner: top right"},

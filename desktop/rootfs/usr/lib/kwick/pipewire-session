@@ -19,4 +19,5 @@ fi
 if ! mine pipewire-pulse; then
   pipewire-pulse &
 fi
+[ -x /usr/bin/kwick-sound ] && /usr/bin/kwick-sound session >/dev/null 2>&1 &
 wait

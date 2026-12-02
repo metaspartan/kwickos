@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import org.kde.plasma.plasma5support as P5
+import "file:///usr/share/kwick/qml/touch"
 
 Window {
     id: win
@@ -306,6 +307,8 @@ Window {
         MouseArea {
             id: m
             anchors.fill: parent
+            anchors.topMargin: (b.height - Touch.hit(b.height)) / 2
+            anchors.bottomMargin: (b.height - Touch.hit(b.height)) / 2
             hoverEnabled: true
             enabled: b.active
             onClicked: b.clicked()
@@ -605,8 +608,9 @@ Window {
                                         readonly property int length: [32, 40, 64, 128, 64, 128, 128][index]
                                         readonly property bool hit: win.match.status === "match" && win.match.file === section.index && win.match.algo === algo.id
                                         readonly property string key: section.index + ":" + algo.id
+                                        readonly property int inset: Touch.pick(win.mac ? 5 : 7, Math.max(win.mac ? 5 : 7, Math.round((Touch.target - valueText.contentHeight) / 2)))
                                         width: rows.width
-                                        height: Math.max(win.rowMin, valueText.contentHeight + (win.mac ? 10 : 14))
+                                        height: Math.max(win.rowMin, valueText.contentHeight + row.inset * 2)
 
                                         Rectangle {
                                             anchors.fill: parent
@@ -637,7 +641,7 @@ Window {
                                         Text {
                                             id: label
                                             x: win.mac ? 10 : 14
-                                            y: win.mac ? 5 : 7
+                                            y: row.inset
                                             width: win.labelWidth
                                             height: valueText.lineHeightPx
                                             verticalAlignment: Text.AlignVCenter
@@ -653,7 +657,7 @@ Window {
                                             readonly property real lineHeightPx: fm.height
                                             anchors.left: label.right
                                             width: Math.min(copyButton.x - 8 - label.x - label.width, Math.ceil(fm.advanceWidth("0".repeat(64))) + 2)
-                                            y: win.mac ? 5 : 7
+                                            y: row.inset
                                             opacity: row.value !== "" ? 1 : 0
                                             text: row.value !== "" ? row.value : "0".repeat(row.length)
                                             readOnly: true
@@ -716,6 +720,10 @@ Window {
                                             MouseArea {
                                                 id: copyMouse
                                                 anchors.fill: parent
+                                                anchors.leftMargin: (copyButton.width - Touch.hit(copyButton.width)) / 2
+                                                anchors.rightMargin: (copyButton.width - Touch.hit(copyButton.width)) / 2
+                                                anchors.topMargin: (copyButton.height - Touch.hit(copyButton.height)) / 2
+                                                anchors.bottomMargin: (copyButton.height - Touch.hit(copyButton.height)) / 2
                                                 hoverEnabled: true
                                                 enabled: row.value !== ""
                                                 onClicked: win.copy(row.value, row.key)
@@ -799,7 +807,7 @@ Window {
             Rectangle {
                 id: fieldBox
                 width: parent.width
-                height: win.mac ? 24 : win.windows ? 32 : 34
+                height: Touch.hit(win.mac ? 24 : win.windows ? 32 : 34)
                 radius: win.mac ? 5 : win.windows ? 4 : 8
                 color: win.match.status === "match" ? Qt.tint(win.field, win.goodTint)
                      : win.match.status === "nomatch" || win.match.status === "invalid" ? Qt.tint(win.field, win.badTint) : win.field
@@ -916,6 +924,10 @@ Window {
                     MouseArea {
                         id: actionMouse
                         anchors.fill: parent
+                        anchors.leftMargin: (fieldAction.width - Touch.hit(fieldAction.width)) / 2
+                        anchors.rightMargin: (fieldAction.width - Touch.hit(fieldAction.width)) / 2
+                        anchors.topMargin: (fieldAction.height - Touch.hit(fieldAction.height)) / 2
+                        anchors.bottomMargin: (fieldAction.height - Touch.hit(fieldAction.height)) / 2
                         hoverEnabled: true
                         onClicked: {
                             if (compare.text === "") {

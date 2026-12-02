@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import "file:///usr/share/kwick/qml/fluent"
+import "file:///usr/share/kwick/qml/touch"
 
 Item {
     id: page
@@ -70,7 +71,7 @@ Item {
             x: 16
             anchors.verticalCenter: parent.verticalCenter
             width: label.implicitWidth + 16
-            height: 32
+            height: Touch.hit(32)
             hoverEnabled: true
             onClicked: page.linkClicked()
 
