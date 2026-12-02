@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Service
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
+MimeType=all/all;inode/directory;
+X-KDE-Protocols=file
+X-KDE-Priority=TopLevel
+Actions=whatsusing;
+
+[Desktop Action whatsusing]
+Name=What’s Using This?
+Icon=kwick-whats-using
+Exec=kwick-whats-using open -- %F

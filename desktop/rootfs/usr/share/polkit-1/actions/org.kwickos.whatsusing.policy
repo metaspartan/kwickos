@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>KwickOS</vendor>
+  <vendor_url>https://github.com/metaspartan/kwickos</vendor_url>
+  <action id="org.kwickos.whatsusing">
+    <description>See and end other users’ and system processes that use a file or drive</description>
+    <message>What’s Using This? wants to check all processes, including other users’ and the system’s. Authentication is required.</message>
+    <icon_name>kwick-whats-using</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/kwick-whats-using</annotate>
+  </action>
+</policyconfig>

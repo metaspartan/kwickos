@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=What’s Using This?
+GenericName=Open file finder
+Comment=See which apps have a file, folder or drive open and end them
+Icon=kwick-whats-using
+Exec=kwick-whats-using open -- %F
+Categories=Utility;Qt;
+Keywords=busy;in use;locked;lsof;fuser;eject;unmount;target is busy;file locksmith;open files;
+StartupWMClass=kwick-whats-using
+NoDisplay=true
+Terminal=false

@@ -1,0 +1,983 @@
+#!/usr/bin/python3 -I
+import importlib.machinery
+import importlib.util
+import json
+import os
+import pwd
+import queue
+import re
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import types
+import urllib.parse
+
+PROG = "kwick-whats-using"
+APP_ID = "kwick-whats-using"
+HOME = os.path.expanduser("~")
+CONFIG = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
+RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()
+DATA = os.environ.get("KWICK_WHATS_USING_DATA", "/usr/share/kwick/whats-using")
+APP = os.environ.get("KWICK_SETTINGS_APP", "/usr/lib/kwick/kwick-settings-app")
+PROC = os.environ.get("KWICK_PROC", "/proc")
+SYS = os.environ.get("KWICK_SYS", "/sys")
+FORCE_QUIT = os.environ.get("KWICK_FORCE_QUIT", "/usr/bin/kwick-force-quit")
+HELPER = "/usr/bin/kwick-whats-using"
+WAIT = float(os.environ.get("KWICK_WHATS_USING_WAIT", "3"))
+REFRESH = 2.0
+TICK = 0.1
+ITEMS = 50
+TOKEN = re.compile(r"(\d{1,10}):(\d{1,20})")
+OPS = ("end", "kill", "endall", "admin", "eject", "refresh")
+SYSTEM_MOUNTS = {"/", "/boot", "/boot/efi", "/efi", "/home", "/usr", "/var", "/opt", "/srv", "/tmp", "/root", "/nix", "/snap"}
+FALLBACK_SESSION = {"systemd", "plasmashell", "kwin_wayland", "kwin_x11", "ksmserver", "Xwayland", "Xorg", "gnome-shell", "sddm",
+                    "dbus-daemon", "pipewire", "wireplumber", "sway", "Hyprland", "gdm", "gdm3", "login", "agetty"}
+KINDS = (("exe", "Running program"), ("cwd", "Working folder"), ("root", "Root folder"), ("dir", "Open folder"), ("fd", "Open file"),
+         ("map", "Loaded into memory"))
+KIND_TEXT = dict(KINDS)
+KIND_ORDER = [k for k, _ in KINDS]
+
+
+def die(msg, code=1):
+    sys.stderr.write("%s: %s\n" % (PROG, msg))
+    sys.exit(code)
+
+
+def read(path):
+    try:
+        with open(path, encoding="utf-8", errors="surrogateescape") as f:
+            return f.read()
+    except (OSError, ValueError):
+        return None
+
+
+def run(argv, timeout=5):
+    try:
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+        return p.returncode, p.stdout, p.stderr
+    except (OSError, subprocess.SubprocessError) as e:
+        return 127, "", str(e)
+
+
+def local_path(arg):
+    if arg.startswith("file://"):
+        p = urllib.parse.urlparse(arg)
+        if p.netloc not in ("", "localhost"):
+            return None
+        return urllib.parse.unquote(p.path)
+    if re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://", arg):
+        return None
+    return os.path.abspath(arg)
+
+
+def reason(e):
+    if isinstance(e, PermissionError):
+        return "You don’t have permission to look at this item."
+    if isinstance(e, FileNotFoundError):
+        return "This item no longer exists."
+    return (e.strerror or str(e) or "This item can’t be checked.").rstrip(".") + "."
+
+
+def unescape(s):
+    return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), s)
+
+
+def mount_table(proc_root=None):
+    out = []
+    for line in (read(os.path.join(proc_root or PROC, "self", "mountinfo")) or "").splitlines():
+        left, sep, right = line.partition(" - ")
+        a, b = left.split(), right.split()
+        if not sep or len(a) < 5 or len(b) < 2:
+            continue
+        out.append({"point": unescape(a[4]), "fstype": b[0], "source": unescape(b[1])})
+    return out
+
+
+def mount_of(path, mounts):
+    best = None
+    for m in mounts:
+        p = m["point"]
+        if path == p or p == "/" or path.startswith(p.rstrip("/") + "/"):
+            if best is None or len(p) >= len(best["point"]):
+                best = m
+    return best
+
+
+def resolve_target(arg, proc_root=None):
+    path = local_path(arg)
+    shown = path or arg
+    t = {"arg": arg, "path": shown, "name": os.path.basename(shown.rstrip("/")) or shown, "kind": "file", "mount": "", "device": "",
+         "ejectable": False, "error": "", "roots": []}
+    if path is None:
+        t["error"] = "Only items on this computer can be checked."
+        return t
+    real = os.path.realpath(path)
+    t["path"] = real
+    t["name"] = os.path.basename(real.rstrip("/")) or real
+    try:
+        st = os.stat(real)
+    except OSError as e:
+        t["error"] = reason(e)
+        return t
+    mounts = mount_table(proc_root)
+    if stat.S_ISBLK(st.st_mode):
+        points = [m["point"] for m in mounts if m["source"] == real]
+        t.update(kind="device", device=real, mount=points[0] if points else "")
+        t["roots"] = [[real, False]] + [[p, True] for p in points]
+    elif stat.S_ISDIR(st.st_mode):
+        t["kind"] = "folder"
+        t["roots"] = [[real, True]]
+        m = mount_of(real, mounts)
+        if m is not None and m["point"] == real and m["source"].startswith("/dev/"):
+            t.update(kind="drive", device=m["source"], mount=real)
+        elif m is not None:
+            t["mount"] = m["point"]
+    else:
+        t["roots"] = [[real, False]]
+        m = mount_of(real, mounts)
+        t["mount"] = m["point"] if m else ""
+    if t["kind"] in ("drive", "device") and t["device"]:
+        points = {m["point"] for m in mounts if m["source"] == t["device"]}
+        t["ejectable"] = not (points & SYSTEM_MOUNTS) and bool(shutil.which("udisksctl"))
+    return t
+
+
+def public(t):
+    return {k: v for k, v in t.items() if k != "roots"}
+
+
+def roots_of(targets):
+    return [(r[0], bool(r[1])) for t in targets for r in t.get("roots", [])]
+
+
+def under(path, roots):
+    for r, is_dir in roots:
+        if path == r:
+            return True
+        if is_dir and (r == "/" or path.startswith(r + "/")):
+            return True
+    return False
+
+
+def root_for(path, roots):
+    best = None
+    for r, is_dir in roots:
+        if path == r or (is_dir and (r == "/" or path.startswith(r + "/"))):
+            if best is None or len(r) > len(best):
+                best = r
+    return best
+
+
+def label(path, roots):
+    r = root_for(path, roots)
+    if r is None or r == "/":
+        return path
+    if path == r:
+        return os.path.basename(r) or r
+    return os.path.relpath(path, os.path.dirname(r))
+
+
+def clean_link(s):
+    if s.endswith(" (deleted)"):
+        return s[:-10], True
+    return s, False
+
+
+def pids(proc_root=None):
+    try:
+        return sorted(int(n) for n in os.listdir(proc_root or PROC) if n.isdigit())
+    except OSError:
+        return []
+
+
+def proc_info(pid, proc_root=None):
+    base = os.path.join(proc_root or PROC, str(pid))
+    st = read(os.path.join(base, "stat"))
+    if not st or "(" not in st or ")" not in st:
+        return None
+    comm = st[st.index("(") + 1:st.rindex(")")]
+    rest = st[st.rindex(")") + 2:].split()
+    if len(rest) < 2:
+        return None
+    try:
+        ppid = int(rest[1])
+    except ValueError:
+        return None
+    uid = -1
+    for line in (read(os.path.join(base, "status")) or "").splitlines():
+        if line.startswith("Uid:"):
+            try:
+                uid = int(line.split()[1])
+            except (IndexError, ValueError):
+                pass
+            break
+    try:
+        exe = clean_link(os.readlink(os.path.join(base, "exe")))[0]
+    except OSError:
+        exe = ""
+    try:
+        with open(os.path.join(base, "cmdline"), "rb") as f:
+            raw = f.read()
+    except OSError:
+        raw = b""
+    argv = [a.decode("utf-8", "replace") for a in raw.split(b"\0") if a]
+    start = rest[19] if len(rest) > 19 else "0"
+    name = os.path.basename(exe) if exe else os.path.basename(argv[0]) if argv else comm
+    return {"pid": pid, "ppid": ppid, "start": start, "state": rest[0], "uid": uid, "comm": comm, "exe": exe, "argv": argv,
+            "base": name, "token": "%d:%s" % (pid, start), "kernel": pid == 2 or ppid == 2}
+
+
+def is_dir(path):
+    try:
+        return stat.S_ISDIR(os.stat(path).st_mode)
+    except OSError:
+        return False
+
+
+def holdings(pid, roots, proc_root=None, needles=None):
+    base = os.path.join(proc_root or PROC, str(pid))
+    found = {}
+    denied = False
+
+    def add(raw, kind, fd=None):
+        path, deleted = clean_link(raw)
+        if not path.startswith("/") or not under(path, roots):
+            return
+        if kind == "fd" and fd is not None and is_dir(fd):
+            kind = "dir"
+        e = found.setdefault(path, {"path": path, "kinds": [], "deleted": deleted})
+        if kind not in e["kinds"]:
+            e["kinds"].append(kind)
+
+    for name in ("exe", "cwd", "root"):
+        try:
+            add(os.readlink(os.path.join(base, name)), name)
+        except PermissionError:
+            denied = True
+        except OSError:
+            pass
+    fd_dir = os.path.join(base, "fd")
+    try:
+        fds = os.listdir(fd_dir)
+    except PermissionError:
+        denied = True
+        fds = []
+    except OSError:
+        fds = []
+    for n in fds:
+        p = os.path.join(fd_dir, n)
+        try:
+            link = os.readlink(p)
+        except OSError:
+            continue
+        if link.startswith("/"):
+            add(link, "fd", p)
+    maps = read(os.path.join(base, "maps"))
+    if maps and any(n in maps for n in (needles or [r for r, _ in roots])):
+        for line in maps.splitlines():
+            parts = line.split(None, 5)
+            if len(parts) == 6 and parts[5].startswith("/"):
+                add(parts[5], "map")
+    return sorted(found.values(), key=lambda e: e["path"]), denied
+
+
+def scan(targets, proc_root=None, skip=(), me=None):
+    me = os.getuid() if me is None else me
+    roots = roots_of(targets)
+    if not roots:
+        return [], 0
+    needles = [r for r, _ in roots]
+    found, hidden = [], 0
+    for pid in pids(proc_root):
+        if pid in skip:
+            continue
+        p = proc_info(pid, proc_root)
+        if p is None or p["state"] in ("Z", "X") or p["kernel"]:
+            continue
+        items, denied = holdings(pid, roots, proc_root, needles)
+        if denied and p["uid"] != me:
+            hidden += 1
+        if items:
+            p["items"] = items
+            found.append(p)
+    return found, hidden
+
+
+def kernel_holders(targets, proc_root=None, sys_root=None):
+    roots = roots_of(targets)
+    out = []
+    seen = set()
+    for m in mount_table(proc_root):
+        p = m["point"]
+        for r, d in roots:
+            if d and r != "/" and p != r and p.startswith(r + "/") and ("mount", p) not in seen:
+                seen.add(("mount", p))
+                out.append({"kind": "mount", "name": "Another drive is mounted inside", "path": p, "label": label(p, roots),
+                            "detail": "Eject it first", "device": m["source"]})
+    block = os.path.join(sys_root or SYS, "block")
+    try:
+        names = sorted(n for n in os.listdir(block) if n.startswith("loop"))
+    except OSError:
+        names = []
+    for n in names:
+        backing = (read(os.path.join(block, n, "loop", "backing_file")) or "").strip()
+        if not backing:
+            continue
+        path = clean_link(backing)[0]
+        if under(path, roots) and ("loop", path) not in seen:
+            seen.add(("loop", path))
+            out.append({"kind": "loop", "name": "Disk image attached as /dev/" + n, "path": path, "label": label(path, roots),
+                        "detail": "Detach it in Disks first", "device": "/dev/" + n})
+    return out
+
+
+_users = {}
+
+
+def user_name(uid):
+    if uid not in _users:
+        try:
+            _users[uid] = pwd.getpwuid(uid).pw_name
+        except (KeyError, OverflowError):
+            _users[uid] = str(uid)
+    return _users[uid]
+
+
+def load_force_quit():
+    if not os.path.isfile(FORCE_QUIT):
+        return None
+    try:
+        loader = importlib.machinery.SourceFileLoader("kwick_force_quit", FORCE_QUIT)
+        spec = importlib.util.spec_from_loader("kwick_force_quit", loader)
+        mod = importlib.util.module_from_spec(spec)
+        loader.exec_module(mod)
+        return mod
+    except (OSError, SyntaxError, ImportError):
+        return None
+
+
+class Namer:
+    def __init__(self, proc_root=None, fq=None, names=True):
+        self.proc_root = proc_root
+        self.fq = fq if fq is not None else load_force_quit()
+        self.apps = None
+        self.icons = None
+        if self.fq is not None and names:
+            try:
+                self.apps = self.fq.Apps()
+                self.icons = self.fq.Icons()
+            except (OSError, ValueError, AttributeError):
+                self.apps = self.icons = None
+        self.cache = {}
+        self.icon_cache = {}
+
+    def session(self, p):
+        if self.fq is not None and hasattr(self.fq, "session_component"):
+            return bool(self.fq.session_component(types.SimpleNamespace(comm=p["comm"], base=p["base"], argv=p["argv"])))
+        return p["comm"] in FALLBACK_SESSION or p["base"] in FALLBACK_SESSION
+
+    def protected(self, p):
+        return p["pid"] <= 1 or p.get("kernel", False) or self.session(p)
+
+    def entry(self, p):
+        if self.apps is None:
+            return None
+        if p["token"] in self.cache:
+            return self.cache[p["token"]]
+        hit = self.apps.find(p["base"], p["comm"])
+        cur = p
+        steps = 0
+        while hit is None and steps < 8 and not self.session(cur):
+            parent = proc_info(cur["ppid"], self.proc_root)
+            if parent is None or parent["pid"] <= 1 or parent["uid"] != p["uid"] or self.session(parent):
+                break
+            hit = self.apps.find(parent["base"], parent["comm"])
+            cur = parent
+            steps += 1
+        self.cache[p["token"]] = hit
+        return hit
+
+    def icon(self, entry):
+        name = (entry or {}).get("Icon", "")
+        if not name or self.icons is None:
+            return ""
+        if name not in self.icon_cache:
+            self.icon_cache[name] = self.icons.find(name)
+        return self.icon_cache[name]
+
+
+def items_out(items, roots):
+    out = []
+    for it in items[:ITEMS]:
+        kinds = [k for k in KIND_ORDER if k in it["kinds"]]
+        if "exe" in kinds and "map" in kinds:
+            kinds.remove("map")
+        text = ", ".join(KIND_TEXT[k] for k in kinds[:1]) + "".join(", " + KIND_TEXT[k].lower() for k in kinds[1:])
+        if it.get("deleted"):
+            text += " (deleted)"
+        out.append({"path": it["path"], "label": label(it["path"], roots), "kinds": kinds, "text": text, "deleted": bool(it.get("deleted"))})
+    return out, max(0, len(items) - ITEMS)
+
+
+def build_groups(procs, targets, me=None, namer=None):
+    me = os.getuid() if me is None else me
+    roots = roots_of(targets)
+    groups = {}
+    for p in procs:
+        entry = namer.entry(p) if namer is not None else None
+        uid = p["uid"]
+        gid = "%s@%d" % (entry["id"] if entry else "cmd:" + p["base"], uid)
+        g = groups.get(gid)
+        if g is None:
+            name = entry["Name"] if entry else (p["comm"] or p["base"])
+            g = groups[gid] = {"id": gid, "name": name, "icon": namer.icon(entry) if namer is not None and entry else "", "uid": uid,
+                               "user": user_name(uid), "mine": uid == me, "system": uid != me and uid < 1000, "procs": []}
+        prot = namer.protected(p) if namer is not None else (p["pid"] <= 1 or p["comm"] in FALLBACK_SESSION)
+        items, more = items_out(p.get("items", []), roots)
+        g["procs"].append({"token": p["token"], "pid": p["pid"], "name": p["comm"], "cmd": " ".join(p["argv"])[:300], "user": g["user"],
+                           "mine": uid == me, "protected": prot, "items": items, "more": more})
+    out = []
+    for g in groups.values():
+        g["procs"].sort(key=lambda x: x["pid"])
+        g["protected"] = all(x["protected"] for x in g["procs"])
+        g["tokens"] = [x["token"] for x in g["procs"] if not x["protected"]]
+        g["pids"] = [x["pid"] for x in g["procs"]]
+        out.append(g)
+    out.sort(key=lambda g: (not g["mine"], g["protected"], g["name"].lower(), g["uid"]))
+    return out
+
+
+def alive(token, proc_root=None):
+    m = TOKEN.fullmatch(token or "")
+    if not m:
+        return False
+    p = proc_info(int(m.group(1)), proc_root)
+    return p is not None and p["start"] == m.group(2) and p["state"] not in ("Z", "X")
+
+
+def send(pid, sig):
+    try:
+        os.kill(pid, sig)
+        return True
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False
+
+
+def valid_proc(p):
+    if not isinstance(p, dict) or not TOKEN.fullmatch(str(p.get("token", ""))):
+        return False
+    if not isinstance(p.get("items"), list) or not isinstance(p.get("argv"), list):
+        return False
+    return all(isinstance(p.get(k), int) for k in ("pid", "ppid", "uid")) and all(isinstance(p.get(k), str) for k in ("comm", "base", "start"))
+
+
+def friendly(err, name):
+    text = (err or "").strip()
+    low = text.lower()
+    if "busy" in low:
+        return "Something is still using “%s”. Check as administrator to see system processes." % name
+    if "not authorized" in low or "dismissed" in low:
+        return "Ejecting “%s” wasn’t allowed." % name
+    line = text.splitlines()[-1] if text else ""
+    line = re.sub(r"^Error [a-z]+ing [^:]+: ", "", line)
+    line = re.sub(r"^GDBus\.Error:[\w.]+: ", "", line)
+    return (line or "“%s” couldn’t be ejected." % name)[:240]
+
+
+class Session:
+    def __init__(self, targets, state_path, skip=(), proc_root=None, namer=None):
+        self.targets = targets
+        self.state_path = state_path
+        self.dir = os.path.dirname(state_path) if state_path else ""
+        self.skip = set(skip)
+        self.proc_root = proc_root
+        self.me = os.getuid()
+        self.namer = namer
+        self.lock = threading.Lock()
+        self.admin = {"state": "off", "procs": [], "message": ""}
+        self.helper = None
+        self.ending = {}
+        self.eject = {"state": "", "message": ""}
+        self.groups = []
+        self.kernel = []
+        self.hidden = 0
+        self.current = {}
+        self.scanned = False
+        self.last = 0.0
+        self.dirty = True
+        self.serial = 0
+
+    def snapshot(self):
+        with self.lock:
+            admin, message = self.admin["state"], self.admin["message"]
+        return {"targets": [public(t) for t in self.targets], "groups": self.groups, "kernel": self.kernel, "hidden": self.hidden,
+                "admin": admin, "adminMessage": message, "canAdmin": self.me != 0 and bool(shutil.which("pkexec")),
+                "ending": {k: v["state"] for k, v in self.ending.items()}, "eject": dict(self.eject), "scanned": self.scanned,
+                "serial": self.serial}
+
+    def write(self):
+        self.serial += 1
+        if not self.state_path:
+            return
+        try:
+            fd, tmp = tempfile.mkstemp(dir=self.dir, prefix=".tmp-")
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(self.snapshot(), f, ensure_ascii=False, separators=(",", ":"))
+            os.replace(tmp, self.state_path)
+        except OSError:
+            pass
+
+    def skip_pids(self):
+        s = set(self.skip) | {os.getpid()}
+        h = self.helper
+        if h is not None:
+            s.add(h.pid)
+        return s
+
+    def rescan(self):
+        if self.namer is None:
+            self.namer = Namer(self.proc_root)
+        procs, hidden = scan(self.targets, self.proc_root, self.skip_pids(), self.me)
+        with self.lock:
+            extra = list(self.admin["procs"])
+            admin_on = self.admin["state"] == "on"
+        have = {p["token"] for p in procs}
+        for p in extra:
+            if p["token"] not in have and p["pid"] not in self.skip_pids() and alive(p["token"], self.proc_root):
+                procs.append(p)
+                have.add(p["token"])
+        self.groups = build_groups(procs, self.targets, self.me, self.namer)
+        self.kernel = kernel_holders(self.targets, self.proc_root)
+        self.hidden = 0 if admin_on else hidden
+        self.current = {x["token"]: x for g in self.groups for x in g["procs"]}
+        self.ending = {k: v for k, v in self.ending.items() if k in self.current}
+        self.scanned = True
+        self.last = time.monotonic()
+
+    def tick(self):
+        if self.requests():
+            self.dirty = True
+        if self.check_ending():
+            self.dirty = True
+        if self.dirty or time.monotonic() - self.last >= REFRESH:
+            self.dirty = False
+            self.rescan()
+            self.write()
+
+    def requests(self):
+        if not self.dir:
+            return False
+        try:
+            names = sorted(n for n in os.listdir(self.dir) if n.startswith("req-") and n.endswith(".json"))
+        except OSError:
+            return False
+        for n in names:
+            path = os.path.join(self.dir, n)
+            text = read(path)
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+            try:
+                req = json.loads(text or "")
+            except ValueError:
+                continue
+            if isinstance(req, dict):
+                self.handle(str(req.get("op", "")), [t for t in req.get("tokens") or [] if isinstance(t, str) and TOKEN.fullmatch(t)])
+        return bool(names)
+
+    def endable(self, token):
+        x = self.current.get(token)
+        if x is None or x["protected"]:
+            return None
+        if x["mine"]:
+            return x
+        with self.lock:
+            return x if self.admin["state"] == "on" else None
+
+    def handle(self, op, tokens):
+        now = time.monotonic()
+        if op == "endall":
+            op, tokens = "end", [t for t in self.current if self.endable(t) is not None]
+        if op in ("end", "kill"):
+            mine, others = [], []
+            for t in tokens:
+                x = self.endable(t)
+                if x is None:
+                    continue
+                (mine if x["mine"] else others).append(x)
+            sig = signal.SIGTERM if op == "end" else signal.SIGKILL
+            for x in mine:
+                ok = send(x["pid"], sig)
+                if op == "end":
+                    send(x["pid"], signal.SIGCONT)
+                self.ending[x["token"]] = {"state": ("ending" if op == "end" else "killing") if ok else "failed",
+                                           "deadline": now + (WAIT if op == "end" else 2.0)}
+            if others:
+                if self.to_helper({"op": op, "tokens": [x["token"] for x in others]}):
+                    for x in others:
+                        self.ending[x["token"]] = {"state": "ending" if op == "end" else "killing", "deadline": now + (WAIT if op == "end" else 2.0)}
+                else:
+                    for x in others:
+                        self.ending[x["token"]] = {"state": "failed", "deadline": now}
+        elif op == "admin":
+            self.start_admin()
+        elif op == "eject":
+            self.start_eject()
+
+    def check_ending(self):
+        changed = False
+        now = time.monotonic()
+        for tok, e in list(self.ending.items()):
+            if not alive(tok, self.proc_root):
+                del self.ending[tok]
+                changed = True
+            elif e["state"] in ("ending", "killing") and now >= e["deadline"]:
+                e["state"] = "stuck" if e["state"] == "ending" else "failed"
+                changed = True
+        return changed
+
+    def start_admin(self):
+        if self.helper is not None or self.me == 0:
+            return
+        if not shutil.which("pkexec"):
+            with self.lock:
+                self.admin.update(state="failed", message="Administrator access isn’t available (pkexec is missing).")
+            return
+        exe = HELPER if os.access(HELPER, os.X_OK) else os.path.abspath(sys.argv[0])
+        paths = [t["path"] for t in self.targets if not t["error"]]
+        try:
+            self.helper = subprocess.Popen(["pkexec", exe, "watch", "--"] + paths, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                           stderr=subprocess.DEVNULL, text=True, bufsize=1)
+        except OSError as e:
+            with self.lock:
+                self.admin.update(state="failed", message=str(e))
+            return
+        with self.lock:
+            self.admin.update(state="starting", message="", procs=[])
+        threading.Thread(target=self.read_helper, args=(self.helper,), daemon=True).start()
+
+    def read_helper(self, h):
+        try:
+            for line in h.stdout:
+                try:
+                    msg = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(msg, dict):
+                    continue
+                with self.lock:
+                    if msg.get("type") == "scan":
+                        self.admin.update(state="on", message="", procs=[p for p in msg.get("procs") or [] if valid_proc(p)])
+                    elif msg.get("type") == "sent":
+                        for t in msg.get("failed") or []:
+                            if t in self.ending:
+                                self.ending[t]["state"] = "failed"
+                self.dirty = True
+        except (OSError, ValueError):
+            pass
+        code = h.wait()
+        with self.lock:
+            failed = self.admin["state"] == "starting"
+            self.admin.update(state="failed" if failed else "off", procs=[],
+                              message="Administrator access wasn’t granted." if failed and code in (126, 127) else "")
+        self.helper = None
+        self.dirty = True
+
+    def to_helper(self, msg):
+        h = self.helper
+        if h is None or h.stdin is None:
+            return False
+        try:
+            h.stdin.write(json.dumps(msg) + "\n")
+            h.stdin.flush()
+            return True
+        except (OSError, ValueError):
+            return False
+
+    def start_eject(self):
+        if self.eject["state"] == "working":
+            return
+        t = next((t for t in self.targets if t["ejectable"]), None)
+        if t is None:
+            return
+        self.eject = {"state": "working", "message": ""}
+        threading.Thread(target=self.do_eject, args=(t,), daemon=True).start()
+
+    def do_eject(self, t):
+        dev, name = t["device"], t["name"]
+        mounted = any(m["source"] == dev for m in mount_table(self.proc_root))
+        if mounted:
+            code, _, err = run(["udisksctl", "unmount", "--no-user-interaction", "-b", dev], timeout=60)
+            if code != 0 and "not authorized" in err.lower():
+                code, _, err = run(["udisksctl", "unmount", "-b", dev], timeout=120)
+            if code != 0:
+                self.eject = {"state": "failed", "message": friendly(err, name)}
+                self.dirty = True
+                return
+        code, _, _ = run(["udisksctl", "power-off", "--no-user-interaction", "-b", dev], timeout=60)
+        if code == 0:
+            msg = "“%s” was ejected. You can unplug it now." % name
+        else:
+            msg = "“%s” was unmounted. You can unplug it once its light stops blinking." % name
+        self.eject = {"state": "done", "message": msg}
+        self.dirty = True
+
+    def close(self):
+        h = self.helper
+        if h is not None and h.stdin is not None:
+            try:
+                h.stdin.close()
+            except OSError:
+                pass
+
+
+def watch(args):
+    targets = [resolve_target(a) for a in args]
+    namer = Namer(names=False)
+    cmds = queue.Queue()
+    stop = threading.Event()
+
+    def reader():
+        try:
+            for line in sys.stdin:
+                try:
+                    msg = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(msg, dict):
+                    cmds.put(msg)
+        except (OSError, ValueError):
+            pass
+        stop.set()
+
+    def emit(obj):
+        try:
+            sys.stdout.write(json.dumps(obj, ensure_ascii=False, separators=(",", ":")) + "\n")
+            sys.stdout.flush()
+        except (OSError, ValueError):
+            stop.set()
+
+    threading.Thread(target=reader, daemon=True).start()
+    latest = {}
+    last = 0.0
+    while not stop.is_set():
+        handled = False
+        while True:
+            try:
+                msg = cmds.get_nowait()
+            except queue.Empty:
+                break
+            op = msg.get("op")
+            if op not in ("end", "kill"):
+                continue
+            ok, bad = [], []
+            for t in msg.get("tokens") or []:
+                p = latest.get(t) if isinstance(t, str) else None
+                if p is None or namer.protected(p) or not alive(t):
+                    bad.append(t)
+                    continue
+                sent = send(p["pid"], signal.SIGTERM if op == "end" else signal.SIGKILL)
+                if op == "end":
+                    send(p["pid"], signal.SIGCONT)
+                (ok if sent else bad).append(t)
+            emit({"type": "sent", "op": op, "tokens": ok, "failed": bad})
+            handled = True
+        if handled or time.monotonic() - last >= REFRESH:
+            procs, _ = scan(targets, skip={os.getpid(), os.getppid()})
+            latest = {p["token"]: p for p in procs}
+            emit({"type": "scan", "procs": procs})
+            last = time.monotonic()
+        stop.wait(TICK)
+    return 0
+
+
+def report(targets, proc_root=None, namer=None):
+    procs, hidden = scan(targets, proc_root, {os.getpid()})
+    if namer is None:
+        namer = Namer(proc_root)
+    return {"targets": [public(t) for t in targets], "groups": build_groups(procs, targets, None, namer),
+            "kernel": kernel_holders(targets, proc_root), "hidden": hidden}
+
+
+def print_table(targets, as_json=False, out=None):
+    out = out or sys.stdout
+    r = report(targets)
+    used = bool(r["groups"] or r["kernel"])
+    errors = [t for t in targets if t["error"]]
+    if as_json:
+        out.write(json.dumps(r, ensure_ascii=False, indent=1) + "\n")
+        return 2 if errors and len(errors) == len(targets) else 1 if used else 0
+    for t in errors:
+        out.write("%s: %s\n" % (t["path"], t["error"]))
+    good = [t for t in targets if not t["error"]]
+    if not good:
+        return 2
+    if not used:
+        out.write("Nothing is using %s.\n" % ", ".join(t["path"] for t in good))
+    else:
+        rows = [("PID", "USER", "APP", "USING")]
+        for g in r["groups"]:
+            for x in g["procs"]:
+                name = g["name"] if x["name"] == g["name"] or g["id"].startswith("cmd:") else "%s (%s)" % (g["name"], x["name"])
+                if x["protected"]:
+                    name += " [desktop]"
+                for i, it in enumerate(x["items"]):
+                    rows.append((str(x["pid"]) if i == 0 else "", x["user"] if i == 0 else "", name if i == 0 else "",
+                                 "%s  %s" % (it["label"], it["text"].lower())))
+                if x["more"]:
+                    rows.append(("", "", "", "and %d more" % x["more"]))
+        for k in r["kernel"]:
+            rows.append(("-", "kernel", k["name"], k["label"]))
+        widths = [max(len(row[i]) for row in rows) for i in range(3)]
+        for row in rows:
+            out.write(("%-*s  %-*s  %-*s  %s" % (widths[0], row[0], widths[1], row[1], widths[2], row[2], row[3])).rstrip() + "\n")
+    if r["hidden"] and os.geteuid() != 0:
+        out.write("%d process%s of other users or the system could not be checked; run with sudo to include them.\n"
+                  % (r["hidden"], "" if r["hidden"] == 1 else "es"))
+    return 1 if used else 0
+
+
+def detect_layout():
+    v = (read(os.path.join(CONFIG, "kwick", "layout")) or "").strip()
+    return v if v in ("macos", "windows", "linux") else "macos"
+
+
+def colors():
+    code, out, _ = run(["kwick-layout", "colors", "--json"], timeout=3)
+    for text in (out if code == 0 else "", read(os.path.join(CONFIG, "kwick", "colors.json")) or ""):
+        try:
+            v = json.loads(text)
+            if isinstance(v, dict):
+                return v
+        except ValueError:
+            pass
+    return {}
+
+
+def window_config(layout=None):
+    layout = layout or detect_layout()
+    appearance = "light" if (read(os.path.join(CONFIG, "kwick", "appearance")) or "").strip() == "light" else "dark"
+    font, mono = "", ""
+    code, out, _ = run(["kwick-fonts", "names", layout], timeout=3)
+    if code == 0:
+        lines = [l.strip() for l in out.splitlines() if l.strip()]
+        font = lines[0] if lines else ""
+        mono = lines[1] if len(lines) > 1 else ""
+    return {"layout": layout, "appearance": appearance, "colors": colors(), "font": font, "mono": mono,
+            "backend": os.path.abspath(sys.argv[0]) if sys.argv and sys.argv[0] else PROG}
+
+
+def has_display():
+    return bool(os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"))
+
+
+def open_window(args):
+    try:
+        os.chdir("/")
+    except OSError:
+        pass
+    targets = [resolve_target(a) for a in args]
+    view = os.path.join(DATA, "WhatsUsing.qml")
+    qml = shutil.which("qml6") or shutil.which("qml")
+    if not os.path.exists(view) or not (qml or os.access(APP, os.X_OK)) or not has_display():
+        return print_table(targets)
+    base = os.path.join(RUNTIME, "kwick-whats-using")
+    try:
+        os.makedirs(base, mode=0o700, exist_ok=True)
+        state_dir = tempfile.mkdtemp(dir=base, prefix="job-")
+    except OSError as e:
+        die("cannot create a state directory: %s" % e)
+    state = os.path.join(state_dir, "state.json")
+    session = Session(targets, state)
+    session.write()
+    cfg = window_config()
+    cfg.update(state=state, targets=[public(t) for t in targets])
+    env = dict(os.environ)
+    env.setdefault("KWICK_WHATS_USING_STYLE", env.get("QT_QUICK_CONTROLS_STYLE", ""))
+    env["QT_QUICK_CONTROLS_STYLE"] = "Basic"
+    env["QML_XHR_ALLOW_FILE_READ"] = "1"
+    payload = json.dumps(cfg, ensure_ascii=False, separators=(",", ":"))
+    if os.access(APP, os.X_OK):
+        env.update(KWICK_APP_ID=APP_ID, KWICK_APP_NAME="What’s Using This?", KWICK_APP_ICON=APP_ID, KWICK_APP_QML=view)
+        cmd = [APP, "--", payload]
+    else:
+        cmd = [qml, view, "--", payload]
+    try:
+        win = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as e:
+        shutil.rmtree(state_dir, ignore_errors=True)
+        die("cannot open the window: %s" % e)
+    session.skip.add(win.pid)
+    try:
+        while win.poll() is None:
+            session.tick()
+            time.sleep(TICK)
+    except KeyboardInterrupt:
+        win.terminate()
+    finally:
+        session.close()
+        shutil.rmtree(state_dir, ignore_errors=True)
+    return 0
+
+
+def cmd_request(args):
+    if len(args) < 2 or args[1] not in OPS:
+        die("usage: kwick-whats-using request STATE %s [PID:START...]" % "|".join(OPS), 2)
+    d = os.path.dirname(os.path.abspath(args[0]))
+    if not os.path.isdir(d):
+        die("no such window", 1)
+    req = {"op": args[1], "tokens": [t for t in args[2:] if TOKEN.fullmatch(t)]}
+    try:
+        fd, tmp = tempfile.mkstemp(dir=d, prefix=".tmp-")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(req, f)
+        os.replace(tmp, os.path.join(d, "req-%020d-%d.json" % (time.time_ns(), os.getpid())))
+    except OSError as e:
+        die("cannot send the request: %s" % e)
+    return 0
+
+
+def usage():
+    print("""usage: kwick-whats-using [--json] [--] PATH...   which processes have PATH open (files, working folders, loaded
+                                                 files, and for a folder or drive anything inside it); exits 1 if
+                                                 something uses it, 0 if nothing does
+       kwick-whats-using open [--] PATH...       the What's Using This? window (prints the table without a display)""")
+
+
+def split_paths(args):
+    return args[1:] if args and args[0] == "--" else args
+
+
+def main(argv):
+    cmd = argv[0] if argv else ""
+    if not argv or cmd in ("-h", "--help", "help"):
+        usage()
+        return 0 if argv else 2
+    if cmd == "open":
+        paths = split_paths(argv[1:])
+        return open_window(paths) if paths else (usage() or 2)
+    if cmd == "watch":
+        return watch(split_paths(argv[1:]))
+    if cmd == "request":
+        return cmd_request(argv[1:])
+    if cmd == "config":
+        print(json.dumps(window_config(), ensure_ascii=False))
+        return 0
+    as_json = cmd == "--json"
+    paths = split_paths(argv[1:] if as_json else argv)
+    if not paths:
+        usage()
+        return 2
+    return print_table([resolve_target(a) for a in paths], as_json)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

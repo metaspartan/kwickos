@@ -300,6 +300,25 @@ without a display `kwick-checksums FILE…` prints the same table. The menu entr
 `/usr/share/kio/servicemenus/kwick-checksums.desktop`; the GNOME Files script is in `/etc/skel/.local/share/nautilus/scripts`
 for accounts created after install.
 
+## What's Using This?
+
+Right-click a file, folder or drive in Files (Dolphin) and choose **What’s Using This?**, or Scripts > Whats Using This in GNOME
+Files, when a USB drive says "target is busy" or a file can't be deleted. A small window (`kwick-whats-using`,
+`/usr/share/kwick/whats-using/WhatsUsing.qml`) lists every app that holds it, grouped by app with the name and icon Force Quit uses
+(a shell or script is shown under the terminal or app that started it), with the PID, the user and what it holds: an open file,
+an open folder, the working folder, a running program or a file loaded into memory, as "USB Stick/Movies/movie.mkv". For a folder
+or drive everything inside it counts, plus drives mounted inside it and disk images attached from it. It reads `/proc` directly
+(file descriptors, cwd, root, exe and maps) and refreshes every 2 seconds. **End** sends SIGTERM; if the app is still running 3
+seconds later the button turns into **Force End** (SIGKILL). **End All** ends everything that can be ended; desktop components
+(plasmashell, KWin and the like) are listed as "Part of the desktop" and never ended. Only your own processes can be seen without
+privileges, so **Check as Administrator…** starts a root helper through `pkexec` (`org.kwickos.whatsusing`, one password prompt
+per window) that adds other users' and system processes and can end them. When nothing is left the window says "Nothing is using
+this." with "You can move or delete it now." (or "You can eject it now." for a drive), and for a removable drive, offers **Eject** (`udisksctl unmount`, then `power-off`).
+From a terminal: `kwick-whats-using PATH…` prints a table and `kwick-whats-using --json PATH…` the same as JSON; both exit 1 when
+something uses PATH and 0 when nothing does (run with sudo to include other users). The menu entry is
+`/usr/share/kio/servicemenus/kwick-whats-using.desktop`; Dolphin's Places panel has no service menus, so for a drive right-click it
+in the folder that contains it (`/media/USER`).
+
 ## Emoji & Symbols
 
 **Ctrl+Cmd+Space** in the macOS layout and **Win+.** in the Windows layout (Super+. on Linux) open the emoji and symbol picker:
