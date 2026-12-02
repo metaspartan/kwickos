@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
 
@@ -222,7 +223,7 @@ ColumnLayout {
             { label: "SIZE", value: page.sizeText || "—", sub: page.d.download ? "download" : page.d.installedSize ? "installed" : "", glyph: "size" },
             { label: "VERSION", value: page.version || "—", sub: page.d.update ? "update available" : "", glyph: "tag" },
             { label: "SOURCE", value: Look.sourceName(page.a.src), sub: page.a.src === "flathub" ? (page.a.verified ? "verified" : "community") : page.a.src === "apt" ? (page.d.section || "") : page.a.repo || "", glyph: "download" },
-            { label: "SANDBOX", value: !page.sandbox ? "—" : page.a.src !== "flathub" ? "None" : page.sandbox.level >= 2 ? "Weak" : page.sandbox.level === 1 ? "Partial" : "Strict", sub: page.sandbox ? page.sandbox.rating : "", glyph: "shield" },
+            { label: "SANDBOX", value: !page.sandbox ? "—" : page.a.src !== "flathub" ? "None" : page.sandbox.level >= 2 ? "Weak" : page.sandbox.level === 1 ? "Partial" : "Strict", sub: !page.sandbox ? "" : (page.d.permissions || []).length ? page.d.permissions.length + (page.d.permissions.length === 1 ? " permission" : " permissions") : page.sandbox.rating, glyph: "shield" },
             { label: page.archLike ? "RISK" : "LICENSE", value: page.archLike ? (page.d.risk || page.a.risk || "—") : (page.d.license || page.a.license || "—").split(" ")[0], sub: page.archLike ? (page.d.cve || []).length + " known CVEs" : "", glyph: "lock" }
         ]
         Repeater {
@@ -266,7 +267,7 @@ ColumnLayout {
                         Glyph { anchors.centerIn: parent; name: cell.modelData.glyph; size: 17; stroke: 1.8; color: cell.modelData.label === "SANDBOX" && page.sandbox ? (page.sandbox.level >= 2 ? Look.bad : page.sandbox.level === 1 ? Look.warn : Look.good) : Look.accentText }
                     }
                     Text { Layout.alignment: Qt.AlignHCenter; Layout.maximumWidth: parent.width; text: cell.modelData.value; color: Look.mac ? Look.sub : Look.text; font.family: Look.sans; font.pixelSize: Look.mac ? 17 : 14; font.weight: Font.Bold; elide: Text.ElideRight; font.capitalization: cell.modelData.label === "RISK" ? Font.Capitalize : Font.MixedCase }
-                    Text { Layout.alignment: Qt.AlignHCenter; Layout.maximumWidth: parent.width; text: Look.gnu ? cell.modelData.label.charAt(0) + cell.modelData.label.slice(1).toLowerCase() + (cell.modelData.sub ? " · " + cell.modelData.sub : "") : cell.modelData.sub; visible: text !== ""; color: Look.faint; font.family: Look.sans; font.pixelSize: 11; elide: Text.ElideRight }
+                    Text { Layout.alignment: Qt.AlignHCenter; Layout.maximumWidth: parent.width; text: Look.gnu ? cell.modelData.label.charAt(0) + cell.modelData.label.slice(1).toLowerCase() + (cell.modelData.sub ? " · " + cell.modelData.sub : "") : cell.modelData.sub; visible: Look.mac || text !== ""; color: Look.faint; font.family: Look.sans; font.pixelSize: 11; elide: Text.ElideRight }
                 }
             }
         }
@@ -310,19 +311,41 @@ ColumnLayout {
             width: img.status === Image.Ready && img.implicitHeight > 0 ? Math.min(shots.width * 0.9, height * img.implicitWidth / img.implicitHeight) : height * 16 / 10
             radius: Look.mac ? 10 : 8
             color: Look.card
-            border.width: 1
-            border.color: Look.line
-            clip: true
             Image {
                 id: img
                 anchors.fill: parent
-                anchors.margins: 1
                 source: sh.modelData.thumb
-                fillMode: Image.PreserveAspectFit
+                fillMode: Image.PreserveAspectCrop
                 asynchronous: true
                 sourceSize.height: 760
                 smooth: true
                 mipmap: true
+                layer.enabled: true
+                layer.smooth: true
+                layer.effect: MultiEffect {
+                    maskEnabled: true
+                    maskSource: shMask
+                    maskThresholdMin: 0.5
+                    maskSpreadAtMin: 1.0
+                }
+            }
+            Rectangle {
+                id: shMask
+                visible: false
+                layer.enabled: true
+                layer.smooth: true
+                width: img.width
+                height: img.height
+                radius: sh.radius
+                antialiasing: true
+            }
+            Rectangle {
+                anchors.fill: parent
+                radius: sh.radius
+                color: "transparent"
+                border.width: 1
+                border.color: Look.line
+                antialiasing: true
             }
             BusyIndicator { anchors.centerIn: parent; running: img.status === Image.Loading; visible: running; width: 28; height: 28 }
             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: sh.ApplicationWindow.window.showShot(sh.modelData.full, sh.modelData.caption) }
