@@ -164,3 +164,5 @@ Results are in [VERIFICATION.md](VERIFICATION.md#touch-and-tablet).
 | ![Login screen](img/touch-sddm.png) | ![Installer](img/touch-installer.png) |
 | ![Settings](img/touch-settings.png) | ![Tablet mode](img/touch-tablet-mode.png) |
 | ![3-finger swipe up](img/touch-gesture-overview.png) | ![Hyprland keyboard](img/touch-hyprland-osk.png) |
+| ![Files with touch targets](img/touch-files.png) | ![Software with touch targets](img/touch-store.png) |
+| ![Context menu with taller rows](img/touch-context-menu.png) | |

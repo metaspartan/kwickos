@@ -174,6 +174,12 @@ The everyday tools are part of the desktop. They follow the layout, the accent c
 | <img src="docs/img/keyboard-shortcuts.png" width="420" alt="Keyboard shortcut cheat sheet over the desktop"> | <img src="docs/img/settings-keyboard.png" width="420" alt="Keyboard page in Settings"> |
 | **Settings: Appearance** | **Settings: Local Models** |
 | <img src="docs/img/appearance.png" width="420" alt="Appearance page in Settings with accent, highlight and sidebar icon colors"> | <img src="docs/img/local-models.png" width="420" alt="Local Models page in Settings"> |
+| **Apps** | **Apps, full screen** |
+| <img src="docs/img/apps-window.png" width="420" alt="Apps as a glass window over the desktop"> | <img src="docs/img/apps-fullscreen.png" width="420" alt="Apps full screen"> |
+| **Checksums** | **What's Using This?** |
+| <img src="docs/img/checksums.png" width="420" alt="Checksums window verifying an ISO"> | <img src="docs/img/whats-using.png" width="420" alt="What's Using This? listing the app that holds a folder"> |
+| **Settings: Sound** | **Settings: Network** |
+| <img src="docs/img/settings-sound.png" width="420" alt="Sound page in Settings"> | <img src="docs/img/settings-network.png" width="420" alt="Network page in Settings"> |
 | **An agent using the desktop** | **Asking before an agent acts** |
 | <img src="docs/img/agent-control.png" width="420" alt="An AI agent typing in Kate with the control capsule at the top"> | <img src="docs/img/agent-consent.png" width="420" alt="Consent dialog for an AI agent"> |
 

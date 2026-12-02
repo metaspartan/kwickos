@@ -63,6 +63,20 @@ Text installer:
 |---|---|---|
 | <img src="img/appearance.png" width="280" alt="Settings appearance options"> | <img src="img/settings-keyboard.png" width="280" alt="Settings keyboard"> | <img src="img/local-models.png" width="280" alt="Settings local models"> |
 
+Sound, Network and Bluetooth (no adapter in this VM) are native pages; Battery shows a fixture laptop battery:
+
+| Sound | Network | Bluetooth |
+|---|---|---|
+| <img src="img/settings-sound.png" width="280" alt="Settings sound"> | <img src="img/settings-network.png" width="280" alt="Settings network"> | <img src="img/settings-bluetooth.png" width="280" alt="Settings bluetooth without an adapter"> |
+
+| Battery | Displays | Focus |
+|---|---|---|
+| <img src="img/settings-battery.png" width="280" alt="Settings battery with usage charts"> | <img src="img/settings-displays.png" width="280" alt="Settings displays with Night Shift and Keep Awake"> | <img src="img/settings-focus.png" width="280" alt="Settings focus"> |
+
+| Accessibility | Touch & Tablet |
+|---|---|
+| <img src="img/settings-accessibility.png" width="280" alt="Settings accessibility"> | <img src="img/touch-settings.png" width="280" alt="Settings touch and tablet"> |
+
 KDE System Settings with the KwickOS object icons, and a KDE app's settings dialog with the macOS-style switches, radio buttons
 and accent default button:
 
@@ -85,6 +99,28 @@ has to pass first:
 |---|---|---|
 | <img src="img/app-store.png" width="280" alt="Software"> | <img src="img/app-store-light.png" width="280" alt="Software, light"> | <img src="img/software-update.png" width="280" alt="Updates"> |
 
+Software (Discover, an app page, search with the Flathub, Debian and Nix filters, Installed and Updates):
+
+| Discover | An app | Search |
+|---|---|---|
+| <img src="img/app-store.png" width="280" alt="Software, Discover"> | <img src="img/store-app.png" width="280" alt="Software, an app page"> | <img src="img/store-search.png" width="280" alt="Software, search results"> |
+
+| Search, Nix filter | Installed | Updates |
+|---|---|---|
+| <img src="img/store-search-nix.png" width="280" alt="Software, search filtered to Nix"> | <img src="img/store-installed.png" width="280" alt="Software, Installed"> | <img src="img/store-updates.png" width="280" alt="Software, Updates"> |
+
+Apps, as a glass window and full screen (Settings > Dock > Open Apps as):
+
+| Window | Full screen |
+|---|---|
+| <img src="img/apps-window.png" width="420" alt="Apps as a window"> | <img src="img/apps-fullscreen.png" width="420" alt="Apps full screen"> |
+
+Checksums (Files > right-click) and What's Using This?:
+
+| Checksums | What's Using This? |
+|---|---|
+| <img src="img/checksums.png" width="420" alt="Checksums"> | <img src="img/whats-using.png" width="420" alt="What's Using This?"> |
+
 | Glance | Capture | Send Nearby |
 |---|---|---|
 | <img src="img/quick-look.png" width="280" alt="Glance"> | <img src="img/capture.png" width="280" alt="Capture"> | <img src="img/nearby-share.png" width="280" alt="Send Nearby"> |
@@ -98,6 +134,17 @@ Keyboard Shortcuts (Cmd+/ in the macOS layout, Meta+K elsewhere), searchable and
 <img src="img/keyboard-shortcuts.png" width="860" alt="Keyboard shortcut cheat sheet over the desktop">
 
 Snapshots: [SNAPSHOTS.md](SNAPSHOTS.md).
+
+## Touch mode
+
+Larger touch targets on (Settings > Touch & Tablet): finger-sized window buttons, sidebar rows, scroll bars and menu rows, and a
+touch-and-hold context menu.
+
+| Settings | Files | Software |
+|---|---|---|
+| <img src="img/touch-tablet-mode.png" width="280" alt="Touch & Tablet with touch sized targets"> | <img src="img/touch-files.png" width="280" alt="Files with touch targets"> | <img src="img/touch-store.png" width="280" alt="Software with touch targets"> |
+
+<img src="img/touch-context-menu.png" width="860" alt="Context menu with taller rows">
 
 ## Icons and fonts
 

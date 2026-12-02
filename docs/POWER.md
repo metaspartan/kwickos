@@ -32,6 +32,8 @@ The headless and server images do not ship any of this.
 
 ## Settings > Battery
 
+<img src="img/settings-battery.png" width="420" alt="Settings, Battery with the charge and usage charts">
+
 Shown in the sidebar only when a battery exists (`kwick-settings battery` opens it). It has the current charge, time and
 draw; Battery Level (15-minute bars over the last 24 hours, charging shaded) and Battery Used per Hour, or Battery Used per Day
 over the last 10 days, with totals and the average draw; power mode on battery and on the adapter; automatic Low Power Mode;

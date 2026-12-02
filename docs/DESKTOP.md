@@ -198,6 +198,9 @@ text or a browse mode, and `KWICK_SPOTLIGHT_TRACE=1` logs open and keystroke tim
 
 ## Apps
 
+<img src="img/apps-window.png" width="420" alt="Apps as a glass window"> <img src="img/apps-fullscreen.png" width="420" alt="Apps full screen">
+
+
 Apps is the macOS layout's Launchpad, drawn like the Apps view of macOS 26: a grid of large icons with names, a search field at
 the top and category chips under it (All, Creativity, Productivity, Utilities, Games,
 Development, Internet, Education, System and Other, each shown only when it has apps; they come from the freedesktop
@@ -360,6 +363,9 @@ Actions for accounts created after install (`/etc/skel/.local/share/nautilus/scr
 
 ## Checksums
 
+<img src="img/checksums.png" width="420" alt="The Checksums window verifying an ISO against its .sha256 file">
+
+
 Right-click one or more files in Files (Dolphin) and choose **Checksums…**, or Scripts > Checksums in GNOME Files (a long press
 opens the same menu on touch screens). A small window (`kwick-checksums`, `/usr/share/kwick/checksums/Checksums.qml`) shows the
 MD5, SHA-1, SHA-256, SHA-512, SHA3-256, SHA3-512 and BLAKE2b of each file in monospace with a copy button per value and Copy All.
@@ -376,6 +382,9 @@ without a display `kwick-checksums FILE…` prints the same table. The menu entr
 for accounts created after install.
 
 ## What's Using This?
+
+<img src="img/whats-using.png" width="420" alt="What's Using This? listing the app that holds a folder">
+
 
 Right-click a file, folder or drive in Files (Dolphin) and choose **What’s Using This?**, or Scripts > Whats Using This in GNOME
 Files, when a USB drive says "target is busy" or a file can't be deleted. A small window (`kwick-whats-using`,
@@ -395,6 +404,9 @@ something uses PATH and 0 when nothing does (run with sudo to include other user
 in the folder that contains it (`/media/USER`).
 
 ## Night Shift
+
+<img src="img/settings-displays.png" width="420" alt="Settings, Displays: Night Shift, Keep Awake and Arrangement">
+
 
 Settings > Displays (`kwick-settings displays`) and `kwick-night` give every session the same Night Shift: **Off**, **Sunset to
 Sunrise**, **Custom** hours (default 10:00 PM to 7:00 AM) or **Always On**, and a Less Warm / More Warm slider (0 to 100, 6000 K
@@ -442,6 +454,9 @@ while it is on, and swayidle is restarted when Keep Awake ends so the idle timer
 
 ## Focus
 
+<img src="img/settings-focus.png" width="420" alt="Settings, Focus: Do Not Disturb and the schedule">
+
+
 Settings > Focus (`kwick-settings focus`) and `kwick-focus` add what Quick Settings' Focus switch lacked: **Do Not Disturb** for
 1 hour, until this evening (7 PM) or until tomorrow (7 AM), and a **schedule** (from, to and days; default 10:00 PM to 7:00 AM
 every day; an end earlier than the start means the next morning). The schedule turns Do Not Disturb on at the start and, if it
@@ -467,6 +482,9 @@ kwick-focus days mon,tue,…|every-day|weekdays|weekends
 ```
 
 ## Accessibility
+
+<img src="img/settings-accessibility.png" width="420" alt="Settings, Accessibility">
+
 
 Settings > Accessibility (`kwick-settings accessibility`) and `kwick-a11y` bring the settings people look for first on a Mac,
 an iPad or Windows into all four sessions. Each row is disabled, with a reason, where the session cannot do it.
@@ -568,6 +586,9 @@ what was verified: [DARLING.md](DARLING.md).
 
 ## Sound
 
+<img src="img/settings-sound.png" width="420" alt="Settings, Sound">
+
+
 Settings > Sound is a native page on top of PipeWire, WirePlumber and pipewire-pulse (KDE's Audio module moved to More KDE
 Settings and stays one click away under Advanced). It follows the layout: macOS gets Sound Effects first and an Output & Input
 table with Name and Type columns, Output volume with Mute and Balance; Windows gets "Choose where to play sound" with device
@@ -618,6 +639,9 @@ For agents: `sound.output_device`, `sound.input_device`, `sound.input_volume`, `
 `sound.allow_above_100`, `sound.lower_during_calls` and `sound.sample_rate`, next to `sound.volume` and `sound.mute`.
 
 ## Network and Bluetooth settings
+
+<img src="img/settings-network.png" width="420" alt="Settings, Network"> <img src="img/settings-bluetooth.png" width="420" alt="Settings, Bluetooth with no adapter">
+
 
 Settings > Network and Settings > Bluetooth are native pages in place of KDE's Network and Bluetooth modules (both are still
 under More KDE Settings). They use the app's own look in dark and light mode, take the labels of the layout (Low Data Mode,
