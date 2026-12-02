@@ -14,32 +14,32 @@
   },
   "custom/files": {
     "exec": "/usr/lib/kwick/dock-state 'org.gnome.Nautilus|org.kde.dolphin|thunar|pcmanfm'",
-    "return-type": "json", "interval": 5, "signal": 9, "tooltip-format": "Files",
+    "return-type": "json", "interval": 30, "signal": 9, "tooltip-format": "Files",
     "on-click": "/usr/lib/kwick/dock-state open 'org.gnome.Nautilus|org.kde.dolphin|thunar|pcmanfm' kwick-app files"
   },
   "custom/web": {
     "exec": "/usr/lib/kwick/dock-state 'firefox-esr|firefox'",
-    "return-type": "json", "interval": 5, "signal": 9, "tooltip-format": "Firefox",
+    "return-type": "json", "interval": 30, "signal": 9, "tooltip-format": "Firefox",
     "on-click": "/usr/lib/kwick/dock-state open 'firefox-esr|firefox' firefox-esr"
   },
   "custom/term": {
     "exec": "/usr/lib/kwick/dock-state 'foot|kitty|Alacritty|org.kde.konsole'",
-    "return-type": "json", "interval": 5, "signal": 9, "tooltip-format": "Terminal",
+    "return-type": "json", "interval": 30, "signal": 9, "tooltip-format": "Terminal",
     "on-click": "/usr/lib/kwick/dock-state open 'foot|kitty|Alacritty|org.kde.konsole' kwick-terminal"
   },
   "custom/editor": {
     "exec": "/usr/lib/kwick/dock-state 'org.kde.kate|org.gnome.TextEditor|mousepad'",
-    "return-type": "json", "interval": 5, "signal": 9, "tooltip-format": "Text Editor",
+    "return-type": "json", "interval": 30, "signal": 9, "tooltip-format": "Text Editor",
     "on-click": "/usr/lib/kwick/dock-state open 'org.kde.kate|org.gnome.TextEditor|mousepad' kwick-app editor"
   },
   "custom/store": {
     "exec": "/usr/lib/kwick/dock-state 'kwick-store|org.kwickos.store.qml|org.kde.discover|org.gnome.Software'",
-    "return-type": "json", "interval": 5, "signal": 9, "tooltip-format": "Software",
+    "return-type": "json", "interval": 30, "signal": 9, "tooltip-format": "Software",
     "on-click": "/usr/lib/kwick/dock-state open 'kwick-store|org.kwickos.store.qml|org.kde.discover|org.gnome.Software' kwick-app software"
   },
   "custom/settings": {
     "exec": "/usr/lib/kwick/dock-state 'org.kwickos.settings.qml|kwick-settings'",
-    "return-type": "json", "interval": 5, "signal": 9, "tooltip-format": "KwickOS Settings",
+    "return-type": "json", "interval": 30, "signal": 9, "tooltip-format": "KwickOS Settings",
     "on-click": "/usr/lib/kwick/dock-state open 'org.kwickos.settings.qml|kwick-settings' kwick-settings"
   },
   "custom/sep": { "format": " ", "tooltip": false },

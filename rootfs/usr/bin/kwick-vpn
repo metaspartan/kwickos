@@ -50,7 +50,7 @@ nm_ok() {
 
 nm_fields() {
   fields=$1; shift
-  nmcli -t -f "$fields" "$@" 2>/dev/null | sed 's/\\\\/'"$ESC_BS"'/g; s/\\:/'"$ESC_COLON"'/g' | tr ':' '\t' | tr "$ESC_COLON$ESC_BS" ':\\'
+  nmcli -t -f "$fields" "$@" 2>/dev/null | sed 's/\\\\/'"$ESC_BS"'/g; s/\\:/'"$ESC_COLON"'/g; s/:/'"$TAB"'/g; y/'"$ESC_COLON$ESC_BS"'/:\\/'
 }
 
 nmc() {
@@ -107,7 +107,11 @@ direct_names() {
   { dir_names "$WGDIR" wireguard; dir_names "$OVDIR" openvpn; [ -f "$INDEX" ] && cat "$INDEX"; } | awk -F'\t' '!seen[$1]++'
 }
 
-is_wg_iface() { grep -qx 'DEVTYPE=wireguard' "/sys/class/net/$1/uevent" 2>/dev/null; }
+is_wg_iface() {
+  [ -r "/sys/class/net/$1/uevent" ] || return 1
+  while IFS= read -r l; do [ "$l" = DEVTYPE=wireguard ] && return 0; done < "/sys/class/net/$1/uevent"
+  return 1
+}
 
 iface_ip() { ip -4 -o addr show dev "$1" 2>/dev/null | awk '{sub(/\/.*/, "", $4); print $4; exit}'; }
 
@@ -329,10 +333,8 @@ tunnel_ifaces() {
 }
 
 extra_tunnels() {
-  names=$(printf '%s\n' "$1" | cut -f1)
-  busy=$(printf '%s\n' "$1" | awk -F'\t' '$3=="connected" && $2!="wireguard"{print 1; exit}')
-  tunnel_ifaces | awk -v names="$names" -v busy="$busy" '
-    BEGIN { n = split(names, a, "\n"); for (i = 1; i <= n; i++) k[a[i]] = 1 }
+  tunnel_ifaces | KW_ROWS=$1 awk '
+    BEGIN { n = split(ENVIRON["KW_ROWS"], a, "\n"); for (i = 1; i <= n; i++) { split(a[i], f, "\t"); k[f[1]] = 1; if (f[3] == "connected" && f[2] != "wireguard") busy = 1 } }
     k[$0] { next }
     busy && /^tun[0-9]/ { next }
     { print }'

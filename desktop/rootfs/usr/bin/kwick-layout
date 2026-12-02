@@ -1051,7 +1051,7 @@ tiling() {
   (waybar -c "$C/waybar/$wm.jsonc" -s "$C/waybar/style.css" >/dev/null 2>&1 &)
   [ -f "$C/waybar/dock.jsonc" ] && (waybar -c "$C/waybar/dock.jsonc" -s "$C/waybar/dock.css" >/dev/null 2>&1 &)
   pkill -f 'kwick-dock-watch' 2>/dev/null
-  [ "$wm" = hyprland ] && (setsid /usr/lib/kwick/dock-watch >/dev/null 2>&1 &)
+  (setsid /usr/lib/kwick/dock-watch >/dev/null 2>&1 &)
   (mako >/dev/null 2>&1 &)
   true
 }

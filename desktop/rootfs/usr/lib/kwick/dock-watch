@@ -1,4 +1,14 @@
 #!/bin/sh
+if [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && [ -n "${SWAYSOCK:-}" ]; then
+  command -v swaymsg >/dev/null 2>&1 || exit 0
+  exec sh -c '
+swaymsg -r -m -t subscribe "[\"window\"]" 2>/dev/null | while IFS= read -r l; do
+  case $l in
+    *\"change\":\ \"new\"*|*\"change\":\"new\"*|*\"change\":\ \"close\"*|*\"change\":\"close\"*) pkill -RTMIN+9 -x waybar ;;
+  esac
+done
+' kwick-dock-watch
+fi
 s=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hypr/${HYPRLAND_INSTANCE_SIGNATURE:-}/.socket2.sock
 [ -S "$s" ] || exit 0
 command -v python3 >/dev/null 2>&1 || exit 0

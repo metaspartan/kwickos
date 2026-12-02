@@ -24,6 +24,9 @@ type Plan struct {
 	queue    []*Pkg
 	extra    map[string][]string
 	Hooks    bool
+	planIdx  *pkgIndex
+	instIdx  *pkgIndex
+	instOf   map[*Pkg]*Installed
 }
 
 func (db *DB) NewPlan(opts ResolveOpts) *Plan {
@@ -78,14 +81,12 @@ func (pl *Plan) satisfied(d Dep, from string) bool {
 			return true
 		}
 	}
-	for _, p := range pl.Install {
-		if !archFits(d.Arch, from, p) {
+	for _, pr := range pl.plannedIndex().prov[d.Name] {
+		if pl.Install[pr.pkg.Key()] != pr.pkg || !archFits(d.Arch, from, pr.pkg) {
 			continue
 		}
-		for _, pv := range p.Provides() {
-			if pv.Name == d.Name && (d.Op == "" || (pv.Ver != "" && VersionSatisfies(pv.Ver, d.Op, d.Ver))) {
-				return true
-			}
+		if d.Op == "" || (pr.ver != "" && VersionSatisfies(pr.ver, d.Op, d.Ver)) {
+			return true
 		}
 	}
 	return false
@@ -165,6 +166,9 @@ func (pl *Plan) Add(p *Pkg, manual bool) {
 		return
 	}
 	pl.Install[key] = p
+	if pl.planIdx != nil {
+		pl.planIdx.add(p)
+	}
 	if manual {
 		pl.Manual[key] = true
 	} else if pl.db.installedByKey(key) == nil {
@@ -300,11 +304,9 @@ func (pl *Plan) matchTargets(d Dep, self *Pkg) []*Pkg {
 	for _, pr := range pl.instProv[d.Name] {
 		add(pr.pkg, pr.ver)
 	}
-	for _, p := range pl.Install {
-		for _, pv := range p.Provides() {
-			if pv.Name == d.Name {
-				add(p, pv.Ver)
-			}
+	for _, pr := range pl.plannedIndex().prov[d.Name] {
+		if pl.Install[pr.pkg.Key()] == pr.pkg {
+			add(pr.pkg, pr.ver)
 		}
 	}
 	return out

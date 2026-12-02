@@ -1,7 +1,12 @@
 case $- in *i*) ;; *) return 2>/dev/null || exit 0 ;; esac
 [ -n "${KWICK_BANNER_SHOWN:-}" ] && return 0 2>/dev/null
 export KWICK_BANNER_SHOWN=1
-mem=$(awk '/MemTotal/{t=$2}/MemAvailable/{a=$2}END{printf "%d/%d MiB", (t-a)/1024, t/1024}' /proc/meminfo 2>/dev/null)
-ip=$(ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | head -n1)
-up=$(awk '{printf "%.1fs", $1}' /proc/uptime)
-printf '  \033[1;36m%s\033[0m  kernel %s  up %s  mem %s  ip %s\n\n' "$(cat /etc/kwick-release 2>/dev/null)" "$(uname -r)" "$up" "$mem" "${ip:-none}"
+kw_t=$(awk 'FILENAME == "/proc/uptime" { u = $1; next } /MemTotal/{t=$2}/MemAvailable/{a=$2}END{printf "%d/%d MiB|%.1fs", (t-a)/1024, t/1024, u}' /proc/meminfo /proc/uptime 2>/dev/null)
+mem=${kw_t%|*}
+up=${kw_t#*|}
+ip=$(ip -4 -o addr show scope global 2>/dev/null | awk '{print $4; exit}')
+kw_rel=
+[ -r /etc/kwick-release ] && read -r kw_rel </etc/kwick-release
+if [ -r /proc/sys/kernel/osrelease ]; then read -r kw_kr </proc/sys/kernel/osrelease; else kw_kr=$(uname -r); fi
+printf '  \033[1;36m%s\033[0m  kernel %s  up %s  mem %s  ip %s\n\n' "$kw_rel" "$kw_kr" "$up" "$mem" "${ip:-none}"
+unset kw_t kw_rel kw_kr

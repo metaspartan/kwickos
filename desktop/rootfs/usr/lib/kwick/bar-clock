@@ -1,7 +1,9 @@
 #!/bin/sh
-tip=$(date '+%A, %B %-d, %Y')
 if [ "${1:-}" = mac ]; then
-  printf '{"text": "%s", "tooltip": "%s"}\n' "$(date '+%a %b %-d  %-I:%M %p')" "$tip"
+  t=$(date '+%a %b %-d  %-I:%M %p|%A, %B %-d, %Y')
+  printf '{"text": "%s", "tooltip": "%s"}\n' "${t%%|*}" "${t#*|}"
 else
-  printf '{"text": "%s\\n%s", "tooltip": "%s"}\n' "$(date '+%-I:%M %p')" "$(date '+%-m/%-d/%Y')" "$tip"
+  t=$(date '+%-I:%M %p|%-m/%-d/%Y|%A, %B %-d, %Y')
+  d=${t#*|}
+  printf '{"text": "%s\\n%s", "tooltip": "%s"}\n' "${t%%|*}" "${d%%|*}" "${d#*|}"
 fi
