@@ -33,6 +33,7 @@ ApplicationWindow {
         { name: "Effects", icon: "effects", color: "#bf5af2", page: "PageEffects.qml" },
         { name: "Fonts", icon: "fonts", color: "#8e8e93", page: "PageFonts.qml" },
         { name: "Desktop Session", icon: "desktop", color: "#ff9f0a", page: "PageDesktop.qml" },
+        { name: "Battery", icon: "battery", color: "#30d158", page: "PageBattery.qml", battery: true, keys: "power energy charging charge limit low power mode saver sleep hibernate health cycles usage history laptop" },
         { name: "Shells", icon: "shells", color: "#3c4048", page: "PageShells.qml", keys: "terminal zsh bash fish nushell nu elvish xonsh powershell pwsh ash prompt starship powerline quickshell dux dms noctalia hyprland plasma gnome sway waybar login shell" },
         { name: "Touch & Tablet", icon: "touch", color: "#1f8f8a", page: "PageTouch.qml", keys: "touchscreen keyboard gestures rotation pen trackpad touchpad" },
         { name: "Keyboard", icon: "keyboard", color: "#8e8e93", page: "PageKeyboard.qml", keys: "shortcuts hotkeys keybindings bindings cheat sheet keys chords spotlight" },
@@ -200,7 +201,7 @@ ApplicationWindow {
                                 readonly property bool on: win.current === index
                                 Layout.fillWidth: true
                                 Layout.topMargin: index === 4 || modelData.name === "About" ? 10 : 0
-                                visible: win.query === "" || modelData.name.toLowerCase().indexOf(win.query) >= 0 || win.matches(modelData, win.query)
+                                visible: (!modelData.battery || Sys.hasBattery) && (win.query === "" || modelData.name.toLowerCase().indexOf(win.query) >= 0 || win.matches(modelData, win.query))
                                 implicitHeight: 30
                                 radius: 6
                                 color: on ? Theme.sidebarSelection : hover.containsMouse ? Theme.hover : "transparent"

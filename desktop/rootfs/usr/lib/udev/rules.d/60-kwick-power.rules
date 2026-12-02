@@ -1,0 +1,2 @@
+SUBSYSTEM=="power_supply", ACTION=="change|add|remove", RUN+="/usr/bin/kwick-power kick"
+ACTION=="add|change", SUBSYSTEM=="nvme", KERNEL=="nvme[0-9]*", TEST=="power/pm_qos_latency_tolerance_us", ATTR{power/pm_qos_latency_tolerance_us}=="100000", ATTR{power/pm_qos_latency_tolerance_us}="15000"

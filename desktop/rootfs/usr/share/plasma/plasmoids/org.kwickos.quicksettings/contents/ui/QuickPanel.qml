@@ -169,7 +169,7 @@ FocusScope {
                 Kirigami.Icon {
                     width: 16
                     height: 16
-                    source: panel.battery.pluggedIn ? "battery-100-charging-symbolic" : "battery-" + ("00" + Math.round(panel.battery.percent / 10) * 10).slice(-3) + "-symbolic"
+                    source: "battery-" + ("00" + Math.round(panel.battery.percent / 10) * 10).slice(-3) + (panel.battery.pluggedIn ? "-charging" : "") + "-symbolic"
                     isMask: true
                     color: Fluent.text
                 }

@@ -87,11 +87,12 @@
     "scroll-step": 5
   },
   "battery": {
-    "format": " ",
-    "format-charging": " ",
-    "format-plugged": " ",
-    "format-full": " ",
-    "tooltip-format": "{capacity}% {timeTo}",
+    "format": "{capacity}%",
+    "format-charging": "{capacity}%",
+    "format-plugged": "{capacity}%",
+    "format-full": "{capacity}%",
+    "tooltip-format": "Battery {capacity}%  ·  {timeTo}",
+    "on-click": "kwick-settings battery",
     "states": { "b000": 5, "b010": 15, "b020": 25, "b030": 35, "b040": 45, "b050": 55, "b060": 65, "b070": 75, "b080": 85, "b090": 95, "b100": 100 }
   },
   "tray": { "icon-size": 22, "spacing": 16 }

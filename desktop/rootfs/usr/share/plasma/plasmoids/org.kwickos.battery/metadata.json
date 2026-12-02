@@ -1,0 +1,19 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Email": "dev@kwickos.org",
+                "Name": "KwickOS"
+            }
+        ],
+        "Category": "System Information",
+        "Description": "A macOS style menu bar battery: percentage, charge level, charging bolt or adapter plug, Low Power Mode, hidden when there is no battery",
+        "Icon": "battery",
+        "Id": "org.kwickos.battery",
+        "License": "GPL-2.0-or-later",
+        "Name": "Kwick Battery",
+        "Version": "1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

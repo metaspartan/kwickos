@@ -858,7 +858,7 @@ def build():
     with open(os.path.join(OUT, "index.theme"), "w", newline="\n") as f:
         f.write("\n".join(idx))
     if isinstance(STYLE, Mac):
-        for nm, gl, pl in (("layout", "layout", "blue"), ("dock", "dock", "indigo"), ("effects", "flame", "orange"), ("fonts", "font", "indigo"), ("desktop", "display", "blue"), ("gpu", "chip", "green"), ("gaming", "gamepad", "violet"), ("touch", "touch", "teal"), ("about", "info", "sky"), ("update", "gear", "gray")):
+        for nm, gl, pl in (("layout", "layout", "blue"), ("dock", "dock", "indigo"), ("effects", "flame", "orange"), ("fonts", "font", "indigo"), ("desktop", "display", "blue"), ("gpu", "chip", "green"), ("gaming", "gamepad", "violet"), ("touch", "touch", "teal"), ("about", "info", "sky"), ("update", "gear", "gray"), ("battery", "battery", "green")):
             sp = os.path.join(ROOT, "desktop/rootfs/usr/share/kwick/settings/icons", "obj-" + nm + ".svg")
             with open(sp, "w", newline="\n") as f:
                 f.write(FI.free_icon(gl, STYLE.colors, pl, glyph_markup, ID.DV, shadow=False))

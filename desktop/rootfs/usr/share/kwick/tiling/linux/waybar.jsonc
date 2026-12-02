@@ -78,7 +78,10 @@
   "battery": {
     "format": "{icon} {capacity}%",
     "format-charging": " {capacity}%",
+    "format-plugged": " {capacity}%",
     "format-icons": ["", "", "", "", ""],
+    "tooltip-format": "{timeTo}",
+    "on-click": "kwick-settings battery",
     "states": { "warning": 25, "critical": 12 }
   },
   "tray": { "icon-size": 16, "spacing": 10 }

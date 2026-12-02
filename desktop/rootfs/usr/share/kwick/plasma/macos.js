@@ -74,11 +74,17 @@ if (trayInner) {
     if (knownWidgetTypes.indexOf("org.kwickos.controlcenter") >= 0) {
         outOfTray.push("org.kde.plasma.volume", "org.kde.plasma.brightness");
     }
+    if (knownWidgetTypes.indexOf("org.kwickos.battery") >= 0) {
+        outOfTray.push("org.kde.plasma.battery");
+    }
     trayInner.currentConfigGroup = ["General"];
     var known = asList(trayInner.readConfig("knownItems", []));
     outOfTray.forEach(function (s) { if (known.indexOf(s) < 0) { known.push(s); } });
     trayInner.writeConfig("knownItems", known);
     trayInner.writeConfig("extraItems", asList(trayInner.readConfig("extraItems", [])).filter(function (s) { return outOfTray.indexOf(s) < 0; }));
+}
+if (knownWidgetTypes.indexOf("org.kwickos.battery") >= 0) {
+    top.addWidget("org.kwickos.battery");
 }
 top.addWidget("org.kde.plasma.notifications");
 var sep3 = top.addWidget("org.kde.plasma.marginsseparator");

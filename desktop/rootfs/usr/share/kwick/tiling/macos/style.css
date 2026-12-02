@@ -75,6 +75,18 @@ window#waybar > box {
   background-size: 22px 22px;
 }
 
+#battery {
+  padding: 0 31px 0 0;
+  color: rgba(255, 255, 255, 0.95);
+  font-weight: 500;
+  background-position: right center;
+}
+
+#battery.b000:not(.charging):not(.plugged),
+#battery.b010:not(.charging):not(.plugged) {
+  color: #ff453a;
+}
+
 #custom-clock {
   padding: 0 16px 0 9px;
 }

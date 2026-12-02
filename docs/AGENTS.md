@@ -266,7 +266,7 @@ commands are run with argument vectors, never through a shell.
 | sound | `sound.volume`, `sound.mute` | `wpctl` on the default sink |
 | notifications | `notifications.do_not_disturb` | Plasma `plasmanotifyrc [DoNotDisturb] Until` (what Focus in Quick Settings writes), GNOME `show-banners` |
 | network | `network.wifi`, `bluetooth.enabled`, `nearby.visibility`, `nearby.name` | `nmcli radio wifi`, `kwick-bluetooth power`, `kwick-nearby --set` |
-| power | `power.profile` | power-profiles-daemon over D-Bus (`ActiveProfile`), `powerprofilesctl` as fallback |
+| power | `power.profile`, `power.battery_profile`, `power.ac_profile`, `power.low_power_at`, `power.charge_limit`, `power.charge_limit_percent`, `power.battery_saving` (all but `power.profile` only on machines with a battery) | power-profiles-daemon over D-Bus (`ActiveProfile`), `powerprofilesctl` as fallback; `kwick-power status --json` and `kwick-power set` (system-wide, polkit lets administrators in the active session change them without a password; see [POWER.md](POWER.md)) |
 | touch | `touch.tablet_mode`, `touch.on_screen_keyboard`, `touch.rotation` | `kwick-touch` |
 | updates | `updates.check`, `updates.download`, `updates.install_system`, `updates.install_security`, `updates.install_apps`, `updates.notify`, `updates.interval_hours` (all privileged) | `kwick-agents-priv auto-update` (runs `kwick-update auto set` or `kwick-update auto interval`) |
 

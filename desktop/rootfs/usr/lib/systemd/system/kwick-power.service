@@ -1,0 +1,10 @@
+[Unit]
+Description=Battery power management: power mode on battery and adapter, Low Power Mode, charge limit and battery history (does nothing without a battery)
+
+[Service]
+ExecStartPre=/usr/lib/kwick/wait-for dbus
+ExecStart=/usr/bin/kwick-power daemon
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

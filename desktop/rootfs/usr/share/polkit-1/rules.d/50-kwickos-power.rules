@@ -1,0 +1,9 @@
+polkit.addRule(function (action, subject) {
+    if (action.id !== "org.kwickos.power" || !subject.local || !subject.active)
+        return polkit.Result.NOT_HANDLED;
+    if (!subject.isInGroup("sudo") && !subject.isInGroup("wheel"))
+        return polkit.Result.NOT_HANDLED;
+    if (/^\/usr\/bin\/kwick-power set (charge-limit (on|off|once)|charge-limit-end (5[0-9]|[6-9][0-9]|100)|profile-(ac|battery) (power-saver|balanced|performance)|low-power-at ([0-9]|[1-4][0-9]|50)|tuning (on|off))$/.test(action.lookup("command_line") || ""))
+        return polkit.Result.YES;
+    return polkit.Result.NOT_HANDLED;
+});

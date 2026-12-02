@@ -143,7 +143,7 @@ PlasmoidItem {
             Repeater {
                 model: [root.vpnUp.length > 0 ? "network-vpn" : root.netIcon,
                         root.sound ? root.sound.icon.replace("-symbolic", "") : "audio-volume-high",
-                        battery.hasInternalBatteries ? (battery.pluggedIn ? "battery-100-charging" : "battery-" + ("00" + Math.round(battery.percent / 10) * 10).slice(-3)) : ""]
+                        battery.hasInternalBatteries ? "battery-" + ("00" + Math.round(battery.percent / 10) * 10).slice(-3) + (battery.pluggedIn ? "-charging" : "") : ""]
 
                 delegate: Kirigami.Icon {
                     required property string modelData

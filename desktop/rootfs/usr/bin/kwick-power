@@ -1,0 +1,603 @@
+#!/bin/sh
+usage() {
+  cat <<'USAGE'
+usage: kwick-power [status]                       battery, power source and power settings
+       kwick-power status --json                  the same as JSON (Settings, agents)
+       kwick-power history [--hours N|--days N] [--json]
+                                                  battery level and use from UPower history
+       kwick-power has-battery                    exit 0 when a system battery is present
+       kwick-power on-battery                     exit 0 when running on battery
+       kwick-power mode power-saver|balanced|performance
+                                                  power mode now (remembered for this power source)
+       kwick-power set charge-limit on|off|once   cap charging at the limit (once: one full charge)
+       kwick-power set charge-limit-end 50..100   the charge limit in percent (default 80)
+       kwick-power set profile-ac MODE            power mode on the power adapter
+       kwick-power set profile-battery MODE       power mode on battery
+       kwick-power set low-power-at 0|5..50       Low Power Mode on battery at or below this percent (0 never)
+       kwick-power set tuning on|off              device power saving on battery
+       kwick-power hibernate                      whether suspend-then-hibernate can be used
+       kwick-power apply [--force]                apply the settings now (root)
+       kwick-power daemon                         the kwick-power service (root)
+       kwick-power session hyprland|sway          idle, lock and battery warnings for a tiling session
+USAGE
+}
+set -u
+
+SYS=${KWICK_SYS:-/sys}
+PROC=${KWICK_PROC:-/proc}
+PSU=${KWICK_POWER_SUPPLY:-$SYS/class/power_supply}
+CONF=${KWICK_POWER_CONF:-/etc/kwick/power.conf}
+RUN=${KWICK_POWER_RUN:-/run/kwick/power}
+STATE=${KWICK_POWER_STATE:-/var/lib/kwick/power}
+UPH=${KWICK_UPOWER_HISTORY:-/var/lib/upower}
+PDRC=${KWICK_POWERDEVILRC:-/etc/xdg/powerdevilrc}
+TICK=${KWICK_POWER_TICK:-60}
+SAMPLE=${KWICK_POWER_SAMPLE:-600}
+KEEP_DAYS=11
+PCI_DENY="amdgpu i915 xe mei_me nouveau nvidia pcieport radeon xhci_hcd thunderbolt"
+PROFILES_ALL="power-saver balanced performance"
+
+now() { if [ -n "${KWICK_POWER_NOW:-}" ]; then echo "$KWICK_POWER_NOW"; else date +%s; fi; }
+isroot() { [ "$(id -u)" = 0 ]; }
+die() { echo "kwick-power: $*" >&2; exit 1; }
+
+conf_get() {
+  v=$(sed -n "s/^$1=//p" "$CONF" 2>/dev/null | tail -n 1)
+  echo "${v:-$2}"
+}
+
+conf_put() {
+  mkdir -p "${CONF%/*}"
+  { grep -v "^$1=" "$CONF" 2>/dev/null; echo "$1=$2"; } > "$CONF.new" && mv -f "$CONF.new" "$CONF"
+}
+
+snapshot() {
+  set -- "$PSU"/*
+  awk -v limitconf="$(conf_get charge_limit off)" '
+  function rd(f,   v) { v = ""; if ((getline v < f) <= 0) v = ""; close(f); return v }
+  function num(s) { return s ~ /^-?[0-9]+$/ ? s + 0 : -1 }
+  function clean(s) { gsub(/[^A-Za-z0-9 ._+()-]/, "", s); return s }
+  BEGIN {
+    n = 0; ac = 0; acseen = 0; nowe = 0; fulle = 0; desig = 0; watts = 0; capsum = 0; capn = 0
+    name = ""; st = ""; cyc = -1; tech = ""; vend = ""; model = ""; lend = -1; lstart = -1; lsup = 0
+    for (i = 1; i < ARGC; i++) {
+      d = ARGV[i]; t = rd(d "/type")
+      if (t == "Mains" || t == "USB") { acseen = 1; if (rd(d "/online") == "1") ac = 1; continue }
+      if (t != "Battery") continue
+      if (rd(d "/present") == "0") continue
+      if (rd(d "/scope") == "Device") continue
+      n++
+      if (name == "") { b = d; sub(/.*\//, "", b); name = b }
+      en = num(rd(d "/energy_now")); ef = num(rd(d "/energy_full")); ed = num(rd(d "/energy_full_design"))
+      if (en < 0 || ef <= 0) {
+        v = num(rd(d "/voltage_min_design")); if (v <= 0) v = num(rd(d "/voltage_now"))
+        cn = num(rd(d "/charge_now")); cf = num(rd(d "/charge_full")); cd = num(rd(d "/charge_full_design"))
+        if (v > 0 && cn >= 0 && cf > 0) { en = cn * v / 1e6; ef = cf * v / 1e6; ed = cd > 0 ? cd * v / 1e6 : -1 }
+      }
+      if (en >= 0 && ef > 0) { nowe += en; fulle += ef; if (ed > 0) desig += ed }
+      pr = rd(d "/power_now")
+      if (pr ~ /^-?[0-9]+$/) p = pr + 0
+      else {
+        cr = rd(d "/current_now"); vn = num(rd(d "/voltage_now"))
+        p = (cr ~ /^-?[0-9]+$/ && vn > 0) ? cr * vn / 1e6 : 0
+      }
+      if (p < 0) p = -p
+      watts += p / 1e6
+      c = num(rd(d "/capacity")); if (c >= 0) { capsum += c; capn++ }
+      s = rd(d "/status"); if (st == "" || s == "Charging" || s == "Discharging") st = s
+      if (cyc < 0) { cy = num(rd(d "/cycle_count")); if (cy > 0) cyc = cy }
+      if (tech == "") tech = clean(rd(d "/technology"))
+      if (vend == "") vend = clean(rd(d "/manufacturer"))
+      if (model == "") model = clean(rd(d "/model_name"))
+      e = rd(d "/charge_control_end_threshold")
+      if (e != "") { lsup = 1; if (lend < 0) lend = num(e) }
+      s2 = rd(d "/charge_control_start_threshold"); if (s2 != "" && lstart < 0) lstart = num(s2)
+    }
+    if (!acseen) ac = (n > 0 && st != "Discharging") ? 1 : 0
+    pct = -1
+    if (fulle > 0) pct = nowe / fulle * 100
+    else if (capn > 0) pct = capsum / capn
+    if (pct > 100) pct = 100
+    state = "unknown"
+    if (st == "Charging") state = "charging"
+    else if (st == "Discharging") state = "discharging"
+    else if (st == "Full") state = "full"
+    else if (st == "Not charging") state = "not-charging"
+    if (state == "unknown" && n > 0) state = ac ? "not-charging" : "discharging"
+    if (state == "discharging" && ac && watts < 0.2) state = "not-charging"
+    lim = lend > 0 && lend <= 100 ? lend : 100
+    mins = -1
+    if (watts > 0.2 && fulle > 0) {
+      if (state == "discharging") mins = nowe / 1e6 / watts * 60
+      else if (state == "charging") { m = (fulle * lim / 100 - nowe) / 1e6 / watts * 60; if (m > 0) mins = m }
+    }
+    health = -1
+    if (desig > 0 && fulle > 0) { health = fulle / desig * 100; if (health > 100) health = 100 }
+    printf "batteries=%d\nname=%s\nac=%d\nstate=%s\n", n, name, ac, state
+    printf "percent=%d\n", (pct < 0 ? -1 : int(pct + 0.5))
+    printf "now_wh=%.1f\nfull_wh=%.1f\ndesign_wh=%.1f\nwatts=%.1f\n", nowe / 1e6, fulle / 1e6, desig / 1e6, watts
+    printf "minutes=%d\nhealth=%d\ncycles=%d\n", (mins < 0 ? -1 : int(mins + 0.5)), (health < 0 ? -1 : int(health + 0.5)), cyc
+    printf "technology=%s\nvendor=%s\nmodel=%s\n", tech, vend, model
+    printf "limit_supported=%d\nlimit_end=%d\nlimit_start=%d\n", lsup, lend, lstart
+    ARGC = 1
+  }' "$@"
+}
+
+snap() {
+  eval "$(snapshot | sed -n 's/^\([a-z_]*\)=\(.*\)$/s_\1='"'"'\2'"'"'/p')"
+}
+
+has_battery() {
+  for d in "$PSU"/*; do
+    [ -r "$d/type" ] || continue
+    read -r t < "$d/type" 2>/dev/null || continue
+    [ "$t" = Battery ] || continue
+    p=1; [ -r "$d/present" ] && read -r p < "$d/present"
+    [ "$p" = 0 ] && continue
+    sc=; [ -r "$d/scope" ] && read -r sc < "$d/scope"
+    [ "$sc" = Device ] && continue
+    return 0
+  done
+  return 1
+}
+
+PPD="org.freedesktop.UPower.PowerProfiles:/org/freedesktop/UPower/PowerProfiles net.hadess.PowerProfiles:/net/hadess/PowerProfiles"
+
+ppd_get() {
+  if command -v dbus-send >/dev/null 2>&1; then
+    for e in $PPD; do
+      n=${e%%:*}; p=${e#*:}
+      o=$(dbus-send --system --print-reply --reply-timeout=3000 --dest="$n" "$p" org.freedesktop.DBus.Properties.Get string:"$n" string:"$1" 2>/dev/null) || continue
+      printf '%s\n' "$o" | grep -oE 'string "(power-saver|balanced|performance)"' | sed 's/string "\(.*\)"/\1/' | awk '!seen[$0]++'
+      return 0
+    done
+  fi
+  if command -v powerprofilesctl >/dev/null 2>&1; then
+    case $1 in
+      ActiveProfile) powerprofilesctl get 2>/dev/null ;;
+      Profiles) powerprofilesctl list 2>/dev/null | sed -n 's/^[* ]*\([a-z-]*\):$/\1/p' ;;
+    esac
+    return 0
+  fi
+  return 1
+}
+
+ppd_set() {
+  if command -v dbus-send >/dev/null 2>&1; then
+    for e in $PPD; do
+      n=${e%%:*}; p=${e#*:}
+      dbus-send --system --print-reply --reply-timeout=5000 --dest="$n" "$p" org.freedesktop.DBus.Properties.Set string:"$n" string:ActiveProfile variant:string:"$1" >/dev/null 2>&1 && return 0
+    done
+  fi
+  command -v powerprofilesctl >/dev/null 2>&1 && powerprofilesctl set "$1" >/dev/null 2>&1
+}
+
+valid_profile() {
+  case " $(ppd_get Profiles | tr '\n' ' ') " in *" $1 "*) return 0 ;; esac
+  return 1
+}
+
+hibernate_state() {
+  st=; [ -r "$SYS/power/state" ] && read -r st < "$SYS/power/state"
+  case " $st " in *" disk "*) ;; *) echo unsupported; return ;; esac
+  grep -qs 'resume=' "$PROC/cmdline" || { echo no-resume; return; }
+  sw=$(awk 'NR > 1 && $1 !~ /zram/ { s += $3 } END { print s + 0 }' "$PROC/swaps" 2>/dev/null)
+  img=0; [ -r "$SYS/power/image_size" ] && read -r img < "$SYS/power/image_size"
+  case $img in ''|*[!0-9]*) img=0 ;; esac
+  if [ "${sw:-0}" -gt 0 ] && [ $((sw * 1024)) -ge "$img" ]; then echo ready; else echo no-swap; fi
+}
+
+jstr() { printf '"%s"' "$(printf '%s' "$1" | sed 's/[\\"]/\\&/g')"; }
+
+running() {
+  p=$(cat "$RUN/daemon.pid" 2>/dev/null) || return 1
+  case $p in ''|*[!0-9]*) return 1 ;; esac
+  kill -0 "$p" 2>/dev/null || [ -d "/proc/$p" ]
+}
+
+last_sleep_json() {
+  f=$RUN/last-sleep
+  [ -r "$f" ] || { printf 'null'; return; }
+  awk -F'\t' '
+    { v[$1] = $2 }
+    END {
+      if (v["ac"] != "0" || v["duration"] + 0 < 300) { printf "null"; exit }
+      h = v["duration"] / 3600
+      printf "{\"minutes\":%d,\"used\":%.1f,\"per_hour\":%.2f,\"mode\":\"%s\",\"at\":%d}", v["duration"] / 60, v["used"], (h > 0 ? v["used"] / h : 0), v["mode"], v["at"]
+    }' "$f"
+}
+
+status_json() {
+  snap
+  active=$(ppd_get ActiveProfile 2>/dev/null | head -n 1)
+  profiles=$(ppd_get Profiles 2>/dev/null | awk 'BEGIN { ORS = "" } { printf "%s\"%s\"", (NR > 1 ? "," : ""), $0 }')
+  once=false; [ -f "$STATE/top-up-once" ] && once=true
+  lp=false; [ -f "$RUN/low-power" ] && lp=true
+  limit=$(conf_get charge_limit off)
+  printf '{"battery":%s,"batteries":%s,"name":%s,"ac":%s,"state":%s,"percent":%s,' \
+    "$([ "$s_batteries" -gt 0 ] && echo true || echo false)" "$s_batteries" "$(jstr "$s_name")" \
+    "$([ "$s_ac" = 1 ] && echo true || echo false)" "$(jstr "$s_state")" "$s_percent"
+  printf '"now_wh":%s,"full_wh":%s,"design_wh":%s,"watts":%s,"minutes":%s,"health":%s,"cycles":%s,' \
+    "$s_now_wh" "$s_full_wh" "$s_design_wh" "$s_watts" "$s_minutes" "$s_health" "$s_cycles"
+  printf '"technology":%s,"vendor":%s,"model":%s,' "$(jstr "$s_technology")" "$(jstr "$s_vendor")" "$(jstr "$s_model")"
+  printf '"charge_limit":{"supported":%s,"setting":%s,"end":%s,"current_end":%s,"current_start":%s,"once":%s},' \
+    "$([ "$s_limit_supported" = 1 ] && echo true || echo false)" "$(jstr "$limit")" "$(conf_get charge_limit_end 80)" \
+    "$s_limit_end" "$s_limit_start" "$once"
+  printf '"profile":%s,"profiles":[%s],"profile_ac":%s,"profile_battery":%s,"low_power_at":%s,"low_power":%s,' \
+    "$(jstr "${active:-}")" "$profiles" "$(jstr "$(conf_get profile_ac balanced)")" "$(jstr "$(conf_get profile_battery balanced)")" \
+    "$(conf_get low_power_at 20)" "$lp"
+  printf '"tuning":%s,"hibernate":%s,"service":%s,"last_sleep":%s}\n' \
+    "$([ "$(conf_get tuning on)" = on ] && echo true || echo false)" "$(jstr "$(hibernate_state)")" \
+    "$(running && echo true || echo false)" \
+    "$(last_sleep_json)"
+}
+
+status_text() {
+  snap
+  if [ "$s_batteries" -eq 0 ]; then
+    echo "No battery: power settings have nothing to do on this machine."
+    echo "Power mode: $(ppd_get ActiveProfile 2>/dev/null | head -n 1)"
+    return
+  fi
+  src="Battery"; [ "$s_ac" = 1 ] && src="Power Adapter"
+  echo "Battery: $s_percent% ($s_state), power source: $src"
+  [ "$s_minutes" -gt 0 ] && echo "Time: $((s_minutes / 60))h $((s_minutes % 60))m $([ "$s_state" = charging ] && echo until full || echo remaining)"
+  echo "Draw: ${s_watts} W, capacity ${s_full_wh} Wh of ${s_design_wh} Wh design"
+  [ "$s_health" -ge 0 ] && echo "Health: $s_health%"
+  [ "$s_cycles" -ge 0 ] && echo "Cycles: $s_cycles"
+  echo "Power mode: $(ppd_get ActiveProfile 2>/dev/null | head -n 1) (adapter: $(conf_get profile_ac balanced), battery: $(conf_get profile_battery balanced))"
+  echo "Low Power Mode at: $(conf_get low_power_at 20)%"
+  if [ "$s_limit_supported" = 1 ]; then echo "Charge limit: $(conf_get charge_limit off) ($(conf_get charge_limit_end 80)%, hardware now $s_limit_end%)"; else echo "Charge limit: not supported by this battery"; fi
+  echo "Suspend-then-hibernate: $(hibernate_state)"
+}
+
+pick_upower() {
+  best=; bt=0
+  for f in "$UPH"/history-charge-*.dat; do
+    [ -r "$f" ] || continue
+    t=$(tail -n 1 "$f" | cut -f1)
+    case $t in ''|*[!0-9]*) continue ;; esac
+    [ "$t" -gt "$bt" ] && { bt=$t; best=$f; }
+  done
+  echo "$best"
+}
+
+history() {
+  span=86400; bucket=3600
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --hours) case ${2:-} in ""|*[!0-9]*) die "--hours needs a number" ;; esac; span=$(( $2 * 3600 )); bucket=3600; shift ;;
+      --days) case ${2:-} in ""|*[!0-9]*) die "--days needs a number" ;; esac; span=$(( $2 * 86400 )); bucket=86400; shift ;;
+      --json) ;;
+    esac
+    shift
+  done
+  t1=$(now)
+  if [ "$bucket" = 86400 ]; then
+    off=$(date -d "@$t1" +%z 2>/dev/null || date +%z)
+    sign=1; case $off in -*) sign=-1 ;; esac
+    h=${off#?}; h=${h%??}; m=${off#???}
+    tz=$(( sign * (${h#0} * 3600 + ${m#0} * 60) ))
+    t1=$(( (t1 + tz) / 86400 * 86400 + 86400 - tz ))
+  else
+    t1=$(( t1 / 3600 * 3600 + 3600 ))
+  fi
+  t0=$(( t1 - span ))
+  ch=$(pick_upower)
+  rt=; [ -n "$ch" ] && rt=$(echo "$ch" | sed 's#history-charge-#history-rate-#')
+  {
+    [ -n "$ch" ] && awk -F'\t' 'NF >= 3 && $1 ~ /^[0-9]+$/ { print $1 "\tC\t" $2 "\t" $3 }' "$ch"
+    [ -n "$rt" ] && [ -r "$rt" ] && awk -F'\t' 'NF >= 3 && $1 ~ /^[0-9]+$/ { print $1 "\tR\t" $2 "\t" $3 }' "$rt"
+    [ -r "$STATE/history.tsv" ] && awk -F'\t' 'NF >= 4 && $1 ~ /^[0-9]+$/ { print $1 "\tC\t" $2 "\t" $3; print $1 "\tR\t" $4 "\t" $3 }' "$STATE/history.tsv"
+  } | sort -n -k1,1 -s | awk -F'\t' -v t0="$t0" -v t1="$t1" -v bucket="$bucket" -v src="$([ -n "$ch" ] && echo upower || echo kwick)" '
+    function chg(s) { return s == "charging" || s == "fully-charged" || s == "full" || s == "pending-charge" ? 1 : 0 }
+    BEGIN { nb = int((t1 - t0) / bucket); for (i = 0; i < nb; i++) { used[i] = 0; gain[i] = 0; ws[i] = 0; wn[i] = 0; lvl[i] = -1 } np = 0; havep = 0 }
+    {
+      t = $1 + 0; v = $3 + 0; s = $4
+      if ($2 == "R") {
+        if (t >= t0 && t < t1 && s == "discharging" && v > 0 && v < 500) { b = int((t - t0) / bucket); ws[b] += v; wn[b]++ }
+        next
+      }
+      if (v < 0 || v > 100) next
+      if (havep && t == pt && v == pv) next
+      if (t < t0) { pt = t; pv = v; ps = s; havep = 1; next }
+      if (t >= t1) next
+      b = int((t - t0) / bucket)
+      if (havep && pt >= t0) {
+        d = pv - v
+        if (d > 0 && d < 60 && !chg(s)) used[b] += d
+        else if (d < 0) gain[b] += -d
+      }
+      if (np == 0 && havep) { px[np] = t0; py[np] = pv; pc[np] = chg(ps); np++ }
+      if (np > 0 && t - px[np - 1] < bucket / 12 && np > 1 && pc[np - 1] == chg(s)) { px[np - 1] = t; py[np - 1] = v }
+      else { px[np] = t; py[np] = v; pc[np] = chg(s); np++ }
+      lvl[b] = v
+      pt = t; pv = v; ps = s; havep = 1
+    }
+    END {
+      tot = 0; wsum = 0; wcnt = 0
+      printf "{\"source\":\"%s\",\"from\":%d,\"to\":%d,\"bucket\":%d,\"points\":[", src, t0, t1, bucket
+      for (i = 0; i < np; i++) printf "%s[%d,%.1f,%d]", (i ? "," : ""), px[i], py[i], pc[i]
+      printf "],\"buckets\":["
+      for (i = 0; i < nb; i++) {
+        tot += used[i]; wsum += ws[i]; wcnt += wn[i]
+        printf "%s{\"t\":%d,\"used\":%.1f,\"charged\":%.1f,\"watts\":%.1f,\"level\":%.1f}", (i ? "," : ""), t0 + i * bucket, used[i], gain[i], (wn[i] ? ws[i] / wn[i] : 0), lvl[i]
+      }
+      printf "],\"used\":%.1f,\"watts\":%.1f}\n", tot, (wcnt ? wsum / wcnt : 0)
+    }'
+}
+
+write() { [ -w "$1" ] && printf '%s\n' "$2" > "$1" 2>/dev/null; }
+
+apply_limit() {
+  setting=$(conf_get charge_limit off)
+  end=$(conf_get charge_limit_end 80)
+  [ -f "$STATE/top-up-once" ] && setting=off
+  for d in "$PSU"/*; do
+    [ -e "$d/charge_control_end_threshold" ] || continue
+    if [ "$setting" = on ]; then e=$end; s=$((end - 5)); else e=100; s=0; fi
+    write "$d/charge_control_start_threshold" "$s"
+    write "$d/charge_control_end_threshold" "$e"
+    write "$d/charge_control_start_threshold" "$s"
+  done
+}
+
+tune() {
+  [ "$(conf_get tuning on)" = on ] || [ "$1" = ac ] || return 0
+  mkdir -p "$RUN"
+  if [ "$1" = battery ]; then
+    write "$PROC/sys/vm/dirty_writeback_centisecs" 1500
+  else
+    write "$PROC/sys/vm/dirty_writeback_centisecs" 500
+  fi
+  hda=$SYS/module/snd_hda_intel/parameters/power_save
+  if [ -w "$hda" ]; then
+    [ -f "$RUN/hda-power-save" ] || cp "$hda" "$RUN/hda-power-save" 2>/dev/null
+    if [ "$1" = battery ]; then write "$hda" 1; else write "$hda" "$(cat "$RUN/hda-power-save" 2>/dev/null || echo 0)"; fi
+  fi
+  if [ "$1" = battery ]; then
+    : > "$RUN/pci-auto.new"
+    for d in "$SYS"/bus/pci/devices/*; do
+      c=$d/power/control
+      [ -w "$c" ] || continue
+      drv=; [ -L "$d/driver" ] && drv=$(basename "$(readlink "$d/driver")")
+      case " $PCI_DENY " in *" $drv "*) continue ;; esac
+      read -r cur < "$c" 2>/dev/null || continue
+      [ "$cur" = on ] || continue
+      write "$c" auto && echo "$d" >> "$RUN/pci-auto.new"
+    done
+    cat "$RUN/pci-auto.new" >> "$RUN/pci-auto" 2>/dev/null
+    rm -f "$RUN/pci-auto.new"
+  elif [ -f "$RUN/pci-auto" ]; then
+    while read -r d; do write "$d/power/control" on; done < "$RUN/pci-auto"
+    rm -f "$RUN/pci-auto"
+  fi
+}
+
+sleep_mode() {
+  command -v kwriteconfig6 >/dev/null 2>&1 || return 0
+  if [ "$(hibernate_state)" = ready ]; then
+    for g in Battery LowBattery; do kwriteconfig6 --file "$PDRC" --group "$g" --group SuspendAndShutdown --key SleepMode 3; done
+    mkdir -p "$STATE"; : > "$STATE/sleep-mode-set"
+  elif [ -f "$STATE/sleep-mode-set" ]; then
+    for g in Battery LowBattery; do kwriteconfig6 --file "$PDRC" --group "$g" --group SuspendAndShutdown --key SleepMode --delete; done
+    rm -f "$STATE/sleep-mode-set"
+  fi
+}
+
+record() {
+  mkdir -p "$STATE"
+  t=$(now)
+  last=0; [ -r "$RUN/last-sample" ] && read -r last < "$RUN/last-sample"
+  [ $((t - last)) -ge "$SAMPLE" ] || [ "${1:-}" = force ] || return 0
+  echo "$t" > "$RUN/last-sample"
+  case $s_state in charging|full) hs=$s_state; [ "$hs" = full ] && hs=fully-charged ;; discharging) hs=discharging ;; *) hs=pending-charge ;; esac
+  printf '%s\t%s\t%s\t%s\n' "$t" "$s_percent" "$hs" "$s_watts" >> "$STATE/history.tsv"
+  n=$(wc -l < "$STATE/history.tsv")
+  if [ "$n" -gt 1700 ]; then
+    awk -F'\t' -v c=$((t - KEEP_DAYS * 86400)) '$1 >= c' "$STATE/history.tsv" > "$STATE/history.tsv.new" && mv -f "$STATE/history.tsv.new" "$STATE/history.tsv"
+  fi
+}
+
+apply() {
+  force=${1:-}
+  mkdir -p "$RUN"
+  snap
+  [ "$s_batteries" -gt 0 ] || return 0
+  src=battery; [ "$s_ac" = 1 ] && src=ac
+  tuned=; [ -r "$RUN/tuned" ] && read -r tuned < "$RUN/tuned"
+  if [ -f "$STATE/top-up-once" ] && [ "$src" = battery ] && [ "$tuned" = ac ]; then
+    rm -f "$STATE/top-up-once"
+    conf_put charge_limit on
+    apply_limit
+  fi
+  if [ "$tuned" != "$src" ] || [ "$force" = --force ]; then
+    tune "$src"
+    echo "$src" > "$RUN/tuned"
+  fi
+  at=$(conf_get low_power_at 20)
+  lp=0
+  if [ "$src" = battery ] && [ "$at" -gt 0 ] && [ "$s_percent" -ge 0 ]; then
+    if [ "$s_percent" -le "$at" ] || [ -f "$RUN/low-power" ]; then lp=1; fi
+  fi
+  if [ "$lp" = 1 ]; then : > "$RUN/low-power"; else rm -f "$RUN/low-power"; fi
+  key="$src:$lp"
+  last=; [ -r "$RUN/key" ] && read -r last < "$RUN/key"
+  applied=; [ -r "$RUN/applied" ] && read -r applied < "$RUN/applied"
+  if [ "$key" != "$last" ] || [ "$force" = --force ]; then
+    if [ "$lp" = 1 ]; then want=power-saver; else want=$(conf_get "profile_$src" balanced); fi
+    valid_profile "$want" || want=balanced
+    if ppd_set "$want"; then
+      echo "$want" > "$RUN/applied"
+      echo "$key" > "$RUN/key"
+    fi
+  else
+    cur=$(ppd_get ActiveProfile 2>/dev/null | head -n 1)
+    if [ -n "$cur" ] && [ -n "$applied" ] && [ "$cur" != "$applied" ]; then
+      if [ "$lp" = 0 ]; then conf_put "profile_$src" "$cur"; fi
+      echo "$cur" > "$RUN/applied"
+    fi
+  fi
+  record
+}
+
+kick() {
+  p=$(cat "$RUN/sleep.pid" 2>/dev/null) || return 0
+  case $p in ''|*[!0-9]*) return 0 ;; esac
+  d=$(cat "$RUN/daemon.pid" 2>/dev/null) || return 0
+  pp=$(sed 's/.*) //' "$PROC/$p/stat" 2>/dev/null | cut -d' ' -f2)
+  [ -n "$d" ] && [ "$pp" = "$d" ] && kill "$p" 2>/dev/null
+  return 0
+}
+
+daemon() {
+  isroot || die "daemon runs as root"
+  has_battery || { [ -z "${KWICK_SYS:-}" ] && command -v udevadm >/dev/null 2>&1 && udevadm settle -t 30 >/dev/null 2>&1; has_battery; } || { echo "kwick-power: no system battery, nothing to manage"; exit 0; }
+  mkdir -p "$RUN" "$STATE"
+  echo $$ > "$RUN/daemon.pid"
+  sp=
+  trap '[ -n "$sp" ] && kill "$sp" 2>/dev/null; rm -f "$RUN/daemon.pid" "$RUN/sleep.pid"; exit 0' TERM INT
+  rm -f "$RUN/key" "$RUN/applied" "$RUN/tuned"
+  apply_limit
+  sleep_mode
+  while :; do
+    apply
+    sleep "$TICK" &
+    sp=$!
+    echo "$sp" > "$RUN/sleep.pid"
+    wait "$sp" 2>/dev/null
+  done
+}
+
+sleep_hook() {
+  mkdir -p "$RUN"
+  case $1 in
+    pre)
+      snap
+      [ "$s_batteries" -gt 0 ] || return 0
+      printf 'at\t%s\npct\t%s\nac\t%s\nmode\t%s\n' "$(now)" "$s_percent" "$s_ac" "${2:-suspend}" > "$RUN/sleep-pre" ;;
+    post)
+      [ -r "$RUN/sleep-pre" ] || return 0
+      snap
+      awk -F'\t' -v t="$(now)" -v p="$s_percent" -v ac="$s_ac" '
+        { v[$1] = $2 }
+        END {
+          d = t - v["at"]; u = v["pct"] - p; if (u < 0) u = 0
+          printf "duration\t%d\nused\t%.1f\nac\t%d\nmode\t%s\nat\t%d\n", d, u, ((v["ac"] == "1" || ac == "1") ? 1 : 0), v["mode"], t
+        }' "$RUN/sleep-pre" > "$RUN/last-sleep"
+      rm -f "$RUN/sleep-pre"
+      kick ;;
+  esac
+}
+
+elevate() {
+  isroot && return 0
+  self=$(command -v kwick-power 2>/dev/null || echo "$0")
+  if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then exec sudo -n "$self" "$@"; fi
+  command -v pkexec >/dev/null 2>&1 && exec pkexec "$self" "$@"
+  die "changing power settings needs an administrator: sudo kwick-power $*"
+}
+
+set_cmd() {
+  [ $# -eq 2 ] || { usage >&2; exit 2; }
+  k=$1; v=$2
+  case $k in
+    charge-limit) case $v in on|off|once) ;; *) die "charge-limit is on, off or once" ;; esac ;;
+    charge-limit-end) case $v in ''|*[!0-9]*) die "charge-limit-end is 50 to 100" ;; esac
+      [ "$v" -ge 50 ] && [ "$v" -le 100 ] || die "charge-limit-end is 50 to 100" ;;
+    profile-ac|profile-battery) case " $PROFILES_ALL " in *" $v "*) ;; *) die "$k is power-saver, balanced or performance" ;; esac ;;
+    low-power-at) case $v in ''|*[!0-9]*) die "low-power-at is 0 (never) or 5 to 50" ;; esac
+      [ "$v" -eq 0 ] || { [ "$v" -ge 5 ] && [ "$v" -le 50 ]; } || die "low-power-at is 0 (never) or 5 to 50" ;;
+    tuning) case $v in on|off) ;; *) die "tuning is on or off" ;; esac ;;
+    *) die "unknown setting: $k" ;;
+  esac
+  elevate set "$k" "$v"
+  key=$(echo "$k" | tr - _)
+  if [ "$k" = charge-limit ] && [ "$v" = once ]; then
+    mkdir -p "$STATE"; : > "$STATE/top-up-once"
+    conf_put charge_limit on
+  else
+    [ "$k" = charge-limit ] && rm -f "$STATE/top-up-once"
+    conf_put "$key" "$v"
+  fi
+  case $k in charge-limit*) apply_limit ;; esac
+  if [ "$k" = tuning ] && [ "$v" = off ]; then tune ac; fi
+  [ "$k" = low-power-at ] && rm -f "$RUN/low-power"
+  [ "$k" = tuning ] && rm -f "$RUN/tuned"
+  rm -f "$RUN/key"
+  if running; then kick; else apply --force >/dev/null 2>&1; fi
+  echo "$k: $v"
+}
+
+mode_cmd() {
+  case " $PROFILES_ALL " in *" ${1:-} "*) ;; *) die "mode is power-saver, balanced or performance" ;; esac
+  valid_profile "$1" || die "$1 is not available on this machine"
+  ppd_set "$1" || die "power-profiles-daemon did not accept $1"
+  echo "$1"
+}
+
+session() {
+  case ${1:-} in
+    hyprland) off='hyprctl dispatch dpms off'; on='hyprctl dispatch dpms on' ;;
+    sway) off='swaymsg "output * power off"'; on='swaymsg "output * power on"' ;;
+    *) die "session needs hyprland or sway" ;;
+  esac
+  if ! has_battery; then
+    exec swayidle -w timeout 600 'swaylock -f' timeout 900 "$off" resume "$on" before-sleep 'swaylock -f'
+  fi
+  sock=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY:-wayland-1}
+  pid=; src=; warned=; crit=0
+  trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; exit 0' TERM INT HUP
+  while [ -S "$sock" ] || [ -z "${WAYLAND_DISPLAY:-}" ]; do
+    snap
+    s=battery; [ "$s_ac" = 1 ] && s=ac
+    if [ "$s" != "$src" ] || ! kill -0 "${pid:-0}" 2>/dev/null; then
+      [ -n "$pid" ] && kill "$pid" 2>/dev/null
+      if [ "$s" = battery ]; then
+        swayidle -w timeout 240 'swaylock -f' timeout 300 "$off" resume "$on" timeout 900 'loginctl suspend' before-sleep 'swaylock -f' &
+      else
+        swayidle -w timeout 600 'swaylock -f' timeout 900 "$off" resume "$on" before-sleep 'swaylock -f' &
+      fi
+      pid=$!; src=$s
+    fi
+    if [ "$s" = battery ] && [ "$s_percent" -ge 0 ]; then
+      if [ "$s_percent" -le 5 ]; then
+        if [ "$warned" != critical ]; then
+          warned=critical; crit=0
+          notify-send -a Battery -u critical -i battery-caution-symbolic "Battery critically low" "$s_percent% left. Plug in now: the computer goes to sleep in a minute." 2>/dev/null
+        else
+          crit=$((crit + 1))
+          [ "$crit" -eq 2 ] && loginctl suspend 2>/dev/null
+        fi
+      elif [ "$s_percent" -le 10 ] && [ -z "$warned" ]; then
+        warned=low
+        notify-send -a Battery -u normal -i battery-low-symbolic "Low battery" "$s_percent% left. Plug in to keep working." 2>/dev/null
+      fi
+    else
+      warned=; crit=0
+    fi
+    sleep 30
+  done
+  [ -n "$pid" ] && kill "$pid" 2>/dev/null
+}
+
+cmd=${1:-status}
+[ $# -gt 0 ] && shift
+case $cmd in
+  status|show)
+    if [ "${1:-}" = --json ]; then status_json; else status_text; fi ;;
+  --json|json) status_json ;;
+  history) history "$@" ;;
+  has-battery) has_battery ;;
+  on-battery) snap; [ "$s_batteries" -gt 0 ] && [ "$s_ac" = 0 ] ;;
+  hibernate) hibernate_state ;;
+  mode) mode_cmd "${1:-}" ;;
+  set) set_cmd "$@" ;;
+  apply) isroot || die "apply runs as root"; apply_limit; apply "${1:-}" ;;
+  kick) kick ;;
+  daemon) daemon ;;
+  sleep-hook) sleep_hook "${1:-}" "${2:-suspend}" ;;
+  session) session "${1:-}" ;;
+  -h|--help|help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac

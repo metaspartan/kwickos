@@ -1,7 +1,7 @@
 #!/bin/sh
 D=/etc/systemd/system
 W=$D/multi-user.target.wants
-BOOT="dbus kwick-elogind systemd-udevd kwick-udev-trigger kwick-session-report sddm"
+BOOT="dbus kwick-elogind systemd-udevd kwick-udev-trigger kwick-session-report kwick-power sddm"
 BUS="NetworkManager bluetooth upower rtkit-daemon udisks2 power-profiles-daemon iio-sensor-proxy"
 MASK="systemd-udev-trigger NetworkManager-wait-online"
 ONDEMAND="networking wpa_supplicant strongswan-starter openvpn"
@@ -47,7 +47,7 @@ case ${1:-enable} in
   disable)
     for u in $BUS polkit; do drop "$u"; done
     for u in $MASK; do [ -L "$D/$u.service" ] && rm -f "$D/$u.service"; done
-    for u in sddm kwick-elogind kwick-udev-trigger kwick-session-report; do rm -f "$W/$u.service"; done
+    for u in sddm kwick-elogind kwick-udev-trigger kwick-session-report kwick-power; do rm -f "$W/$u.service"; done
     k=$(kcminit_dir)
     for m in $XKCMS; do [ -n "$k" ] && [ -e "$LAZY/$m.so" ] && move "$LAZY/$m.so" "$k/$m.so"; done
     rm -f "$HOOK"

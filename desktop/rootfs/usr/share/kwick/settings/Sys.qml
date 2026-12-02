@@ -40,6 +40,8 @@ QtObject {
     property bool dockMagnify: true
     property var pinned: []
 
+    property bool hasBattery: false
+
     property bool hotSupported: false
     property var hotCorners: ({})
     property var hotValues: ({})
@@ -277,6 +279,7 @@ QtObject {
         run("sh " + dir + "helpers/apps.sh", parseApps)
         run("sh " + dir + "helpers/fonts.sh", parseFonts)
         run("sh " + dir + "helpers/gaming.sh", parseGaming)
+        run("kwick-power has-battery && echo yes", function (out) { sys.hasBattery = out.trim() === "yes" })
     }
 
     function setLayout(l) {

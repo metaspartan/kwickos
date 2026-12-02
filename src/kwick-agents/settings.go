@@ -1023,6 +1023,7 @@ func settingsTable() []*setting {
 			get: func(c *setCtx) (any, error) { return keyFile(kwickConfPath("touch"), "rotation", "auto"), nil },
 			set: func(c *setCtx, v any) error { return c.run(60*time.Second, "kwick-touch", "rotation", v.(string)) }},
 	}
+	ss = append(ss, powerSettings()...)
 	for _, k := range []struct{ key, corner, title string }{
 		{"hotcorners.top_left", "top-left", "Hot corner: top left"},
 		{"hotcorners.top_right", "top-right", "Hot corner: top right"},

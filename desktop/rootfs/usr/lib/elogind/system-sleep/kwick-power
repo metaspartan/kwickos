@@ -1,0 +1,3 @@
+#!/bin/sh
+[ -x /usr/bin/kwick-power ] || exit 0
+exec /usr/bin/kwick-power sleep-hook "$1" "${2:-suspend}" >/dev/null 2>&1
