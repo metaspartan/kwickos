@@ -1327,7 +1327,7 @@ func cmdEngineList(o iopts) error {
 		if !x.Supported {
 			sup = "not here: " + x.SupportReason
 		}
-		fmt.Printf("%s %-10s %-28s channel %-6s pinned %-10s %s\n", mark, x.ID, state, x.Channel, x.Pinned, sup)
+		fmt.Printf("%s %-10s %-28s %-6s channel  tested %-10s %s\n", mark, x.ID, state, x.Channel, x.Pinned, sup)
 		fmt.Printf("  %s\n", x.Summary)
 	}
 	return nil
@@ -1597,7 +1597,7 @@ func cmdEngineVersions(o iopts, defs []*engineDef) error {
 		return nil
 	}
 	for _, r := range rows {
-		fmt.Printf("%-10s channel %-6s pinned %-10s installed %-10s previous %-10s latest %s %s\n", r.ID, r.Channel, r.Pinned, dash(r.Installed), dash(r.Previous), dash(r.Latest), r.Error)
+		fmt.Printf("%-10s %-6s channel  tested %-10s installed %-10s previous %-10s latest %s %s\n", r.ID, r.Channel, r.Pinned, dash(r.Installed), dash(r.Previous), dash(r.Latest), r.Error)
 	}
 	return nil
 }
