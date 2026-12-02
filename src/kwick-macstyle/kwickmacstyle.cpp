@@ -496,6 +496,36 @@ public:
         return color;
     }
 
+    static int cornerRadius()
+    {
+        const QString path = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/kwinrc");
+        QSettings settings(path, QSettings::IniFormat);
+        return qBound(0, settings.value(QStringLiteral("Round-Corners/Size"), 12).toInt(), 40);
+    }
+
+    static QRegion glassRegion(QWidget *window)
+    {
+        QRegion region;
+        for (auto dock : window->findChildren<QDockWidget *>(QString(), Qt::FindDirectChildrenOnly)) {
+            if (dock->isVisible() && !dock->isFloating()) {
+                region += dock->geometry();
+            }
+        }
+        if (region.isEmpty()) {
+            region = QRegion(0, 0, 1, 1);
+        }
+        const int r = cornerRadius();
+        const QRect all = window->rect();
+        if (r > 0) {
+            const int d = 2 * r;
+            QRegion cut;
+            cut += QRegion(all.left(), all.bottom() - r + 1, r, r).subtracted(QRegion(all.left(), all.bottom() - d + 1, d, d, QRegion::Ellipse));
+            cut += QRegion(all.right() - r + 1, all.bottom() - r + 1, r, r).subtracted(QRegion(all.right() - d + 1, all.bottom() - d + 1, d, d, QRegion::Ellipse));
+            region -= cut;
+        }
+        return region;
+    }
+
     void install(QWidget *window)
     {
         const bool created = window->testAttribute(Qt::WA_WState_Created);
@@ -511,8 +541,30 @@ public:
 
     bool eventFilter(QObject *object, QEvent *event) override
     {
+        if (auto dock = qobject_cast<QDockWidget *>(object)) {
+            switch (event->type()) {
+            case QEvent::Resize:
+            case QEvent::Move:
+            case QEvent::Show:
+            case QEvent::Hide:
+                if (QWidget *window = dock->parentWidget(); window && window->windowHandle()) {
+                    KWindowEffects::enableBlurBehind(window->windowHandle(), true, glassRegion(window));
+                }
+                break;
+            default:
+                break;
+            }
+            return false;
+        }
         auto window = qobject_cast<QWidget *>(object);
         if (!window) {
+            return false;
+        }
+        if (event->type() == QEvent::ChildAdded) {
+            if (auto dock = qobject_cast<QDockWidget *>(static_cast<QChildEvent *>(event)->child())) {
+                dock->removeEventFilter(this);
+                dock->installEventFilter(this);
+            }
             return false;
         }
         switch (event->type()) {
@@ -531,8 +583,9 @@ public:
         }
         case QEvent::Show:
         case QEvent::Resize:
+        case QEvent::LayoutRequest:
             if (window->windowHandle()) {
-                KWindowEffects::enableBlurBehind(window->windowHandle(), true);
+                KWindowEffects::enableBlurBehind(window->windowHandle(), true, glassRegion(window));
             }
             break;
         default:
