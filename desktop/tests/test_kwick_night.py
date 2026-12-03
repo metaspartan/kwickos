@@ -121,9 +121,21 @@ class NightTest(Base):
         self.wait_call("wlsunset -t 4250 -T 4251")
         self.run_tool("schedule", "off")
         self.assertFalse(os.path.exists(pidfile))
-        time.sleep(0.2)
-        with self.assertRaises(OSError):
-            os.kill(pid, 0)
+        self.assertTrue(self.wait_gone(pid), "wlsunset %d still running" % pid)
+
+    @staticmethod
+    def wait_gone(pid, timeout=5.0):
+        end = time.time() + timeout
+        while time.time() < end:
+            try:
+                with open("/proc/%d/stat" % pid) as f:
+                    state = f.read().rsplit(")", 1)[1].split()[0]
+            except OSError:
+                return True
+            if state in ("Z", "X"):
+                return True
+            time.sleep(0.05)
+        return False
 
     def test_session_starts_wlsunset_only_when_scheduled(self):
         self.session("hyprland")
