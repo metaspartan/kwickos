@@ -1,0 +1,60 @@
+#!/bin/sh
+set -eu
+usage() {
+	echo "usage: ucode-img OUTPUT [ROOT] [--all]" >&2
+	echo "  writes the early microcode initramfs (uncompressed cpio, load it before any other initrd)" >&2
+	echo "  --all  every processor's microcode, for media that boots on unknown hardware" >&2
+	echo "  exit 3 when there is no microcode for this processor" >&2
+	exit 2
+}
+out=""
+root=""
+all=0
+for a in "$@"; do
+	case $a in
+	--all) all=1 ;;
+	-h | --help) usage ;;
+	*) if [ -z "$out" ]; then out=$a; elif [ -z "$root" ]; then root=${a%/}; else usage; fi ;;
+	esac
+done
+[ -n "$out" ] || usage
+vendor=""
+sig=""
+cpuinfo=${KWICK_UCODE_CPUINFO:-/proc/cpuinfo}
+if [ "$all" = 0 ] && [ -r "$cpuinfo" ]; then
+	vendor=$(sed -n 's/^vendor_id[[:space:]]*:[[:space:]]*//p' "$cpuinfo" | head -n 1)
+	fam=$(sed -n 's/^cpu family[[:space:]]*:[[:space:]]*//p' "$cpuinfo" | head -n 1)
+	mod=$(sed -n 's/^model[[:space:]]*:[[:space:]]*//p' "$cpuinfo" | head -n 1)
+	stp=$(sed -n 's/^stepping[[:space:]]*:[[:space:]]*//p' "$cpuinfo" | head -n 1)
+	[ -n "$fam" ] && [ -n "$mod" ] && [ -n "$stp" ] && sig=$(printf '%02x-%02x-%02x' "$fam" "$mod" "$stp")
+	case $vendor in GenuineIntel | AuthenticAMD | HygonGenuine) ;; *) exit 3 ;; esac
+fi
+w=$(mktemp -d)
+trap 'rm -rf "$w"' EXIT
+m=$w/kernel/x86/microcode
+mkdir -p "$m"
+for d in "$root/usr/lib/firmware" "$root/lib/firmware"; do
+	if [ ! -s "$m/GenuineIntel.bin" ] && [ -d "$d/intel-ucode" ] && { [ "$all" = 1 ] || [ "$vendor" = GenuineIntel ]; }; then
+		for f in "$d"/intel-ucode/*; do
+			[ -f "$f" ] || continue
+			if [ "$all" = 0 ] && [ -n "$sig" ]; then
+				case ${f##*/} in "$sig" | "$sig.initramfs") ;; *) continue ;; esac
+			fi
+			cat "$f"
+		done >"$m/GenuineIntel.bin"
+	fi
+	if [ ! -s "$m/AuthenticAMD.bin" ] && [ -d "$d/amd-ucode" ] && { [ "$all" = 1 ] || [ "$vendor" = AuthenticAMD ] || [ "$vendor" = HygonGenuine ]; }; then
+		for f in "$d"/amd-ucode/microcode_amd*.bin; do
+			if [ -f "$f" ]; then cat "$f"; fi
+		done >"$m/AuthenticAMD.bin"
+	fi
+done
+for f in "$m"/*.bin; do
+	[ -s "$f" ] || rm -f "$f"
+done
+[ -n "$(ls "$m")" ] || exit 3
+if [ -n "${SOURCE_DATE_EPOCH:-}" ]; then
+	find "$w" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} + 2>/dev/null || true
+fi
+(cd "$w" && find kernel | LC_ALL=C sort | cpio -o -H newc -R 0:0 2>/dev/null) >"$out.tmp"
+mv "$out.tmp" "$out"

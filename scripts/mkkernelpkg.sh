@@ -11,6 +11,16 @@ P=$(mktemp -d)
 mkdir -p "$P/DEBIAN" "$P/usr/lib/kwick/kernels/$KREL"
 cp "$K/vmlinuz" "$K/config" "$P/usr/lib/kwick/kernels/$KREL/"
 [ -f "$K/vmlinuz.efi" ] && cp "$K/vmlinuz.efi" "$P/usr/lib/kwick/kernels/$KREL/"
+if [ -n "${KWICK_SB_KEY:-}" ] && [ -n "${KWICK_SB_CERT:-}" ]; then
+  command -v sbsign >/dev/null && command -v sbverify >/dev/null || { echo "mkkernelpkg: KWICK_SB_KEY is set but sbsigntool is not installed" >&2; exit 1; }
+  for f in "$P/usr/lib/kwick/kernels/$KREL/vmlinuz" "$P/usr/lib/kwick/kernels/$KREL/vmlinuz.efi"; do
+    [ -f "$f" ] && [ "$(head -c 2 "$f")" = MZ ] || continue
+    sbsign --key "$KWICK_SB_KEY" --cert "$KWICK_SB_CERT" --output "$f.signed" "$f"
+    sbverify --cert "$KWICK_SB_CERT" "$f.signed"
+    mv "$f.signed" "$f"
+    echo ">> Secure Boot signed ${f##*/} for $KREL"
+  done
+fi
 [ -d "$K/dtbs" ] && cp -r "$K/dtbs" "$P/usr/lib/kwick/kernels/$KREL/"
 for f in Image.itb initrd.img load-address uboot.txt; do [ -f "$K/$f" ] && cp "$K/$f" "$P/usr/lib/kwick/kernels/$KREL/"; done
 if [ -f "$K/modules.tar.zst" ]; then zstd -dc "$K/modules.tar.zst" | tar -C "$P/usr" -x; fi

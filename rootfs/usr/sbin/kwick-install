@@ -1429,7 +1429,13 @@ EOF
 		[ -n "$warn" ] && warn="$warn,"
 		warn="$warn\"the desktop packages are downloaded during the install and need a network connection\""
 	fi
-	printf '{"ok":true,"mode":"%s","disk":"%s","firmware":"%s","arch":"%s","edition":"%s","fs":"%s","encrypt":%s,"bootloader":"%s",' \
+	sb=$(secure_boot_state)
+	if [ "$sb" = on ]; then
+		[ -n "$warn" ] && warn="$warn,"
+		warn="$warn\"Secure Boot is on, and the installed system will not start until it is turned off in the firmware settings (KwickOS's kernel is not signed for Secure Boot yet)\""
+	fi
+	printf '{"ok":true,"secure_boot":"%s",' "$sb"
+	printf '"mode":"%s","disk":"%s","firmware":"%s","arch":"%s","edition":"%s","fs":"%s","encrypt":%s,"bootloader":"%s",' \
 		"$MODE" "$DISK" "$FW" "$ARCHN" "$EDITION" "$FS" "$(jbool "$ENCRYPT")" "$BL"
 	printf '"swap":"%s","hostname":"%s","user":"%s","fullname":"%s","timezone":"%s","locale":"%s","keymap":"%s","layout":"%s","autologin":%s,' \
 		"$SWAP" "$HNAME" "$(jstr "$USERN")" "$(jstr "$FULLNAME")" "$TZONE" "$LOCALE" "$KEYMAP" "$LAYOUT" "$([ "$AUTOLOGIN" = yes ] && echo true || echo false)"
@@ -2614,6 +2620,17 @@ need_initrd() {
 	if [ "$FS" != ext4 ] || [ "$ENCRYPT" = 1 ]; then echo 1; else echo 0; fi
 }
 
+secure_boot_state() {
+	[ -d /sys/firmware/efi ] || { echo legacy-bios; return 0; }
+	f=/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c
+	[ -r "$f" ] || { echo unsupported; return 0; }
+	case $(od -An -tu1 -j4 -N1 "$f" 2>/dev/null | tr -d ' \n') in
+	1) echo on ;;
+	0) echo off ;;
+	*) echo unknown ;;
+	esac
+}
+
 setup_boot_paths() {
 	if [ "$FW" = uefi ] && [ "${KERNEL_ON:-}" = boot ]; then
 		BOOTDIR=$T/boot
@@ -2651,7 +2668,19 @@ install_boot_files() {
 	else
 		rm -f "$BOOTDIR/initrd.img"
 	fi
+	if [ -x /usr/lib/kwick/ucode-img ] && /usr/lib/kwick/ucode-img "$BOOTDIR/ucode.img" "$T" 2>>"$LOGF"; then
+		log "early microcode: $BREL/ucode.img"
+	else
+		rm -f "$BOOTDIR/ucode.img"
+	fi
 	echo "$REL" >"$BOOTDIR/current"
+}
+
+initrd_list() {
+	il=""
+	[ -f "$BOOTDIR/ucode.img" ] && il="$BREL/ucode.img"
+	[ "$(need_initrd)" = 1 ] && il="${il:+$il }$BREL/initrd.img"
+	echo "$il"
 }
 
 write_grub_cfg() {
@@ -2660,7 +2689,8 @@ write_grub_cfg() {
 	cl="$(boot_cmdline) quiet panic=10"
 	if [ "$FW" = uefi ] && [ "${KERNEL_ON:-}" != boot ]; then fsu=$ESP_UUID; else fsu=${BOOT_UUID:-$ROOT_UUID}; fi
 	ini=""
-	[ "$(need_initrd)" = 1 ] && ini="	initrd $BREL/initrd.img"
+	il=$(initrd_list)
+	[ -n "$il" ] && ini="	initrd $il"
 	{
 		to=0
 		[ "$FS" = btrfs ] && to=1
@@ -2765,7 +2795,7 @@ write_sdboot_entries() {
 			printf 'title %s\n' "$title"
 			printf 'version %s\n' "$REL"
 			printf 'linux %s/vmlinuz\n' "$BREL"
-			[ "$(need_initrd)" = 1 ] && printf 'initrd %s/initrd.img\n' "$BREL"
+			for i in $(initrd_list); do printf 'initrd %s\n' "$i"; done
 			printf 'options %s%s\n' "$cl" "$extra"
 		} >"$ESPDIR/loader/entries/$fn.conf"
 	done

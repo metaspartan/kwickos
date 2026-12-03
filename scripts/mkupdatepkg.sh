@@ -7,10 +7,10 @@ P=$(mktemp -d); mkdir -p "$P/DEBIAN" "$P/usr/sbin" "$P/usr/lib/systemd/system" "
 for f in kwick-update kwick-kernel kwick-kernel-install kwick-bootctl kwick-snapshot; do
   sed 's/\r$//' "$SRC/rootfs/usr/sbin/$f" > "$P/usr/sbin/$f"; chmod 755 "$P/usr/sbin/$f"
 done
-for u in kwick-kernel-confirm crond ntpd kwick-boot-ok kwick-snapshot-boot; do
+for u in kwick-kernel-confirm crond ntpd kwick-boot-ok kwick-snapshot-boot kwick-hwcheck; do
   sed 's/\r$//' "$SRC/rootfs/usr/lib/systemd/system/$u.service" > "$P/usr/lib/systemd/system/$u.service"; chmod 644 "$P/usr/lib/systemd/system/$u.service"
 done
-for f in boot-ok debsec ntp-event; do
+for f in boot-ok debsec ntp-event ucode-img; do
   sed 's/\r$//' "$SRC/rootfs/usr/lib/kwick/$f" > "$P/usr/lib/kwick/$f"; chmod 755 "$P/usr/lib/kwick/$f"
 done
 sed 's/\r$//' "$SRC/rootfs/etc/apt/apt.conf.d/80kwick-snapshot" > "$P/etc/apt/apt.conf.d/80kwick-snapshot"; chmod 644 "$P/etc/apt/apt.conf.d/80kwick-snapshot"
@@ -86,7 +86,7 @@ if [ -d "$B" ] && [ -f "$B.md5" ]; then
   done
 fi
 mkdir -p /etc/systemd/system/multi-user.target.wants
-for u in kwick-kernel-confirm kwick-boot-ok; do
+for u in kwick-kernel-confirm kwick-boot-ok kwick-hwcheck; do
   [ -e "/etc/systemd/system/multi-user.target.wants/$u.service" ] || ln -s "/usr/lib/systemd/system/$u.service" "/etc/systemd/system/multi-user.target.wants/$u.service"
 done
 if awk '$2 == "/.snapshots" && $3 == "btrfs" { f = 1 } END { exit !f }' /proc/mounts 2>/dev/null; then

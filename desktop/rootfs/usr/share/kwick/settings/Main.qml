@@ -165,7 +165,7 @@ ApplicationWindow {
         { name: "Login Items", icon: "loginitems", color: "#30d158", kcm: "kcm_autostart", keys: "autostart startup apps login scripts" },
         { name: "Privacy & Security", icon: "privacy", color: "#0a84ff", page: "PagePrivacy.qml", keys: "camera microphone mic screen recording sharing location permissions flatpak portal firmware fwupd lvfs secure boot encryption security" },
         { name: "Agents", icon: "agents", color: "#5e5ce6", page: "PageAgents.qml", keys: "ai agents mcp claude codex gemini opencode ollama llama keys permissions sandbox local models inference gguf huggingface hugging face" },
-        { name: "About", icon: "about", color: "#64d2ff", gap: true, page: "PageAbout.qml" },
+        { name: "About", icon: "about", color: "#64d2ff", gap: true, page: "PageAbout.qml", keys: "hardware firmware missing firmware drivers microcode secure boot graphics acceleration gpu driver wifi bluetooth version kernel" },
         { name: "Updates", icon: "update", color: "#8e8e93", page: "PageUpdate.qml", keys: "software update upgrade kernel" },
         { name: "Snapshots", icon: "snapshots", color: "#22b39a", page: "PageSnapshots.qml", keys: "time machine backup restore rollback undo btrfs history versions" },
         { name: "More KDE Settings", icon: "kde", color: "#8e8e93", page: "PageKde.qml", kde: true, keys: "kde plasma system settings kcm" }

@@ -18,17 +18,20 @@ else
   rm -rf "$X"
 fi
 NI=usr/lib/kwick/nix/kwick-nix-index
+HC=usr/bin/kwick-hwcheck
 RS="${RUST_OUT:-$OUT/rust-$ARCH}"
-if [ -f "$RS/$NI" ]; then
-  install -D -m 755 "$RS/$NI" "$P/$NI"
-else
-  [ -f "$TAR" ] || { echo "mkcorepkg: no $RS/$NI and no rootfs $TAR" >&2; exit 1; }
-  X=$(mktemp -d)
-  tar -xzf "$TAR" -C "$X" "./$NI"
-  install -D -m 755 "$X/$NI" "$P/$NI"
-  rm -rf "$X"
-fi
-for f in "$C/kinit" "$C/kpkg" "$P/$NI"; do
+for b in "$NI" "$HC"; do
+  if [ -f "$RS/$b" ]; then
+    install -D -m 755 "$RS/$b" "$P/$b"
+  else
+    [ -f "$TAR" ] || { echo "mkcorepkg: no $RS/$b and no rootfs $TAR" >&2; exit 1; }
+    X=$(mktemp -d)
+    tar -xzf "$TAR" -C "$X" "./$b"
+    install -D -m 755 "$X/$b" "$P/$b"
+    rm -rf "$X"
+  fi
+done
+for f in "$C/kinit" "$C/kpkg" "$P/$NI" "$P/$HC"; do
   case $(od -An -tx1 -j18 -N2 "$f" | tr -d ' \n') in
     3e00) want=amd64 ;; b700) want=arm64 ;; f300) want=riscv64 ;; *) want=unknown ;;
   esac
@@ -43,15 +46,21 @@ deb_control "$P" kwick-core "$VER" "$ARCH" admin <<EOT
 Replaces: kwick-base, kwick-update (<< $VER)
 Description: KwickOS init, package manager and release identity
  kinit, the PID 1 and service manager, kpkg, the apt and dpkg of KwickOS,
- kwick-nix-index (the Nix package search index) and the release files
+ kwick-nix-index (the Nix package search index), kwick-hwcheck (firmware,
+ driver, microcode and Secure Boot checks) and the release files
  (/etc/kwick-release, os-release). New images carry
  them in the base system; this package brings the current versions to
  systems installed from an older image. A new kinit takes over at the next
  boot, a new kpkg with the next apt command.
 EOT
+printf 'interest-noawait %s\n' /usr/lib/firmware/intel-ucode /usr/lib/firmware/amd-ucode /lib/firmware/intel-ucode /lib/firmware/amd-ucode > "$P/DEBIAN/triggers"
 deb_script "$P" postinst <<'EOT'
 #!/bin/sh
 set -e
+if [ "$1" = triggered ]; then
+  [ -x /usr/sbin/kwick-kernel ] && /usr/sbin/kwick-kernel sync >/dev/null 2>&1 || true
+  exit 0
+fi
 [ "$1" = configure ] || exit 0
 for f in sbin/kinit bin/kpkg; do
   s=/usr/lib/kwick/core/${f#*/}

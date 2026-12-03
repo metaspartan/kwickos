@@ -1,0 +1,7 @@
+Dec 02 10:14:01 kwick kernel: microcode: Current revision: 0x0a50000c
+Dec 02 10:14:01 kwick kernel: <3>[    2.104711] amdgpu 0000:65:00.0: firmware: failed to load amdgpu/gc_11_5_0_mes_2.bin (-2)
+Dec 02 10:14:02 kwick kernel: iwlwifi 0000:01:00.0: no suitable firmware found!
+Dec 02 10:14:02 kwick kernel: iwlwifi 0000:01:00.0: minimum version required: iwlwifi-bz-b0-fm-c0-90
+Dec 02 10:14:02 kwick kernel: iwlwifi 0000:01:00.0: maximum version supported: iwlwifi-bz-b0-fm-c0-98
+Dec 02 10:14:02 kwick kernel: iwlwifi 0000:01:00.0: check git://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git
+Dec 02 10:14:03 kwick kernel: Kernel is locked down from EFI Secure Boot mode; see man kernel_lockdown.7

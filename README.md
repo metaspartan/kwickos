@@ -67,7 +67,8 @@ root@kwick:/# systemctl enable --now nginx      # works in containers too
 | image | use |
 |---|---|
 | [`kwickos-amd64-desktop.iso`](https://github.com/metaspartan/kwickos/releases/latest/download/kwickos-amd64-desktop.iso) | KDE Plasma 6 live and installer ISO, UEFI and BIOS (also [arm64](https://github.com/metaspartan/kwickos/releases/latest/download/kwickos-arm64-desktop.iso), UEFI) |
-| [`kwickos-amd64.iso`](https://github.com/metaspartan/kwickos/releases/latest/download/kwickos-amd64.iso) | headless live ISO, runs from RAM |
+| [`kwickos-amd64.iso`](https://github.com/metaspartan/kwickos/releases/latest/download/kwickos-amd64.iso) | headless live ISO, runs from RAM; processor microcode, wired Ethernet and storage firmware |
+| [`kwickos-amd64-headless-drivers.iso`](https://github.com/metaspartan/kwickos/releases/latest/download/kwickos-amd64-headless-drivers.iso) | the same with Wi-Fi, Bluetooth and the rest of the network firmware for machines that need it (also [arm64](https://github.com/metaspartan/kwickos/releases/latest/download/kwickos-arm64-headless-drivers.iso), [riscv64](https://github.com/metaspartan/kwickos/releases/latest/download/kwickos-riscv64-headless-drivers.iso)) |
 | [`kwickos-amd64.qcow2`](https://github.com/metaspartan/kwickos/releases/latest/download/kwickos-amd64.qcow2) | VM and cloud disk |
 | [`SHA256SUMS`](https://github.com/metaspartan/kwickos/releases/latest/download/SHA256SUMS) | checksums |
 

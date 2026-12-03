@@ -236,6 +236,39 @@ Boot time, from kernel start: the mainline kernel mounts the root at 2.3 s and r
 
 U-Boot numbers the SD card `mmc 0` and the eMMC `mmc 2`; the vendor kernels name them `mmcblk0` and `mmcblk2`, mainline names the eMMC `mmcblk0` and the SD card `mmcblk1`. The root is found by `PARTLABEL=kwick-root` and `kwick-bootctl` looks for the SD boot partition by its `env_k1-x.txt`, so both work with either kernel.
 
+## Firmware and microcode
+
+The kernel enables Debian's full driver set, and the images carry the firmware those drivers load, like Debian's live images:
+
+| Image | Firmware |
+| --- | --- |
+| Desktop (all architectures) | `firmware-linux-free`, `firmware-misc-nonfree`, `firmware-amd-graphics`, `firmware-intel-graphics`, `firmware-intel-misc`, `firmware-nvidia-graphics`, `firmware-realtek`, `firmware-iwlwifi`, `firmware-atheros`, `firmware-ath9k-htc`, `firmware-carl9170`, `firmware-brcm80211`, `firmware-mediatek`, `firmware-libertas`, `firmware-ti-connectivity`, `firmware-zd1211`, `firmware-sof-signed`, `firmware-intel-sound`, `firmware-cirrus`, `bluez-firmware`, `wireless-regdb` |
+| Desktop, amd64 | plus `intel-microcode` and `amd64-microcode` |
+| Desktop, arm64 | plus `firmware-qcom-soc` (Snapdragon laptops) |
+| Headless ISO (`kwickos-<arch>.iso`, `kwickos-<arch>-headless.iso`) | kept small: wired Ethernet and storage controllers only. Registered: `firmware-linux-free`, `firmware-bnx2`, `firmware-bnx2x`, `firmware-qlogic` (QLogic NICs and Fibre Channel HBAs), `firmware-netxen`; unpacked from their packages: Realtek Ethernet (`rtl_nic/`), Broadcom tg3 (`tigon/`), Chelsio (`cxgb3/`, `cxgb4/`), 3Com, AdvanSys SCSI, Intel e100 and the E800 DDP (`intel/ice/`); on amd64 `amd64-microcode` and the `intel-microcode` files. Wi-Fi and Bluetooth firmware installs on demand |
+| Headless drivers ISO (`kwickos-<arch>-headless-drivers.iso`) | the headless set plus `firmware-misc-nonfree`, `firmware-realtek`, `firmware-iwlwifi`, `firmware-atheros`, `firmware-ath9k-htc`, `firmware-carl9170`, `firmware-zd1211`, `firmware-brcm80211`, `firmware-mediatek`, `firmware-libertas`, `firmware-ti-connectivity`, `firmware-intel-misc`, `firmware-myricom`, `firmware-cavium`, `bluez-firmware` and `wireless-regdb`, all registered, for machines whose only network is Wi-Fi |
+| Disk and VM images | none (virtual hardware needs no firmware) |
+
+`scripts/fetch-firmware.sh ARCH ROOT headless|drivers` downloads these sets from Debian trixie (with `non-free-firmware`) at ISO build time. Whole packages are registered with dpkg, so `apt` updates them; the files unpacked from larger packages are unowned, and installing the package later (for example `firmware-realtek` for Wi-Fi) simply takes them over. `intel-microcode` is unpacked without registration on headless media, because its `iucode-tool` dependency needs glibc, which the headless base does not have; `apt install intel-microcode` takes it over. `scripts/mkimage.sh` builds both `kwickos-<arch>.iso` and `kwickos-<arch>-headless-drivers.iso` (`KWICK_HEADLESS_DRIVERS=0` skips the second); `make headless-iso` and `make headless-drivers-iso` build the BIOS-capable variants. `KWICK_FIRMWARE=0` skips the downloads for offline builds. The headless live session does not load microcode early (the 22 MB all-processor image would double the ISO's growth); installed systems do, through their own `ucode.img`. The `kwick-desktop` package recommends the firmware set, so upgraded desktops get packages added to the image later.
+
+On a headless system with Wi-Fi or Bluetooth hardware whose firmware is missing, every interactive console or SSH login prints a notice (`/etc/profile.d/25-kwick-hwcheck.sh`, which runs `kwick-hwcheck hint`). The ways out: plug in Ethernet once and run `sudo kwick-hwcheck install`; or copy the packages it names (`.deb` files from Debian's `non-free-firmware`, or a Debian or KwickOS package pool) to a USB stick and run `sudo kwick-hwcheck install --from /path/to/stick`, which finds them in any folder up to five levels deep and installs them with `dpkg -i`; or install from the headless drivers edition instead.
+
+Microcode is loaded early: see [INSTALL](INSTALL.md#early-microcode).
+
+### kwick-hwcheck
+
+`kwick-hwcheck` inspects the running system and prints a summary, or JSON with `--json`:
+
+* firmware the kernel asked for and did not find (`Direct firmware load for ... failed`, Debian's `firmware: failed to load`, iwlwifi's `no suitable firmware`, Bluetooth `firmware file ... not found`, i915 and xe `fetch failed`), skipping files whose newer or older version did load, plus drivers bound to a device that declare firmware (`modinfo -F firmware`) of which no file is installed;
+* PCI devices and USB interfaces without a driver, with the modules whose `modules.alias` or built-in aliases match their modalias (a match that did not bind usually means a firmware or probe failure);
+* the GPU driver per DRM card and whether rendering is accelerated (from the driver, and from the OpenGL renderer string that `kwick-effects` records or KWin reports);
+* the processor microcode revision against the newest installed update for its signature (Intel `intel-ucode/ff-mm-ss` headers, AMD container equivalence tables), and whether it was loaded early;
+* the Secure Boot state from the EFI variables.
+
+Each finding comes with a fix: the Debian package for a missing firmware file (an embedded table maps iwlwifi, Intel Bluetooth, rtw88, rtw89, rtlwifi, Realtek Ethernet and Bluetooth, ath10k, ath11k, ath12k, Qualcomm Bluetooth, mt76 and mt79xx, brcmfmac, amdgpu, radeon, i915 and xe GuC, HuC, DMC and GSC, SOF, AVS, Cirrus amplifiers, TI, Marvell, QLogic, Broadcom NetXtreme and more; on headless systems Wi-Fi and Bluetooth packages also point to the headless drivers edition), `kwick-gpu install` for an NVIDIA GPU on nouveau or without a driver, `kwick-kernel sync` for microcode that was not loaded. `sudo kwick-hwcheck install` enables `non-free-firmware` in `debian.sources` if needed and installs the missing packages; when there is no network it says how to continue offline. `sudo kwick-hwcheck install --from DIR` installs them from local `.deb` files instead. Settings, About, Hardware shows the same report with an **Install Missing Firmware** button, and the installer's last page mentions anything missing.
+
+Kernel messages are readable only by root (`kernel.dmesg_restrict = 1`), so the `kwick-hwcheck` service saves this boot's firmware and microcode lines to `/run/kwick/hwcheck-kmsg` 45 seconds after startup (`kwick-hwcheck save`), which unprivileged checks then read.
+
 ## What to do when something does not work
 
-Run `kwick-gpu` for the detected GPUs and package plan, `kwick-apple-boot status` on a Mac, and attach `dmesg` and the kernel config (`/usr/lib/kwick/kernels/<release>/config`). Hardware bring-up reports are the main way entries move from Built to Verified.
+Run `kwick-hwcheck` for missing firmware, drivers, graphics acceleration, microcode and Secure Boot, `kwick-gpu` for the detected GPUs and package plan, `kwick-apple-boot status` on a Mac, and attach `dmesg` and the kernel config (`/usr/lib/kwick/kernels/<release>/config`). Hardware bring-up reports are the main way entries move from Built to Verified.

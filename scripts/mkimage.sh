@@ -76,18 +76,31 @@ qemu-img convert -c -O qcow2 "$D/kwickos-$ARCH.img" "$D/kwickos-$ARCH.qcow2"
 KI=$KV; KF=virt; [ -f "$KG/vmlinuz" ] && KI=$KG && KF=generic
 RI="$W/rootfs-iso"; cp -a "$R0" "$RI"
 register "$RI" "$(kdeb "$KI" $KF)"
+bash "$SRC/scripts/fetch-firmware.sh" "$ARCH" "$RI" headless
 EFII=$(efibin "$KI")
 uki_build "$ARCH" "$EFII" "$W/live-efi.efi" kwick.live && EFII="$W/live-efi.efi"
-LR="$W/live"; mkdir -p "$LR/kwick"
 live_slim_kernels "$RI"
-live_erofs "$KI/config" "$LR/kwick/root.erofs" "$RI"
-echo "KwickOS $(cat "$RI/etc/kwick-release" 2>/dev/null) live ($(cat "$KI/version"))" > "$LR/kwick/README"
 IA32=""
-if live_ia32 "$ARCH" "$W"; then cp "$KI/vmlinuz" "$LR/kwick/vmlinuz"; IA32="$W/bootia32.efi"; fi
+live_ia32 "$ARCH" "$W" && IA32="$W/bootia32.efi"
 live_esp "$W/efiboot.img" "$EFII" "$EFINAME" "$IA32"
-xorriso -as mkisofs -quiet -V KWICKOS -J -joliet-long -r \
-  -append_partition 2 0xef "$W/efiboot.img" -appended_part_as_gpt \
-  -e --interval:appended_partition_2:all:: -no-emul-boot \
-  -o "$D/kwickos-$ARCH.iso" "$LR" 2>/dev/null
+live_iso() {
+  local name=$1 lr="$W/live"
+  rm -rf "$lr"; mkdir -p "$lr/kwick"
+  live_erofs "$KI/config" "$lr/kwick/root.erofs" "$RI"
+  echo "KwickOS $(cat "$RI/etc/kwick-release" 2>/dev/null) live ($(cat "$KI/version"))" > "$lr/kwick/README"
+  [ -z "$IA32" ] || cp "$KI/vmlinuz" "$lr/kwick/vmlinuz"
+  xorriso -as mkisofs -quiet -V KWICKOS -J -joliet-long -r \
+    -append_partition 2 0xef "$W/efiboot.img" -appended_part_as_gpt \
+    -e --interval:appended_partition_2:all:: -no-emul-boot \
+    -o "$D/$name" "$lr" 2>/dev/null
+  echo ">> $name: $(stat -c %s "$D/$name") bytes"
+}
+live_iso "kwickos-$ARCH.iso"
+DRV=""
+if [ "${KWICK_HEADLESS_DRIVERS:-1}" != 0 ]; then
+  bash "$SRC/scripts/fetch-firmware.sh" "$ARCH" "$RI" drivers
+  live_iso "kwickos-$ARCH-headless-drivers.iso"
+  DRV="$D/kwickos-$ARCH-headless-drivers.iso"
+fi
 rm -rf "$W"
-ls -l "$D"/kwickos-$ARCH.{efi,img,qcow2,iso} "$D/kwickos-$ARCH-initramfs.cpio.zst"
+ls -l "$D"/kwickos-$ARCH.{efi,img,qcow2,iso} "$D/kwickos-$ARCH-initramfs.cpio.zst" $DRV

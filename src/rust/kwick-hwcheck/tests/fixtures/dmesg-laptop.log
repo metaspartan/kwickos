@@ -1,0 +1,28 @@
+[    0.000000] Linux version 7.3.4-generic-kwick (builder@kwick) #1 SMP PREEMPT_DYNAMIC
+[    0.000000] microcode: Current revision: 0x0000004e
+[    0.000000] microcode: Updated early from: 0x0000004b
+[    0.412345] secureboot: Secure boot disabled
+[    1.204511] i915 0000:00:02.0: [drm] Finished loading DMC firmware i915/adlp_dmc.bin (v2.20)
+[    1.208112] i915 0000:00:02.0: [drm] GT0: GuC firmware i915/adlp_guc_70.bin version 70.36.0
+[    1.904211] iwlwifi 0000:00:14.3: Direct firmware load for iwlwifi-so-a0-gf-a0-89.ucode failed with error -2
+[    1.904330] iwlwifi 0000:00:14.3: Direct firmware load for iwlwifi-so-a0-gf-a0-88.ucode failed with error -2
+[    1.905120] iwlwifi 0000:00:14.3: loaded firmware version 86.fb5c9aeb.0 so-a0-gf-a0-86.ucode op_mode iwlmvm
+[    2.301777] rtw89_8852be 0000:02:00.0: Direct firmware load for rtw89/rtw8852b_fw-1.bin failed with error -2
+[    2.301801] rtw89_8852be 0000:02:00.0: Direct firmware load for rtw89/rtw8852b_fw.bin failed with error -2
+[    2.301822] rtw89_8852be 0000:02:00.0: failed to request firmware
+[    2.302001] rtw89_8852be: probe of 0000:02:00.0 failed with error -2
+[    2.710440] sof-audio-pci-intel-tgl 0000:00:1f.3: Direct firmware load for intel/sof/sof-adl.ri failed with error -2
+[    2.710488] sof-audio-pci-intel-tgl 0000:00:1f.3: SOF firmware and/or topology file not found.
+[    3.120004] Bluetooth: hci0: RTL: firmware file rtl_bt/rtl8852bu_fw.bin not found
+[    3.401900] bluetooth hci1: Direct firmware load for qca/rampatch_usb_00130201.bin failed with error -2
+[    3.401990] Bluetooth: hci1: QCA Failed to request file: qca/rampatch_usb_00130201.bin (-2)
+[    3.902000] brcmfmac mmc1:0001:1: Direct firmware load for brcm/brcmfmac43455-sdio.raspberrypi,4-model-b.txt failed with error -2
+[    4.100200] platform regulatory.0: Direct firmware load for regulatory.db failed with error -2
+[    4.500200] amdgpu 0000:03:00.0: Direct firmware load for amdgpu/psp_13_0_4_toc.bin failed with error -2
+[    4.500300] mt7921e 0000:04:00.0: Direct firmware load for mediatek/WIFI_MT7922_patch_mcu_1_1_hdr.bin failed with error -2
+[    4.700000] cs35l41-hda i2c-CSC3551:00-cs35l41-hda.0: Direct firmware load for cirrus/cs35l41-dsp1-spk-prot-17aa22f1.wmfw failed with error -2
+[    5.000000] ath11k_pci 0000:05:00.0: Direct firmware load for ath11k/WCN6855/hw2.1/amss.bin failed with error -2
+[    5.100000] Bluetooth: hci2: Failed to load Intel firmware file intel/ibt-0040-0041.sfi (-2)
+[    5.200000] xe 0000:06:00.0: [drm] *ERROR* GT0: GuC firmware xe/lnl_guc_70.bin: fetch failed with error -2
+[    5.300000] r8169 0000:07:00.0 eth0: unable to load firmware patch rtl_nic/rtl8168h-2.fw (-2)
+[    5.400000] usb 1-4: new high-speed USB device number 3 using xhci_hcd

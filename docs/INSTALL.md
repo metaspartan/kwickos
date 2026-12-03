@@ -8,7 +8,8 @@ Every file is on the [latest release](https://github.com/metaspartan/kwickos/rel
 | file | what |
 |---|---|
 | `kwickos-amd64-desktop.iso` | KDE Plasma 6 desktop live ISO, boots in **UEFI and BIOS** (also `arm64`, UEFI) |
-| `kwickos-amd64.iso` | headless live ISO (UEFI, generic kernel, broad hardware), runs from RAM |
+| `kwickos-amd64.iso` | headless live ISO (UEFI, generic kernel, broad hardware), runs from RAM; microcode, wired Ethernet and storage firmware only |
+| `kwickos-amd64-headless-drivers.iso` | headless drivers edition: the same plus Wi-Fi, Bluetooth and the rest of the network firmware, for machines without wired networking (`make headless-drivers-iso` builds the BIOS-capable variant) |
 | `kwickos-amd64-headless.iso` | headless live and installer ISO, boots in **UEFI and BIOS** (`make headless-iso`) |
 | `kwickos-amd64.qcow2` / `.img.zst` | VM/cloud disk: ESP (kernel) + ext4 root, 1 GiB; grow the disk (`qemu-img resize`, a bigger cloud volume) and `kwick-growroot.service` grows the GPT partition and ext4 to fill it at boot |
 | `kwickos-amd64.efi` | the kernel itself (virt flavor), a UEFI app and `-kernel` image for QEMU/Firecracker |
@@ -212,6 +213,25 @@ same as on every other KwickOS image. The boot partition is mounted at `/boot/fi
 there are yours to edit and are never overwritten. Kernel updates arrive with `apt upgrade` (`linux-image-kwick-rpi`), and
 `kwick-kernel` and `kwick-rpi-boot` manage them. For the desktop run `apt install kwick-desktop`. Details and what has and
 has not been verified are in [HARDWARE.md](HARDWARE.md#raspberry-pi-4-and-5).
+
+## Secure Boot
+
+KwickOS's kernel and boot loaders are not signed for Secure Boot yet, so a PC with Secure Boot on refuses to start the live
+media (usually with a "Secure Boot violation" or "invalid signature" message) and an installed system. Turn it off once in the
+firmware settings: restart, press the setup key while the maker's logo shows (F2 on most laptops, Del on most desktop boards,
+F10 on HP after Esc, F1 or the Novo button on Lenovo), open the Security, Boot or Authentication tab, set Secure Boot to
+Disabled, then save and exit (often F10). Some PCs only allow the change after a supervisor password is set. Leave it off
+afterwards. `kwick-hwcheck secure-boot` and Settings, About show the current state, and the installer warns when it is on.
+[SECURE-BOOT](SECURE-BOOT.md) has the shim and Machine Owner Key plan that will make this step unnecessary.
+
+## Early microcode
+
+On amd64, GRUB and systemd-boot entries load `ucode.img` (Intel and AMD processor microcode as an uncompressed early cpio)
+before any other initramfs, so microcode updates apply before the kernel starts its CPUs. `kwick-install` and `kwick-kernel`
+write it from `intel-microcode` and `amd64-microcode` for the processor in the machine, and kwick-core rewrites the boot entries
+when either package is updated. The desktop live media carry every processor's microcode in the EFI image's `.ucode` section (and as a GRUB `initrd` when built with `LIVE_BOOT=grub`); the headless live media leave it out to stay small. The direct EFI stub boot path has no initramfs to carry it and Debian's kernel
+configuration has no late loading, so it runs with the microcode from the firmware; `kwick-hwcheck` says so when a newer
+update is installed but not loaded.
 
 ## Limitations
 

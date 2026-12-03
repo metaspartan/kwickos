@@ -618,6 +618,7 @@ s_summary() {
 	row "Language" "$S_LOCALE, keyboard $S_KEYMAP"
 	row "Time zone" "$S_TZ"
 	[ "$EDITION" = desktop ] && row "Layout" "$(case $S_LAYOUT in windows) echo Redmond ;; linux) echo Helsinki ;; *) echo Cupertino ;; esac)"
+	grep -q '"secure_boot":"on"' "$WORK/plan.json" && row "Secure Boot" "${RED}on: turn it off in the firmware settings before restarting${R}"
 	r=$((r + 1))
 	printf 'back|Go back and change something\ngo|Erase and install now\n' >"$WORK/confirm"
 	[ "$S_MODE" = manual ] && printf 'back|Go back and change something\ngo|Format and install now\n' >"$WORK/confirm"

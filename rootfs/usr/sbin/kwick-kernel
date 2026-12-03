@@ -642,6 +642,21 @@ entry_files() {
 	else
 		rm -f "$dest/initrd.img"
 	fi
+	ucode_files
+}
+
+ucode_files() {
+	if [ -x /usr/lib/kwick/ucode-img ] && /usr/lib/kwick/ucode-img "$BOOTDIR/ucode.img.new" 2>/dev/null; then
+		if cmp -s "$BOOTDIR/ucode.img.new" "$BOOTDIR/ucode.img"; then rm -f "$BOOTDIR/ucode.img.new"; else mv "$BOOTDIR/ucode.img.new" "$BOOTDIR/ucode.img"; fi
+	else
+		rm -f "$BOOTDIR/ucode.img.new" "$BOOTDIR/ucode.img"
+	fi
+}
+
+entry_initrds() {
+	[ -f "$BOOTDIR/ucode.img" ] && echo "$BREL/ucode.img"
+	[ -f "$BOOTDIR/k/$1/initrd.img" ] && echo "$BREL/k/$1/initrd.img"
+	return 0
 }
 
 genv_set() {
@@ -676,8 +691,8 @@ gr_write_cfg() {
 		printf 'search --no-floppy --fs-uuid --set=root %s\n' "$FSU"
 		for eid in $(sorted | cut -d'|' -f1); do
 			[ -f "$BOOTDIR/k/$eid/vmlinuz" ] || continue
-			ini=""
-			[ -f "$BOOTDIR/k/$eid/initrd.img" ] && ini="\tinitrd $BREL/k/$eid/initrd.img\n"
+			ini=$(entry_initrds "$eid" | tr '\n' ' ' | sed 's/ $//')
+			[ -n "$ini" ] && ini="\tinitrd $ini\n"
 			printf 'menuentry "KwickOS %s (%s)" --id kwick-%s {\n\tlinux %s/k/%s/vmlinuz %s\n%b}\n' "${eid#*-}" "${eid%%-*}" "$eid" "$BREL" "$eid" "$cl" "$ini"
 			if [ "$eid" = "$def" ]; then
 				printf 'menuentry "KwickOS %s (%s, safe graphics)" --id kwick-safe {\n\tlinux %s/k/%s/vmlinuz %s nomodeset\n%b}\n' "${eid#*-}" "${eid%%-*}" "$BREL" "$eid" "$cl" "$ini"
@@ -769,7 +784,7 @@ sd_setup() {
 }
 
 sd_write_entries() {
-	local cl eid
+	local cl eid i
 	cl="$(boot_cmdline) quiet panic=$PANIC_REBOOT"
 	rm -f "$ESP"/loader/entries/kwick-*.conf
 	for eid in $(sorted | cut -d'|' -f1); do
@@ -778,7 +793,7 @@ sd_write_entries() {
 			printf 'title KwickOS %s (%s)\n' "${eid#*-}" "${eid%%-*}"
 			printf 'version %s\n' "${eid#*-}"
 			printf 'linux %s/k/%s/vmlinuz\n' "$BREL" "$eid"
-			[ -f "$BOOTDIR/k/$eid/initrd.img" ] && printf 'initrd %s/k/%s/initrd.img\n' "$BREL" "$eid"
+			for i in $(entry_initrds "$eid"); do printf 'initrd %s\n' "$i"; done
 			printf 'options %s\n' "$cl"
 		} >"$ESP/loader/entries/kwick-$eid.conf"
 	done
