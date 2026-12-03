@@ -171,11 +171,11 @@ GNOME, Hyprland and sway.
 
 | path | what |
 |---|---|
-| `/usr/bin/kwick-keys` | the CLI (Python 3, standard library only) |
+| `/usr/bin/kwick-keys` | the CLI, built from `src/rust/kwick-keys` (Rust; talks to kglobalaccel over D-Bus directly) |
 | `/usr/share/kwick/keys/defaults.json` | actions, targets and default chords |
 | `/usr/share/kwick/keys/overlay.qml`, `overlay-window.qml`, `Sheet.qml`, `Cap.qml` | the cheat sheet |
 | `/usr/share/kwick/settings/PageKeyboard.qml`, `helpers/keys.sh` | the Settings page |
 | `~/.config/kwick/keys.json` | your changes |
 | `~/.config/hypr/kwick-keys.conf`, `~/.config/sway/kwick-keys.conf`, `~/.config/kwick/keys/gnome.json` | generated |
 | `~/.local/state/kwick/keys-applied.json` | what kwick-keys last wrote, and keys it took from other actions |
-| `tests/kwick-keys-test.py` | chord parsing, validation and conflict tests (`python3 tests/kwick-keys-test.py`) |
+| `src/rust/kwick-keys/src/tests.rs`, `src/rust/kwick-keys/tests/golden` | chord parsing, validation, conflict and per-desktop config tests (`cargo test` in `src/rust/kwick-keys`) |

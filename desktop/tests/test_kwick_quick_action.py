@@ -1,6 +1,3 @@
-import importlib.machinery
-import importlib.util
-import io
 import json
 import os
 import re
@@ -13,21 +10,45 @@ import sys
 import tempfile
 import time
 import unittest
-import zlib
+
+import rustbin
 
 sys.dont_write_bytecode = True
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "rootfs")
-SCRIPT = os.path.abspath(os.path.join(ROOT, "usr", "bin", "kwick-quick-action"))
+BIN = rustbin.find("kwick-quick-action")
 MENUS = os.path.join(ROOT, "usr", "share", "kio", "servicemenus")
 NAUTILUS = os.path.join(ROOT, "etc", "skel", ".local", "share", "nautilus", "scripts", "Quick Actions")
-
-_loader = importlib.machinery.SourceFileLoader("kwick_quick_action", SCRIPT)
-_spec = importlib.util.spec_from_loader("kwick_quick_action", _loader)
-qa = importlib.util.module_from_spec(_spec)
-_loader.exec_module(qa)
+ACTIONS = ("rotate-left", "rotate-right", "convert", "remove-metadata", "create-pdf", "encode", "make-gif", "convert-audio")
 
 POSIX = os.name == "posix"
+
+
+def jpeg_scan(data):
+    i, info = 2, {"orientation": 1, "icc": b""}
+    while i + 4 <= len(data) and data[i] == 0xFF:
+        m = data[i + 1]
+        if m in (0xD8, 0x01) or 0xD0 <= m <= 0xD7:
+            i += 2
+            continue
+        n = struct.unpack(">H", data[i + 2:i + 4])[0]
+        seg = data[i + 4:i + 2 + n]
+        if m in (0xC0, 0xC1, 0xC2):
+            info["height"], info["width"] = struct.unpack(">HH", seg[1:5])
+        elif m == 0xE1 and seg[:6] == b"Exif\x00\x00":
+            t = seg[6:]
+            e = "<" if t[:2] == b"II" else ">"
+            off = struct.unpack(e + "I", t[4:8])[0]
+            for k in range(struct.unpack(e + "H", t[off:off + 2])[0]):
+                p = off + 2 + k * 12
+                if struct.unpack(e + "H", t[p:p + 2])[0] == 0x0112:
+                    info["orientation"] = struct.unpack(e + "H", t[p + 8:p + 10])[0]
+        elif m == 0xE2 and seg[:12] == b"ICC_PROFILE\x00":
+            info["icc"] += seg[14:]
+        elif m == 0xDA:
+            break
+        i += 2 + n
+    return info
 
 
 def segment(marker, payload):
@@ -102,195 +123,6 @@ def check_pdf(test, data):
     test.assertEqual(int(kids.group(2)), pages)
     test.assertEqual(len(re.findall(rb"\d+ 0 R", kids.group(1))), pages)
     return pages
-
-
-class Naming(unittest.TestCase):
-    def test_natural_order_like_finder(self):
-        names = ["page 10.png", "Page 2.png", "page 1.png", "page 1a.png", "b.pdf", "a10.jpg", "a9.jpg", "A1.jpg"]
-        self.assertEqual(qa.natural_sorted(names),
-                         ["A1.jpg", "a9.jpg", "a10.jpg", "b.pdf", "page 1.png", "page 1a.png", "Page 2.png", "page 10.png"])
-        paths = ["/x/z/scan 3.jpg", "/x/a/scan 12.jpg", "/x/scan 1.pdf"]
-        self.assertEqual(qa.natural_sorted(paths), ["/x/scan 1.pdf", "/x/z/scan 3.jpg", "/x/a/scan 12.jpg"])
-
-    def test_copy_names(self):
-        names = qa.copy_names("Photo", ".jpg")
-        self.assertEqual([next(names) for _ in range(4)], ["Photo.jpg", "Photo copy.jpg", "Photo copy 2.jpg", "Photo copy 3.jpg"])
-        names = qa.copy_names(".hidden", "")
-        self.assertEqual([next(names) for _ in range(2)], [".hidden", ".hidden copy"])
-
-    def test_place_never_overwrites(self):
-        d = tempfile.mkdtemp(prefix="kwick-qa-test-")
-        self.addCleanup(shutil.rmtree, d, True)
-        for name in ("a b.pdf", "a b copy.pdf"):
-            with open(os.path.join(d, name), "w") as f:
-                f.write("keep")
-        made = []
-        for i in range(2):
-            fd, tmp = qa.new_temp(d)
-            with os.fdopen(fd, "w") as f:
-                f.write("new%d" % i)
-            made.append(qa.place(tmp, d, "a b", ".pdf"))
-            self.assertFalse(os.path.exists(tmp))
-        self.assertEqual([os.path.basename(p) for p in made], ["a b copy 2.pdf", "a b copy 3.pdf"])
-        for name in ("a b.pdf", "a b copy.pdf"):
-            with open(os.path.join(d, name)) as f:
-                self.assertEqual(f.read(), "keep")
-        self.assertEqual([n for n in os.listdir(d) if n.startswith(".kwick-qa-")], [])
-
-
-class Arguments(unittest.TestCase):
-    def test_usage_errors(self):
-        for argv in ([], ["explode", "a.png"], ["convert"], ["convert", "--"], ["convert", "--bogus", "a.png"],
-                     ["convert", "--format"], ["convert", "--format", "gif", "a.png"], ["convert", "--size", "huge", "a"],
-                     ["rotate-left", "--format", "png", "a.png"], ["encode", "--quality", "4k", "a.mp4"],
-                     ["convert-audio", "--format", "flac", "a.wav"], ["convert", "-x.png"]):
-            with self.assertRaises(qa.Usage, msg=argv):
-                qa.parse_args(argv)
-
-    def test_flags_and_files(self):
-        action, opts, files = qa.parse_args(["convert", "--format=JPG", "--size", "1280", "--strip-metadata", "a b.png",
-                                             "--", "-dash.png", "--format"])
-        self.assertEqual(action, "convert")
-        self.assertEqual(opts, {"format": "jpeg", "size": "medium", "metadata": "strip"})
-        self.assertEqual(files, ["a b.png", "-dash.png", "--format"])
-        self.assertEqual(qa.parse_args(["encode", "--quality", "720", "x.mov"])[1], {"quality": "720p"})
-        self.assertEqual(qa.parse_args(["convert-audio", "--format", "MP3", "x.wav"])[1], {"audio": "mp3"})
-        self.assertEqual(qa.parse_args(["convert", "--format", "heif", "--size", "Actual-Size", "x"])[1],
-                         {"format": "heic", "size": "actual"})
-        self.assertEqual(qa.parse_args(["rotate-left", "./-x.png", "été 写真.png"])[2],
-                         ["./-x.png", "été 写真.png"])
-
-    def test_check_files(self):
-        d = tempfile.mkdtemp(prefix="kwick-qa-test-")
-        self.addCleanup(shutil.rmtree, d, True)
-        good = []
-        for name in ("a b.png", "-x.jpg", "été 写真.png", "noext"):
-            p = os.path.join(d, name)
-            open(p, "w").close()
-            good.append(p)
-        notes = os.path.join(d, "notes.txt")
-        open(notes, "w").close()
-        sub = os.path.join(d, "folder.png")
-        os.mkdir(sub)
-        ok, bad = qa.check_files(good + [notes, sub, os.path.join(d, "gone.png")], "image")
-        self.assertEqual(ok, good)
-        self.assertEqual(dict(bad), {"notes.txt": "Not an image", "folder.png": "Not a regular file",
-                                     "gone.png": "No such file"})
-        ok, bad = qa.check_files([os.path.join(d, "a b.png"), os.path.join(d, "x.pdf")], "document")
-        self.assertEqual(len(bad), 1)
-
-    @unittest.skipUnless(POSIX and hasattr(os, "mkfifo"), "needs fifos")
-    def test_fifo_is_refused(self):
-        d = tempfile.mkdtemp(prefix="kwick-qa-test-")
-        self.addCleanup(shutil.rmtree, d, True)
-        p = os.path.join(d, "pipe.png")
-        os.mkfifo(p)
-        self.assertEqual(qa.check_files([p], "image"), ([], [("pipe.png", "Not a regular file")]))
-
-    def test_writable_formats_parsing(self):
-        im7 = ("   Format  Module    Mode  Description\n-----------------------------\n"
-               "     HEIC  HEIC      r--   High Efficiency Image Format (1.17.6)\n"
-               "     JPEG* JPEG      rw-   Joint Photographic Experts Group JFIF format\n"
-               "      PNG* PNG       rw-   Portable Network Graphics\n"
-               "     WEBP* WEBP      rw+   WebP Image Format\n")
-        im6 = "     HEIC* HEIC      rw+   Apple High efficiency Image Format\n      JPEG* JPEG      rw-   Joint\n"
-        saved = qa.quiet, qa.magick
-        self.addCleanup(lambda: (setattr(qa, "quiet", saved[0]), setattr(qa, "magick", saved[1])))
-        qa.magick = lambda: ["magick"]
-        for table, want, avail in ((im7, {"JPEG", "PNG", "WEBP"}, ["jpeg", "png", "webp"]),
-                                   (im6, {"HEIC", "JPEG"}, ["jpeg", "heic"])):
-            qa.CACHE.clear()
-            qa.quiet = lambda cmd, timeout=10, t=table: (0, t)
-            self.assertEqual(qa.writable_formats(), want)
-            self.assertEqual(qa.available_formats(), avail)
-        qa.CACHE.clear()
-
-    def test_resolution(self):
-        self.assertEqual(qa.parse_resolution(["300", "300", "PixelsPerInch"]), 300.0)
-        self.assertAlmostEqual(qa.parse_resolution(["118.11", "118.11", "PixelsPerCentimeter"]), 300.0, places=1)
-        self.assertEqual(qa.parse_resolution(["0", "0", "Undefined"]), 72.0)
-        self.assertEqual(qa.parse_resolution(["1", "1", "PixelsPerInch"]), 72.0)
-        self.assertEqual(qa.parse_resolution([]), 72.0)
-
-
-class Jpeg(unittest.TestCase):
-    def test_baseline_and_progressive(self):
-        for marker in (0xC0, 0xC1, 0xC2):
-            info = qa.jpeg_info(jpeg(jfif(), sof(marker, 640, 480, 3)))
-            self.assertEqual((info["width"], info["height"], info["components"]), (640, 480, 3))
-            self.assertTrue(qa.jpeg_embeddable(info))
-        info = qa.jpeg_info(jpeg(sof(0xC0, 7, 9, 1)))
-        self.assertEqual(info["components"], 1)
-        self.assertTrue(qa.jpeg_embeddable(info))
-
-    def test_not_embeddable(self):
-        for data in (jpeg(sof(0xC0, 8, 8, 4)), jpeg(sof(0xC3, 8, 8, 3)), jpeg(sof(0xC9, 8, 8, 3)),
-                     jpeg(sof(0xC0, 8, 8, 3, precision=12)), jpeg(sof(0xC0, 8, 0, 3)),
-                     jpeg(exif(6), sof(0xC0, 8, 8, 3)), jpeg(exif(8, big=True), sof(0xC2, 8, 8, 3))):
-            self.assertFalse(qa.jpeg_embeddable(qa.jpeg_info(data)))
-
-    def test_exif_orientation_both_byte_orders(self):
-        self.assertEqual(qa.jpeg_info(jpeg(exif(6), sof()))["orientation"], 6)
-        self.assertEqual(qa.jpeg_info(jpeg(exif(3, big=True), sof()))["orientation"], 3)
-        self.assertEqual(qa.jpeg_info(jpeg(exif(1), sof()))["orientation"], 1)
-        self.assertEqual(qa.exif_orientation(b"II*\x00\xff\xff\xff\xff"), 1)
-        self.assertEqual(qa.exif_orientation(b"junk"), 1)
-
-    def test_icc_and_density(self):
-        prof = icc_profile()
-        info = qa.jpeg_info(jpeg(jfif(1, 300), icc_segments(prof, 3), sof()))
-        self.assertEqual(info["icc"], prof)
-        self.assertEqual(info["dpi"], 300.0)
-        self.assertTrue(qa.icc_matches(info["icc"], 3))
-        self.assertFalse(qa.icc_matches(info["icc"], 1))
-        self.assertFalse(qa.icc_matches(icc_profile(b"CMYK"), 3))
-        self.assertTrue(qa.icc_matches(icc_profile(b"GRAY"), 1))
-        self.assertEqual(qa.jpeg_info(jpeg(jfif(2, 118), sof()))["dpi"], 118 * 2.54)
-
-    def test_garbage(self):
-        for data in (b"", b"\xff\xd8", b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff\xc0\x00", b"\xff\xd8\x00\x00\x00\x00",
-                     b"\xff\xd8" + segment(0xE0, b"x") + b"\xff\xd9", b"\xff\xd8\xff\xc0\xff\xff"):
-            self.assertIsNone(qa.jpeg_info(data), data)
-
-
-class Pdf(unittest.TestCase):
-    def test_writer_structure(self):
-        prof = icc_profile()
-        jp = jpeg(jfif(1, 144), icc_segments(prof), sof(0xC0, 288, 144, 3))
-        raw = bytes(range(4 * 2 * 3))
-        buf = io.BytesIO()
-        w = qa.PdfWriter(buf)
-        w.add_jpeg(jp, qa.jpeg_info(jp))
-        w.add_rgb(4, 2, raw, prof, 72.0)
-        w.add_rgb(4, 2, raw)
-        w.add_jpeg(jpeg(sof(0xC0, 5, 5, 1)), qa.jpeg_info(jpeg(sof(0xC0, 5, 5, 1))))
-        w.close("Scan (1)")
-        data = buf.getvalue()
-        self.assertEqual(check_pdf(self, data), 4)
-        self.assertIn(jp, data)
-        self.assertEqual(data.count(b"/N 3 /Alternate /DeviceRGB"), 1)
-        self.assertEqual(data.count(b"[/ICCBased "), 2)
-        self.assertIn(b"/MediaBox [0 0 144 72]", data)
-        self.assertIn(b"/MediaBox [0 0 4 2]", data)
-        self.assertIn(b"/ColorSpace /DeviceGray", data)
-        self.assertIn(b"/Title (Scan \\(1\\))", data)
-        flate = re.search(rb"/Filter /FlateDecode /Length (\d+) >>\nstream\n", data)
-        self.assertEqual(zlib.decompress(data[flate.end():flate.end() + int(flate.group(1))]), raw)
-
-    def test_writer_rejects_bad_input(self):
-        w = qa.PdfWriter(io.BytesIO())
-        with self.assertRaises(ValueError):
-            w.add_rgb(4, 2, b"short")
-        with self.assertRaises(ValueError):
-            w.close()
-
-    def test_page_size(self):
-        self.assertEqual(qa.page_size(640, 480), (640.0, 480.0))
-        self.assertEqual(qa.page_size(2550, 3300, 300), (612.0, 792.0))
-        w, h = qa.page_size(40000, 20000)
-        self.assertEqual((w, h), (14400.0, 7200.0))
-        self.assertEqual(qa.pdf_num(612.0), b"612")
-        self.assertEqual(qa.pdf_num(0.5), b"0.5")
 
 
 STUB_MAGICK = r'''
@@ -376,6 +208,7 @@ print(parts[n] if n < len(parts) else "")
 '''
 
 
+@unittest.skipUnless(BIN, rustbin.missing("kwick-quick-action"))
 @unittest.skipUnless(POSIX, "stub binaries need a posix system")
 class Cli(unittest.TestCase):
     def setUp(self):
@@ -406,7 +239,7 @@ class Cli(unittest.TestCase):
         return p
 
     def qa(self, *args, env=None):
-        p = subprocess.run([sys.executable, "-I", SCRIPT] + list(args), capture_output=True, text=True,
+        p = subprocess.run([BIN] + list(args), capture_output=True, text=True,
                            env=dict(self.env, **(env or {})), cwd=self.files, timeout=60)
         return p.returncode, p.stdout, p.stderr
 
@@ -744,7 +577,7 @@ class Cli(unittest.TestCase):
 
     def test_sigterm_cleans_up(self):
         src = self.touch("a.png")
-        p = subprocess.Popen([sys.executable, "-I", SCRIPT, "convert", "--format", "png", "--size", "small", src],
+        p = subprocess.Popen([BIN, "convert", "--format", "png", "--size", "small", src],
                              env=dict(self.env, STUB_SLEEP="30"), cwd=self.files, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         deadline = time.time() + 20
         while time.time() < deadline:
@@ -775,6 +608,12 @@ class Menus(unittest.TestCase):
                     cur[k] = v
         return groups
 
+    @unittest.skipUnless(BIN, rustbin.missing("kwick-quick-action"))
+    def test_binary_lists_the_same_actions(self):
+        p = subprocess.run([BIN, "--help"], capture_output=True, text=True, timeout=30)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("actions: " + ", ".join(ACTIONS) + "\n", p.stderr)
+
     def test_service_menus(self):
         want = {"kwick-quick-actions-image.desktop": ("image/*;", ["rotate-left", "rotate-right", "convert", "remove-metadata"]),
                 "kwick-quick-actions-pdf.desktop": ("image/*;application/pdf;", ["create-pdf"]),
@@ -798,7 +637,7 @@ class Menus(unittest.TestCase):
                 got.append(parts[1])
             self.assertEqual(got, actions)
             for a in got:
-                self.assertIn(a, qa.ACTIONS)
+                self.assertIn(a, ACTIONS)
 
     def test_nautilus_scripts(self):
         names = sorted(os.listdir(NAUTILUS))
@@ -813,13 +652,14 @@ class Menus(unittest.TestCase):
             seen.add(m.group(1))
             if POSIX and shutil.which("sh"):
                 self.assertEqual(subprocess.run(["sh", "-n", os.path.join(NAUTILUS, n)]).returncode, 0)
-        self.assertEqual(seen, set(qa.ACTIONS))
+        self.assertEqual(seen, set(ACTIONS))
 
 
 def real_tools():
     return POSIX and all(shutil.which(t) for t in ("magick", "pdfinfo", "pdfunite", "pdftoppm"))
 
 
+@unittest.skipUnless(BIN, rustbin.missing("kwick-quick-action"))
 @unittest.skipUnless(real_tools(), "needs ImageMagick 7 and poppler-utils")
 class RealImages(unittest.TestCase):
     def setUp(self):
@@ -833,7 +673,7 @@ class RealImages(unittest.TestCase):
         return subprocess.run(list(cmd), capture_output=True, cwd=self.d, timeout=120, check=True).stdout
 
     def qa(self, *args):
-        p = subprocess.run([sys.executable, "-I", SCRIPT] + list(args), capture_output=True, text=True, cwd=self.d,
+        p = subprocess.run([BIN] + list(args), capture_output=True, text=True, cwd=self.d,
                            env=self.env, timeout=300)
         return p.returncode, p.stdout, p.stderr
 
@@ -888,13 +728,13 @@ class RealImages(unittest.TestCase):
             data = f.read()
         with open(self.path("geo.jpg"), "wb") as f:
             f.write(data[:2] + exif(6) + data[2:])
-        self.assertEqual(qa.jpeg_info(data[:2] + exif(6) + data[2:])["orientation"], 6)
+        self.assertEqual(jpeg_scan(data[:2] + exif(6) + data[2:])["orientation"], 6)
         code, out, err = self.qa("remove-metadata", self.path("geo.jpg"))
         self.assertEqual(code, 0, err)
         self.assertEqual(os.path.basename(out.strip()), "geo copy.jpg")
         with open(self.path("geo copy.jpg"), "rb") as f:
             clean = f.read()
-        info = qa.jpeg_info(clean)
+        info = jpeg_scan(clean)
         self.assertEqual((info["width"], info["height"]), (32, 64))
         self.assertIsNotNone(info["icc"])
         self.assertEqual(info["icc"][36:40], b"acsp")
@@ -920,6 +760,7 @@ class RealImages(unittest.TestCase):
         self.assertNotIn(b"date:", data)
 
 
+@unittest.skipUnless(BIN, rustbin.missing("kwick-quick-action"))
 @unittest.skipUnless(POSIX and shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg")
 class RealMedia(unittest.TestCase):
     def setUp(self):
@@ -939,7 +780,7 @@ class RealMedia(unittest.TestCase):
         return json.loads(out)
 
     def qa(self, *args):
-        p = subprocess.run([sys.executable, "-I", SCRIPT] + list(args), capture_output=True, text=True, cwd=self.d,
+        p = subprocess.run([BIN] + list(args), capture_output=True, text=True, cwd=self.d,
                            env=self.env, timeout=600)
         return p.returncode, p.stdout, p.stderr
 
