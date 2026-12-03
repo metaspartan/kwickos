@@ -417,10 +417,39 @@ Plasma reached through the Shells page (only the session switch to Hyprland and 
 password prompt for installing a shell in the Plasma session (the shells were installed from the serial console first); Dux Shell's
 own lock screen, launcher and settings beyond the bar; PowerShell's login-shell mode.
 
+## Desktop cube and effect recordings
+
+Lab: a copy-on-write overlay of the KwickOS 0.7.1 lab image in its own KVM guest (2 vCPUs, `virtio-vga-gl` with virgl on the
+host's D3D12 driver, 1600x900, `virtio-multitouch-pci`, QEMU at `nice -n 19`, container capped at 6 CPUs), with
+`kwick_cubeslide`, `kwick_flame`, `kwick_dissolve` and freshly built `kwick_flip` and `kwick_liquidglass` from this tree
+copied in. The 0.7.1 dock and menu bar were kept, since the current dock QML needs newer helpers than that image has.
+Clips were made with `tools/vmlab/fx-capture.sh`.
+
+* Cube: Scrub frames at 120 steps a second, 121 frames for one turn. Consecutive frames all differ, and the PSNR between
+  neighbours moves smoothly from 17 dB to 67 dB with no repeated frame and no spike (no stutter); the first frame matches the desktop
+  except for the dock's Clear Glass pill, and the last frame matches the target desktop. No highlight, rim line or
+  overlay plane appears in any frame; face edges are multisampled.
+* Before: `effects-cube-before-frames.png` (11 to 12 frames a second, the cube turned in one or two frames, bright rim
+  lines on the faces and the top cap). After: `effects-cube-frames.png`.
+* Live cube in the guest: each time the effect starts, virgl takes 3 to 12 seconds to build the Qt Quick 3D pipelines
+  (KWin logs "The main thread was hanging temporarily"), then it turns at 60 frames a second. The guest's GL driver has no
+  program binary cache, so this repeats every switch; on a real GPU the driver's shader cache makes it a one-time cost.
+  This is why the cube clip is stepped instead of recorded live.
+* Window effects, live (`fx-capture.sh flip|door|tilt|dissolve|flame|...`): the rebuilt `kwick_flip` and the current
+  flame and dissolve scripts load and play open and close with no first-frame gap and no jump between open and close,
+  but with the host under load the guest drew only about 4 to 15 frames a second, and raising
+  `AnimationDurationFactor` from the serial shell did not visibly lengthen them, so the clips stayed choppy and the
+  older GIFs were kept.
+* Touchscreen swipe (QEMU `virtio-multitouch-pci`, three fingers, 600 px to the left) moved from desktop 1 to 2 with the
+  cube effect's gesture handlers loaded; a 1000 px swipe moved two desktops, which was not traced further. An earlier
+  build that also switched the desktop itself doubled the switch, so the effect now leaves switching to KWin. The cube
+  following the fingers was not seen on screen: the guest's 3 to 12 second pipeline build at the start of the effect
+  covers the whole swipe.
+
 ## Not verified
 
 * Steam client window or login screen (blocked by bug 4).
-* Cube rotation (the effect loads; nothing was driven), desktop-cube shortcuts.
+* Desktop-cube gestures on a real touchpad; the cube turning live at full speed on real GPU hardware.
 * sway session (Hyprland was the tiling session tested), `kwick-effects` in GNOME and Hyprland.
 * A clean second run of `apt install kwick-desktop` with the fixed postinst on a fresh image; the install of the first run needed the
   two workarounds above, and later runs were reinstalls.

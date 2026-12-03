@@ -484,8 +484,9 @@ PlasmoidItem {
                 if (hovered) {
                     trackDelay.restart();
                 } else {
-                    root.pointer = -1;
+                    trackDelay.stop();
                     root.tracking = false;
+                    root.pointer = -1;
                 }
             }
             onPointChanged: root.pointer = hovered ? (root.vertical ? point.position.y : point.position.x) : -1
@@ -564,7 +565,7 @@ PlasmoidItem {
                     opacity: mouse.pressed && root.efficient ? 0.62 : 1
                     Behavior on scale {
                         enabled: !root.tracking
-                        NumberAnimation { duration: 90; easing.type: Easing.OutCubic }
+                        NumberAnimation { duration: Kirigami.Units.shortDuration; easing.type: Easing.OutCubic }
                     }
                     layer.enabled: mouse.pressed && !root.efficient
                     layer.effect: MultiEffect {
@@ -581,7 +582,7 @@ PlasmoidItem {
                     x: root.vertical ? root.crossPos(4, 4) : (root.cell - 4) / 2
                     y: root.vertical ? (root.cell - 4) / 2 : root.crossPos(4, 4)
                     Behavior on opacity {
-                        NumberAnimation { duration: 200 }
+                        NumberAnimation { duration: Kirigami.Units.longDuration }
                     }
                 }
 
@@ -593,25 +594,26 @@ PlasmoidItem {
 
                 SequentialAnimation {
                     id: bounce
-                    running: task.starting || task.attention || task.kicked
+                    readonly property real pace: Kirigami.Units.longDuration / 200
+                    running: pace > 0 && (task.starting || task.attention || task.kicked)
                     loops: root.efficient && !task.attention ? 2 : Animation.Infinite
                     alwaysRunToEnd: true
                     NumberAnimation {
                         target: task
                         property: "lift"
                         to: Math.min(root.gap - 1, root.iconSize * 0.3)
-                        duration: 280
+                        duration: Math.max(1, Math.round(280 * bounce.pace))
                         easing.type: Easing.OutQuad
                     }
                     NumberAnimation {
                         target: task
                         property: "lift"
                         to: 0
-                        duration: 280
+                        duration: Math.max(1, Math.round(280 * bounce.pace))
                         easing.type: Easing.InQuad
                     }
                     PauseAnimation {
-                        duration: task.attention ? 380 : 60
+                        duration: Math.max(1, Math.round((task.attention ? 380 : 60) * bounce.pace))
                     }
                 }
 
@@ -679,7 +681,7 @@ PlasmoidItem {
                 opacity: (trashMouse.pressed || drop.containsDrag) && root.efficient ? 0.62 : 1
                 Behavior on scale {
                     enabled: !root.tracking
-                    NumberAnimation { duration: 90; easing.type: Easing.OutCubic }
+                    NumberAnimation { duration: Kirigami.Units.shortDuration; easing.type: Easing.OutCubic }
                 }
                 layer.enabled: (trashMouse.pressed || drop.containsDrag) && !root.efficient
                 layer.effect: MultiEffect {

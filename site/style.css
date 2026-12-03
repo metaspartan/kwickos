@@ -602,7 +602,8 @@ details > summary::-webkit-details-marker { display: none; }
 }
 .rail:focus-visible { outline-offset: -2px; }
 .rail li { flex: 0 0 clamp(272px, 38vw, 540px); scroll-snap-align: start; }
-.rail img {
+.rail img, .rail video {
+  display: block;
   width: 100%; aspect-ratio: 16 / 9; object-fit: cover;
   border-radius: clamp(12px, 1.3vw, 18px);
   background: #0b0d18;

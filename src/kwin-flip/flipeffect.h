@@ -52,6 +52,8 @@ private:
         bool ready = false;
         bool started = false;
         int waitFrames = 0;
+        qreal fromEased = 0.0;
+        qreal fromProgress = 0.0;
         std::chrono::milliseconds firstSeen{-1};
         std::chrono::milliseconds lastPresent{0};
     };
