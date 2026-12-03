@@ -21,6 +21,7 @@ ALLOW_LINES = (
     "asahi", "Windows, macOS and Linux", "Campbell", "test(ua)",
     "Keywords=", "\"keywords\"", "keys: \"", "kwick-spotlight", "org.kwickos.spotlight",
     "STYLES = {", "class Fluent(", "widgetStyle=Kwick(",
+    "echo \"Windows 11\"", "shows what is on it (Windows 11",
 )
 
 ALLOW_FILES = {
