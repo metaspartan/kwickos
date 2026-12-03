@@ -21,7 +21,7 @@ deb_script() {
   chmod 755 "$1/DEBIAN/$2"
 }
 
-kernel_deb_version() { echo "$1-2"; }
+kernel_deb_version() { echo "$1-3"; }
 
 deb_conffiles() {
   [ -d "$1/etc" ] || return 0

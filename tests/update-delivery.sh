@@ -25,7 +25,7 @@ bash "$SRC/scripts/mkcorepkg.sh" amd64 >/dev/null
 P=$OUT/repo/pool/main
 KD=$(ls "$P"/linux-image-kwick-virt_*.deb); UD=$(ls "$P"/kwick-update_*.deb); CD=$(ls "$P"/kwick-core_*.deb)
 
-[ "$(field "$KD" Version)" = "7.3.9-2" ] && ok "kernel packages carry revision -2, so systems on the same kernel get the dependency once" || bad "kernel version $(field "$KD" Version)"
+[ "$(field "$KD" Version)" = "7.3.9-3" ] && ok "kernel packages carry revision -3, so systems on the same kernel get the hardware driver rebuild" || bad "kernel version $(field "$KD" Version)"
 [ "$(field "$KD" Pre-Depends)" = "kwick-update (>= $VER)" ] && ok "kernel pre-depends on kwick-update (>= $VER)" || bad "kernel Pre-Depends: '$(field "$KD" Pre-Depends)'"
 [ "$(field "$UD" Depends)" = "kwick-core (>= $VER)" ] && ok "kwick-update depends on kwick-core (>= $VER)" || bad "kwick-update Depends: '$(field "$UD" Depends)'"
 [ -z "$(field "$CD" Depends)$(field "$CD" Pre-Depends)" ] && ok "kwick-core depends on nothing, so the chain has no cycle" || bad "kwick-core has dependencies"

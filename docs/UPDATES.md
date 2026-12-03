@@ -189,7 +189,8 @@ Older systems reach `kwick-core` like this:
   the next kernel upgrade installs both, configured before the kernel is unpacked (the new `kwick-kernel` then handles the kernel).
   The kernel packages' Debian revision went from `-1` to `-2` in 0.7.1 (`kernel_deb_version`), so a system already on the newest
   kernel still gets this upgrade once; the kernel itself is the same and stays the default. The chain has no cycle: `kwick-core`
-  depends on nothing.
+  depends on nothing. The revision went to `-3` when the generic kernels took Debian's driver set, so installed systems on the same
+  kernel version get the rebuilt kernel and modules.
 * **Desktop ISO installs before 0.7.1** have only `kwick-base` registered and nothing KwickOS could upgrade. The repository
   therefore carries `zsh-autosuggestions` (in the package set of every desktop image of the 0.6 and 0.7 releases) as Debian's package with one added
   dependency, on `kwick-update`, and the version `+deb13u0kwick1` (`scripts/mkcarrierpkg.sh`, rebuilt from Debian's current package

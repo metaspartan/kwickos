@@ -1833,9 +1833,16 @@ static void coldplug_modules(void)
 	}
 	if (verbose) say("coldplug: %d modaliases, %d unique", n, u);
 	char **argv = calloc(u + 4, sizeof *argv);
-	argv[0] = "modprobe"; argv[1] = "-aq";
-	for (int i = 0; i < u; i++) argv[2 + i] = list[i];
-	spawn_bg(argv);
+	for (int i = 0; i < u;) {
+		size_t bl = strcspn(list[i], ":");
+		int a = 2;
+		argv[0] = "modprobe"; argv[1] = "-aq";
+		while (i < u && strcspn(list[i], ":") == bl && !strncmp(list[i], argv[2] ? argv[2] : list[i], bl))
+			argv[a++] = list[i++];
+		argv[a] = NULL;
+		spawn_bg(argv);
+		memset(argv, 0, (u + 4) * sizeof *argv);
+	}
 	for (int i = 0; i < u; i++) free(list[i]);
 	free(argv);
 	FILE *f = fopen("/etc/modules", "re");
