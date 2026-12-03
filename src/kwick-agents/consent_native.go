@@ -26,6 +26,7 @@ var capVerbs = map[string]string{
 	"packages.manage":  "install software",
 	"snapshots.manage": "create system snapshots",
 	"inference.manage": "manage local models",
+	"browser.control":  "drive K Browser",
 }
 
 type consentConfig struct {

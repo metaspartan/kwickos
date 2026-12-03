@@ -252,6 +252,7 @@ func toolTable() []tool {
 	}
 	toolsOnce = append(toolsOnce, computerTools()...)
 	toolsOnce = append(toolsOnce, inferenceTools()...)
+	toolsOnce = append(toolsOnce, browserTools()...)
 	return toolsOnce
 }
 
