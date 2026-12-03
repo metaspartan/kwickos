@@ -1,0 +1,981 @@
+[
+  {
+    "id": 0,
+    "type": "PipeWire:Interface:Core",
+    "info": {
+      "props": {}
+    }
+  },
+  {
+    "id": 40,
+    "type": "PipeWire:Interface:Device",
+    "version": 3,
+    "info": {
+      "props": {
+        "device.name": "alsa_card.pci-0000_00_1f.3",
+        "device.description": "Built-in Audio",
+        "device.bus": "pci",
+        "device.api": "alsa"
+      },
+      "params": {
+        "EnumProfile": [
+          {
+            "index": 0,
+            "name": "off",
+            "description": "Off",
+            "available": "yes",
+            "priority": 0
+          },
+          {
+            "index": 1,
+            "name": "output:analog-stereo+input:analog-stereo",
+            "description": "Analog Stereo Duplex",
+            "available": "yes",
+            "priority": 6565
+          },
+          {
+            "index": 2,
+            "name": "output:hdmi-stereo",
+            "description": "Digital Stereo (HDMI) Output",
+            "available": "yes",
+            "priority": 5900
+          },
+          {
+            "index": 3,
+            "name": "output:hdmi-surround",
+            "description": "Digital Surround 5.1 (HDMI) Output",
+            "available": "no",
+            "priority": 800
+          }
+        ],
+        "Profile": [
+          {
+            "index": 1,
+            "name": "output:analog-stereo+input:analog-stereo"
+          }
+        ],
+        "Route": [
+          {
+            "index": 3,
+            "direction": "Output",
+            "device": 4,
+            "name": "analog-output-speaker",
+            "description": "Speakers",
+            "available": "yes",
+            "props": {
+              "mute": false,
+              "channelVolumes": [
+                0.343,
+                0.125
+              ],
+              "channelMap": [
+                "FL",
+                "FR"
+              ]
+            }
+          },
+          {
+            "index": 0,
+            "direction": "Input",
+            "device": 5,
+            "name": "analog-input-internal-mic",
+            "description": "Internal Microphone",
+            "available": "yes",
+            "props": {
+              "mute": false,
+              "channelVolumes": [
+                1.0,
+                1.0
+              ],
+              "channelMap": [
+                "FL",
+                "FR"
+              ]
+            }
+          }
+        ],
+        "EnumRoute": [
+          {
+            "index": 3,
+            "direction": "Output",
+            "name": "analog-output-speaker",
+            "description": "Speakers",
+            "available": "yes",
+            "devices": [
+              4
+            ],
+            "profiles": [
+              1
+            ]
+          },
+          {
+            "index": 4,
+            "direction": "Output",
+            "name": "analog-output-headphones",
+            "description": "Headphones",
+            "available": "no",
+            "devices": [
+              4
+            ],
+            "profiles": [
+              1
+            ]
+          },
+          {
+            "index": 5,
+            "direction": "Output",
+            "name": "hdmi-output-0",
+            "description": "HDMI / DisplayPort",
+            "available": "yes",
+            "devices": [
+              7
+            ],
+            "profiles": [
+              2
+            ]
+          },
+          {
+            "index": 0,
+            "direction": "Input",
+            "name": "analog-input-internal-mic",
+            "description": "Internal Microphone",
+            "available": "yes",
+            "devices": [
+              5
+            ],
+            "profiles": [
+              1
+            ]
+          },
+          {
+            "index": 1,
+            "direction": "Input",
+            "name": "analog-input-mic",
+            "description": "Microphone",
+            "available": "no",
+            "devices": [
+              5
+            ],
+            "profiles": [
+              1
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": 41,
+    "type": "PipeWire:Interface:Device",
+    "version": 3,
+    "info": {
+      "props": {
+        "device.name": "bluez_card.AA_BB",
+        "device.description": "AirPods Pro",
+        "device.bus": "bluetooth",
+        "device.api": "bluez5",
+        "api.bluez5.address": "AA:BB:CC:DD:EE:FF",
+        "device.form-factor": "headphone"
+      },
+      "params": {
+        "EnumProfile": [
+          {
+            "index": 0,
+            "name": "off",
+            "description": "Off",
+            "available": "yes"
+          },
+          {
+            "index": 1,
+            "name": "a2dp-sink-aac",
+            "description": "High Fidelity Playback (A2DP Sink, codec AAC)",
+            "available": "yes"
+          },
+          {
+            "index": 2,
+            "name": "a2dp-sink-sbc",
+            "description": "High Fidelity Playback (A2DP Sink, codec SBC)",
+            "available": "yes"
+          },
+          {
+            "index": 3,
+            "name": "headset-head-unit-msbc",
+            "description": "Headset Head Unit (HSP/HFP, codec mSBC)",
+            "available": "yes"
+          }
+        ],
+        "Profile": [
+          {
+            "index": 1,
+            "name": "a2dp-sink-aac"
+          }
+        ],
+        "Route": [],
+        "EnumRoute": []
+      }
+    }
+  },
+  {
+    "id": 50,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "info": {
+      "state": "suspended",
+      "props": {
+        "node.name": "alsa_output.pci-0000_00_1f.3.analog-stereo",
+        "node.description": "Built-in Audio Analog Stereo",
+        "media.class": "Audio/Sink",
+        "device.id": 40,
+        "card.profile.device": 4,
+        "device.bus": "pci",
+        "api.alsa.card": 0,
+        "device.profile.name": "analog-stereo",
+        "object.serial": 1050
+      },
+      "params": {
+        "Props": [
+          {
+            "volume": 1.0,
+            "mute": false,
+            "channelVolumes": [
+              0.343,
+              0.125
+            ],
+            "channelMap": [
+              "FL",
+              "FR"
+            ]
+          }
+        ],
+        "Format": [
+          {
+            "format": "S32LE",
+            "rate": 48000,
+            "channels": 2,
+            "position": [
+              "FL",
+              "FR"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": 51,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "info": {
+      "state": "suspended",
+      "props": {
+        "node.name": "bluez_output.AA_BB.1",
+        "node.description": "AirPods Pro",
+        "media.class": "Audio/Sink",
+        "device.id": 41,
+        "api.bluez5.codec": "aac",
+        "device.bus": "bluetooth",
+        "api.bluez5.address": "AA:BB:CC:DD:EE:FF",
+        "object.serial": 1051
+      },
+      "params": {
+        "Props": [
+          {
+            "volume": 1.0,
+            "mute": false,
+            "channelVolumes": [
+              0.512,
+              0.512
+            ],
+            "channelMap": [
+              "FL",
+              "FR"
+            ]
+          }
+        ],
+        "Format": [
+          {
+            "format": "S16LE",
+            "rate": 44100,
+            "channels": 2,
+            "position": [
+              "FL",
+              "FR"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": 52,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "info": {
+      "state": "suspended",
+      "props": {
+        "node.name": "alsa_output.usb-Sony_TV.hdmi-surround",
+        "node.description": "LG HDR 4K",
+        "media.class": "Audio/Sink",
+        "device.profile.name": "hdmi-surround",
+        "device.bus": "usb",
+        "audio.position": "FL,FR,FC,LFE,RL,RR",
+        "object.serial": 1052
+      },
+      "params": {
+        "Props": [
+          {
+            "volume": 1.0,
+            "mute": true,
+            "channelVolumes": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "channelMap": [
+              "FL",
+              "FR",
+              "FC",
+              "LFE",
+              "RL",
+              "RR"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": 53,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "info": {
+      "state": "suspended",
+      "props": {
+        "node.name": "alsa_input.pci-0000_00_1f.3.analog-stereo",
+        "node.description": "Built-in Audio Analog Stereo",
+        "media.class": "Audio/Source",
+        "device.id": 40,
+        "card.profile.device": 5,
+        "device.bus": "pci",
+        "api.alsa.card": 0,
+        "object.serial": 1053
+      },
+      "params": {
+        "Props": [
+          {
+            "volume": 1.0,
+            "mute": false,
+            "channelVolumes": [
+              1.0,
+              1.0
+            ],
+            "channelMap": [
+              "FL",
+              "FR"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": 54,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "info": {
+      "state": "suspended",
+      "props": {
+        "node.name": "alsa_input.usb-Blue_Yeti.mono",
+        "node.description": "Yeti Stereo Microphone",
+        "media.class": "Audio/Source",
+        "device.bus": "usb",
+        "object.serial": 1054
+      },
+      "params": {
+        "Props": [
+          {
+            "volume": 1.0,
+            "mute": false,
+            "channelVolumes": [
+              0.125
+            ],
+            "channelMap": [
+              "MONO"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": 55,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "info": {
+      "state": "suspended",
+      "props": {
+        "node.name": "alsa_output.pci-0000_00_1f.3.analog-stereo.monitor",
+        "node.description": "Monitor of Built-in",
+        "media.class": "Audio/Source",
+        "object.serial": 1055
+      },
+      "params": {
+        "Props": [
+          {
+            "volume": 1.0,
+            "mute": false,
+            "channelVolumes": [
+              1.0,
+              1.0
+            ],
+            "channelMap": [
+              "FL",
+              "FR"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": 56,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "info": {
+      "state": "suspended",
+      "props": {
+        "node.name": "kwick_noise_source",
+        "node.description": "Noise Suppression",
+        "media.class": "Audio/Source",
+        "node.link-group": "echo-cancel-1",
+        "object.serial": 1056
+      },
+      "params": {
+        "Props": [
+          {
+            "volume": 1.0,
+            "mute": false,
+            "channelVolumes": [
+              1.0,
+              1.0
+            ],
+            "channelMap": [
+              "FL",
+              "FR"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": 65,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "info": {
+      "state": "suspended",
+      "props": {
+        "node.name": "effect_input.eq",
+        "node.description": "Equalizer",
+        "media.class": "Audio/Sink",
+        "node.link-group": "filter-chain-9",
+        "object.serial": 1065
+      },
+      "params": {
+        "Props": [
+          {
+            "volume": 1.0,
+            "mute": false,
+            "channelVolumes": [
+              1.0,
+              1.0
+            ],
+            "channelMap": [
+              "FL",
+              "FR"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": 66,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "info": {
+      "state": "suspended",
+      "props": {
+        "node.name": "effect_output.eq",
+        "media.class": "Stream/Output/Audio",
+        "node.link-group": "filter-chain-9",
+        "object.serial": 1066
+      },
+      "params": {
+        "Props": [
+          {
+            "volume": 1.0,
+            "mute": false,
+            "channelVolumes": [
+              1.0,
+              1.0
+            ],
+            "channelMap": [
+              "FL",
+              "FR"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": 67,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "info": {
+      "state": "suspended",
+      "props": {
+        "node.name": "auto_null",
+        "node.description": "Dummy Output",
+        "media.class": "Audio/Sink",
+        "object.serial": 1067
+      },
+      "params": {
+        "Props": [
+          {
+            "volume": 1.0,
+            "mute": false,
+            "channelVolumes": [
+              1.0,
+              1.0
+            ],
+            "channelMap": [
+              "FL",
+              "FR"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": 68,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "info": {
+      "state": "suspended",
+      "props": {
+        "node.name": "input.loopback.sink.role.multimedia",
+        "media.class": "Audio/Sink",
+        "node.link-group": "loopback-1",
+        "policy.role-based.target": true,
+        "object.serial": 1068
+      },
+      "params": {
+        "Props": [
+          {
+            "volume": 1.0,
+            "mute": false,
+            "channelVolumes": [
+              1.0,
+              1.0
+            ],
+            "channelMap": [
+              "FL",
+              "FR"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": 57,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "info": {
+      "state": "suspended",
+      "props": {
+        "node.name": "kwick_noise_capture",
+        "media.class": "Stream/Input/Audio",
+        "node.link-group": "echo-cancel-1",
+        "object.serial": 1057
+      },
+      "params": {
+        "Props": [
+          {
+            "volume": 1.0,
+            "mute": false,
+            "channelVolumes": [
+              1.0,
+              1.0
+            ],
+            "channelMap": [
+              "FL",
+              "FR"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": 58,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "info": {
+      "state": "suspended",
+      "props": {
+        "node.name": "kwick_mono_sink",
+        "node.description": "Mono Audio",
+        "media.class": "Audio/Sink",
+        "node.link-group": "filter-chain-2",
+        "object.serial": 1058
+      },
+      "params": {
+        "Props": [
+          {
+            "volume": 1.0,
+            "mute": false,
+            "channelVolumes": [
+              1.0,
+              1.0
+            ],
+            "channelMap": [
+              "FL",
+              "FR"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": 59,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "info": {
+      "state": "suspended",
+      "props": {
+        "node.name": "kwick_mono_playback",
+        "media.class": "Stream/Output/Audio",
+        "node.link-group": "filter-chain-2",
+        "object.serial": 1059
+      },
+      "params": {
+        "Props": [
+          {
+            "volume": 1.0,
+            "mute": false,
+            "channelVolumes": [
+              1.0,
+              1.0
+            ],
+            "channelMap": [
+              "FL",
+              "FR"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": 60,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "info": {
+      "state": "running",
+      "props": {
+        "node.name": "Firefox",
+        "media.class": "Stream/Output/Audio",
+        "application.name": "Firefox",
+        "application.icon-name": "firefox",
+        "application.process.binary": "firefox-esr",
+        "media.name": "Lofi Beats - YouTube",
+        "media.role": "Movie",
+        "client.id": 90,
+        "object.serial": 1060
+      },
+      "params": {
+        "Props": [
+          {
+            "volume": 1.0,
+            "mute": false,
+            "channelVolumes": [
+              0.125,
+              0.125
+            ],
+            "channelMap": [
+              "FL",
+              "FR"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": 61,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "info": {
+      "state": "suspended",
+      "props": {
+        "node.name": "spotify",
+        "media.class": "Stream/Output/Audio",
+        "application.process.binary": "spotify",
+        "media.name": "Spotify",
+        "client.id": 91,
+        "object.serial": 1061
+      },
+      "params": {
+        "Props": [
+          {
+            "volume": 1.0,
+            "mute": true,
+            "channelVolumes": [
+              1.0,
+              1.0
+            ],
+            "channelMap": [
+              "FL",
+              "FR"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": 62,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "info": {
+      "state": "suspended",
+      "props": {
+        "node.name": "kwick_meter",
+        "media.class": "Stream/Input/Audio",
+        "application.name": "kwick-sound",
+        "object.serial": 1062
+      },
+      "params": {
+        "Props": [
+          {
+            "volume": 1.0,
+            "mute": false,
+            "channelVolumes": [
+              1.0,
+              1.0
+            ],
+            "channelMap": [
+              "FL",
+              "FR"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": 63,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "info": {
+      "state": "suspended",
+      "props": {
+        "node.name": "zoom",
+        "media.class": "Stream/Input/Audio",
+        "application.name": "Zoom Meetings",
+        "application.process.binary": "zoom",
+        "media.role": "Communication",
+        "object.serial": 1063
+      },
+      "params": {
+        "Props": [
+          {
+            "volume": 1.0,
+            "mute": false,
+            "channelVolumes": [
+              1.0
+            ],
+            "channelMap": [
+              "MONO"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": 64,
+    "type": "PipeWire:Interface:Node",
+    "version": 3,
+    "info": {
+      "state": "suspended",
+      "props": {
+        "node.name": "peak",
+        "media.class": "Stream/Input/Audio",
+        "application.name": "pavucontrol",
+        "stream.monitor": true,
+        "object.serial": 1064
+      },
+      "params": {
+        "Props": [
+          {
+            "volume": 1.0,
+            "mute": false,
+            "channelVolumes": [
+              1.0,
+              1.0
+            ],
+            "channelMap": [
+              "FL",
+              "FR"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": 91,
+    "type": "PipeWire:Interface:Client",
+    "info": {
+      "props": {
+        "application.name": "Spotify",
+        "application.icon-name": "spotify-client"
+      }
+    }
+  },
+  {
+    "id": 9608,
+    "type": "PipeWire:Interface:Link",
+    "version": 3,
+    "info": {
+      "output-node-id": 60,
+      "input-node-id": 58,
+      "state": "active"
+    }
+  },
+  {
+    "id": 9590,
+    "type": "PipeWire:Interface:Link",
+    "version": 3,
+    "info": {
+      "output-node-id": 59,
+      "input-node-id": 50,
+      "state": "active"
+    }
+  },
+  {
+    "id": 9611,
+    "type": "PipeWire:Interface:Link",
+    "version": 3,
+    "info": {
+      "output-node-id": 61,
+      "input-node-id": 51,
+      "state": "active"
+    }
+  },
+  {
+    "id": 9563,
+    "type": "PipeWire:Interface:Link",
+    "version": 3,
+    "info": {
+      "output-node-id": 56,
+      "input-node-id": 63,
+      "state": "active"
+    }
+  },
+  {
+    "id": 9537,
+    "type": "PipeWire:Interface:Link",
+    "version": 3,
+    "info": {
+      "output-node-id": 53,
+      "input-node-id": 57,
+      "state": "active"
+    }
+  },
+  {
+    "id": 70,
+    "type": "PipeWire:Interface:Metadata",
+    "version": 3,
+    "props": {
+      "metadata.name": "default"
+    },
+    "metadata": [
+      {
+        "subject": 0,
+        "key": "default.audio.sink",
+        "type": "Spa:String:JSON",
+        "value": {
+          "name": "alsa_output.pci-0000_00_1f.3.analog-stereo"
+        }
+      },
+      {
+        "subject": 0,
+        "key": "default.audio.source",
+        "type": "Spa:String:JSON",
+        "value": {
+          "name": "alsa_input.usb-Blue_Yeti.mono"
+        }
+      },
+      {
+        "subject": 61,
+        "key": "target.object",
+        "type": "Spa:String",
+        "value": "bluez_output.AA_BB.1"
+      }
+    ]
+  },
+  {
+    "id": 71,
+    "type": "PipeWire:Interface:Metadata",
+    "version": 3,
+    "props": {
+      "metadata.name": "settings"
+    },
+    "metadata": [
+      {
+        "subject": 0,
+        "key": "clock.rate",
+        "type": "",
+        "value": 48000
+      },
+      {
+        "subject": 0,
+        "key": "clock.force-rate",
+        "type": "",
+        "value": 0
+      },
+      {
+        "subject": 0,
+        "key": "clock.allowed-rates",
+        "type": "",
+        "value": "[ 44100 48000 ]"
+      }
+    ]
+  },
+  {
+    "id": 72,
+    "type": "PipeWire:Interface:Metadata",
+    "version": 3,
+    "props": {
+      "metadata.name": "route-settings"
+    },
+    "metadata": [
+      {
+        "subject": 0,
+        "key": "restore.stream.Output/Audio.media.role:Notification",
+        "type": "Spa:String:JSON",
+        "value": "{\"volume\": 0.125, \"mute\": false, \"channels\": [\"FL\", \"FR\"], \"volumes\": [0.125, 0.125]}"
+      }
+    ]
+  }
+]
