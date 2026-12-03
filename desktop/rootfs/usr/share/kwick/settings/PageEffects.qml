@@ -143,11 +143,16 @@ ColumnLayout {
     }
 
     SectionTitle { text: "PRESET" }
-    RowLayout {
+    GridLayout {
+        id: presetGrid
         Layout.fillWidth: true
-        spacing: 12
+        columns: 3
+        rowSpacing: 12
+        columnSpacing: 12
         Repeater {
             model: [
+                { id: "automatic", name: "Automatic", sub: Sys.tier === "efficient" ? "Efficient on this computer" : "Liquid Glass on this computer" },
+                { id: "efficient", name: "Efficient", sub: "Quick fades, no blur" },
                 { id: "off", name: "Off", sub: "No animations" },
                 { id: "subtle", name: "Subtle", sub: "Scale, blur, magic lamp" },
                 { id: "fluid", name: "Fluid", sub: "Wobbly windows, 3D flip" },
@@ -179,12 +184,24 @@ ColumnLayout {
                     width: 22
                     height: 22
                     radius: 7
-                    color: ["#6e6e78", "#0a84ff", "#af52de", "#ff375f"][["off", "subtle", "fluid", "full"].indexOf(pc.modelData.id)]
+                    color: ["#30b0c7", "#34c759", "#6e6e78", "#0a84ff", "#af52de", "#ff375f"][["automatic", "efficient", "off", "subtle", "fluid", "full"].indexOf(pc.modelData.id)]
                     Image { anchors.centerIn: parent; width: 14; height: 14; source: "icons/effects.svg"; sourceSize.width: 56; sourceSize.height: 56 }
                 }
                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Sys.setPreset(pc.modelData.id) }
             }
         }
+    }
+    Text {
+        visible: Sys.preset === "automatic"
+        Layout.fillWidth: true
+        Layout.leftMargin: 4
+        text: Sys.tier === "efficient"
+              ? "This computer's processor or graphics are on the slower side, so KwickOS keeps animations short and skips blur, Liquid Glass, rounded-corner shaders and Dock magnification. Pick another preset to override."
+              : "KwickOS uses the full Liquid Glass look here. On slow processors, older graphics or software rendering it switches to Efficient by itself."
+        color: Theme.sub
+        font.family: Theme.sans
+        font.pixelSize: 12
+        wrapMode: Text.WordWrap
     }
     Text {
         visible: Sys.preset === "custom"

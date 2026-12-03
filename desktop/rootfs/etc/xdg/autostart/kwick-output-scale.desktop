@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Display scale
-Comment=Uses 1x instead of a slightly fractional scale on displays that are not HiDPI
+Comment=Picks a readable scale for each new display from its size and resolution: 2x on 7-inch high-DPI panels, 1x on netbooks
 Exec=/usr/lib/kwick/output-scale
 NoDisplay=true
 X-KDE-autostart-phase=0

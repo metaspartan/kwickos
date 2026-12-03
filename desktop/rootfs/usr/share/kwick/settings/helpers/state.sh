@@ -5,6 +5,8 @@ echo "[appearance]"
 kwick-layout appearance 2>/dev/null
 echo "[preset]"
 kwick-effects 2>/dev/null
+echo "[tier]"
+kwick-effects tier 2>/dev/null
 echo "[status]"
 kwick-effects status 2>/dev/null
 echo "[backend]"

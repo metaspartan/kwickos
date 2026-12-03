@@ -1,13 +1,22 @@
 var dockCfg = {
     position: "bottom",
-    iconSize: 48,
-    autohide: "off",
+    iconSize: "auto",
+    autohide: "auto",
     floating: "on",
     pinned: "org.kde.dolphin.desktop,kwick-apps.desktop,firefox-esr.desktop,org.kde.konsole.desktop,org.kde.kate.desktop,kwick-store.desktop,kwick-settings.desktop"
 };
 if (typeof KWICK_DOCK !== "undefined") {
     for (var key in KWICK_DOCK) { dockCfg[key] = KWICK_DOCK[key]; }
 }
+var shortScreen = false;
+try {
+    var firstScreen = screenGeometry(0);
+    shortScreen = firstScreen.height > 0 && firstScreen.height <= 800;
+} catch (e) {
+    shortScreen = false;
+}
+if (dockCfg.iconSize === "auto") { dockCfg.iconSize = shortScreen ? 36 : 48; }
+if (dockCfg.autohide === "auto") { dockCfg.autohide = shortScreen ? "on" : "off"; }
 
 var desktopsArray = desktopsForActivity(currentActivity());
 for (var j = 0; j < desktopsArray.length; j++) {

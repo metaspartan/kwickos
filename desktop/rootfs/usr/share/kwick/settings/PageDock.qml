@@ -216,7 +216,7 @@ ColumnLayout {
         cancelText: ""
         confirmText: "Done"
         compact: true
-        width: 660
+        width: Math.min(660, (parent ? parent.width : 700) - 40)
         RowLayout {
             Layout.alignment: Qt.AlignHCenter
             Layout.topMargin: 8
@@ -231,8 +231,8 @@ ColumnLayout {
             }
             Rectangle {
                 id: hotScreen
-                implicitWidth: 224
-                implicitHeight: 144
+                implicitWidth: Math.max(140, Math.min(224, hotSheet.width - 432))
+                implicitHeight: Math.round(implicitWidth * 144 / 224)
                 radius: 10
                 color: Theme.light ? "#2a2a2a" : "#101010"
                 border.width: 1
@@ -328,7 +328,7 @@ ColumnLayout {
         anchors.centerIn: parent
         modal: true
         width: 460
-        height: 520
+        height: Math.min(520, parent ? parent.height - 40 : 520)
         padding: 0
         onOpened: { search.text = ""; search.forceActiveFocus() }
         background: Rectangle { radius: 14; color: Theme.popup; border.width: 1; border.color: Theme.lineStrong }

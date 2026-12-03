@@ -1,4 +1,6 @@
 import QtQuick
+import QtCore
+import QtQuick.Window
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
 import QtQuick.Effects
@@ -9,10 +11,66 @@ ApplicationWindow {
     visible: false
     width: 1000
     height: 760
-    minimumWidth: 860
-    minimumHeight: 560
+    minimumWidth: 640
+    minimumHeight: 480
     title: "Settings"
     color: Theme.tint ? "transparent" : Theme.bg
+
+    readonly property bool narrow: width < 860
+    property bool navOpen: false
+    onNarrowChanged: navOpen = false
+
+    readonly property int availW: Screen.desktopAvailableWidth
+    readonly property int availH: Screen.desktopAvailableHeight
+    readonly property string screenKey: availW + "x" + availH
+    property bool sized: false
+
+    Settings {
+        id: winMem
+        location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kwick/settings-app.conf"
+        category: "window"
+    }
+
+    function fitWindow() {
+        var aw = availW, ah = availH
+        if (aw <= 0 || ah <= 0)
+            return false
+        var w = Number(winMem.value(screenKey + "/width", 0))
+        var h = Number(winMem.value(screenKey + "/height", 0))
+        var m = String(winMem.value(screenKey + "/maximized", "false")) === "true"
+        if (w >= minimumWidth && h >= minimumHeight && w <= aw && h <= ah) {
+            width = w
+            height = h
+            return m
+        }
+        var dw = width, dh = height
+        width = Math.max(minimumWidth, Math.min(dw, aw - 40))
+        height = Math.max(minimumHeight, Math.min(dh, ah - 40))
+        return m || dw > aw * 0.9 || dh > ah * 0.9
+    }
+
+    function rememberSize() {
+        if (visibility === Window.Maximized || visibility === Window.FullScreen) {
+            winMem.setValue(screenKey + "/maximized", true)
+            return
+        }
+        if (visibility !== Window.Windowed)
+            return
+        winMem.setValue(screenKey + "/maximized", false)
+        winMem.setValue(screenKey + "/width", width)
+        winMem.setValue(screenKey + "/height", height)
+    }
+
+    Timer { id: memTimer; interval: 400; onTriggered: win.rememberSize() }
+    onWidthChanged: if (sized) memTimer.restart()
+    onHeightChanged: if (sized) memTimer.restart()
+    onVisibilityChanged: if (sized) memTimer.restart()
+
+    Shortcut {
+        sequence: "Escape"
+        enabled: win.narrow && win.navOpen
+        onActivated: win.navOpen = false
+    }
 
     function updateBlur() {
         if (typeof Platform !== "undefined")
@@ -120,7 +178,12 @@ ApplicationWindow {
 
     Component.onCompleted: {
         Qt.application.domain = "settings.kwickos.org"
-        visible = true
+        var maxed = fitWindow()
+        if (maxed)
+            showMaximized()
+        else
+            visible = true
+        sized = true
         updateBlur()
         Sys.loadCache()
         if (typeof Platform === "undefined" || Platform.shown !== false)
@@ -213,7 +276,7 @@ ApplicationWindow {
     Rectangle {
         visible: Theme.tint
         anchors.fill: parent
-        anchors.leftMargin: 252
+        anchors.leftMargin: win.narrow ? 0 : 252
         color: Theme.bg
     }
 
@@ -221,165 +284,9 @@ ApplicationWindow {
         anchors.fill: parent
         spacing: 0
 
-        Rectangle {
+        Item {
             Layout.fillHeight: true
-            Layout.preferredWidth: 252
-            color: Theme.tint ? Qt.rgba(Theme.sidebar.r, Theme.sidebar.g, Theme.sidebar.b, Theme.light ? 0.84 : 0.82) : Theme.sidebar
-
-            Rectangle {
-                width: 1
-                height: parent.height
-                anchors.right: parent.right
-                color: Theme.line
-            }
-
-            ColumnLayout {
-                anchors.fill: parent
-                anchors.margins: 14
-                spacing: 4
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.topMargin: 4
-                    Layout.bottomMargin: 12
-                    spacing: 10
-                    Image { asynchronous: true; source: "icons/app.svg"; sourceSize.width: 80; sourceSize.height: 80; Layout.preferredWidth: 40; Layout.preferredHeight: 40 }
-                    ColumnLayout {
-                        spacing: 0
-                        Text { text: "KwickOS"; color: Theme.text; font.family: Theme.sans; font.pixelSize: 15; font.weight: Font.DemiBold }
-                        Text { text: "Settings"; color: Theme.sub; font.family: Theme.sans; font.pixelSize: 12 }
-                    }
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.bottomMargin: 10
-                    implicitHeight: Touch.hit(30)
-                    radius: 8
-                    color: Theme.field
-                    border.width: 1
-                    border.color: Theme.line
-                    Item {
-                        x: 9
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 13
-                        height: 13
-                        Rectangle { width: 9; height: 9; radius: 4.5; color: "transparent"; border.width: 1.5; border.color: Theme.sub }
-                        Rectangle { x: 8; y: 9; width: 5; height: 1.5; color: Theme.sub; rotation: 45; transformOrigin: Item.Left }
-                    }
-                    TextInput {
-                        id: searchField
-                        anchors.fill: parent
-                        anchors.leftMargin: 30
-                        anchors.rightMargin: 8
-                        verticalAlignment: TextInput.AlignVCenter
-                        color: Theme.text
-                        font.family: Theme.sans
-                        font.pixelSize: 13
-                        selectionColor: Theme.textSelection
-                        selectedTextColor: Theme.text
-                        clip: true
-                        onTextChanged: win.query = text.toLowerCase()
-                        Text { visible: !searchField.text.length; anchors.verticalCenter: parent.verticalCenter; text: "Search"; color: Theme.sub; font: searchField.font }
-                    }
-                }
-
-                Flickable {
-                    id: navFlick
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    contentWidth: width
-                    contentHeight: navCol.implicitHeight + 6
-                    clip: true
-                    layer.enabled: contentHeight > height
-                    layer.effect: MultiEffect {
-                        maskEnabled: true
-                        maskSource: navMask
-                        maskThresholdMin: 0.0
-                        maskSpreadAtMin: 1.0
-                    }
-                    boundsBehavior: Flickable.StopAtBounds
-                    ScrollBar.vertical: ScrollBar { policy: navFlick.contentHeight > navFlick.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
-                    function reveal(it) {
-                        if (it.y < contentY)
-                            contentY = it.y
-                        else if (it.y + it.height > contentY + height)
-                            contentY = Math.min(it.y + it.height + 6 - height, Math.max(0, contentHeight - height))
-                    }
-                    ColumnLayout {
-                        id: navCol
-                        width: navFlick.width
-                        spacing: 2
-                        Repeater {
-                            model: win.pages
-                            delegate: Rectangle {
-                                id: item
-                                required property var modelData
-                                required property int index
-                                readonly property bool on: win.current === index && win.kcmOpen === ""
-                                Layout.fillWidth: true
-                                Layout.topMargin: modelData.gap ? 10 : 0
-                                visible: win.pageShown(modelData) && (win.query === "" || modelData.name.toLowerCase().indexOf(win.query) >= 0 || win.matches(modelData, win.query) || (modelData.kde === true && win.kdeMatches(win.query)))
-                                implicitHeight: Touch.hit(30)
-                                radius: 6
-                                color: on ? Theme.sidebarSelection : hover.containsMouse ? Theme.hover : "transparent"
-                                onOnChanged: if (on) Qt.callLater(navFlick.reveal, item)
-                                Component.onCompleted: if (on) Qt.callLater(navFlick.reveal, item)
-                                RowLayout {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 6
-                                    spacing: 8
-                                    Image {
-                                        Layout.preferredWidth: 20
-                                        Layout.preferredHeight: 20
-                                        asynchronous: true
-                                        source: "icons/obj-" + item.modelData.icon + ".svg"
-                                        sourceSize.width: 64
-                                        sourceSize.height: 64
-                                    }
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: item.modelData.name
-                                        color: item.on ? Theme.sidebarSelectionText : Theme.text
-                                        font.family: Theme.sans
-                                        font.pixelSize: 13
-                                        elide: Text.ElideRight
-                                    }
-                                }
-                                MouseArea { id: hover; anchors.fill: parent; hoverEnabled: true; onClicked: win.leave(function () { win.sub = ""; win.kcmOpen = ""; win.current = item.index }) }
-                            }
-                        }
-                    }
-                }
-
-                Item {
-                    id: navMask
-                    visible: false
-                    layer.enabled: true
-                    width: navFlick.width
-                    height: navFlick.height
-                    readonly property real fade: navFlick.contentY + navFlick.height < navFlick.contentHeight - 1 ? Math.min(24, height / 4) : 0
-                    Rectangle {
-                        anchors.fill: parent
-                        gradient: Gradient {
-                            GradientStop { position: 0.0; color: "black" }
-                            GradientStop { position: Math.max(0, 1 - navMask.fade / Math.max(1, navMask.height)); color: "black" }
-                            GradientStop { position: 1.0; color: navMask.fade > 0 ? "transparent" : "black" }
-                        }
-                    }
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: 6
-                    Layout.topMargin: 6
-                    text: "Layout: " + ({ macos: "Cupertino", windows: "Redmond", linux: "Helsinki" }[Sys.layout] || Sys.layout) + "  •  Effects: " + Sys.preset.charAt(0).toUpperCase() + Sys.preset.slice(1)
-                    color: Theme.sub
-                    font.family: Theme.sans
-                    font.pixelSize: 11
-                    elide: Text.ElideRight
-                }
-            }
+            Layout.preferredWidth: win.narrow ? 0 : 252
         }
 
         ColumnLayout {
@@ -388,10 +295,32 @@ ApplicationWindow {
             spacing: 0
 
             RowLayout {
+                Layout.fillWidth: true
                 Layout.leftMargin: 36
+                Layout.rightMargin: 36
                 Layout.topMargin: 28
                 Layout.bottomMargin: 14
                 spacing: 12
+                Rectangle {
+                    visible: win.narrow
+                    Layout.preferredWidth: Touch.hit(32)
+                    Layout.preferredHeight: Touch.hit(32)
+                    radius: 9
+                    color: navArea.pressed ? Theme.controlPressed : navArea.containsMouse ? Theme.controlHover : Theme.control
+                    border.width: Theme.light ? 1 : 0
+                    border.color: Theme.lineStrong
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: 16
+                        height: 13
+                        radius: 3
+                        color: "transparent"
+                        border.width: 1.5
+                        border.color: Theme.controlText
+                        Rectangle { x: 5; y: 1; width: 1.5; height: parent.height - 2; color: Theme.controlText }
+                    }
+                    MouseArea { id: navArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.navOpen = !win.navOpen }
+                }
                 Rectangle {
                     visible: win.sub !== "" || win.kcmOpen !== ""
                     Layout.preferredWidth: Touch.hit(32)
@@ -404,6 +333,8 @@ ApplicationWindow {
                     MouseArea { id: backArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.leave(function () { win.sub = ""; win.kcmOpen = "" }) }
                 }
                 Text {
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
                     text: win.kcmOpen !== "" ? (Platform.kcmInfo(win.kcmOpen).name || win.kcmOpen) : win.sub !== "" ? win.subs[win.sub].name : win.pages[win.current].name
                     color: Theme.text
                     font.family: Theme.sans
@@ -440,6 +371,180 @@ ApplicationWindow {
                 Layout.fillHeight: true
                 source: "KcmHost.qml"
                 Binding { target: kcmHost.item; property: "kcmId"; value: win.activeKcm; when: kcmHost.item !== null }
+            }
+        }
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        visible: win.narrow && opacity > 0
+        color: Qt.rgba(0, 0, 0, Theme.light ? 0.18 : 0.32)
+        opacity: win.narrow && win.navOpen ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        MouseArea { anchors.fill: parent; onClicked: win.navOpen = false }
+    }
+
+    Rectangle {
+        id: sidebar
+        width: 252
+        height: parent.height
+        x: !win.narrow || win.navOpen ? 0 : -width - 1
+        visible: !win.narrow || x > -width - 1
+        color: Theme.tint && !win.narrow ? Qt.rgba(Theme.sidebar.r, Theme.sidebar.g, Theme.sidebar.b, Theme.light ? 0.84 : 0.82) : Theme.sidebar
+        Behavior on x { enabled: win.narrow; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+
+        Rectangle {
+            width: 1
+            height: parent.height
+            anchors.right: parent.right
+            color: Theme.line
+        }
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 14
+            spacing: 4
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: 4
+                Layout.bottomMargin: 12
+                spacing: 10
+                Image { asynchronous: true; source: "icons/app.svg"; sourceSize.width: 80; sourceSize.height: 80; Layout.preferredWidth: 40; Layout.preferredHeight: 40 }
+                ColumnLayout {
+                    spacing: 0
+                    Text { text: "KwickOS"; color: Theme.text; font.family: Theme.sans; font.pixelSize: 15; font.weight: Font.DemiBold }
+                    Text { text: "Settings"; color: Theme.sub; font.family: Theme.sans; font.pixelSize: 12 }
+                }
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.bottomMargin: 10
+                implicitHeight: Touch.hit(30)
+                radius: 8
+                color: Theme.field
+                border.width: 1
+                border.color: Theme.line
+                Item {
+                    x: 9
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 13
+                    height: 13
+                    Rectangle { width: 9; height: 9; radius: 4.5; color: "transparent"; border.width: 1.5; border.color: Theme.sub }
+                    Rectangle { x: 8; y: 9; width: 5; height: 1.5; color: Theme.sub; rotation: 45; transformOrigin: Item.Left }
+                }
+                TextInput {
+                    id: searchField
+                    anchors.fill: parent
+                    anchors.leftMargin: 30
+                    anchors.rightMargin: 8
+                    verticalAlignment: TextInput.AlignVCenter
+                    color: Theme.text
+                    font.family: Theme.sans
+                    font.pixelSize: 13
+                    selectionColor: Theme.textSelection
+                    selectedTextColor: Theme.text
+                    clip: true
+                    onTextChanged: win.query = text.toLowerCase()
+                    Text { visible: !searchField.text.length; anchors.verticalCenter: parent.verticalCenter; text: "Search"; color: Theme.sub; font: searchField.font }
+                }
+            }
+
+            Flickable {
+                id: navFlick
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                contentWidth: width
+                contentHeight: navCol.implicitHeight + 6
+                clip: true
+                layer.enabled: contentHeight > height
+                layer.effect: MultiEffect {
+                    maskEnabled: true
+                    maskSource: navMask
+                    maskThresholdMin: 0.0
+                    maskSpreadAtMin: 1.0
+                }
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar { policy: navFlick.contentHeight > navFlick.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+                function reveal(it) {
+                    if (it.y < contentY)
+                        contentY = it.y
+                    else if (it.y + it.height > contentY + height)
+                        contentY = Math.min(it.y + it.height + 6 - height, Math.max(0, contentHeight - height))
+                }
+                ColumnLayout {
+                    id: navCol
+                    width: navFlick.width
+                    spacing: 2
+                    Repeater {
+                        model: win.pages
+                        delegate: Rectangle {
+                            id: item
+                            required property var modelData
+                            required property int index
+                            readonly property bool on: win.current === index && win.kcmOpen === ""
+                            Layout.fillWidth: true
+                            Layout.topMargin: modelData.gap ? 10 : 0
+                            visible: win.pageShown(modelData) && (win.query === "" || modelData.name.toLowerCase().indexOf(win.query) >= 0 || win.matches(modelData, win.query) || (modelData.kde === true && win.kdeMatches(win.query)))
+                            implicitHeight: Touch.hit(30)
+                            radius: 6
+                            color: on ? Theme.sidebarSelection : hover.containsMouse ? Theme.hover : "transparent"
+                            onOnChanged: if (on) Qt.callLater(navFlick.reveal, item)
+                            Component.onCompleted: if (on) Qt.callLater(navFlick.reveal, item)
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 6
+                                spacing: 8
+                                Image {
+                                    Layout.preferredWidth: 20
+                                    Layout.preferredHeight: 20
+                                    asynchronous: true
+                                    source: "icons/obj-" + item.modelData.icon + ".svg"
+                                    sourceSize.width: 64
+                                    sourceSize.height: 64
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: item.modelData.name
+                                    color: item.on ? Theme.sidebarSelectionText : Theme.text
+                                    font.family: Theme.sans
+                                    font.pixelSize: 13
+                                    elide: Text.ElideRight
+                                }
+                            }
+                            MouseArea { id: hover; anchors.fill: parent; hoverEnabled: true; onClicked: { win.navOpen = false; win.leave(function () { win.sub = ""; win.kcmOpen = ""; win.current = item.index }) } }
+                        }
+                    }
+                }
+            }
+
+            Item {
+                id: navMask
+                visible: false
+                layer.enabled: true
+                width: navFlick.width
+                height: navFlick.height
+                readonly property real fade: navFlick.contentY + navFlick.height < navFlick.contentHeight - 1 ? Math.min(24, height / 4) : 0
+                Rectangle {
+                    anchors.fill: parent
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: "black" }
+                        GradientStop { position: Math.max(0, 1 - navMask.fade / Math.max(1, navMask.height)); color: "black" }
+                        GradientStop { position: 1.0; color: navMask.fade > 0 ? "transparent" : "black" }
+                    }
+                }
+            }
+
+            Text {
+                Layout.fillWidth: true
+                Layout.leftMargin: 6
+                Layout.topMargin: 6
+                text: "Layout: " + ({ macos: "Cupertino", windows: "Redmond", linux: "Helsinki" }[Sys.layout] || Sys.layout) + "  •  Effects: " + Sys.preset.charAt(0).toUpperCase() + Sys.preset.slice(1)
+                color: Theme.sub
+                font.family: Theme.sans
+                font.pixelSize: 11
+                elide: Text.ElideRight
             }
         }
     }

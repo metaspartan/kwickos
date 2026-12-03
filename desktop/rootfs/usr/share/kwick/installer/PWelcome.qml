@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls.Basic
 import "file:///usr/share/kwick/qml/touch"
 
 FocusScope {
@@ -19,164 +20,180 @@ FocusScope {
 
     function focusFirst() { installBtn.forceActiveFocus() }
 
-    ColumnLayout {
-        id: hero
-        anchors.centerIn: parent
-        anchors.verticalCenterOffset: -24
-        width: Math.min(560, parent.width - 64)
-        spacing: 0
+    Flickable {
+        id: heroFlick
+        anchors.fill: parent
+        contentWidth: width
+        contentHeight: Math.max(height, hero.implicitHeight + 120)
+        interactive: contentHeight > height + 1
+        clip: interactive
+        boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: ScrollBar { policy: heroFlick.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
 
-        Image {
-            id: logo
-            Layout.alignment: Qt.AlignHCenter
-            Layout.preferredWidth: 116
-            Layout.preferredHeight: 134
-            source: "file:///usr/share/icons/hicolor/scalable/apps/kwickos-logo.svg"
-            sourceSize.width: 232
-            sourceSize.height: 268
-            fillMode: Image.PreserveAspectFit
-            smooth: true
-            mipmap: true
-            opacity: 0
-            scale: 0.9
-            Component.onCompleted: { opacity = 1; scale = 1 }
-            Behavior on opacity { NumberAnimation { duration: 700; easing.type: Easing.OutCubic } }
-            Behavior on scale { NumberAnimation { duration: 900; easing.type: Easing.OutCubic } }
-        }
+        Item {
+            width: heroFlick.width
+            height: heroFlick.contentHeight
 
-        Text {
-            Layout.fillWidth: true
-            Layout.topMargin: 34
-            text: "Welcome to KwickOS"
-            color: Theme.text
-            font.family: Theme.sans
-            font.pixelSize: Theme.heroSize
-            font.weight: Font.Bold
-            font.letterSpacing: -0.8
-            horizontalAlignment: Text.AlignHCenter
-        }
+            ColumnLayout {
+                id: hero
+                anchors.centerIn: parent
+                anchors.verticalCenterOffset: -24
+                width: Math.min(560, parent.width - 64)
+                spacing: 0
 
-        Text {
-            Layout.fillWidth: true
-            Layout.topMargin: 12
-            text: "Install KwickOS on this computer, or keep trying it first. Nothing changes until you choose to install."
-            color: Theme.sub
-            font.family: Theme.sans
-            font.pixelSize: Theme.subtitleSize + 1
-            lineHeight: 1.2
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
-        }
+                Image {
+                    id: logo
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.preferredWidth: 116
+                    Layout.preferredHeight: 134
+                    source: "file:///usr/share/icons/hicolor/scalable/apps/kwickos-logo.svg"
+                    sourceSize.width: 232
+                    sourceSize.height: 268
+                    fillMode: Image.PreserveAspectFit
+                    smooth: true
+                    mipmap: true
+                    opacity: 0
+                    scale: 0.9
+                    Component.onCompleted: { opacity = 1; scale = 1 }
+                    Behavior on opacity { NumberAnimation { duration: 700; easing.type: Easing.OutCubic } }
+                    Behavior on scale { NumberAnimation { duration: 900; easing.type: Easing.OutCubic } }
+                }
 
-        Text {
-            Layout.fillWidth: true
-            Layout.topMargin: 14
-            visible: Inst.backendMissing
-            text: "The installer backend (" + Inst.backend + ") is missing, so KwickOS can’t be installed from this session."
-            color: Theme.bad
-            font.family: Theme.sans
-            font.pixelSize: 13
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
-        }
+                Text {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 34
+                    text: "Welcome to KwickOS"
+                    color: Theme.text
+                    font.family: Theme.sans
+                    font.pixelSize: Theme.heroSize
+                    font.weight: Font.Bold
+                    font.letterSpacing: -0.8
+                    horizontalAlignment: Text.AlignHCenter
+                }
 
-        Column {
-            Layout.alignment: Qt.AlignHCenter
-            Layout.topMargin: 40
-            spacing: 14
-            KButton {
-                id: installBtn
+                Text {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 12
+                    text: "Install KwickOS on this computer, or keep trying it first. Nothing changes until you choose to install."
+                    color: Theme.sub
+                    font.family: Theme.sans
+                    font.pixelSize: Theme.subtitleSize + 1
+                    lineHeight: 1.2
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 14
+                    visible: Inst.backendMissing
+                    text: "The installer backend (" + Inst.backend + ") is missing, so KwickOS can’t be installed from this session."
+                    color: Theme.bad
+                    font.family: Theme.sans
+                    font.pixelSize: 13
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                }
+
+                Column {
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.topMargin: 40
+                    spacing: 14
+                    KButton {
+                        id: installBtn
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: 240
+                        large: true
+                        kind: "primary"
+                        text: "Install KwickOS"
+                        enabled: !Inst.backendMissing
+                        KeyNavigation.down: tryBtn
+                        KeyNavigation.tab: tryBtn
+                        onClicked: Inst.navTo(1)
+                        Keys.onReturnPressed: clicked()
+                        Keys.onEnterPressed: clicked()
+                    }
+                    KButton {
+                        id: tryBtn
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: 240
+                        large: true
+                        text: "Try KwickOS"
+                        KeyNavigation.up: installBtn
+                        KeyNavigation.tab: langBtn
+                        onClicked: Inst.quitRequested()
+                        Keys.onReturnPressed: clicked()
+                        Keys.onEnterPressed: clicked()
+                    }
+                }
+            }
+
+            FocusScope {
+                id: langBtn
                 anchors.horizontalCenter: parent.horizontalCenter
-                width: 240
-                large: true
-                kind: "primary"
-                text: "Install KwickOS"
-                enabled: !Inst.backendMissing
-                KeyNavigation.down: tryBtn
-                KeyNavigation.tab: tryBtn
-                onClicked: Inst.navTo(1)
-                Keys.onReturnPressed: clicked()
-                Keys.onEnterPressed: clicked()
-            }
-            KButton {
-                id: tryBtn
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: 240
-                large: true
-                text: "Try KwickOS"
-                KeyNavigation.up: installBtn
-                KeyNavigation.tab: langBtn
-                onClicked: Inst.quitRequested()
-                Keys.onReturnPressed: clicked()
-                Keys.onEnterPressed: clicked()
-            }
-        }
-    }
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 34
+                width: langRow.implicitWidth + 30
+                height: Touch.hit(34)
+                activeFocusOnTab: true
+                KeyNavigation.tab: installBtn
 
-    FocusScope {
-        id: langBtn
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 34
-        width: langRow.implicitWidth + 30
-        height: Touch.hit(34)
-        activeFocusOnTab: true
-        KeyNavigation.tab: installBtn
-
-        Rectangle {
-            anchors.fill: parent
-            anchors.margins: -3
-            radius: height / 2
-            color: "transparent"
-            border.width: 3.5
-            border.color: Theme.focusRing
-            visible: langBtn.activeFocus
-        }
-        Rectangle {
-            anchors.fill: parent
-            radius: height / 2
-            color: langMa.pressed ? Theme.pressed : langMa.containsMouse ? Theme.hover : "transparent"
-            border.width: 1
-            border.color: Theme.lineStrong
-        }
-        Row {
-            id: langRow
-            anchors.centerIn: parent
-            spacing: 8
-            Image {
-                anchors.verticalCenter: parent.verticalCenter
-                width: 16
-                height: 16
-                source: "icons/globe.svg"
-                sourceSize.width: 32
-                sourceSize.height: 32
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.margins: -3
+                    radius: height / 2
+                    color: "transparent"
+                    border.width: 3.5
+                    border.color: Theme.focusRing
+                    visible: langBtn.activeFocus
+                }
+                Rectangle {
+                    anchors.fill: parent
+                    radius: height / 2
+                    color: langMa.pressed ? Theme.pressed : langMa.containsMouse ? Theme.hover : "transparent"
+                    border.width: 1
+                    border.color: Theme.lineStrong
+                }
+                Row {
+                    id: langRow
+                    anchors.centerIn: parent
+                    spacing: 8
+                    Image {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 16
+                        height: 16
+                        source: "icons/globe.svg"
+                        sourceSize.width: 32
+                        sourceSize.height: 32
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: Inst.localeName(Inst.locale)
+                        color: Theme.text
+                        font.family: Theme.sans
+                        font.pixelSize: 13
+                    }
+                    Chevron {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 9
+                        height: 12
+                        shape: "updown"
+                        stroke: 1.5
+                        color: Theme.sub
+                    }
+                }
+                MouseArea {
+                    id: langMa
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: p.openPicker()
+                }
+                Keys.onSpacePressed: p.openPicker()
+                Keys.onReturnPressed: p.openPicker()
+                Keys.onEnterPressed: p.openPicker()
             }
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: Inst.localeName(Inst.locale)
-                color: Theme.text
-                font.family: Theme.sans
-                font.pixelSize: 13
-            }
-            Chevron {
-                anchors.verticalCenter: parent.verticalCenter
-                width: 9
-                height: 12
-                shape: "updown"
-                stroke: 1.5
-                color: Theme.sub
-            }
         }
-        MouseArea {
-            id: langMa
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: p.openPicker()
-        }
-        Keys.onSpacePressed: p.openPicker()
-        Keys.onReturnPressed: p.openPicker()
-        Keys.onEnterPressed: p.openPicker()
     }
 
     function openPicker() {

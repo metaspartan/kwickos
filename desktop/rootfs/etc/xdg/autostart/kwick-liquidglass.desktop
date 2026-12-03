@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Clear Glass
-Comment=Turns Clear Glass on when KWin renders on a GPU and off with software rendering
+Comment=Turns Clear Glass on with a capable GPU and picks the Efficient effects on slow or software-rendered hardware
 Exec=kwick-effects auto
 NoDisplay=true
 X-KDE-autostart-phase=1

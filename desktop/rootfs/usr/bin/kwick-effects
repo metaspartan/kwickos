@@ -6,7 +6,10 @@ touch "$state"
 
 usage() { cat <<'USAGE'
 kwick-effects: window effects for KDE Plasma, GNOME and Hyprland.
-  kwick-effects off|subtle|fluid|full     apply a preset (no argument: show the current one)
+  kwick-effects off|efficient|subtle|fluid|full   apply a preset (no argument: show the current one)
+  kwick-effects automatic                 pick Efficient or the full look from this computer's hardware
+  kwick-effects tier                      efficient or standard: what Automatic picks here
+  kwick-effects login                     before KWin starts: detect the hardware tier and apply Automatic
   kwick-effects status                    one line per effect: name on|off|na
   kwick-effects open-close [STYLE]        open/close animation (no style: print the current one)
   kwick-effects open-close list           every style as name|on|off|na|label|description
@@ -22,13 +25,14 @@ kwick-effects: window effects for KDE Plasma, GNOME and Hyprland.
   kwick-effects tabbox [windows|cover|flip|grid] Alt+Tab style (KDE)
   kwick-effects check                     compositor: gpu|software|none
   kwick-effects backend                   kde|gnome|hyprland|sway|none
-  kwick-effects auto                      at login: Clear Glass on with a GPU, off on software rendering
+  kwick-effects auto                      at login: Clear Glass on with a GPU, off on software rendering or slow GPUs
 NAME: wobbly lamp blur transparency sheet dim overview cube liquidglass, or any open/close STYLE
 STYLE: none scale fade glide flip flame dissolve fallapart, and the Burn My Windows effects
        apparition aura-glow broken-glass doom energize-a energize-b fire focus glitch hexagon
        incinerate matrix mushroom paint-brush pixelate pixel-wheel pixel-wipe portal rgbwarp
        snap team-rocket trex tv tv-glitch wisps (open-close list shows which work here)
   off      no animations
+  efficient  short scale and fade animations without blur, glass, rounded-corner shaders or dock magnification
   subtle   scale open/close, fades, blur, sliding popups, magic lamp
   fluid    plus curvy wobbly windows, sheets, 3D flip open/close and Clear Glass
   full     plus flame open/close, translucency, dimmed inactive windows, 3D cube
@@ -293,9 +297,38 @@ kde_tabbox_get() {
 a11yconf() { echo "${XDG_CONFIG_HOME:-$HOME/.config}/kwick/a11y"; }
 reduced_motion() { grep -qsx 'motion=reduced' "$(a11yconf)"; }
 
+corners_ok() { ls /usr/lib/*/qt6/plugins/kwin/effects/plugins/kwin4_effect_shapecorners.so >/dev/null 2>&1; }
+render() {
+  [ "$(sed -n 's/^render=//p' "$cfg/hwtier" 2>/dev/null)" = software ] && { echo software; return; }
+  [ "$(gl)" = software ] && { echo software; return; }
+  echo hardware
+}
+baloo_light() {
+  if [ "$1" = 1 ]; then
+    [ -n "$(kreadconfig6 --file baloofilerc --group General --key 'only basic indexing')" ] && return 0
+    kw baloofilerc General 'only basic indexing' true; set_fx baloo_basic 1
+  elif [ "$(get_fx baloo_basic)" = 1 ]; then
+    kwriteconfig6 --file baloofilerc --group General --key 'only basic indexing' --delete; set_fx baloo_basic ""
+  fi
+  return 0
+}
+EFF_PLUGS="magiclamp squash cube wobblywindows blur contrast kwick_liquidglass kwin4_effect_shapecorners translucency sheet diminactive slidingpopups fadingpopups maximize login logout sessionquit dialogparent shakecursor slide fadedesktop kwick_cubeslide"
+kde_unefficient() {
+  for id in $(oc_kde_ids) $EFF_PLUGS; do kwriteconfig6 --file kwinrc --group Plugins --key "${id}Enabled" --delete; touched="$touched $id"; done
+  plugs=
+  corners_ok && pl kwin4_effect_shapecorners 1
+  kwriteconfig6 --file kdeglobals --group KDE --key AnimationDurationFactor --delete
+  kwriteconfig6 --file kwinrc --group TabBox --key LayoutName --delete
+  baloo_light 0
+}
+
 preset_kde() {
   set_fx liquidglass_user ""
+  [ "$1" = efficient ] || { baloo_light 0; pl shakecursor 1; }
   case $1 in
+    efficient) oc scale; lamp 0; pl cube 0; pl wobblywindows 0; blurfx 0; glass 0; pl kwin4_effect_shapecorners 0; pl translucency 0; pl sheet 0; pl diminactive 0
+            pl slidingpopups 0; pl fadingpopups 1; helpers 1; pl shakecursor 0; kde_switch_set slide; kde_tabbox_set grid || kde_tabbox_set windows; baloo_light 1; factor=0.5
+            [ "$(render)" = software ] && factor=0 ;;
     off)    oc none; lamp 0; pl cube 0; pl wobblywindows 0; blurfx 0; glass 0; pl translucency 0; pl sheet 0; pl diminactive 0; popups 0; helpers 0; kde_switch_set none; factor=0 ;;
     subtle) oc scale; lamp 1; pl cube 0; pl wobblywindows 0; blurfx 1; glass 0; pl translucency 0; pl sheet 0; pl diminactive 0; popups 1; helpers 1; kde_switch_set slide; kde_tabbox_set windows; factor=0.7 ;;
     fluid)  oc flip; lamp 1; pl cube 0; pl wobblywindows 1; kde_wobbly_apply; blurfx 1; glass 1; pl translucency 0; pl sheet 1; pl diminactive 0; popups 1; helpers 1; kde_switch_set slide; kde_tabbox_set windows; factor=0.8 ;;
@@ -429,6 +462,7 @@ gnome_oc() {
 preset_gnome() {
   case $1 in
     off)    anim=false; w=off l=off c=off bl=off o=scale ;;
+    efficient) anim=true; w=off l=off c=off bl=off o=scale ;;
     subtle) anim=true;  w=off l=on  c=off bl=on  o=scale ;;
     fluid)  anim=true;  w=on  l=on  c=off bl=on  o=scale ;;
     full)   anim=true;  w=on  l=on  c=on  bl=on  o=fire ;;
@@ -530,6 +564,7 @@ tiling_write() { if [ "$be" = sway ]; then sway_write; else hypr_write; fi; }
 preset_tiling() {
   case $1 in
     off)    set_fx anim off; set_fx speed 1; set_fx wobbly off; set_fx flip off; set_fx blur off; set_fx transparency off; set_fx dim off; set_fx switch none ;;
+    efficient) set_fx anim on; set_fx speed 0.5; set_fx wobbly off; set_fx flip off; set_fx blur off; set_fx transparency off; set_fx dim off; set_fx switch slide ;;
     subtle) set_fx anim on; set_fx speed 0.7; set_fx wobbly off; set_fx flip off; set_fx blur on; set_fx transparency off; set_fx dim off; set_fx switch slide ;;
     fluid)  set_fx anim on; set_fx speed 0.8; set_fx wobbly on; set_fx flip on; set_fx blur on; set_fx transparency off; set_fx dim off; set_fx switch slide ;;
     full)   set_fx anim on; set_fx speed 1; set_fx wobbly on; set_fx flip on; set_fx blur on; set_fx transparency on; set_fx dim on; set_fx switch cube ;;
@@ -596,21 +631,85 @@ $n "*) continue ;; esac
   done
 }
 
+mode() {
+  m=$(cat "$cfg/effects" 2>/dev/null)
+  case $m in ""|default|automatic) echo automatic ;; wobbly) echo fluid ;; *) echo "$m" ;; esac
+}
+hw_probe() {
+  [ -x /usr/lib/kwick/hwtier ] || return 0
+  /usr/lib/kwick/hwtier ini > "$cfg/hwtier.new" 2>/dev/null && mv -f "$cfg/hwtier.new" "$cfg/hwtier"
+}
+hw_tier() { t=$(sed -n 's/^tier=//p' "$cfg/hwtier" 2>/dev/null); echo "${t:-standard}"; }
+perf_write() {
+  { if [ -s "$cfg/hwtier" ]; then cat "$cfg/hwtier"; else printf '[General]\ntier=standard\n'; fi; printf 'efficient=%s\n' "$1"; } > "$cfg/performance.new" && mv -f "$cfg/performance.new" "$cfg/performance"
+}
+apply_preset() {
+  case $be in
+    kde) preset_kde "$1"; [ "$2" = 1 ] && { reload; need_gpu || true; } ;;
+    gnome) preset_gnome "$1" ;;
+    hyprland|sway) preset_tiling "$1" ;;
+    *) echo "saved; applied at next login" ;;
+  esac
+  perf_write "$([ "$1" = efficient ] && echo true || echo false)"
+}
+auto_apply() {
+  have=$(get_fx auto_applied)
+  if [ "$(hw_tier)" = efficient ]; then
+    if [ "$have" = efficient ] && grep -qsx 'efficient=true' "$cfg/performance"; then perf_write true; return 0; fi
+    apply_preset efficient "$1"
+    set_fx auto_applied efficient
+    return 0
+  fi
+  if [ "$have" = efficient ] || [ "$have" = reset ]; then
+    case $be in
+      kde) kde_unefficient; [ "$1" = 1 ] && reload ;;
+      gnome) preset_gnome subtle ;;
+      hyprland|sway) preset_tiling subtle ;;
+    esac
+  fi
+  set_fx auto_applied standard
+  perf_write false
+}
+
 p=${1:-}
 case "$p" in
   wobbly) [ $# -eq 1 ] && p=fluid ;;
 esac
 
 if [ -z "$p" ]; then
-  cur=$(cat "$cfg/effects" 2>/dev/null || echo subtle)
-  case $cur in wobbly) cur=fluid ;; esac
-  echo "$cur"
+  mode
   exit 0
 fi
 
 case "$p" in
   check) gl; exit 0 ;;
+  tier) [ -s "$cfg/hwtier" ] || hw_probe; hw_tier; exit 0 ;;
+  login)
+    hw_probe
+    if [ "$(mode)" = automatic ]; then auto_apply 0; else perf_write "$([ "$(mode)" = efficient ] && echo true || echo false)"; fi
+    exit 0 ;;
+  automatic)
+    rm -f "$cfg/effects"
+    [ -s "$cfg/hwtier" ] || hw_probe
+    set_fx auto_applied reset
+    auto_apply 1
+    [ "$be" = kde ] && [ "$(hw_tier)" != efficient ] && "$0" auto
+    echo "effects: automatic ($(hw_tier))"
+    exit 0 ;;
   auto)
+    if [ "$be" = kde ] && [ "$(mode)" = automatic ] && [ "$(hw_tier)" != efficient ] && [ -x /usr/lib/kwick/hwtier ]; then
+      r=$(q org.kde.KWin /KWin org.kde.KWin.supportInformation | grep -i 'OpenGL renderer string' | head -1 | sed 's/^[^:]*: *//')
+      c=$(/usr/lib/kwick/hwtier renderer "$r")
+      if [ -n "$r" ] && [ "$c" != ok ]; then
+        rs=$(sed -n 's/^reasons=//p' "$cfg/hwtier" 2>/dev/null)
+        sed -i "s/^tier=.*/tier=efficient/; s/^reasons=.*/reasons=${rs:+$rs,}renderer/" "$cfg/hwtier"
+        [ "$c" = software ] && sed -i 's/^render=.*/render=software/' "$cfg/hwtier"
+        grep -q '^renderer=' "$cfg/hwtier" || printf 'renderer=%s\n' "$r" | tr -d '/' >> "$cfg/hwtier"
+        auto_apply 1
+        exit 0
+      fi
+    fi
+    [ "$(sed -n 's/^efficient=//p' "$cfg/performance" 2>/dev/null)" = true ] && exit 0
     [ "$be" = kde ] && glass_ok || exit 0
     on=0; isplug kwick_liquidglass false && on=1
     if [ "$(gl)" != gpu ]; then
@@ -622,7 +721,7 @@ case "$p" in
         on) want=1 ;;
         off) want=0 ;;
         *) case $(cat "$cfg/effects" 2>/dev/null || echo default) in
-             default|fluid|full) want=1 ;;
+             default|automatic|fluid|full) want=1 ;;
              custom) want=$on ;;
              *) want=0 ;;
            esac ;;
@@ -646,7 +745,7 @@ case "$p" in
                  else gx_set "$2" "$3" || exit 1; fi ;;
       *) echo "no supported session detected" >&2; exit 1 ;;
     esac
-    echo custom > "$cfg/effects"
+    echo custom > "$cfg/effects"; set_fx auto_applied ""; perf_write false
     echo "effect $2: $3"
     exit 0 ;;
   open-close)
@@ -654,7 +753,7 @@ case "$p" in
     [ "$2" = list ] && { oc_list; exit 0; }
     is_oc "$2" || { echo "unknown style: $2 (kwick-effects open-close list shows them)" >&2; exit 1; }
     oc_apply "$2" || exit 1
-    echo custom > "$cfg/effects"
+    echo custom > "$cfg/effects"; set_fx auto_applied ""; perf_write false
     echo "open/close: $2"
     exit 0 ;;
   wobbly)
@@ -695,7 +794,7 @@ case "$p" in
       hyprland|sway) set_fx switch "$2"; tiling_write ;;
       *) exit 1 ;;
     esac
-    echo custom > "$cfg/effects"
+    echo custom > "$cfg/effects"; set_fx auto_applied ""; perf_write false
     echo "desktop switch: $2"
     exit 0 ;;
   tabbox)
@@ -708,15 +807,11 @@ case "$p" in
     q org.kde.KWin /KWin reconfigure >/dev/null
     echo "alt+tab: $2"
     exit 0 ;;
-  off|subtle|fluid|full) ;;
+  off|efficient|subtle|fluid|full) ;;
   *) usage; exit 1 ;;
 esac
 
 echo "$p" > "$cfg/effects"
-case $be in
-  kde) preset_kde "$p"; reload; need_gpu || true ;;
-  gnome) preset_gnome "$p" ;;
-  hyprland|sway) preset_tiling "$p" ;;
-  *) echo "saved; applied at next login" ;;
-esac
+set_fx auto_applied ""
+apply_preset "$p" 1
 echo "effects: $p"

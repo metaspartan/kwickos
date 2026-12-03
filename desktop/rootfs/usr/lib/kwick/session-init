@@ -12,6 +12,7 @@ if [ "$(cat "$c/$de.applied" 2>/dev/null)" != "$state" ]; then
   kwick-layout "$layout" >/dev/null 2>&1
   echo "$state" > "$c/$de.applied"
 fi
+command -v kwick-effects >/dev/null 2>&1 && kwick-effects login >/dev/null 2>&1
 [ "$de" = gnome ] && command -v kwick-keys >/dev/null 2>&1 && kwick-keys apply --session gnome --if-needed --quiet >/dev/null 2>&1
 [ "$de" = gnome ] || [ ! -x /usr/lib/kwick/liquidglass-theme ] || /usr/lib/kwick/liquidglass-theme stale >/dev/null 2>&1
 exit 0

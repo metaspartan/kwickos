@@ -18,6 +18,7 @@ Popup {
     parent: Overlay.overlay
     anchors.centerIn: parent
     width: 440
+    height: Math.min(implicitHeight, Math.max(200, (parent ? parent.height : implicitHeight + 40) - 40))
     modal: true
     focus: true
     padding: 0
@@ -36,46 +37,62 @@ Popup {
     contentItem: ColumnLayout {
         spacing: 0
 
-        ColumnLayout {
+        Flickable {
+            id: bodyFlick
+            readonly property real side: Look.win ? 24 : 22
+            readonly property real padEnd: Look.win ? 24 : 16
             Layout.fillWidth: true
-            Layout.margins: Look.win ? 24 : 22
-            Layout.bottomMargin: Look.win ? 24 : 16
-            spacing: Look.win ? 12 : 8
+            Layout.fillHeight: true
+            Layout.preferredHeight: contentHeight
+            contentWidth: width
+            contentHeight: bodyCol.implicitHeight + side + padEnd
+            interactive: contentHeight > height + 1
+            clip: interactive
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar { policy: bodyFlick.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
 
-            AppIcon {
-                visible: !!dlg.app && !Look.win
-                Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: 64
-                Layout.preferredHeight: 64
-                size: 64
-                source: dlg.app ? dlg.app.icon || "" : ""
-                name: dlg.app ? dlg.app.name || "" : ""
-            }
-            Text {
-                Layout.fillWidth: true
-                horizontalAlignment: Look.win ? Text.AlignLeft : Text.AlignHCenter
-                text: dlg.title
-                color: Look.text
-                font.family: Look.display
-                font.pixelSize: Look.win ? 20 : Look.gnu ? 18 : 14
-                font.weight: Look.win ? Font.DemiBold : Font.Bold
-                wrapMode: Text.WordWrap
-            }
-            Text {
-                visible: dlg.body !== ""
-                Layout.fillWidth: true
-                horizontalAlignment: Look.win ? Text.AlignLeft : Text.AlignHCenter
-                text: dlg.body
-                color: Look.win ? Look.text : Look.sub
-                font.family: Look.sans
-                font.pixelSize: Look.win ? 14 : 12
-                lineHeight: 1.2
-                wrapMode: Text.WordWrap
-            }
             ColumnLayout {
-                id: slot
-                Layout.fillWidth: true
-                spacing: 8
+                id: bodyCol
+                x: bodyFlick.side
+                y: bodyFlick.side
+                width: bodyFlick.width - bodyFlick.side * 2
+                spacing: Look.win ? 12 : 8
+
+                AppIcon {
+                    visible: !!dlg.app && !Look.win
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.preferredWidth: 64
+                    Layout.preferredHeight: 64
+                    size: 64
+                    source: dlg.app ? dlg.app.icon || "" : ""
+                    name: dlg.app ? dlg.app.name || "" : ""
+                }
+                Text {
+                    Layout.fillWidth: true
+                    horizontalAlignment: Look.win ? Text.AlignLeft : Text.AlignHCenter
+                    text: dlg.title
+                    color: Look.text
+                    font.family: Look.display
+                    font.pixelSize: Look.win ? 20 : Look.gnu ? 18 : 14
+                    font.weight: Look.win ? Font.DemiBold : Font.Bold
+                    wrapMode: Text.WordWrap
+                }
+                Text {
+                    visible: dlg.body !== ""
+                    Layout.fillWidth: true
+                    horizontalAlignment: Look.win ? Text.AlignLeft : Text.AlignHCenter
+                    text: dlg.body
+                    color: Look.win ? Look.text : Look.sub
+                    font.family: Look.sans
+                    font.pixelSize: Look.win ? 14 : 12
+                    lineHeight: 1.2
+                    wrapMode: Text.WordWrap
+                }
+                ColumnLayout {
+                    id: slot
+                    Layout.fillWidth: true
+                    spacing: 8
+                }
             }
         }
 

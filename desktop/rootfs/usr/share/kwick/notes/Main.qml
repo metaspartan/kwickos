@@ -1,5 +1,6 @@
 import QtQuick
 import QtCore
+import QtQuick.Window
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
@@ -39,7 +40,69 @@ ApplicationWindow {
     property real lastPurge: 0
 
     readonly property bool wide: width >= 980
-    readonly property bool sidebarShown: sidebarWanted && width >= 720
+    readonly property bool sidebarDocked: width >= 800
+    readonly property bool sidebarShown: sidebarWanted && sidebarDocked
+    property bool sidebarDrawer: false
+    readonly property bool drawerOpen: sidebarDrawer && !sidebarDocked
+    onSidebarDockedChanged: sidebarDrawer = false
+
+    readonly property int availW: Screen.desktopAvailableWidth
+    readonly property int availH: Screen.desktopAvailableHeight
+    readonly property string screenKey: availW + "x" + availH
+    property bool sized: false
+
+    Settings {
+        id: winMem
+        location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kwick/notes.conf"
+        category: "window"
+    }
+
+    function fitWindow() {
+        var aw = availW, ah = availH
+        if (aw <= 0 || ah <= 0) return false
+        var w = Number(winMem.value(screenKey + "/width", 0))
+        var h = Number(winMem.value(screenKey + "/height", 0))
+        var m = String(winMem.value(screenKey + "/maximized", "false")) === "true"
+        if (w >= minimumWidth && h >= minimumHeight && w <= aw && h <= ah) {
+            width = w
+            height = h
+            return m
+        }
+        var dw = width, dh = height
+        width = Math.max(minimumWidth, Math.min(dw, aw - 40))
+        height = Math.max(minimumHeight, Math.min(dh, ah - 40))
+        return m || dw > aw * 0.9 || dh > ah * 0.9
+    }
+
+    function rememberSize() {
+        if (visibility === Window.Maximized || visibility === Window.FullScreen) {
+            winMem.setValue(screenKey + "/maximized", true)
+            return
+        }
+        if (visibility !== Window.Windowed) return
+        winMem.setValue(screenKey + "/maximized", false)
+        winMem.setValue(screenKey + "/width", width)
+        winMem.setValue(screenKey + "/height", height)
+    }
+
+    Timer { id: memTimer; interval: 400; onTriggered: win.rememberSize() }
+    onWidthChanged: if (sized) memTimer.restart()
+    onHeightChanged: if (sized) memTimer.restart()
+    onVisibilityChanged: if (sized) memTimer.restart()
+
+    function toggleSidebar() {
+        if (sidebarDocked)
+            sidebarWanted = !sidebarWanted
+        else
+            sidebarDrawer = !sidebarDrawer
+    }
+
+    function hideSidebar() {
+        if (sidebarDocked)
+            sidebarWanted = false
+        else
+            sidebarDrawer = false
+    }
     readonly property string prettyDir: dir.replace(StandardPaths.writableLocation(StandardPaths.HomeLocation).toString().replace("file://", ""), "~")
     readonly property var current: noteById(selected)
     readonly property bool inTrash: !!current && current.folder === ".trash"
@@ -845,6 +908,13 @@ ApplicationWindow {
 
     function moreMenu(item, x, y) {
         const items = []
+        if (editorHeader.tight) {
+            items.push({ text: "Attach a Photo or File…", glyph: "attach", enabled: editor.hasNote && !editor.readOnly, act: function () { openDlg.open() } })
+            items.push({ text: "Add Link…", glyph: "link", shortcut: "Ctrl+K", enabled: editor.canFormat, act: askLink })
+            if (current)
+                items.push({ text: "Share", glyph: "share", sub: shareItems(current) })
+            items.push({ separator: true })
+        }
         if (current && !inTrash) {
             items.push({ text: current.pinned ? "Unpin Note" : "Pin Note", glyph: current.pinned ? "unpin" : "pin", act: function () { pin(current.id, !current.pinned) } })
             items.push({ text: "Move to", glyph: "move", sub: moveItems(current) })
@@ -1094,6 +1164,7 @@ ApplicationWindow {
     }
 
     onClosing: function (close) {
+        rememberSize()
         if (editor.dirty || saving) {
             close.accepted = false
             saveNow(function () {
@@ -1153,7 +1224,12 @@ ApplicationWindow {
 
     Component.onCompleted: {
         Qt.application.domain = "notes.kwickos.org"
-        visible = true
+        const maxed = fitWindow()
+        if (maxed)
+            showMaximized()
+        else
+            visible = true
+        sized = true
         const args = Qt.application.arguments
         for (let i = 0; i < args.length - 1; i++)
             if (args[i] === "--page" && args[i + 1] !== "")
@@ -1174,7 +1250,8 @@ ApplicationWindow {
     Shortcut { sequences: [StandardKey.Find, "Ctrl+Alt+F"]; onActivated: { list.search.input.forceActiveFocus(); list.search.input.selectAll() } }
     Shortcut { sequence: "Ctrl+D"; enabled: !!win.current && !win.inTrash; onActivated: win.duplicate(win.selected) }
     Shortcut { sequence: "Ctrl+P"; enabled: !!win.current; onActivated: win.exportAs(win.current, "pdf") }
-    Shortcut { sequence: "Ctrl+Alt+S"; onActivated: win.sidebarWanted = !win.sidebarWanted }
+    Shortcut { sequence: "Ctrl+Alt+S"; onActivated: win.toggleSidebar() }
+    Shortcut { sequence: "Escape"; enabled: win.drawerOpen && sidebar.renaming === sidebar.none; onActivated: win.sidebarDrawer = false }
     Shortcut { sequence: "Ctrl+K"; enabled: !editor.area.activeFocus && editor.canFormat; onActivated: win.askLink() }
     Shortcut { sequences: ["Ctrl+Delete"]; enabled: !!win.current && !editor.area.activeFocus; onActivated: win.deleteNote(win.selected) }
     Shortcut { sequences: [StandardKey.Quit, "Ctrl+W"]; onActivated: win.close() }
@@ -1195,10 +1272,8 @@ ApplicationWindow {
             anchors.fill: parent
             spacing: 0
 
-            Sidebar {
-                id: sidebar
+            Item {
                 visible: win.sidebarShown
-                app: win
                 Layout.fillHeight: true
                 Layout.preferredWidth: Look.sidebarWidth
             }
@@ -1236,6 +1311,8 @@ ApplicationWindow {
 
                         HeaderBar {
                             id: editorHeader
+                            readonly property real toolW: Touch.hit(Look.mac ? 32 : Look.win ? 36 : 34)
+                            readonly property bool tight: width < toolW * 8 + (Look.mac ? 10 : 0) + (Look.win ? 2 : 4) * 7 + 36
                             Layout.fillWidth: true
                             Layout.preferredHeight: Look.headerHeight
                             color: Look.gnu ? Look.header : Look.editorBg
@@ -1308,12 +1385,14 @@ ApplicationWindow {
                                     onClicked: editor.setStyle("check")
                                 }
                                 ToolBtn {
+                                    visible: !editorHeader.tight
                                     glyph: "attach"
                                     tip: "Attach a Photo or File"
                                     enabled: editor.hasNote && !editor.readOnly
                                     onClicked: openDlg.open()
                                 }
                                 ToolBtn {
+                                    visible: !editorHeader.tight
                                     glyph: "link"
                                     tip: "Add Link (Ctrl+K)"
                                     on: !!editor.fmt.link
@@ -1328,13 +1407,14 @@ ApplicationWindow {
                                     onClicked: win.restore(win.selected)
                                 }
                                 ToolBtn {
-                                    visible: !!win.current && !win.inTrash
+                                    visible: !!win.current && !win.inTrash && !editorHeader.tight
                                     glyph: win.current && win.current.pinned ? "unpin" : "pin"
                                     tip: win.current && win.current.pinned ? "Unpin" : "Pin"
                                     onClicked: win.pin(win.selected, !win.current.pinned)
                                 }
                                 ToolBtn {
                                     id: shareBtn
+                                    visible: !editorHeader.tight
                                     glyph: "share"
                                     tip: "Share"
                                     enabled: !!win.current
@@ -1402,6 +1482,38 @@ ApplicationWindow {
                             }
                         }
                     }
+                }
+            }
+        }
+
+        Item {
+            id: sideLayer
+            anchors.fill: parent
+            z: 5
+            Rectangle {
+                anchors.fill: parent
+                visible: opacity > 0
+                opacity: win.drawerOpen ? 1 : 0
+                color: Qt.rgba(0, 0, 0, Look.light ? 0.18 : 0.4)
+                Behavior on opacity { NumberAnimation { duration: 180 } }
+                MouseArea { anchors.fill: parent; onClicked: win.sidebarDrawer = false }
+            }
+            Sidebar {
+                id: sidebar
+                z: 1
+                visible: win.sidebarShown || x > -width
+                x: win.sidebarShown || win.drawerOpen ? 0 : -width
+                width: Look.sidebarWidth
+                height: sideLayer.height
+                app: win
+                Behavior on x { enabled: !win.sidebarDocked; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                Rectangle {
+                    visible: Look.win && !win.sidebarDocked
+                    anchors.right: parent.right
+                    width: 1
+                    height: parent.height
+                    color: Look.line
+                    z: 2
                 }
             }
         }

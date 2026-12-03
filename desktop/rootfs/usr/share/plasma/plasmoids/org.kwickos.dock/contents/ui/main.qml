@@ -35,10 +35,14 @@ PlasmoidItem {
     readonly property real sepSlot: showTrash ? 13 : 0
     readonly property real dockLength: pad * 2 + tasksModel.count * cell + (showTrash ? sepSlot + cell : 0)
     readonly property real maxScale: Math.max(1.0, Math.min(1.3, (iconSize + gap - 1) / iconSize))
-    readonly property bool magnify: Plasmoid.configuration.magnify
+    readonly property bool efficient: performance.efficient === true || performance.efficient === "true"
+    readonly property bool magnify: Plasmoid.configuration.magnify && !efficient
     property real pointer: -1
     property Item hoveredItem: null
     property string hoveredName: ""
+    property Item tipItem: null
+    property string tipName: ""
+    property bool tracking: false
     property Item menuTask: null
     property bool menuOpen: false
     property bool ready: false
@@ -79,15 +83,40 @@ PlasmoidItem {
     }
 
     function setHover(item, name) {
+        tipHide.stop();
         hoveredItem = item;
         hoveredName = name || "";
+        tipItem = item;
+        tipName = hoveredName;
     }
 
     function clearHover(item) {
         if (hoveredItem === item) {
             hoveredItem = null;
             hoveredName = "";
+            tipHide.restart();
         }
+    }
+
+    Settings {
+        id: performance
+        location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kwick/performance"
+        property var efficient: false
+    }
+
+    Timer {
+        id: tipHide
+        interval: 160
+        onTriggered: {
+            root.tipItem = null;
+            root.tipName = "";
+        }
+    }
+
+    Timer {
+        id: trackDelay
+        interval: 120
+        onTriggered: root.tracking = root.pointer >= 0
     }
 
     function activate(task) {
@@ -331,8 +360,8 @@ PlasmoidItem {
         type: PlasmaCore.Dialog.Tooltip
         flags: Qt.WindowDoesNotAcceptFocus | Qt.WindowStaysOnTopHint
         location: Plasmoid.location
-        visualParent: root.hoveredItem
-        visible: root.hoveredItem !== null && root.hoveredName.length > 0 && !root.menuOpen
+        visualParent: root.tipItem
+        visible: root.tipItem !== null && root.tipName.length > 0 && !root.menuOpen
         mainItem: Item {
             width: tipText.implicitWidth
             height: tipText.implicitHeight
@@ -451,7 +480,14 @@ PlasmoidItem {
 
         HoverHandler {
             id: hover
-            onHoveredChanged: if (!hovered) root.pointer = -1
+            onHoveredChanged: {
+                if (hovered) {
+                    trackDelay.restart();
+                } else {
+                    root.pointer = -1;
+                    root.tracking = false;
+                }
+            }
             onPointChanged: root.pointer = hovered ? (root.vertical ? point.position.y : point.position.x) : -1
         }
 
@@ -525,10 +561,12 @@ PlasmoidItem {
                                    : root.edge === PlasmaCore.Types.RightEdge ? Item.Right
                                    : root.edge === PlasmaCore.Types.TopEdge ? Item.Top : Item.Bottom
                     scale: task.zoom
+                    opacity: mouse.pressed && root.efficient ? 0.62 : 1
                     Behavior on scale {
+                        enabled: !root.tracking
                         NumberAnimation { duration: 90; easing.type: Easing.OutCubic }
                     }
-                    layer.enabled: mouse.pressed
+                    layer.enabled: mouse.pressed && !root.efficient
                     layer.effect: MultiEffect {
                         brightness: -0.32
                     }
@@ -556,7 +594,7 @@ PlasmoidItem {
                 SequentialAnimation {
                     id: bounce
                     running: task.starting || task.attention || task.kicked
-                    loops: Animation.Infinite
+                    loops: root.efficient && !task.attention ? 2 : Animation.Infinite
                     alwaysRunToEnd: true
                     NumberAnimation {
                         target: task
@@ -638,10 +676,12 @@ PlasmoidItem {
                                : root.edge === PlasmaCore.Types.RightEdge ? Item.Right
                                : root.edge === PlasmaCore.Types.TopEdge ? Item.Top : Item.Bottom
                 scale: trash.zoom
+                opacity: (trashMouse.pressed || drop.containsDrag) && root.efficient ? 0.62 : 1
                 Behavior on scale {
+                    enabled: !root.tracking
                     NumberAnimation { duration: 90; easing.type: Easing.OutCubic }
                 }
-                layer.enabled: trashMouse.pressed || drop.containsDrag
+                layer.enabled: (trashMouse.pressed || drop.containsDrag) && !root.efficient
                 layer.effect: MultiEffect {
                     brightness: -0.32
                 }

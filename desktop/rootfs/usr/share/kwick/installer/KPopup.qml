@@ -89,6 +89,7 @@ FocusScope {
         y: b.height + 4
         width: Math.max(b.width, 260)
         padding: 5
+        margins: 8
         modal: false
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside

@@ -9,7 +9,7 @@ ApplicationWindow {
     title: "Install KwickOS"
     width: Math.round(Math.min(1060, Screen.desktopAvailableWidth * 0.9))
     height: Math.round(Math.min(740, Math.max(Screen.desktopAvailableHeight * 0.78, Math.min(560, Screen.desktopAvailableHeight))))
-    minimumWidth: Math.min(720, Screen.desktopAvailableWidth)
+    minimumWidth: Math.min(640, Screen.desktopAvailableWidth)
     minimumHeight: Math.min(480, Screen.desktopAvailableHeight)
     color: Theme.bg
 
@@ -49,7 +49,21 @@ ApplicationWindow {
         Qt.application.organization = ""
         Qt.application.domain = ""
         stack.push(Qt.resolvedUrl("PWelcome.qml"), {}, StackView.Immediate)
-        visible = true
+        var aw = Screen.desktopAvailableWidth, ah = Screen.desktopAvailableHeight
+        var maxed = false
+        if (aw > 0 && ah > 0) {
+            var fw = Math.max(minimumWidth, Math.min(width, aw - 40))
+            var fh = Math.max(minimumHeight, Math.min(height, ah - 40))
+            if (fw !== width)
+                width = fw
+            if (fh !== height)
+                height = fh
+            maxed = fw > aw * 0.9 || fh > ah * 0.9
+        }
+        if (maxed)
+            showMaximized()
+        else
+            visible = true
         Inst.load()
     }
 

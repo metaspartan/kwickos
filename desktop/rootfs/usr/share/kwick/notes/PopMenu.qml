@@ -15,6 +15,7 @@ Popup {
     readonly property color highlightText: Look.mac ? "#ffffff" : Look.text
 
     parent: Overlay.overlay
+    height: Math.min(implicitHeight, Overlay.overlay ? Overlay.overlay.height - 12 : implicitHeight)
     padding: Look.mac ? 5 : 4
     modal: false
     focus: true
@@ -25,9 +26,9 @@ Popup {
     function show(item, px, py) {
         const p = item.mapToItem(null, px, py)
         const w = Math.max(m.minWidth, col.implicitWidth + m.leftPadding + m.rightPadding)
-        const h = col.implicitHeight + m.topPadding + m.bottomPadding
         const ow = Overlay.overlay ? Overlay.overlay.width : 10000
         const oh = Overlay.overlay ? Overlay.overlay.height : 10000
+        const h = Math.min(col.implicitHeight + m.topPadding + m.bottomPadding, oh - 12)
         m.x = Math.max(6, Math.min(p.x, ow - w - 6))
         m.y = Math.max(6, p.y + h > oh - 6 ? p.y - h : p.y)
         m.current = -1
@@ -165,9 +166,16 @@ Popup {
         }
     }
 
-    contentItem: ColumnLayout {
-        id: col
-        spacing: 0
+    contentItem: Flickable {
+        id: flick
+        implicitWidth: col.implicitWidth
+        implicitHeight: col.implicitHeight
+        contentWidth: width
+        contentHeight: col.implicitHeight
+        interactive: contentHeight > height + 1
+        clip: interactive
+        boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: ScrollBar { policy: flick.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
         Keys.onUpPressed: {
             let i = m.current
             do { i = (i - 1 + m.items.length) % m.items.length } while ((m.items[i].separator || m.items[i].header || m.items[i].enabled === false) && i !== m.current)
@@ -180,14 +188,19 @@ Popup {
         }
         Keys.onReturnPressed: m.activate(m.current)
         Keys.onEnterPressed: m.activate(m.current)
-        Repeater {
-            model: m.items
-            delegate: Row_ {
-                required property var modelData
-                required property int index
-                it: modelData
-                idx: index
-                color: !modelData.separator && !modelData.header && modelData.enabled !== false && (hot || m.current === index) ? m.highlight : "transparent"
+        ColumnLayout {
+            id: col
+            width: flick.width
+            spacing: 0
+            Repeater {
+                model: m.items
+                delegate: Row_ {
+                    required property var modelData
+                    required property int index
+                    it: modelData
+                    idx: index
+                    color: !modelData.separator && !modelData.header && modelData.enabled !== false && (hot || m.current === index) ? m.highlight : "transparent"
+                }
             }
         }
     }
@@ -196,7 +209,7 @@ Popup {
         id: sub
         visible: m.opened && m.subItems.length > 0
         x: m.width - 4
-        y: m.subY - 4
+        y: m.subY - 4 - flick.contentY
         padding: m.padding
         closePolicy: Popup.NoAutoClose
         background: Rectangle { radius: Look.mac ? 8 : Look.win ? 8 : 12; color: Look.popup; border.width: 1; border.color: Look.popupStroke }

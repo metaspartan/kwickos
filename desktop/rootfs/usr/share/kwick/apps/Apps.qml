@@ -7,6 +7,7 @@ Item {
 
     readonly property bool dark: apps.dark
     readonly property bool reduce: apps.reduceMotion
+    readonly property bool lean: apps.efficient === true
     readonly property color ink: dark ? "#ffffff" : "#1d1d1f"
     readonly property color accent: apps.accent.valid ? apps.accent : (dark ? "#0a84ff" : "#007aff")
     readonly property real sw: Math.max(1, apps.stage.width)
@@ -159,7 +160,7 @@ Item {
         if (pager.currentIndex >= pages)
             pager.currentIndex = 0
         if (content.opacity < 0.01)
-            content.scale = reduce ? 1 : (windowed ? 0.94 : 1.08)
+            content.scale = reduce || lean ? 1 : (windowed ? 0.94 : 1.08)
         opening.restart()
         input.forceActiveFocus()
         syncPanel()
@@ -208,11 +209,21 @@ Item {
         }
     }
 
+    Component {
+        id: steadyCursor
+        Rectangle {
+            width: 1
+            height: input.font.pixelSize + 3
+            color: root.ink
+            visible: input.cursorVisible
+        }
+    }
+
     ParallelAnimation {
         id: opening
-        NumberAnimation { target: backdrop; property: "opacity"; to: 1; duration: root.reduce ? 140 : 220; easing.type: Easing.OutCubic }
-        NumberAnimation { target: content; property: "opacity"; to: 1; duration: root.reduce ? 140 : 260; easing.type: Easing.OutCubic }
-        NumberAnimation { target: content; property: "scale"; to: 1; duration: root.reduce ? 0 : 320; easing.type: Easing.OutCubic }
+        NumberAnimation { target: backdrop; property: "opacity"; to: 1; duration: root.reduce || root.lean ? 140 : 220; easing.type: Easing.OutCubic }
+        NumberAnimation { target: content; property: "opacity"; to: 1; duration: root.reduce || root.lean ? 140 : 260; easing.type: Easing.OutCubic }
+        NumberAnimation { target: content; property: "scale"; to: 1; duration: root.reduce || root.lean ? 0 : 320; easing.type: Easing.OutCubic }
     }
 
     SequentialAnimation {
@@ -220,7 +231,7 @@ Item {
         ParallelAnimation {
             NumberAnimation { target: backdrop; property: "opacity"; to: 0; duration: root.reduce ? 140 : 220; easing.type: Easing.InCubic }
             NumberAnimation { target: content; property: "opacity"; to: 0; duration: root.reduce ? 120 : 180; easing.type: Easing.InCubic }
-            NumberAnimation { target: content; property: "scale"; to: root.reduce ? 1 : (root.windowed ? 0.96 : 1.06); duration: root.reduce ? 0 : 220; easing.type: Easing.InCubic }
+            NumberAnimation { target: content; property: "scale"; to: root.reduce || root.lean ? 1 : (root.windowed ? 0.96 : 1.06); duration: root.reduce || root.lean ? 0 : 220; easing.type: Easing.InCubic }
         }
         ScriptAction { script: if (!apps.shown) apps.finishHide() }
     }
@@ -289,7 +300,7 @@ Item {
                 anchors.fill: parent
                 visible: root.windowed
                 radius: root.panelRadius
-                color: root.dark ? Qt.rgba(0.12, 0.12, 0.14, 0.62) : Qt.rgba(0.96, 0.96, 0.97, 0.66)
+                color: root.dark ? Qt.rgba(0.12, 0.12, 0.14, root.lean ? 0.97 : 0.62) : Qt.rgba(0.96, 0.96, 0.97, root.lean ? 0.98 : 0.66)
                 border.width: 1
                 border.color: root.dark ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.7)
 
@@ -372,6 +383,7 @@ Item {
                     clip: true
                     focus: true
                     cursorVisible: activeFocus && apps.shown
+                    cursorDelegate: root.lean ? steadyCursor : null
                     onTextChanged: apps.query = text
                     Keys.onPressed: e => root.key(e)
 

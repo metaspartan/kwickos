@@ -1,14 +1,16 @@
 import QtQuick
+import QtCore
+import QtQuick.Window
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
 import "file:///usr/share/kwick/qml/touch"
 
 ApplicationWindow {
     id: win
-    visible: true
+    visible: false
     width: Look.win ? 1080 : 1000
     height: Look.win ? 720 : 680
-    minimumWidth: 760
+    minimumWidth: 640
     minimumHeight: 480
     title: "Machine Monitor"
     color: Look.window
@@ -20,7 +22,49 @@ ApplicationWindow {
     property string gnuPage: Mon.prefs.gnuPage
     property string filter: Mon.prefs.filter !== "" ? Mon.prefs.filter : Look.win ? "grouped" : "all"
     property bool railOpen: false
+    readonly property bool railOver: width < 900
+    onRailOverChanged: if (railOver) railOpen = false
     property string query: ""
+
+    readonly property int availW: Screen.desktopAvailableWidth
+    readonly property int availH: Screen.desktopAvailableHeight
+    readonly property string screenKey: availW + "x" + availH
+    property bool sized: false
+    Settings {
+        id: winMem
+        location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kwick/machine-monitor.conf"
+        category: "window"
+    }
+    function fitWindow() {
+        var aw = availW, ah = availH
+        if (aw <= 0 || ah <= 0) return false
+        var w = Number(winMem.value(screenKey + "/width", 0))
+        var h = Number(winMem.value(screenKey + "/height", 0))
+        var m = String(winMem.value(screenKey + "/maximized", "false")) === "true"
+        if (w >= minimumWidth && h >= minimumHeight && w <= aw && h <= ah) {
+            width = w
+            height = h
+            return m
+        }
+        var dw = width, dh = height
+        width = Math.max(minimumWidth, Math.min(dw, aw - 40))
+        height = Math.max(minimumHeight, Math.min(dh, ah - 40))
+        return m || dw > aw * 0.9 || dh > ah * 0.9
+    }
+    function rememberSize() {
+        if (visibility === Window.Maximized || visibility === Window.FullScreen) {
+            winMem.setValue(screenKey + "/maximized", true)
+            return
+        }
+        if (visibility !== Window.Windowed) return
+        winMem.setValue(screenKey + "/maximized", false)
+        winMem.setValue(screenKey + "/width", width)
+        winMem.setValue(screenKey + "/height", height)
+    }
+    Timer { id: memTimer; interval: 400; onTriggered: win.rememberSize() }
+    onWidthChanged: if (sized) memTimer.restart()
+    onHeightChanged: if (sized) memTimer.restart()
+    onVisibilityChanged: if (sized) memTimer.restart()
 
     readonly property var macTabs: [
         { id: "cpu", label: "CPU" }, { id: "memory", label: "Memory" }, { id: "energy", label: "Energy" },
@@ -99,6 +143,12 @@ ApplicationWindow {
     Component.onCompleted: {
         Look.style = Mon.prefs.style || ""
         syncView()
+        var maxed = fitWindow()
+        if (maxed)
+            showMaximized()
+        else
+            visible = true
+        sized = true
     }
     onVisibilityChanged: Mon.hidden = win.visibility === Window.Minimized || win.visibility === Window.Hidden
     onWidthChanged: Mon.scrolled()
@@ -311,6 +361,8 @@ ApplicationWindow {
                     optMenu.openAt(ri, ri.width + 4, 0)
                 } else {
                     win.winPage = ri.item.id
+                    if (win.railOver)
+                        win.railOpen = false
                 }
             }
         }
@@ -378,6 +430,9 @@ ApplicationWindow {
             width: parent.width
             height: Touch.hit(52)
             color: Look.toolbar
+            readonly property real fixedW: 26 + macStop.implicitWidth + macMore.implicitWidth + macSeg.implicitWidth
+            readonly property bool titleShown: width - fixedW - 230 >= 140
+            readonly property real searchW: Math.max(60, Math.min(190, width - fixedW - (titleShown ? 230 : 50)))
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Look.line }
             RowLayout {
                 anchors.fill: parent
@@ -385,6 +440,7 @@ ApplicationWindow {
                 anchors.rightMargin: 12
                 spacing: 10
                 ColumnLayout {
+                    visible: macBar.titleShown
                     spacing: 0
                     Layout.preferredWidth: 170
                     Text { text: "Machine Monitor"; color: Look.text; font.family: Look.sans; font.pixelSize: 13; font.weight: Font.Bold }
@@ -399,6 +455,7 @@ ApplicationWindow {
                     }
                 }
                 Btn {
+                    id: macStop
                     glyph: "stop"
                     flat: true
                     enabled: win.macTab !== "network" && !!macTable.selectedRow && macTable.selectedRow.kind !== "section"
@@ -412,6 +469,7 @@ ApplicationWindow {
                 }
                 Item { Layout.fillWidth: true }
                 Seg {
+                    id: macSeg
                     options: win.macTabs
                     current: win.macTab
                     onPicked: function (id) { win.macTab = id }
@@ -419,7 +477,7 @@ ApplicationWindow {
                 Item { Layout.fillWidth: true }
                 SearchField {
                     id: macSearch
-                    Layout.preferredWidth: 190
+                    Layout.preferredWidth: macBar.searchW
                     onTextChanged: win.query = text
                 }
             }
@@ -520,8 +578,56 @@ ApplicationWindow {
             }
         }
 
+        Item {
+            id: railSpace
+            anchors.top: winTop.bottom
+            anchors.left: parent.left
+            anchors.bottom: parent.bottom
+            width: win.railOpen && !win.railOver ? 220 : 56
+            Behavior on width { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+        }
+
+        Rectangle {
+            anchors.top: winTop.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            z: 1
+            visible: opacity > 0
+            opacity: win.railOver && win.railOpen ? 1 : 0
+            color: Look.light ? Qt.rgba(0, 0, 0, 0.18) : Qt.rgba(0, 0, 0, 0.4)
+            Behavior on opacity { NumberAnimation { duration: 160 } }
+            MouseArea {
+                anchors.fill: parent
+                onClicked: win.railOpen = false
+            }
+        }
+
+        Rectangle {
+            z: 2
+            visible: win.railOver && rail.width > 56
+            anchors.top: winTop.bottom
+            anchors.left: parent.left
+            anchors.bottom: parent.bottom
+            width: rail.width
+            color: Look.window
+            Rectangle {
+                anchors.right: parent.right
+                width: 1
+                height: parent.height
+                color: Look.line
+            }
+        }
+
+        Shortcut {
+            sequence: "Escape"
+            enabled: Look.win && win.railOver && win.railOpen
+            onActivated: win.railOpen = false
+        }
+
         ColumnLayout {
             id: rail
+            z: 3
             anchors.top: winTop.bottom
             anchors.left: parent.left
             anchors.bottom: parent.bottom
@@ -547,7 +653,7 @@ ApplicationWindow {
         Rectangle {
             id: winContent
             anchors.top: winTop.bottom
-            anchors.left: rail.right
+            anchors.left: railSpace.right
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             anchors.leftMargin: 4
@@ -633,7 +739,8 @@ ApplicationWindow {
                 ListView {
                     id: perfList
                     onContentYChanged: Mon.scrolled()
-                    Layout.preferredWidth: 250
+                    readonly property bool slim: winContent.width < 760
+                    Layout.preferredWidth: slim ? 170 : 250
                     Layout.fillHeight: true
                     clip: true
                     spacing: 2
@@ -661,7 +768,7 @@ ApplicationWindow {
                             id: spark
                             x: 10
                             anchors.verticalCenter: parent.verticalCenter
-                            width: 70
+                            width: perfList.slim ? 44 : 70
                             height: 46
                             max: pi.it.max
                             floor: 12500
@@ -689,10 +796,22 @@ ApplicationWindow {
                     implicitWidth: 1
                     color: Look.line
                 }
-                PerfDetail {
+                Flickable {
+                    id: perfFlick
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    item: win.perfShown ? win.currentPerf : null
+                    contentWidth: width
+                    contentHeight: Math.max(height, perfDetail.implicitHeight)
+                    interactive: contentHeight > height + 1
+                    clip: interactive
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                    PerfDetail {
+                        id: perfDetail
+                        width: perfFlick.width
+                        height: perfFlick.contentHeight
+                        item: win.perfShown ? win.currentPerf : null
+                    }
                 }
             }
         }

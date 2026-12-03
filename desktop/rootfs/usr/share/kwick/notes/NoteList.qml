@@ -69,7 +69,8 @@ Rectangle {
                     visible: !list.app.sidebarShown
                     glyph: "sidebar"
                     tip: "Show Sidebar"
-                    onClicked: list.app.sidebarWanted = true
+                    on: list.app.drawerOpen
+                    onClicked: list.app.toggleSidebar()
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
