@@ -373,7 +373,7 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     Layout.leftMargin: 6
                     Layout.topMargin: 6
-                    text: "Layout: " + Sys.layout + "  •  Effects: " + Sys.preset
+                    text: "Layout: " + ({ macos: "Cupertino", windows: "Redmond", linux: "Helsinki" }[Sys.layout] || Sys.layout) + "  •  Effects: " + Sys.preset.charAt(0).toUpperCase() + Sys.preset.slice(1)
                     color: Theme.sub
                     font.family: Theme.sans
                     font.pixelSize: 11
