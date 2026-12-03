@@ -20,6 +20,7 @@
 #include <QSet>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QUrl>
 
 #include <algorithm>
@@ -27,6 +28,7 @@
 #include <fcntl.h>
 #include <memory>
 #include <thread>
+#include <utility>
 #include <unistd.h>
 
 namespace
@@ -158,6 +160,134 @@ QVariantList Grabber::windows(const QRect &virtualGeometry) const
         }
     }
     return out;
+}
+
+QString Grabber::appName(const QString &resourceClass, const QString &desktopFile)
+{
+    if (!desktopFile.isEmpty()) {
+        const QString file = QStandardPaths::locate(QStandardPaths::ApplicationsLocation, desktopFile.endsWith(QLatin1String(".desktop")) ? desktopFile : desktopFile + QStringLiteral(".desktop"));
+        QFile entry(file);
+        if (!file.isEmpty() && entry.open(QIODevice::ReadOnly)) {
+            bool inEntry = false;
+            while (!entry.atEnd()) {
+                const QString line = QString::fromUtf8(entry.readLine()).trimmed();
+                if (line.startsWith(QLatin1Char('['))) {
+                    inEntry = line == QLatin1String("[Desktop Entry]");
+                } else if (inEntry && line.startsWith(QLatin1String("Name="))) {
+                    return line.mid(5).trimmed();
+                }
+            }
+        }
+    }
+    QString name = resourceClass.section(QLatin1Char('.'), -1).trimmed();
+    if (name.isEmpty()) {
+        return {};
+    }
+    name[0] = name.at(0).toUpper();
+    return name;
+}
+
+WindowProbe::WindowProbe(QObject *parent)
+    : QObject(parent)
+{
+}
+
+void WindowProbe::ask(Done done)
+{
+    m_waiting.append(std::move(done));
+    if (m_waiting.size() > 1) {
+        return;
+    }
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!m_registered) {
+        m_registered = bus.registerObject(QStringLiteral("/CaptureWindowInfo"), this, QDBusConnection::ExportAllSlots);
+    }
+    if (!m_registered || bus.baseService().isEmpty()) {
+        finish({});
+        return;
+    }
+    if (m_script.isEmpty()) {
+        const QString dir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+        m_script = (dir.isEmpty() ? QDir::tempPath() : dir) + QStringLiteral("/kwick-capture-window-%1.js").arg(QCoreApplication::applicationPid());
+        QFile file(m_script);
+        if (file.open(QIODevice::WriteOnly)) {
+            file.write(QStringLiteral("var w = workspace.activeWindow;\ncallDBus(\"%1\", \"/CaptureWindowInfo\", \"org.kwickos.CaptureWindowInfo\", \"report\", w ? String(w.resourceClass) : \"\", w ? String(w.caption) : \"\", w ? String(w.desktopFileName) : \"\");\n").arg(bus.baseService()).toUtf8());
+        }
+    }
+    const QString plugin = QStringLiteral("kwick-capture-window");
+    QDBusMessage unload = QDBusMessage::createMethodCall(QStringLiteral("org.kde.KWin"), QStringLiteral("/Scripting"), QStringLiteral("org.kde.kwin.Scripting"), QStringLiteral("unloadScript"));
+    unload << plugin;
+    bus.call(unload, QDBus::Block, 400);
+    QDBusMessage load = QDBusMessage::createMethodCall(QStringLiteral("org.kde.KWin"), QStringLiteral("/Scripting"), QStringLiteral("org.kde.kwin.Scripting"), QStringLiteral("loadScript"));
+    load << m_script << plugin;
+    auto *watcher = new QDBusPendingCallWatcher(bus.asyncCall(load, 600), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, bus](QDBusPendingCallWatcher *call) {
+        call->deleteLater();
+        const QDBusPendingReply<int> reply = *call;
+        if (reply.isError() || reply.value() < 0) {
+            finish({});
+            return;
+        }
+        QDBusMessage run = QDBusMessage::createMethodCall(QStringLiteral("org.kde.KWin"), QStringLiteral("/Scripting/Script%1").arg(reply.value()), QStringLiteral("org.kde.kwin.Script"), QStringLiteral("run"));
+        QDBusConnection(bus).asyncCall(run, 600);
+    });
+    QTimer::singleShot(900, this, [this]() {
+        if (!m_waiting.isEmpty()) {
+            finish({});
+        }
+    });
+}
+
+void WindowProbe::report(const QString &resourceClass, const QString &caption, const QString &desktopFile)
+{
+    finish({Grabber::appName(resourceClass, desktopFile), caption});
+}
+
+void WindowProbe::finish(const Source &source)
+{
+    const QList<Done> waiting = std::exchange(m_waiting, {});
+    QDBusMessage unload = QDBusMessage::createMethodCall(QStringLiteral("org.kde.KWin"), QStringLiteral("/Scripting"), QStringLiteral("org.kde.kwin.Scripting"), QStringLiteral("unloadScript"));
+    unload << QStringLiteral("kwick-capture-window");
+    QDBusConnection::sessionBus().asyncCall(unload, 400);
+    for (const Done &done : waiting) {
+        done(source);
+    }
+}
+
+void Grabber::activeWindow(std::function<void(const Source &)> done)
+{
+    if (m_desktop == QLatin1String("hyprland") && hasTool(QStringLiteral("hyprctl"))) {
+        const QJsonObject window = QJsonDocument::fromJson(runSync(QStringLiteral("hyprctl"), {QStringLiteral("activewindow"), QStringLiteral("-j")}, 600)).object();
+        done({appName(window.value(QStringLiteral("class")).toString(), QString()), window.value(QStringLiteral("title")).toString()});
+    } else if (m_desktop == QLatin1String("sway") && hasTool(QStringLiteral("swaymsg"))) {
+        std::function<QJsonObject(const QJsonObject &)> focused = [&focused](const QJsonObject &node) -> QJsonObject {
+            if (node.value(QStringLiteral("focused")).toBool() && node.value(QStringLiteral("pid")).toInt() > 0) {
+                return node;
+            }
+            for (const QString key : {QStringLiteral("floating_nodes"), QStringLiteral("nodes")}) {
+                for (const QJsonValue &child : node.value(key).toArray()) {
+                    const QJsonObject hit = focused(child.toObject());
+                    if (!hit.isEmpty()) {
+                        return hit;
+                    }
+                }
+            }
+            return {};
+        };
+        const QJsonObject node = focused(QJsonDocument::fromJson(runSync(QStringLiteral("swaymsg"), {QStringLiteral("-t"), QStringLiteral("get_tree")}, 600)).object());
+        QString cls = node.value(QStringLiteral("app_id")).toString();
+        if (cls.isEmpty()) {
+            cls = node.value(QStringLiteral("window_properties")).toObject().value(QStringLiteral("class")).toString();
+        }
+        done({appName(cls, cls), node.value(QStringLiteral("name")).toString()});
+    } else if (m_desktop == QLatin1String("kde")) {
+        if (!m_probe) {
+            m_probe = new WindowProbe(this);
+        }
+        m_probe->ask(std::move(done));
+    } else {
+        done({});
+    }
 }
 
 void Grabber::desktop(bool pointer, Ok ok, Fail fail)

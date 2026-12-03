@@ -13,7 +13,7 @@ NoDisplay=true
 Categories=Utility;Graphics;
 X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2
 X-GNOME-UsesNotifications=false
-Actions=Selection;Window;Screen;CopyText;PickColor;Record;
+Actions=Selection;Window;Screen;LastRegion;CopyText;PickColor;Record;UploadLast;History;Settings;
 
 [Desktop Action Selection]
 Name=Capture Selection
@@ -38,3 +38,19 @@ Exec=/usr/bin/kwick-capture --color
 [Desktop Action Record]
 Name=Record Screen
 Exec=/usr/bin/kwick-capture --record area
+
+[Desktop Action LastRegion]
+Name=Capture the Last Area
+Exec=/usr/bin/kwick-capture --last-region
+
+[Desktop Action UploadLast]
+Name=Upload the Last Capture
+Exec=/usr/bin/kwick-capture --upload-last
+
+[Desktop Action History]
+Name=Capture History
+Exec=/usr/bin/kwick-capture --history
+
+[Desktop Action Settings]
+Name=Capture Settings
+Exec=/usr/bin/kwick-capture --settings

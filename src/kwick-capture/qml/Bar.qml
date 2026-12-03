@@ -23,7 +23,7 @@ Item {
     readonly property var menuItems: [
         { header: true, text: "Save to" },
         { key: "saveTo", value: "desktop", text: "Desktop" },
-        { key: "saveTo", value: "pictures", text: "Pictures" },
+        { key: "saveTo", value: "pictures", text: "Screenshots Folder" },
         { key: "saveTo", value: "clipboard", text: "Clipboard" },
         { header: true, text: "Timer" },
         { key: "timer", value: 0, text: "None" },
@@ -31,7 +31,11 @@ Item {
         { key: "timer", value: 10, text: "10 Seconds" },
         { header: true, text: "Options" },
         { key: "microphone", value: true, text: "Record Microphone" },
-        { key: "pointer", value: true, text: "Show Mouse Pointer" }
+        { key: "pointer", value: true, text: "Show Mouse Pointer" },
+        { header: true, text: "More" },
+        { key: "open", value: "last", text: "Capture Last Area" },
+        { key: "open", value: "history", text: "History…" },
+        { key: "open", value: "settings", text: "Capture Settings…" }
     ]
     property string hoverTip: ""
     property Item hoverItem: null
@@ -62,6 +66,15 @@ Item {
             Capture.microphone = !Capture.microphone
         else if (item.key === "pointer")
             Capture.pointer = !Capture.pointer
+        else if (item.key === "open" && item.value === "last")
+            Capture.captureLastRegion()
+        else if (item.key === "open" && item.value === "history") {
+            Capture.closeBar()
+            Capture.openHistory()
+        } else if (item.key === "open" && item.value === "settings") {
+            Capture.closeBar()
+            Capture.openSettings("")
+        }
     }
 
     function activate(stop) {

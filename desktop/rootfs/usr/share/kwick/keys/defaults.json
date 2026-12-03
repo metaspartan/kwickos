@@ -144,6 +144,55 @@
       "keys": { "tiling": ["Shift+Print"] }
     },
     {
+      "id": "capture.window",
+      "title": "Capture a Window",
+      "category": "capture",
+      "keywords": "screenshot window",
+      "command": "kwick-capture --window",
+      "keys": {}
+    },
+    {
+      "id": "capture.last",
+      "title": "Capture the Last Area",
+      "category": "capture",
+      "keywords": "screenshot last region area again repeat",
+      "command": "kwick-capture --last-region",
+      "keys": {}
+    },
+    {
+      "id": "capture.record",
+      "title": "Record the Screen",
+      "subtitle": "Press again to stop",
+      "category": "capture",
+      "keywords": "screen recording record video",
+      "command": "kwick-capture --record area",
+      "keys": {}
+    },
+    {
+      "id": "capture.text",
+      "title": "Copy Text from the Screen",
+      "category": "capture",
+      "keywords": "ocr text recognize copy",
+      "command": "kwick-capture --text",
+      "keys": {}
+    },
+    {
+      "id": "capture.upload",
+      "title": "Upload the Last Capture",
+      "category": "capture",
+      "keywords": "upload share link imgur s3",
+      "command": "kwick-capture --upload-last",
+      "keys": {}
+    },
+    {
+      "id": "capture.history",
+      "title": "Capture History",
+      "category": "capture",
+      "keywords": "screenshot history recent captures",
+      "command": "kwick-capture --history",
+      "keys": {}
+    },
+    {
       "id": "nearby",
       "title": "Send Nearby",
       "subtitle": "Send files to phones and computers nearby",

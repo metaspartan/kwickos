@@ -1,0 +1,15 @@
+﻿{
+  "Name": "Old host",
+  "DestinationType": "TextUploader",
+  "RequestType": "POST",
+  "RequestURL": "https://paste.example.com/new",
+  "FileFormName": "",
+  "Arguments": {
+    "content": "$input$"
+  },
+  "RegexList": [
+    "href=\"(.+?)\""
+  ],
+  "URL": "$regex:1,1$",
+  "ThumbnailURL": "$json:data.thumb$"
+}
