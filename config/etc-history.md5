@@ -14,6 +14,7 @@ ea2a4fd527af9db20bbeed5dc42bfdd1 /etc/nsswitch.conf
 0ee7e776f67bfe56acacd30829a498a9 /etc/profile
 1d335c200feeaa15a96514b78f27ae68 /etc/profile
 c8fbfc1395131abf3138a3ed10dbe7ef /etc/profile
+399206509a2fbbb9359496e326da1706 /etc/profile.d/10-kwick-banner.sh
 89cbfa0f438b69cc38ee30793409d769 /etc/profile.d/10-kwick-banner.sh
 8dc373436a240fcab388b7039edad891 /etc/profile.d/10-kwick-banner.sh
 a800691dbd80cf836004d89c21ad5906 /etc/profile.d/10-kwick-banner.sh
