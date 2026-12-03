@@ -49,7 +49,7 @@ jobs:
           mkdir -p out
 
       - name: Userland, kpkg and base root filesystem
-        run: make userland kpkg rootfs ARCH=arm64
+        run: make userland kpkg rust rootfs ARCH=arm64
 
       - name: Asahi kernel (16K pages, Rust enabled)
         run: |

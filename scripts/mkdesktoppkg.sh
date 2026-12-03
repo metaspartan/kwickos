@@ -8,6 +8,7 @@ cp -r --no-preserve=ownership "$SRC/desktop/rootfs/." "$P/"
 R=${RUST_OUT:-$OUT/rust-$ARCH}
 [ -d "$R/usr" ] || { echo "no Rust binaries for $ARCH in $R: run scripts/build-rust.sh $ARCH $R in rust:1-slim-trixie" >&2; exit 1; }
 cp -r --no-preserve=ownership "$R/." "$P/"
+rm -rf "$P/usr/lib/kwick/nix"
 find "$P" -type f \( -path '*/usr/lib/kwick/*' -o -path '*/usr/bin/kwick-*' -o -path '*/usr/local/bin/systemsettings' -o -path '*/etc/skel/.local/share/nautilus/scripts/*' -o -path '*/usr/lib/elogind/system-sleep/*' \) -exec chmod 755 {} +
 T="$P/usr/share/kwick/tiling"; K="$P/etc/skel/.config"
 mkdir -p "$K/hypr" "$K/sway"

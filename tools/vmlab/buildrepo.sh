@@ -8,6 +8,7 @@ tar -C "$GITSRC" --exclude=./out --exclude=./build --exclude=./.git --exclude=./
 find "$SRC" -type f -exec grep -Iq . {} \; -exec sed -i 's/\x0d$//' {} +
 mkdir -p "$OUT/amd64"
 cp -r /out/amd64/kernel-virt /out/amd64/kernel-generic "$OUT/amd64/"
+cp -r /out/rust-amd64 "$OUT/rust-amd64"
 export OUT SRC
 for f in virt generic; do bash "$SRC/scripts/mkkernelpkg.sh" amd64 $f; done
 [ -z "${EXTRA_DEBS:-}" ] || cp $EXTRA_DEBS "$OUT/repo/pool/main/"

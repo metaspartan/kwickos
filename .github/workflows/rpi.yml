@@ -77,7 +77,7 @@ jobs:
           if [ -s keys/archive-key.asc ]; then
             export KWICK_REPO_URL=https://metaspartan.github.io/kwickos KWICK_REPO_KEY=/src/keys/archive-key.asc
           fi
-          make userland kpkg rootfs ARCH=arm64
+          make userland kpkg rust rootfs ARCH=arm64
 
       - name: Raspberry Pi kernel (raspberrypi/linux rpi-7.3.y, 4K pages)
         run: |

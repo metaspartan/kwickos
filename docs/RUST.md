@@ -32,15 +32,23 @@ docker run --rm --cpus 6 -e CARGO_BUILD_JOBS=4 -v kwick-cargo:/usr/local/cargo/r
   rust:1-slim-trixie nice -n 19 bash scripts/build-rust.sh native out/rust
 ```
 
-`KWICK_RUST_TARGET` moves the build directory (default `/tmp/kwick-rust`), for example to a Docker volume.
+`make rust ARCH=<arch>` does the same into `out/rust-<arch>`. `KWICK_RUST_TARGET` moves the build directory (default
+`/tmp/kwick-rust/<crate>`), for example to a Docker volume; `KWICK_RUST_TARGET=crate` builds into each crate's own `target/`,
+where the desktop tests also look.
 
 ## CI and packaging
 
+Every consumer takes the binaries from `out/rust-<arch>` (or `RUST_OUT`) and stops if they are missing:
+
+* `scripts/mkrootfs.sh` installs `kwick-nix-index` into the base rootfs after its line-ending pass, so `make rust` comes before
+  `make rootfs` in `build.yml`, `apple.yml`, `rpi.yml`, `security.yml` and `desktop.yml`.
+* `scripts/mkcorepkg.sh` ships `kwick-nix-index` in the per-architecture `kwick-core` (falling back to the rootfs tarball);
+  `kwick-update` is architecture-independent and no longer carries it.
+* `scripts/mkdesktoppkg.sh` copies the tree, minus `kwick-nix-index` which `kwick-core` owns, into `kwick-desktop` before it runs `kwick-keys generate`.
 * `desktop.yml` runs the cargo tests, builds the crates natively into `out/rust-<arch>`, runs the desktop Python tests against
-  them, copies them into the desktop image (`--build-context rustout=out/rust-<arch>`) and packs them into `kwick-desktop`.
-* `release.yml` cross-builds `out/rust-amd64`, `out/rust-arm64` and `out/rust-riscv64` before `mkdesktoppkg.sh` runs.
-* `scripts/mkdesktoppkg.sh <arch>` copies `$OUT/rust-<arch>` (or `RUST_OUT`) into the package before anything in it runs, and
-  stops if it is missing.
+  them and copies them into the desktop image (`--build-context rustout=out/rust-<arch>`).
+* `release.yml` cross-builds `out/rust-amd64`, `out/rust-arm64` and `out/rust-riscv64` before `kwick-core` and `kwick-desktop`
+  are packed.
 
 ## Tests
 

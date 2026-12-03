@@ -5,15 +5,16 @@ VERSION := $(shell cat VERSION)
 OUT     ?= $(CURDIR)/out
 BUILDER ?= kwick-builder
 ALPINE  ?= alpine:3.22
+RUST_IMAGE ?= rust:1-slim-trixie
 ROOTFS_TAR ?= $(OUT)/$(ARCH)/kwickos-rootfs-$(ARCH).tar.gz
 
 RUN_BUILDER = docker run --rm -v $(CURDIR):/src -v $(OUT):/out -v kwick-build:/build -v kwick-cache:/cache \
               -e KVER=$(KVER) -e KWICK_REPO_URL -e KWICK_REPO_KEY -e KWICK_SIGNING_KEY $(BUILDER)
 KVM := $(shell [ -w /dev/kvm ] && echo --device /dev/kvm)
 
-.PHONY: all builder userland kpkg kernel kernel-generic zfs storage-pkg rootfs images headless-iso headless-iso-grub container repo test boot-test compat bench clean
+.PHONY: all builder userland kpkg kernel kernel-generic zfs storage-pkg rust rootfs images headless-iso headless-iso-grub container repo test boot-test compat bench clean
 
-all: userland kpkg kernel kernel-generic rootfs images
+all: userland kpkg kernel kernel-generic rust rootfs images
 
 builder:
 	docker build -t $(BUILDER) -f docker/Dockerfile.builder docker
@@ -36,6 +37,10 @@ zfs:
 
 storage-pkg:
 	$(RUN_BUILDER) bash /src/scripts/mkstoragepkg.sh
+
+rust:
+	docker run --rm -v $(CURDIR):/src -v $(OUT):/out -v kwick-cargo:/usr/local/cargo/registry $(RUST_IMAGE) \
+	  bash /src/scripts/build-rust.sh $(ARCH) /out/rust-$(ARCH)
 
 rootfs:
 	$(RUN_BUILDER) bash /src/scripts/mkrootfs.sh $(ARCH)

@@ -17,6 +17,7 @@ mkdir -p "$OUT/amd64/userland" "$OUT/amd64/kernel-virt"
 B=$(type -P true)
 case $(od -An -tx1 -j18 -N2 "$B" | tr -d ' \n') in 3e00) ;; *) echo "this test needs an x86-64 host"; exit 2 ;; esac
 cp "$B" "$OUT/amd64/userland/kinit"; cp "$B" "$OUT/amd64/userland/kpkg"
+mkdir -p "$OUT/rust-amd64/usr/lib/kwick/nix"; cp "$B" "$OUT/rust-amd64/usr/lib/kwick/nix/kwick-nix-index"
 K=$OUT/amd64/kernel-virt
 echo 7.3.9-kwick > "$K/version"; echo kernel > "$K/vmlinuz"; echo '# config' > "$K/config"
 bash "$SRC/scripts/mkkernelpkg.sh" amd64 virt >/dev/null

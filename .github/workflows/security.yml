@@ -54,7 +54,7 @@ jobs:
         run: |
           docker build -t kwick-builder -f docker/Dockerfile.builder docker
           docker volume create kwick-cache
-          make userland kpkg rootfs ARCH=amd64
+          make userland kpkg rust rootfs ARCH=amd64
           make container ARCH=amd64
       - name: CVE gate
         env:

@@ -316,11 +316,11 @@ jobs:
           docker run --rm -v "$PWD:/src" -v "$PWD/out:/out" kwick-builder bash /src/scripts/mkagentspkg.sh
           docker run --rm -v "$PWD:/src" -v "$PWD/out:/out" kwick-builder bash /src/scripts/mkarchpkg.sh
           docker run --rm -v "$PWD:/src" -v "$PWD/out:/out" kwick-builder bash /src/scripts/mkupdatepkg.sh
+          for a in amd64 arm64 riscv64; do docker run --rm -v "$PWD:/src" -v "$PWD/out:/out" -v kwick-cargo:/usr/local/cargo/registry rust:1-slim-trixie bash /src/scripts/build-rust.sh $a /out/rust-$a; done
           for a in amd64 arm64 riscv64; do docker run --rm -v "$PWD:/src" -v "$PWD/out:/out" kwick-builder bash /src/scripts/mkcorepkg.sh $a /src/dl/kwickos-$a/kwickos-rootfs-$a.tar.gz; done
           docker run --rm -v "$PWD:/src" -v "$PWD/out:/out" kwick-builder bash /src/scripts/mkstoragepkg.sh
           docker run --rm -v "$PWD:/src" -v "$PWD/out:/out" debian:trixie bash /src/scripts/mkcarrierpkg.sh
           sudo mkdir -p out; for t in dl/kwick-extras-*/kwick-extras.tgz; do sudo tar -C out -xzf "$t"; done
-          for a in amd64 arm64 riscv64; do docker run --rm -v "$PWD:/src" -v "$PWD/out:/out" -v kwick-cargo:/usr/local/cargo/registry rust:1-slim-trixie bash /src/scripts/build-rust.sh $a /out/rust-$a; done
           for a in amd64 arm64 riscv64; do docker run --rm -v "$PWD:/src" -v "$PWD/out:/out" kwick-builder bash /src/scripts/mkdesktoppkg.sh $a; done
           sudo chown -R "$(id -u):$(id -g)" out
           cp dl/kwickos-zfs-*/kwick-zfs*.deb out/repo/pool/main/ 2>/dev/null || echo "::warning::no OpenZFS module packages in this release"

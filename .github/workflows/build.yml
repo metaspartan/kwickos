@@ -105,6 +105,8 @@ jobs:
           bash scripts/gpgimport.sh
           gpg --batch --armor --export > keys/archive-key.asc
           test -s keys/archive-key.asc
+      - name: Rust tools (src/rust)
+        run: make rust ARCH=$ARCH
       - name: Root filesystem
         env:
           KWICK_REPO_URL: ${{ inputs.release && 'https://metaspartan.github.io/kwickos' || '' }}
