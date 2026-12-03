@@ -238,6 +238,7 @@ Tools and the capability each needs:
 | `snapshots_create` | `snapshots.manage` | ask |
 | `inference_status`, `inference_models` | `system.read` | allow |
 | `inference_start`, `inference_stop`, `inference_pull` | `inference.manage` | ask |
+| `browser_tabs`, `browser_open`, `browser_navigate`, `browser_back`, `browser_forward`, `browser_reload`, `browser_snapshot`, `browser_text`, `browser_screenshot`, `browser_click`, `browser_type`, `browser_press`, `browser_scroll`, `browser_wait`, `browser_eval`, `browser_close_tab`, `browser_switch_tab`, `browser_downloads`, `browser_download` | `browser.control` | allow (K Browser asks itself) |
 
 The resource `kwickos://docs/inference` serves [INFERENCE.md](INFERENCE.md).
 
@@ -359,6 +360,27 @@ without polkit they use `sudo -n` when that works and otherwise tell the agent w
 
 `snapshots_*` call `kwick-snapshot list --json` and `kwick-snapshot create TEXT` when kwick-snapshot is installed.
 
+### Web browsing
+
+The `browser_*` tools drive K Browser (`kwick-browser`) through its automation socket,
+`$XDG_RUNTIME_DIR/kwick-browser/automation.sock` (mode 0600, checked with `SO_PEERCRED`, never on the network). If K Browser is not
+running the first call starts it. `browser.control` defaults to allow because K Browser has its own consent: the first time an agent
+connects it shows Allow Once, Always Allow and Don't Allow, and while an agent is in control every window shows a banner with a Stop
+button. Stop ends that agent's session, and its next session asks again even if it was always allowed, until K Browser restarts. Private windows are invisible to agents. Agents may only open
+`http`, `https`, `about:blank` and `kwick:newtab` addresses. `browser_eval` runs JavaScript in the page only after the user ticks
+"Also let it run its own scripts in pages" in that dialog; the other tools run K Browser's own helpers in an isolated script world that
+pages cannot see. Grants are listed and revoked in K Browser's Settings > Agents.
+
+A typical loop is `browser_navigate`, then `browser_snapshot`, which returns an outline of headings, links, buttons and fields with
+refs such as `e12`, then `browser_click` or `browser_type` with `ref`. `browser_screenshot` returns a PNG whose pixel coordinates
+`browser_click` accepts as `x`, `y`.
+
+Agents that are not connected to kwick-mcp can use K Browser's own MCP server, `kwick-browser --mcp` (stdio, same tool names), or
+call one method from a shell with `kwick-browser --rpc page.text`. The socket speaks JSON-RPC 2.0, one request per line; the methods
+are `session.hello` (first, with `agent` and optional `scripts`), `session.bye`, `browser.status`, `tabs.list`, `tabs.open`,
+`tabs.close`, `tabs.activate`, `page.navigate`, `page.back`, `page.forward`, `page.reload`, `page.click`, `page.type`, `page.press`,
+`page.scroll`, `page.screenshot`, `page.text`, `page.accessibility`, `page.eval`, `page.wait`, `downloads.list` and
+`downloads.start`.
 ## Stable JSON for other programs
 
 The Store app and Settings > Agents use these outputs. Fields are only ever added; `schema` changes if one is removed or changes meaning.

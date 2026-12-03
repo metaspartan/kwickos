@@ -30,7 +30,7 @@ ColumnLayout {
     readonly property var installable: agents.filter(function (a) { return !a.installed && a.supported && a.kind !== "runtime" })
     readonly property var unavailable: agents.filter(function (a) { return !a.supported && a.kind !== "runtime" })
     readonly property var tint: ({ "claude-code": "#c96442", "codex": "#1a7f64", "gemini-cli": "#3d74e0", "opencode": "#4a4a52", "omp": "#7c4ddb", "openclaw": "#d9483b", "hermes": "#9b51e0", "aider": "#139c8c", "goose": "#d98a0b", "cybara": "#1690c9", "ollama": "#5b5b63", "llama-cpp": "#6aa121", "inference": "#8e8e93" })
-    readonly property var capTitles: ({ "system.read": "Read system information", "files.read": "Read files", "files.write": "Change files", "notify": "Notifications", "settings.write": "Change settings", "apps.launch": "Open apps", "screen.capture": "Screenshots", "computer.control": "Use the mouse, keyboard and windows", "packages.manage": "Install software", "snapshots.manage": "Create snapshots" })
+    readonly property var capTitles: ({ "system.read": "Read system information", "files.read": "Read files", "files.write": "Change files", "notify": "Notifications", "settings.write": "Change settings", "apps.launch": "Open apps", "screen.capture": "Screenshots", "computer.control": "Use the mouse, keyboard and windows", "packages.manage": "Install software", "snapshots.manage": "Create snapshots", "browser.control": "Drive K Browser" })
     readonly property var levels: [{ id: "allow", label: "Allow" }, { id: "ask", label: "Ask" }, { id: "deny", label: "Deny" }]
     readonly property var nameRe: /^[a-z0-9][a-z0-9._-]{0,63}$/
     readonly property var sessionRe: /^[0-9]{8}T[0-9]{6}Z-[a-z0-9][a-z0-9._-]{0,40}-[0-9a-f]{6}$/

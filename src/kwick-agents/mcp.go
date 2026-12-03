@@ -24,7 +24,8 @@ system_info first; permissions_get tells you what you may do. settings_list show
 change them with settings_set. Package changes and snapshots ask the user and an administrator. Files are limited to the
 project folder and folders the user granted. To use the desktop: screenshot, then pointer_click/type_text/key_press with x,y
 in the screenshot's pixels, and screenshot again to check; windows_list and window_focus manage windows. The first computer
-control call asks the user once for the session; call computer_release when done. Read kwickos://docs/agents for the full
+control call asks the user once for the session; call computer_release when done. To browse the web use the browser_* tools
+(K Browser): browser_navigate, then browser_snapshot for refs, then browser_click/browser_type. Read kwickos://docs/agents for the full
 guide. If a tool says "denied" or "refused", do not retry another way: tell the user which capability is needed.`
 
 type rpcMsg struct {

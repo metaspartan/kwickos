@@ -16,6 +16,7 @@ esac
 DEST=${2:-}
 [ "$MODE" = test ] || [ -n "$DEST" ] || { echo "usage: build-rust.sh <amd64|arm64|riscv64|triple> DESTDIR" >&2; exit 2; }
 HOST=$(rustc -vV | sed -n 's/^host: //p')
+D=$(dpkg --print-architecture)
 PROFILE="CARGO_PROFILE_RELEASE_OPT_LEVEL=3 CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 CARGO_PROFILE_RELEASE_PANIC=abort CARGO_PROFILE_RELEASE_DEBUG=false"
 export CARGO_PROFILE_RELEASE_STRIP=true
 export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-$(nproc)} CARGO_TERM_COLOR=never
@@ -34,6 +35,30 @@ if [ "$T" != "$HOST" ]; then
   fi
   V=$(echo "$T" | tr 'a-z-' 'A-Z_')
   export "CARGO_TARGET_${V}_LINKER=$G-gcc"
+fi
+case $D in
+  amd64) M=x86_64-linux-gnu ;;
+  arm64) M=aarch64-linux-gnu ;;
+  riscv64) M=riscv64-linux-gnu ;;
+  *) M=$(gcc -dumpmachine 2>/dev/null || echo unknown) ;;
+esac
+SYSDEPS=$(cat "$SRC"/*/build-deps 2>/dev/null | tr -s ' \n' '  ' || true)
+if [ -n "${SYSDEPS// /}" ]; then
+  if [ "$D" != "$(dpkg --print-architecture)" ]; then
+    dpkg --print-foreign-architectures | grep -qx "$D" || dpkg --add-architecture "$D"
+    want="pkg-config"
+    for p in $SYSDEPS; do want="$want $p:$D"; done
+    export PKG_CONFIG_ALLOW_CROSS=1 PKG_CONFIG_LIBDIR=/usr/lib/$M/pkgconfig:/usr/share/pkgconfig PKG_CONFIG_SYSROOT_DIR=/
+  else
+    want="pkg-config $SYSDEPS"
+  fi
+  missing=
+  for p in $want; do dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q 'ok installed' || missing="$missing $p"; done
+  if [ -n "$missing" ]; then
+    echo "installing build dependencies:$missing"
+    apt-get update -qq
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $missing >/dev/null
+  fi
 fi
 TD=${KWICK_RUST_TARGET:-${TMPDIR:-/tmp}/kwick-rust}
 n=0
