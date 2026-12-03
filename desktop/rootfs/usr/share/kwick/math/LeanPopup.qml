@@ -121,7 +121,7 @@ Popup {
             visible: pop.confirming
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: "This deletes " + (pop.lean.elanHome || "~/.elan") + " and every Lean toolchain in it. Your notes stay."
+            text: "This deletes " + (pop.lean.elanHome || "~/.elan") + " and every Lean toolchain in it. Your sheets stay."
             color: Look.sub
             font.family: Look.sans
             font.pixelSize: 12

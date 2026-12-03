@@ -170,7 +170,7 @@ ApplicationWindow {
             if (c.kind === "math" && c.text.trim() !== "")
                 return c.text.replace(/^#+\s*/, "").trim()
         }
-        return "New Note"
+        return "New Sheet"
     }
 
     function setCells(arr) {
@@ -579,7 +579,7 @@ ApplicationWindow {
                     Layout.leftMargin: 16
                     Layout.rightMargin: 10
                     Text {
-                        text: "Notes"
+                        text: "Sheets"
                         color: Look.text
                         font.family: Look.display
                         font.pixelSize: Look.mac ? 15 : 16
@@ -649,7 +649,7 @@ ApplicationWindow {
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
                             onClicked: (m) => {
                                 if (m.button === Qt.RightButton) {
-                                    confirm.ask("Delete “" + nrow.modelData.title + "”?", "The note moves to the Math trash folder in " + "~/.local/share/kwick-math/notes/.trash.", "Delete", function () { win.deleteNote(nrow.modelData.name) })
+                                    confirm.ask("Delete “" + nrow.modelData.title + "”?", "The sheet moves to Math’s trash folder in ~/.local/share/kwick-math/notes/.trash.", "Delete", function () { win.deleteNote(nrow.modelData.name) })
                                 } else if (!nrow.on) {
                                     win.openNote(nrow.modelData.name)
                                 }
