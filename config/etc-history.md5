@@ -21,6 +21,7 @@ c8fbfc1395131abf3138a3ed10dbe7ef /etc/profile
 a800691dbd80cf836004d89c21ad5906 /etc/profile.d/10-kwick-banner.sh
 f7197a66ea6b3a474615db0dba042c6c /etc/profile.d/20-kwick-brew.sh
 fe7e07de552f13fe94da13655d896527 /etc/profile.d/20-kwick-installer.sh
+8fb7497d00b1a157110cba61750829c4 /etc/profile.d/25-kwick-hwcheck.sh
 60088b46f6a266f1c2a02d6f1cdef866 /etc/skel/.bashrc
 8035ff6fae9de79028b824157f71ca65 /etc/skel/.bashrc
 cc0a733fd3461982138f2ce14409a38a /etc/skel/.bashrc

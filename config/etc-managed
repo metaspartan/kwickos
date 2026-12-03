@@ -10,3 +10,4 @@ etc/profile.d/20-kwick-installer.sh
 etc/skel/.bashrc
 etc/skel/.profile
 etc/sysctl.d/10-kwick.conf
+etc/profile.d/25-kwick-hwcheck.sh
