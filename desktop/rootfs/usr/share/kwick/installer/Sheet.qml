@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import "file:///usr/share/kwick/qml/touch"
 
 FocusScope {
     id: sh
@@ -11,6 +12,8 @@ FocusScope {
     property bool destructive: false
     property bool shown: false
     property bool single: false
+    property string ackText: ""
+    property bool acked: false
     signal confirmed()
     signal cancelled()
     anchors.fill: parent
@@ -18,6 +21,7 @@ FocusScope {
     z: 100
 
     function show() {
+        acked = false
         shown = true
         if (single) okBtn.forceActiveFocus()
         else cancelBtn.forceActiveFocus()
@@ -35,7 +39,7 @@ FocusScope {
 
     Rectangle {
         id: panel
-        width: 340
+        width: Math.min(sh.width - 32, sh.ackText !== "" ? 400 : 340)
         height: col.implicitHeight + 40
         anchors.centerIn: parent
         radius: 16
@@ -101,6 +105,68 @@ FocusScope {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
             }
+            Item {
+                id: ack
+                Layout.fillWidth: true
+                Layout.topMargin: 6
+                visible: sh.ackText !== ""
+                implicitHeight: Math.max(Touch.hit(34), ackLabel.implicitHeight + 16)
+                activeFocusOnTab: visible
+                Accessible.role: Accessible.CheckBox
+                Accessible.name: sh.ackText
+                Accessible.checked: sh.acked
+                Keys.onSpacePressed: sh.acked = !sh.acked
+                KeyNavigation.tab: okBtn.enabled ? okBtn : cancelBtn
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 9
+                    color: sh.acked ? Qt.rgba(Theme.bad.r, Theme.bad.g, Theme.bad.b, Theme.dark ? 0.16 : 0.08) : ackMa.containsMouse ? Theme.hover : "transparent"
+                    border.width: ack.activeFocus ? 2 : 1
+                    border.color: ack.activeFocus ? Theme.focusRing : Theme.line
+                }
+                Rectangle {
+                    id: box
+                    x: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 18
+                    height: 18
+                    radius: 5
+                    color: sh.acked ? Theme.bad : "transparent"
+                    border.width: sh.acked ? 0 : 1.5
+                    border.color: Theme.faint
+                    Text {
+                        anchors.centerIn: parent
+                        visible: sh.acked
+                        text: "✓"
+                        color: "#ffffff"
+                        font.family: Theme.sans
+                        font.pixelSize: 13
+                        font.weight: Font.Bold
+                    }
+                }
+                Text {
+                    id: ackLabel
+                    anchors.left: box.right
+                    anchors.leftMargin: 10
+                    anchors.right: parent.right
+                    anchors.rightMargin: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: sh.ackText
+                    color: Theme.text
+                    font.family: Theme.sans
+                    font.pixelSize: 12
+                    lineHeight: 1.12
+                    wrapMode: Text.WordWrap
+                }
+                MouseArea {
+                    id: ackMa
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: { sh.acked = !sh.acked; ack.forceActiveFocus() }
+                }
+            }
             RowLayout {
                 Layout.fillWidth: true
                 Layout.topMargin: 10
@@ -111,7 +177,7 @@ FocusScope {
                     visible: !sh.single
                     text: sh.cancelText
                     KeyNavigation.right: okBtn
-                    KeyNavigation.tab: okBtn
+                    KeyNavigation.tab: sh.ackText !== "" ? ack : okBtn
                     onClicked: { sh.hide(); sh.cancelled() }
                     Keys.onReturnPressed: clicked()
                     Keys.onEnterPressed: clicked()
@@ -121,6 +187,7 @@ FocusScope {
                     Layout.fillWidth: true
                     text: sh.confirmText
                     kind: sh.destructive ? "destructive" : "primary"
+                    enabled: sh.ackText === "" || sh.acked
                     KeyNavigation.left: cancelBtn
                     KeyNavigation.tab: cancelBtn
                     onClicked: { sh.hide(); sh.confirmed() }
