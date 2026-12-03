@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
+	"time"
 )
 
 type Profile struct {
@@ -105,14 +107,18 @@ func cmdProfileToggle(o opts, pos []string, key string) error {
 	if isRoot() && o.system {
 		sc = systemScope()
 	}
-	var f profileFile
-	readJSONFile(profilePath(sc, e.Name), &f)
-	if key == "sandbox" {
-		f.Sandbox = &v
-	} else {
-		f.Network = &v
-	}
-	if err := writeJSONFile(profilePath(sc, e.Name), f, 0o644); err != nil {
+	pp := profilePath(sc, e.Name)
+	err = withFileLock(pp+".lock", 10*time.Second, func() error {
+		var f profileFile
+		loadConfigJSON(pp, &f)
+		if key == "sandbox" {
+			f.Sandbox = &v
+		} else {
+			f.Network = &v
+		}
+		return writeConfigJSON(pp, f, 0o644)
+	})
+	if err != nil {
 		return err
 	}
 	auditLog(auditEntry{Agent: e.Name, Tool: "cli", Capability: key, Decision: pos[1], OK: true, Summary: "kwick-agents " + key + " " + e.Name + " " + pos[1]})
@@ -406,18 +412,34 @@ func cmdRun(c *Catalog, o opts, pos []string, shell bool) int {
 	} else if projectOK(cwd) {
 		roots = append(roots, cwd)
 	}
-	sock, stop := startBroker(e.Name, roots, sandboxed)
+	project := ""
+	if len(roots) > 0 {
+		project = roots[0]
+	}
+	kind := "run"
+	if shell {
+		kind = "shell"
+	}
+	sess := startSession(e.Name, kind, map[string]any{"command": cmdName, "version": in.Version, "sandbox": sandboxed, "network": network, "project": project, "local": localRun, "tty": tty})
+	sock, stop := startBroker(e.Name, roots, sandboxed, sess)
 	defer stop()
 	innerSock := sock
 	if sandboxed && sock != "" {
 		innerSock = "/run/kwick-mcp.sock"
 	}
 	env := agentEnv(e, in, rt, prof, sandboxed, innerSock)
+	env = append(env, sessionEnvVar+"="+sess.ID)
+	if model, endpoint := endpointFromEnv(env); model != "" || endpoint != "" {
+		sess.log(actEvent{Event: "model", Message: "model and endpoint", Data: map[string]any{"model": model, "endpoint": endpoint}})
+	}
 	var cmd *exec.Cmd
 	if sandboxed {
 		bw := lookPath("bwrap")
 		if bw == "" {
-			warnf("bubblewrap is not installed (sudo apt install bubblewrap), or run without the sandbox: kwick-agents run --no-sandbox %s", e.Name)
+			msg := fmt.Sprintf("bubblewrap is not installed (sudo apt install bubblewrap), or run without the sandbox: kwick-agents run --no-sandbox %s", e.Name)
+			warnf("%s", msg)
+			sess.errorf("%s", msg)
+			sess.end(127, "the sandbox is not available", nil)
 			return 127
 		}
 		ba, chdir := bwrapArgs(e, in, rt, prof, network, tty, cwd, sock)
@@ -439,13 +461,76 @@ func cmdRun(c *Catalog, o opts, pos []string, shell bool) int {
 		defer close(stopAuto)
 		go cybaraAutoStart(stopAuto)
 	}
+	began := time.Now()
+	var code int
 	if tty {
-		return runWithPty(cmd)
+		code = runWithPty(cmd)
+	} else {
+		code = runPlain(cmd)
 	}
-	return runPlain(cmd)
+	finishRun(sess, code, began, sandboxed, project, e.Name)
+	return code
 }
 
-func startBroker(agent string, roots []string, sandboxed bool) (string, func()) {
+func finishRun(sess *agentSession, code int, began time.Time, sandboxed bool, project, agent string) {
+	reason := "exited normally"
+	extra := map[string]any{}
+	switch {
+	case code == 127:
+		reason = "the program could not be started"
+	case code > 128 && code < 160:
+		reason = "stopped by signal " + syscall.Signal(code-128).String()
+		extra["signal"] = code - 128
+	case code != 0:
+		reason = fmt.Sprintf("exited with status %d", code)
+	}
+	if sandboxed && code != 0 && time.Since(began) < 3*time.Second {
+		if out, err := probeSandbox(); err != nil {
+			hint := bwrapHint(out)
+			if hint == "" {
+				hint = "the sandbox could not be created: " + out
+			}
+			reason = "the sandbox failed to start: " + hint
+			warnf("%s", reason)
+			sess.errorf("%s", reason)
+		}
+	}
+	if project != "" {
+		if ch := filesChangedSince(project, began.Add(-time.Second), maxFilesTouched, 2*time.Second); len(ch) > 0 {
+			extra["files_changed"] = ch
+		}
+	}
+	if localRun {
+		for k, v := range inferUsageSince(began) {
+			sess.addUsage(k, v)
+		}
+		sess.addUsage("cost_usd", 0)
+	}
+	sess.end(code, reason, extra)
+}
+
+func endpointFromEnv(env []string) (string, string) {
+	model, endpoint := "", ""
+	for _, kv := range env {
+		k, v, ok := strings.Cut(kv, "=")
+		if !ok || v == "" {
+			continue
+		}
+		switch {
+		case strings.HasSuffix(k, "_BASE_URL") || k == "OPENAI_API_BASE" || strings.HasSuffix(k, "_API_BASE") || k == "OLLAMA_HOST":
+			if endpoint == "" {
+				endpoint = redactString(v)
+			}
+		case k == "ANTHROPIC_MODEL" || k == "OPENAI_MODEL" || k == "AIDER_MODEL" || k == "GOOSE_MODEL" || k == "KWICK_MODEL" || strings.HasSuffix(k, "_DEFAULT_MODEL"):
+			if model == "" {
+				model = v
+			}
+		}
+	}
+	return model, endpoint
+}
+
+func startBroker(agent string, roots []string, sandboxed bool, sess *agentSession) (string, func()) {
 	rd := runtimeDir()
 	if err := os.MkdirAll(rd, 0o700); err != nil {
 		return "", func() {}
@@ -470,6 +555,7 @@ func startBroker(agent string, roots []string, sandboxed bool) (string, func()) 
 				defer conn.Close()
 				s := newServer(agent, roots, sandboxed)
 				s.shared = shared
+				s.sess = sess
 				s.serve(conn, conn)
 			}()
 		}

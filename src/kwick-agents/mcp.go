@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 )
 
 var mcpVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
@@ -44,6 +45,7 @@ type Server struct {
 	roots     []string
 	sandboxed bool
 	shared    *brokerState
+	sess      *agentSession
 	outMu     sync.Mutex
 	out       io.Writer
 	gone      chan struct{}
@@ -145,6 +147,7 @@ func (s *Server) handle(raw []byte) {
 			"instructions":    mcpInstructions,
 		})
 		auditLog(auditEntry{Agent: s.agent, Client: s.client, Tool: "initialize", Decision: "allow", OK: true, Summary: "MCP session started (" + p.ClientInfo.Name + " " + p.ClientInfo.Version + ")"})
+		s.sess.log(actEvent{Event: "mcp", Message: "MCP client connected", Data: map[string]any{"client": cleanLabel(p.ClientInfo.Name), "client_version": cleanLabel(p.ClientInfo.Version), "protocol": ver}})
 	case "ping":
 		s.reply(m.ID, map[string]any{})
 	case "tools/list":
@@ -231,9 +234,22 @@ func (s *Server) callTool(name string, args map[string]any) (map[string]any, boo
 		detail = t.detail(s, args)
 	}
 	entry := auditEntry{Agent: s.agent, Client: s.client, Tool: t.Name, Capability: t.Cap, Summary: detail}
+	began := time.Now()
+	record := func() {
+		ev := actEvent{Event: "tool", Tool: t.Name, Args: summarizeArgs(args, 600), Decision: entry.Decision, OK: boolp(entry.OK), Error: entry.Error,
+			Duration: float64(time.Since(began).Microseconds()) / 1000, Data: map[string]any{"capability": t.Cap, "client": s.client}}
+		if entry.OK && (t.Cap == "files.write" || t.Cap == "files.read") {
+			ev.Files = toolFiles(args)
+		}
+		if !entry.OK {
+			ev.Level = "error"
+		}
+		s.sess.log(ev)
+	}
 	fail := func(msg string) map[string]any {
 		entry.Error = msg
 		auditLog(entry)
+		record()
 		return map[string]any{"content": []map[string]any{{"type": "text", "text": msg}}, "isError": true}
 	}
 	if t.precheck != nil {
@@ -300,6 +316,7 @@ func (s *Server) callTool(name string, args map[string]any) (map[string]any, boo
 	}
 	entry.OK = true
 	auditLog(entry)
+	record()
 	var content []map[string]any
 	out := map[string]any{}
 	if r.Image != nil {
@@ -469,15 +486,31 @@ func mcpMain(o opts) int {
 		roots = append(roots, cwd)
 	}
 	s := newServer(agent, roots, false)
+	id := os.Getenv(sessionEnvVar)
+	if id == "" {
+		id = ancestorEnv(sessionEnvVar)
+	}
+	own := false
+	if s.sess = attachSession(id, agent); s.sess == nil {
+		s.sess = startSession(agent, "mcp", map[string]any{"transport": "stdio"})
+		own = true
+	}
+	finish := func(reason string) {
+		if own {
+			s.sess.end(0, reason, nil)
+		}
+	}
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	go func() {
-		<-sigs
+		sg := <-sigs
 		s.shared.stopControl("the MCP server was stopped")
+		finish("stopped by " + sg.String())
 		os.Exit(0)
 	}()
 	s.serve(os.Stdin, os.Stdout)
 	s.shared.stopControl("the MCP client disconnected")
+	finish("the MCP client disconnected")
 	return 0
 }
 

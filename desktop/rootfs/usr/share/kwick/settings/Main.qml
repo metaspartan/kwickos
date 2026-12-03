@@ -129,7 +129,8 @@ ApplicationWindow {
     property int current: Math.max(0, pages.findIndex(function (p) { return p.name === "Appearance" }))
     property string query: ""
     property string sub: ""
-    readonly property var subs: ({ "PageLocalModels.qml": { name: "Local Models", parent: "Agents" } })
+    property string subArg: ""
+    readonly property var subs: ({ "PageLocalModels.qml": { name: "Local Models", parent: "Agents" }, "PageAgentActivity.qml": { name: "Agent Activity", parent: "Agents" } })
     readonly property var pages: [
         { name: "Network", icon: "network", color: "#0a84ff", page: "PageNetwork.qml", keys: "wifi wi-fi wireless wlan ethernet wired lan internet connections known networks join hidden network password share qr code hotspot internet sharing mobile hotspot tethering usb thunderbolt metered low data mode private address mac random proxy pac ip ipv4 ipv6 dhcp router dns dns over tls firewall data usage" },
         { name: "Bluetooth", icon: "bluetooth", color: "#0a84ff", page: "PageBluetooth.qml", keys: "pair pairing devices headphones airpods earbuds speaker keyboard mouse controller gamepad battery discoverable connect disconnect forget audio profile a2dp headset" },
@@ -256,6 +257,13 @@ ApplicationWindow {
             for (var k = 0; k < pages.length; k++)
                 if (pages[k].name === "Agents") current = k
             sub = "PageLocalModels.qml"
+            return
+        }
+        if (/^(agent activity|agent logs|agents activity|agents logs|agent sessions)$/.test(want)) {
+            for (var a = 0; a < pages.length; a++)
+                if (pages[a].name === "Agents") current = a
+            subArg = ""
+            sub = "PageAgentActivity.qml"
             return
         }
         for (var i = 0; i < pages.length; i++)

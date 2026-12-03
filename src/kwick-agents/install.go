@@ -102,16 +102,31 @@ func installEntry(c *Catalog, sc Scope, st *State, e *Entry, o opts) error {
 		return err
 	}
 	dir := filepath.Join(filepath.Dir(pkgDir(sc, e)), ver)
-	os.RemoveAll(dir)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
+	aside := ""
+	if exists(dir) {
+		aside = fmt.Sprintf("%s.old-%d", dir, os.Getpid())
+		os.RemoveAll(aside)
+		if err := os.Rename(dir, aside); err != nil {
+			return fmt.Errorf("cannot move the current %s aside for the reinstall: %v", e.Name, err)
+		}
 	}
 	ok := false
 	defer func() {
 		if !ok {
 			os.RemoveAll(dir)
+			if aside != "" {
+				if err := os.Rename(aside, dir); err == nil {
+					say("%s: rolled back to the files that were installed before", e.Name)
+				}
+			}
 		}
 	}()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return friendlyWriteErr(dir, err)
+	}
+	if err := os.WriteFile(installMarker(dir), []byte(nowStamp()+"\n"), 0o644); err != nil {
+		return friendlyWriteErr(dir, err)
+	}
 	dl := filepath.Join(sc.Data, "downloads")
 	switch e.Method {
 	case "binary", "archive", "node-bundle":
@@ -121,10 +136,16 @@ func installEntry(c *Catalog, sc Scope, st *State, e *Entry, o opts) error {
 		say("Downloading %s", asset.URL)
 		say("Expected sha256 %s", asset.SHA256)
 		file := filepath.Join(dl, asset.SHA256)
+		if e.Method != "binary" && asset.Size > 0 {
+			if err := ensureSpace(dir, asset.Size*3, e.Name); err != nil {
+				return err
+			}
+		}
 		if err := download(asset.URL, asset.SHA256, asset.Size, file); err != nil {
 			return err
 		}
 		say("sha256 verified")
+		setInstallProgress("unpacking", "", 0, 0, "")
 		if e.Method == "binary" {
 			dst := filepath.Join(dir, e.Bin[e.mainCmd()])
 			os.MkdirAll(filepath.Dir(dst), 0o755)
@@ -165,6 +186,9 @@ func installEntry(c *Catalog, sc Scope, st *State, e *Entry, o opts) error {
 			os.Chmod(p, 0o755)
 		}
 	}
+	if err := os.Remove(installMarker(dir)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
 	st = loadState(sc)
 	old := st.Agents[e.Name]
 	in := &Installed{Name: e.Name, Version: ver, Method: e.Method, Dir: dir, Runtime: e.Runtime, Commands: e.commands(), InstalledAt: nowStamp(), Scope: sc.Name()}
@@ -185,10 +209,34 @@ func installEntry(c *Catalog, sc Scope, st *State, e *Entry, o opts) error {
 		return err
 	}
 	ok = true
+	if aside != "" {
+		os.RemoveAll(aside)
+	}
 	if old != nil && old.Dir != dir && strings.HasPrefix(old.Dir, sc.Data+"/") {
 		os.RemoveAll(old.Dir)
 	}
 	say("%s %s installed in %s", e.Name, ver, shortPath(dir))
+	return nil
+}
+
+func trackedInstall(c *Catalog, sc Scope, st *State, e *Entry, o opts, kind string) error {
+	from := ""
+	if cur, ok := st.Agents[e.Name]; ok {
+		from = cur.Version
+	}
+	sess := startSession(e.Name, kind, map[string]any{"version": e.Version, "from": from, "scope": sc.Name(), "method": e.Method})
+	beginInstall(e.Name, sess.ID)
+	err := installEntry(c, sc, st, e, o)
+	finishInstall(err)
+	if err != nil {
+		sess.errorf("%v", err)
+		sess.end(1, err.Error(), nil)
+		if !isTerminal(2) {
+			notifyUser(fmt.Sprintf("Could not %s %s", kind, e.Name), err.Error(), "normal")
+		}
+		return err
+	}
+	sess.end(0, fmt.Sprintf("%s %s %sed", e.Name, e.Version, strings.TrimSuffix(kind, "e")), nil)
 	return nil
 }
 
@@ -464,7 +512,7 @@ func cmdInstall(c *Catalog, o opts, pos []string) error {
 	for _, e := range ents {
 		say("== %s %s (%s install)", e.Name, e.Version, sc.Name())
 		st := loadState(sc)
-		if err := installEntry(c, sc, st, e, o); err != nil {
+		if err := trackedInstall(c, sc, st, e, o, "install"); err != nil {
 			warnf("%s: %v", e.Name, err)
 			failed = append(failed, e.Name)
 			continue
@@ -565,11 +613,14 @@ func cmdRemove(c *Catalog, o opts, pos []string) error {
 	defer unlock()
 	var failed bool
 	for _, e := range ents {
+		sess := startSession(e.Name, "remove", map[string]any{"scope": sc.Name()})
 		if err := removeEntry(c, sc, e.Name); err != nil {
 			warnf("%v", err)
+			sess.end(1, err.Error(), nil)
 			failed = true
 			continue
 		}
+		sess.end(0, e.Name+" removed", nil)
 		if !sc.System && e.Kind != "runtime" {
 			mcpDisable(e)
 		}
@@ -646,7 +697,7 @@ func cmdUpdate(c *Catalog, o opts, pos []string) error {
 		}
 		r := updateResult{Name: n, From: cur.Version, To: e.Version, Scope: sc.Name()}
 		say("== %s %s -> %s", n, cur.Version, e.Version)
-		if err := installEntry(c, sc, loadState(sc), e, o); err != nil {
+		if err := trackedInstall(c, sc, loadState(sc), e, o, "update"); err != nil {
 			r.Error = err.Error()
 			failed = true
 			warnf("%s: %v", n, err)

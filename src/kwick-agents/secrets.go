@@ -23,13 +23,16 @@ func keyFilePath() string  { return filepath.Join(userScope().Config, "secrets.j
 
 func loadKeyIndex() map[string]map[string]string {
 	idx := map[string]map[string]string{}
-	readJSONFile(keyIndexPath(), &idx)
+	loadConfigJSON(keyIndexPath(), &idx)
+	if idx == nil {
+		idx = map[string]map[string]string{}
+	}
 	return idx
 }
 
 func saveKeyIndex(idx map[string]map[string]string) error {
 	os.MkdirAll(userScope().Config, 0o700)
-	return writeJSONFile(keyIndexPath(), idx, 0o600)
+	return writeConfigJSON(keyIndexPath(), idx, 0o600)
 }
 
 var (

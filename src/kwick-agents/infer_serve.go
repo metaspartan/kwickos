@@ -19,25 +19,27 @@ import (
 )
 
 type serviceStatus struct {
-	Enabled      bool     `json:"enabled"`
-	Running      bool     `json:"running"`
-	Healthy      bool     `json:"healthy"`
-	PID          int      `json:"pid"`
-	URL          string   `json:"url"`
-	AnthropicURL string   `json:"anthropic_url"`
-	Host         string   `json:"host"`
-	LAN          bool     `json:"lan"`
-	LANURL       string   `json:"lan_url,omitempty"`
-	Port         int      `json:"port"`
-	Alias        string   `json:"alias"`
-	KeyEnv       string   `json:"key_env"`
-	KeySet       bool     `json:"key_set"`
-	IdleSeconds  int      `json:"idle_seconds"`
-	HeadroomMB   int64    `json:"vram_headroom_mb"`
-	Sandbox      bool     `json:"sandbox"`
-	Supervisor   string   `json:"supervisor"`
-	Loaded       []string `json:"loaded"`
-	Log          string   `json:"log"`
+	Enabled      bool       `json:"enabled"`
+	Running      bool       `json:"running"`
+	Healthy      bool       `json:"healthy"`
+	PID          int        `json:"pid"`
+	URL          string     `json:"url"`
+	AnthropicURL string     `json:"anthropic_url"`
+	Host         string     `json:"host"`
+	LAN          bool       `json:"lan"`
+	LANURL       string     `json:"lan_url,omitempty"`
+	Port         int        `json:"port"`
+	Alias        string     `json:"alias"`
+	KeyEnv       string     `json:"key_env"`
+	KeySet       bool       `json:"key_set"`
+	IdleSeconds  int        `json:"idle_seconds"`
+	HeadroomMB   int64      `json:"vram_headroom_mb"`
+	Sandbox      bool       `json:"sandbox"`
+	Supervisor   string     `json:"supervisor"`
+	Loaded       []string   `json:"loaded"`
+	Log          string     `json:"log"`
+	EventLog     string     `json:"event_log"`
+	Health       *svcHealth `json:"health,omitempty"`
 }
 
 func pidFile() string { return filepath.Join(inferRunDir(), "pid") }
@@ -94,6 +96,8 @@ func getServiceStatus(cfg *inferConfig) serviceStatus {
 	s.HeadroomMB = maxHeadroom(detectHardware())
 	s.PID = readPid()
 	s.Running = s.PID > 0
+	s.Health = readHealth()
+	s.EventLog = filepath.Join(engineLogsDir(), activeEngine(cfg).ID+".jsonl")
 	if s.Running || inferSystem {
 		key, _ := inferKey(false)
 		if healthy(cfg, key) {
@@ -423,6 +427,17 @@ func serviceRun(cfg *inferConfig) int {
 		warnf("the inference service already runs (pid %d)", p)
 		return 1
 	}
+	os.MkdirAll(inferRunDir(), 0o700)
+	lf, err := os.OpenFile(filepath.Join(inferRunDir(), "service.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		warnf("%v", friendlyWriteErr(inferRunDir(), err))
+		return 1
+	}
+	defer lf.Close()
+	if err := syscall.Flock(int(lf.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		warnf("the inference service is already starting in another process")
+		return 1
+	}
 	st, err := prepareRun(cfg)
 	if err != nil {
 		warnf("%v", err)
@@ -442,69 +457,69 @@ func serviceRun(cfg *inferConfig) int {
 	sig := make(chan os.Signal, 2)
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	hw := detectHardware()
-	var fails []time.Time
-	for {
+	sv := &supervisor{
+		title:       d.Title,
+		engine:      d.ID,
+		logger:      newEngineLogger(d.ID),
+		out:         os.Stdout,
+		sig:         sig,
+		sleep:       sleepEvents(),
+		gone:        sessionGone(),
+		notify:      func(t, b string) { notifyUser(t, b, "normal") },
+		maxFails:    5,
+		window:      2 * time.Minute,
+		backoffBase: 2 * time.Second,
+		backoffMax:  30 * time.Second,
+		healthEvery: 5 * time.Second,
+		healthFails: 4,
+		startGrace:  d.StartWait + 30*time.Second,
+		stopWait:    10 * time.Second,
+		resumeGrace: 20 * time.Second,
+	}
+	if sv.startGrace < 90*time.Second {
+		sv.startGrace = 90 * time.Second
+	}
+	sv.preflight = func() error { return portConflict(cfg.port()) }
+	sv.health = func() bool {
+		key, _ := inferKey(false)
+		return healthy(cfg, key)
+	}
+	sv.reload = func() error {
+		cfg = loadInferConfig()
+		st2, err := prepareRun(cfg)
+		if err != nil {
+			return err
+		}
+		st = st2
+		return nil
+	}
+	sv.start = func(tap *engineTap) (*exec.Cmd, error) {
 		d = activeEngine(cfg)
+		sv.title, sv.engine = d.Title, d.ID
+		if sv.logger.engine != d.ID {
+			sv.logger = newEngineLogger(d.ID)
+			tap.log = sv.logger
+		}
 		var m *ModelEntry
 		if !d.Router {
+			var err error
 			if m, err = servedModel(cfg, d); err != nil {
-				warnf("%v", err)
-				return 1
+				return nil, err
 			}
 		}
 		key, _ := inferKey(false)
 		argv, env, extra := engineServe(d, st, cfg, hw, m, key)
 		c := sandboxCmdExtra(cfg, st.Dir, inferModelsDir(), st.Backend, argv, extra)
 		c.Env = env
-		c.Stdout, c.Stderr = os.Stdout, os.Stderr
+		c.Stdout, c.Stderr = tap, tap
 		fmt.Fprintf(os.Stderr, "%s kwick-inference: starting %s %s (%s) on %s:%d, model %s as %q\n", nowStamp(), d.Title, st.Build, st.Backend, cfg.host(), cfg.port(), cfg.Model, inferAlias)
+		sv.logger.log(actEvent{Event: "config", Data: map[string]any{"build": st.Build, "backend": st.Backend, "model": cfg.Model, "port": cfg.port(), "sandbox": cfg.sandbox(), "ctx": cfg.ctx()}})
 		if err := c.Start(); err != nil {
-			warnf("cannot start %s: %v", d.Title, err)
-			return 1
+			return nil, err
 		}
-		done := make(chan error, 1)
-		go func() { done <- c.Wait() }()
-		select {
-		case s := <-sig:
-			c.Process.Signal(syscall.SIGTERM)
-			select {
-			case <-done:
-			case <-time.After(10 * time.Second):
-				c.Process.Kill()
-				<-done
-			}
-			if s == syscall.SIGHUP {
-				cfg = loadInferConfig()
-				if st2, err := prepareRun(cfg); err == nil {
-					st = st2
-				}
-				continue
-			}
-			fmt.Fprintf(os.Stderr, "%s kwick-inference: stopped\n", nowStamp())
-			return 0
-		case err := <-done:
-			now := time.Now()
-			fails = append(fails, now)
-			var recent []time.Time
-			for _, t := range fails {
-				if now.Sub(t) < 2*time.Minute {
-					recent = append(recent, t)
-				}
-			}
-			fails = recent
-			fmt.Fprintf(os.Stderr, "%s kwick-inference: %s exited (%v)\n", nowStamp(), d.Title, err)
-			if len(fails) >= 5 {
-				fmt.Fprintf(os.Stderr, "%s kwick-inference: crashed 5 times in 2 minutes; giving up\n", nowStamp())
-				return 1
-			}
-			wait := time.Duration(1<<uint(len(fails))) * time.Second
-			select {
-			case <-sig:
-				return 0
-			case <-time.After(wait):
-			}
-		}
+		return c, nil
 	}
+	return sv.run()
 }
 
 func selfExe() string {
@@ -522,8 +537,11 @@ func startService(cfg *inferConfig, o iopts) error {
 		say("the inference service already runs (pid %d) on %s/v1", p, cfg.baseURL())
 		return nil
 	}
-	if portBusy(cfg.port()) {
-		return fmt.Errorf("port %d is already in use by another program", cfg.port())
+	if err := portConflict(cfg.port()); err != nil {
+		return err
+	}
+	if free, err := diskFree(filepath.Dir(inferLogPath())); err == nil && free < 16<<20 {
+		return fmt.Errorf("the disk is full (%s free in %s); the server needs room for its logs and cache", humanBytes(free), shortPath(filepath.Dir(inferLogPath())))
 	}
 	if o.noSandbox {
 		f := false
@@ -540,6 +558,7 @@ func startService(cfg *inferConfig, o iopts) error {
 		return err
 	}
 	defer lf.Close()
+	os.Remove(healthPath())
 	devnull, _ := os.Open(os.DevNull)
 	c := exec.Command(selfExe(), "inference", "service", "run")
 	c.Stdin, c.Stdout, c.Stderr = devnull, lf, lf
@@ -562,12 +581,26 @@ func startService(cfg *inferConfig, o iopts) error {
 			auditLog(auditEntry{Agent: "inference", Tool: "cli", Capability: "inference.manage", Decision: "start", OK: true, Summary: "service started with " + cfg.Model})
 			return nil
 		}
+		if h := readHealth(); h != nil && h.State == "failed" && time.Since(deadline.Add(-wait)) > time.Second {
+			return serviceFailure(h)
+		}
 		if readPid() == 0 && time.Since(deadline.Add(-wait)) > 3*time.Second {
 			break
 		}
 		time.Sleep(300 * time.Millisecond)
 	}
+	if h := readHealth(); h != nil && h.Reason != "" {
+		return serviceFailure(h)
+	}
 	return fmt.Errorf("the service did not come up; see: kwick-agents inference service logs")
+}
+
+func serviceFailure(h *svcHealth) error {
+	msg := h.Reason
+	if h.Hint != "" {
+		msg += ". " + h.Hint
+	}
+	return fmt.Errorf("%s (details: kwick-agents logs --agent inference)", msg)
 }
 
 func stopService() error {
@@ -576,6 +609,7 @@ func stopService() error {
 	}
 	p := readPid()
 	if p == 0 {
+		os.Remove(healthPath())
 		say("the inference service is not running")
 		return nil
 	}

@@ -205,7 +205,12 @@ type State struct {
 
 func loadState(s Scope) *State {
 	st := &State{Schema: 1, Agents: map[string]*Installed{}}
-	readJSONFile(filepath.Join(s.State, "state.json"), st)
+	p := filepath.Join(s.State, "state.json")
+	if !s.System || isRoot() {
+		loadConfigJSON(p, st)
+	} else {
+		readJSONFile(p, st)
+	}
 	if st.Agents == nil {
 		st.Agents = map[string]*Installed{}
 	}
@@ -219,7 +224,7 @@ func loadState(s Scope) *State {
 
 func saveState(s Scope, st *State) error {
 	mode := os.FileMode(0o644)
-	return writeJSONFile(filepath.Join(s.State, "state.json"), st, mode)
+	return writeConfigJSON(filepath.Join(s.State, "state.json"), st, mode)
 }
 
 func findInstalled(name string) (*Installed, Scope, bool) {
@@ -242,30 +247,66 @@ func findInstalled(name string) (*Installed, Scope, bool) {
 }
 
 type ListItem struct {
-	Name              string   `json:"name"`
-	Title             string   `json:"title"`
-	Kind              string   `json:"kind"`
-	Vendor            string   `json:"vendor"`
-	Description       string   `json:"description"`
-	Homepage          string   `json:"homepage"`
-	Source            string   `json:"source"`
-	License           string   `json:"license"`
-	Version           string   `json:"version"`
-	Supported         bool     `json:"supported"`
-	UnsupportedReason string   `json:"unsupported_reason,omitempty"`
-	Installed         bool     `json:"installed"`
-	InstalledVersion  string   `json:"installed_version,omitempty"`
-	Scope             string   `json:"scope,omitempty"`
-	UpdateAvailable   bool     `json:"update_available"`
-	Commands          []string `json:"commands"`
-	Keys              []string `json:"keys"`
-	KeysSet           []string `json:"keys_set"`
-	Sandbox           bool     `json:"sandbox"`
-	Network           bool     `json:"network"`
-	MCP               bool     `json:"mcp_supported"`
-	MCPEnabled        bool     `json:"mcp_enabled"`
-	DownloadSize      int64    `json:"download_size,omitempty"`
-	Runtime           string   `json:"runtime,omitempty"`
+	Name              string           `json:"name"`
+	Title             string           `json:"title"`
+	Kind              string           `json:"kind"`
+	Vendor            string           `json:"vendor"`
+	Description       string           `json:"description"`
+	Homepage          string           `json:"homepage"`
+	Source            string           `json:"source"`
+	License           string           `json:"license"`
+	Version           string           `json:"version"`
+	Supported         bool             `json:"supported"`
+	UnsupportedReason string           `json:"unsupported_reason,omitempty"`
+	Installed         bool             `json:"installed"`
+	InstalledVersion  string           `json:"installed_version,omitempty"`
+	Scope             string           `json:"scope,omitempty"`
+	UpdateAvailable   bool             `json:"update_available"`
+	Commands          []string         `json:"commands"`
+	Keys              []string         `json:"keys"`
+	KeysSet           []string         `json:"keys_set"`
+	Sandbox           bool             `json:"sandbox"`
+	Network           bool             `json:"network"`
+	MCP               bool             `json:"mcp_supported"`
+	MCPEnabled        bool             `json:"mcp_enabled"`
+	DownloadSize      int64            `json:"download_size,omitempty"`
+	Runtime           string           `json:"runtime,omitempty"`
+	Health            string           `json:"health,omitempty"`
+	HealthDetail      string           `json:"health_detail,omitempty"`
+	Installing        *installProgress `json:"installing,omitempty"`
+	LastRun           *sessionSummary  `json:"last_run,omitempty"`
+}
+
+func installHealth(e *Entry, in *Installed) (string, string) {
+	if in.Legacy {
+		return "ok", ""
+	}
+	if !exists(in.Dir) {
+		return "broken", fmt.Sprintf("its files are missing (%s); install it again", shortPath(in.Dir))
+	}
+	if exists(installMarker(in.Dir)) {
+		return "broken", "the last install was interrupted; install it again"
+	}
+	for cmd, rel := range e.Bin {
+		if !exists(filepath.Join(in.Dir, rel)) {
+			return "broken", fmt.Sprintf("%s is missing; install it again", cmd)
+		}
+	}
+	return "ok", ""
+}
+
+func lastRuns(max int) map[string]*sessionSummary {
+	out := map[string]*sessionSummary{}
+	files := sessionFiles()
+	for i := len(files) - 1; i >= 0 && len(files)-i <= max; i-- {
+		s, ok := summarizeSession(files[i])
+		if !ok || s.Kind != "run" || out[s.Agent] != nil {
+			continue
+		}
+		s2 := s
+		out[s.Agent] = &s2
+	}
+	return out
 }
 
 func listItem(c *Catalog, e *Entry, arch string) ListItem {
@@ -287,7 +328,9 @@ func listItem(c *Catalog, e *Entry, arch string) ListItem {
 		it.InstalledVersion = in.Version
 		it.Scope = sc.Name()
 		it.UpdateAvailable = in.Version != e.Version
+		it.Health, it.HealthDetail = installHealth(e, in)
 	}
+	it.Installing = readInstallProgress(e.Name)
 	if e.Kind != "runtime" {
 		p := effectiveProfile(e)
 		it.Sandbox = p.Sandbox
@@ -303,6 +346,7 @@ func listItem(c *Catalog, e *Entry, arch string) ListItem {
 func cmdList(c *Catalog, o opts) error {
 	arch := hostArch()
 	var items []ListItem
+	runs := lastRuns(200)
 	for _, e := range c.Entries {
 		if e.Hidden {
 			continue
@@ -311,6 +355,7 @@ func cmdList(c *Catalog, o opts) error {
 		if o.installed && !it.Installed {
 			continue
 		}
+		it.LastRun = runs[e.Name]
 		items = append(items, it)
 	}
 	if items == nil {

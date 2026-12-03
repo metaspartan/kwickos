@@ -31,6 +31,11 @@ ColumnLayout {
     readonly property var cur: (st && st.model) || null
     readonly property var issues: (st && st.issues) || []
     readonly property bool running: !!svc.running
+    readonly property var serverCodes: ["service-crashed", "service-oom", "service-restarting", "port-conflict"]
+    readonly property var serverIssue: issues.filter(function (i) { return serverCodes.indexOf(i.code) >= 0 })[0] || null
+    readonly property var otherIssues: issues.filter(function (i) { return serverCodes.indexOf(i.code) < 0 })
+    readonly property var health: svc.health || null
+    property bool restarting: false
     readonly property var idRe: /^[A-Za-z0-9._:\/-]+$/
     readonly property var hfRe: /^hf:\/\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+(:[A-Za-z0-9._-]+)?$/
     readonly property var nameRe: /^[A-Za-z0-9._-]+$/
@@ -544,18 +549,34 @@ ColumnLayout {
     }
 
     SectionTitle { text: "SERVER"; visible: page.installed }
+    Banner {
+        visible: page.installed && !!page.serverIssue
+        tone: page.serverIssue && page.serverIssue.code === "service-restarting" ? "warn" : "bad"
+        title: !page.serverIssue ? "" : page.serverIssue.code === "service-oom" ? "The model did not fit in memory" : page.serverIssue.code === "port-conflict" ? "Another program uses the server's port" : page.serverIssue.code === "service-restarting" ? "The server crashed and is restarting" : "The local model server stopped"
+        text: page.serverIssue ? page.serverIssue.message : ""
+        Btn { text: "Show Log"; onClicked: { win.subArg = "agent:inference"; win.sub = "PageAgentActivity.qml" } }
+        Btn {
+            visible: !!page.serverIssue && page.serverIssue.code !== "service-restarting"
+            enabled: !page.restarting
+            text: page.restarting ? "Restarting…" : "Restart"
+            primary: true
+            onClicked: { page.restarting = true; Sys.run(page.inf("service restart") + " 2>&1", function () { page.restarting = false; page.load() }) }
+        }
+    }
     Card {
         visible: page.installed
         Cell {
             title: "Local model server"
-            subtitle: page.running && page.svc.healthy ? (page.svc.lan ? "Running, reachable from your network" : "Running on this computer only") + (page.svc.enabled ? ", starts at login" : "") + (page.svc.idle_seconds > 0 ? ", model leaves memory after " + Math.round(page.svc.idle_seconds / 60) + " minutes idle" : "")
+            subtitle: page.running && page.svc.healthy ? (page.svc.lan ? "Running, reachable from your network" : "Running on this computer only") + (page.svc.enabled ? ", starts at login" : "") + (page.svc.idle_seconds > 0 ? ", model leaves memory after " + Math.round(page.svc.idle_seconds / 60) + " minutes idle" : "") + (page.health && page.health.restarts > 0 ? ". Restarted " + page.health.restarts + (page.health.restarts === 1 ? " time" : " times") + " after problems" : "")
+                    : page.health && page.health.state === "restarting" ? "Restarting after a crash…"
                     : page.running ? "Starting and loading the model…"
-                    : page.svc.enabled ? "Not running. It should start at login: check the logs under Advanced."
+                    : page.svc.enabled ? "Not running. It should start at login: check the log."
                     : "Off. Turn it on when an agent needs a local model."
             Pill {
-                text: page.running && page.svc.healthy ? "Running" : page.running ? "Starting" : page.svc.enabled ? "Stopped" : "Off"
-                tone: page.running && page.svc.healthy ? "good" : page.running ? "warn" : page.svc.enabled ? "bad" : "neutral"
+                text: page.running && page.svc.healthy ? "Running" : page.health && page.health.state === "restarting" ? "Restarting" : page.running ? "Starting" : page.svc.enabled ? "Stopped" : "Off"
+                tone: page.running && page.svc.healthy ? "good" : page.running || (page.health && page.health.state === "restarting") ? "warn" : page.svc.enabled ? "bad" : "neutral"
             }
+            Btn { visible: !(page.running && page.svc.healthy) && (page.svc.enabled || !!page.serverIssue); text: "Show Log"; onClicked: { win.subArg = "agent:inference"; win.sub = "PageAgentActivity.qml" } }
             Toggle { checked: page.running || !!page.svc.enabled; onToggled: (v) => page.act(page.inf("service " + (v ? "enable" : "disable"))) }
         }
         Cell {
@@ -583,15 +604,17 @@ ColumnLayout {
     }
 
     Card {
-        visible: page.installed && page.issues.length > 0
+        visible: page.installed && page.otherIssues.length > 0
         Repeater {
-            model: page.issues
+            model: page.otherIssues
             delegate: Cell {
                 required property var modelData
                 required property int index
-                last: index === page.issues.length - 1
+                last: index === page.otherIssues.length - 1
                 title: modelData.message
                 titleColor: Theme.warn
+                Btn { visible: modelData.code === "model-missing" && !!page.cur; text: "Download"; primary: true; onClicked: page.pull(page.cur) }
+                Btn { visible: modelData.code === "service-down"; text: "Start"; primary: true; onClicked: page.act(page.inf("service start")) }
             }
         }
     }
