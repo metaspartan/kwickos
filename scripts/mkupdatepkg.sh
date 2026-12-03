@@ -14,6 +14,12 @@ for f in boot-ok debsec ntp-event; do
   sed 's/\r$//' "$SRC/rootfs/usr/lib/kwick/$f" > "$P/usr/lib/kwick/$f"; chmod 755 "$P/usr/lib/kwick/$f"
 done
 sed 's/\r$//' "$SRC/rootfs/etc/apt/apt.conf.d/80kwick-snapshot" > "$P/etc/apt/apt.conf.d/80kwick-snapshot"; chmod 644 "$P/etc/apt/apt.conf.d/80kwick-snapshot"
+mkdir -p "$P/usr/share/kwick/base-etc"
+while read -r f; do
+  [ -n "$f" ] || continue
+  mkdir -p "$P/usr/share/kwick/base-etc/$(dirname "$f")"; tr -d '\r' < "$SRC/rootfs/$f" > "$P/usr/share/kwick/base-etc/$f"; chmod 644 "$P/usr/share/kwick/base-etc/$f"
+done < "$SRC/config/etc-managed"
+tr -d '\r' < "$SRC/config/etc-history.md5" > "$P/usr/share/kwick/base-etc.md5"; chmod 644 "$P/usr/share/kwick/base-etc.md5"
 for f in usr/bin/kwick-shell usr/bin/kwick-vpn usr/bin/kfetch usr/lib/kwick/shell-helper usr/lib/kwick/shell-env usr/bin/kwick-nix usr/lib/kwick/nix/kwick-nix-index usr/bin/kwick-vendor; do
   mkdir -p "$P/$(dirname "$f")"; sed 's/\r$//' "$SRC/rootfs/$f" > "$P/$f"; chmod 755 "$P/$f"
 done
@@ -59,6 +65,26 @@ deb_script "$P" postinst <<'EOT'
 #!/bin/sh
 set -e
 [ "$1" = configure ] || exit 0
+B=/usr/share/kwick/base-etc
+S=/var/lib/kwick/update/base-etc-seen
+if [ -d "$B" ] && [ -f "$B.md5" ]; then
+  mkdir -p /var/lib/kwick/update; touch "$S"
+  (cd "$B" && find . -type f) | while read -r rel; do
+    f=${rel#.}
+    seen=; grep -qx "$f" "$S" && seen=1
+    [ -n "$seen" ] || echo "$f" >> "$S"
+    new=$(md5sum "$B$f" | cut -c1-32)
+    if [ -e "$f" ]; then
+      cur=$(md5sum "$f" 2>/dev/null | cut -c1-32)
+      [ "$cur" = "$new" ] && continue
+      grep -qx "$cur $f" "$B.md5" || continue
+    elif [ -n "$seen" ]; then
+      continue
+    fi
+    mkdir -p "$(dirname "$f")"
+    cp "$B$f" "$f.kwick-new" && chmod 644 "$f.kwick-new" && mv "$f.kwick-new" "$f"
+  done
+fi
 mkdir -p /etc/systemd/system/multi-user.target.wants
 for u in kwick-kernel-confirm kwick-boot-ok; do
   [ -e "/etc/systemd/system/multi-user.target.wants/$u.service" ] || ln -s "/usr/lib/systemd/system/$u.service" "/etc/systemd/system/multi-user.target.wants/$u.service"

@@ -1,0 +1,12 @@
+etc/apt/sources.list.d/debian.sources
+etc/dpkg/dpkg.cfg.d/excludes
+etc/kpkg.conf
+etc/motd
+etc/nsswitch.conf
+etc/profile
+etc/profile.d/10-kwick-banner.sh
+etc/profile.d/20-kwick-brew.sh
+etc/profile.d/20-kwick-installer.sh
+etc/skel/.bashrc
+etc/skel/.profile
+etc/sysctl.d/10-kwick.conf
