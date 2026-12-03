@@ -15,6 +15,8 @@ rm -f "$W/root/.dockerenv"
 zstd -dc "$K/modules.tar.zst" | tar -C "$W/root/usr" -x
 KREL=$(cat "$K/version")
 depmod -b "$W/root" "$KREL" 2>/dev/null || depmod -b "$W/root/usr" "$KREL" || true
+bash "$HERE/fetch-firmware.sh" "$ARCH" "$W/root" headless
+if [ "$ARCH" = amd64 ] && sed 's/\r$//' "$HERE/../rootfs/usr/lib/kwick/ucode-img" | sh -s -- "$W/ucode.img" "$W/root" --all; then export LIVE_UCODE=$W/ucode.img; fi
 
 live_erofs "$K/config" "$W/live/kwick/root.erofs" "$W/root"
 echo "KwickOS $(cat "$W/root/etc/kwick-release" 2>/dev/null) headless live ($KREL)" > "$W/live/kwick/README"

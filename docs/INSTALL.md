@@ -213,6 +213,26 @@ there are yours to edit and are never overwritten. Kernel updates arrive with `a
 `kwick-kernel` and `kwick-rpi-boot` manage them. For the desktop run `apt install kwick-desktop`. Details and what has and
 has not been verified are in [HARDWARE.md](HARDWARE.md#raspberry-pi-4-and-5).
 
+## Secure Boot
+
+KwickOS's kernel and boot loaders are not signed for Secure Boot yet, so a PC with Secure Boot on refuses to start the live
+media (usually with a "Secure Boot violation" or "invalid signature" message) and an installed system. Turn it off once in the
+firmware settings: restart, press the setup key while the maker's logo shows (F2 on most laptops, Del on most desktop boards,
+F10 on HP after Esc, F1 or the Novo button on Lenovo), open the Security, Boot or Authentication tab, set Secure Boot to
+Disabled, then save and exit (often F10). Some PCs only allow the change after a supervisor password is set. Leave it off
+afterwards. `kwick-hwcheck secure-boot` and Settings, About show the current state, and the installer warns when it is on.
+[SECURE-BOOT](SECURE-BOOT.md) has the shim and Machine Owner Key plan that will make this step unnecessary.
+
+## Early microcode
+
+On amd64, GRUB and systemd-boot entries load `ucode.img` (Intel and AMD processor microcode as an uncompressed early cpio)
+before any other initramfs, so microcode updates apply before the kernel starts its CPUs. `kwick-install` and `kwick-kernel`
+write it from `intel-microcode` and `amd64-microcode` for the processor in the machine, and kwick-core rewrites the boot entries
+when either package is updated. The live media carry every processor's microcode in the EFI image's `.ucode` section (and as a
+GRUB `initrd` with `make headless-iso-grub`). The direct EFI stub boot path has no initramfs to carry it and Debian's kernel
+configuration has no late loading, so it runs with the microcode from the firmware; `kwick-hwcheck` says so when a newer
+update is installed but not loaded.
+
 ## Limitations
 
 * The headless live ISO (`kwickos-amd64.iso`) and the disk images boot through UEFI only. The desktop ISO and the

@@ -13,8 +13,14 @@ uki_build() {
 	v1=$(( (end + 4095) / 4096 * 4096 ))
 	v2=$(( (v1 + $(stat -c %s /usr/lib/os-release) + 4095) / 4096 * 4096 ))
 	v3=$(( (v2 + $(stat -c %s "$dir/uki-cmdline.txt") + 4095) / 4096 * 4096 ))
+	local uc=()
+	if [ -s "${LIVE_UCODE:-}" ]; then
+		uc=(--add-section .ucode="$LIVE_UCODE" --change-section-vma .ucode=$v3)
+		v3=$(( (v3 + $(stat -c %s "$LIVE_UCODE") + 4095) / 4096 * 4096 ))
+		echo ">> EFI image carries early microcode ($(stat -c %s "$LIVE_UCODE") bytes)"
+	fi
 	objcopy --add-section .osrel=/usr/lib/os-release --change-section-vma .osrel=$v1 \
-	  --add-section .cmdline="$dir/uki-cmdline.txt" --change-section-vma .cmdline=$v2 \
+	  --add-section .cmdline="$dir/uki-cmdline.txt" --change-section-vma .cmdline=$v2 "${uc[@]}" \
 	  --add-section .linux="$kernel" --change-section-vma .linux=$v3 "$stub" "$out"
 }
 
@@ -96,6 +102,10 @@ live_boot_prepare() {
 	if [ "$LIVE_BOOT" = grub ] && [ "$arch" = amd64 ] && command -v grub-mkstandalone >/dev/null \
 	   && [ -d /usr/lib/grub/x86_64-efi ] && [ -d /usr/lib/grub/i386-pc ]; then
 		live_grub_cfg "$w/grub.cfg"
+		if [ -s "${LIVE_UCODE:-}" ]; then
+			cp "$LIVE_UCODE" "$w/live/kwick/ucode.img"
+			sed -i 's|^\tlinux \(.*\)$|&\n\tinitrd /kwick/ucode.img|' "$w/grub.cfg"
+		fi
 		local mods="$GRUB_LIVE_MODS"
 		grub-mkstandalone -O x86_64-efi -o "$w/grubx64.efi" --modules="$mods all_video" --locales="" --themes="" --fonts="" "boot/grub/grub.cfg=$w/grub.cfg"
 		mkdir -p "$w/live/boot/grub/i386-pc"

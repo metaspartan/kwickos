@@ -7,7 +7,7 @@ sway swaybg waybar wofi foot mako-notifier grim slurp wl-clipboard xdg-desktop-p
 elogind libpam-elogind polkitd pkexec udisks2 upower power-profiles-daemon rtkit network-manager wpasupplicant bluez
 pipewire pipewire-pulse pipewire-alsa wireplumber alsa-utils alsa-ucm-conf
 mesa-vulkan-drivers libgl1-mesa-dri mesa-va-drivers mesa-vdpau-drivers libegl1 libgbm1 mesa-opencl-icd vulkan-tools mesa-utils
-firmware-linux-free firmware-misc-nonfree firmware-amd-graphics firmware-intel-graphics firmware-nvidia-graphics firmware-realtek firmware-iwlwifi firmware-atheros firmware-brcm80211 firmware-mediatek firmware-sof-signed firmware-intel-sound firmware-cirrus firmware-libertas
+firmware-linux-free firmware-misc-nonfree firmware-amd-graphics firmware-intel-graphics firmware-nvidia-graphics firmware-realtek firmware-iwlwifi firmware-atheros firmware-brcm80211 firmware-mediatek firmware-sof-signed firmware-intel-sound firmware-cirrus firmware-libertas firmware-intel-misc firmware-ti-connectivity firmware-ath9k-htc firmware-carl9170 firmware-zd1211 bluez-firmware wireless-regdb
 pciutils usbutils flatpak plasma-discover-backend-flatpak gamemode mangohud vkbasalt
 firefox-esr
 fonts-inter fonts-liberation2 fonts-crosextra-carlito fonts-crosextra-caladea fonts-noto-color-emoji fonts-jetbrains-mono fonts-cascadia-code fonts-noto-core fonts-noto-mono papirus-icon-theme

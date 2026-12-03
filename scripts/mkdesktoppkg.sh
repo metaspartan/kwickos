@@ -8,7 +8,7 @@ cp -r --no-preserve=ownership "$SRC/desktop/rootfs/." "$P/"
 R=${RUST_OUT:-$OUT/rust-$ARCH}
 [ -d "$R/usr" ] || { echo "no Rust binaries for $ARCH in $R: run scripts/build-rust.sh $ARCH $R in rust:1-slim-trixie" >&2; exit 1; }
 cp -r --no-preserve=ownership "$R/." "$P/"
-rm -rf "$P/usr/lib/kwick/nix"
+rm -rf "$P/usr/lib/kwick/nix" "$P/usr/bin/kwick-hwcheck"
 find "$P" -type f \( -path '*/usr/lib/kwick/*' -o -path '*/usr/bin/kwick-*' -o -path '*/usr/local/bin/systemsettings' -o -path '*/etc/skel/.local/share/nautilus/scripts/*' -o -path '*/usr/lib/elogind/system-sleep/*' \) -exec chmod 755 {} +
 T="$P/usr/share/kwick/tiling"; K="$P/etc/skel/.config"
 mkdir -p "$K/hypr" "$K/sway"
@@ -49,11 +49,12 @@ chmod 755 "$P/usr/lib/kwick/fetch-effects"
 "$P/usr/lib/kwick/fetch-effects" "$P" all
 mkdir -p "$P/etc/kinit"; printf 'tty1\n' > "$P/etc/kinit/no-getty"
 deb_conffiles "$P"
-deps=$(grep -hv '^#' "$SRC/desktop/packages.list" | tr -s ' \n' '\n' | grep -Ev '^(firmware-|intel-media-va-driver-non-free|intel-microcode|amd64-microcode)' | tr '\n' ',' | sed 's/,$//; s/^,//; s/,/, /g')
+deps=$(grep -hv '^#' "$SRC/desktop/packages.list" | tr -s ' \n' '\n' | grep -Ev '^(firmware-|bluez-firmware$|intel-media-va-driver-non-free|intel-microcode|amd64-microcode)' | tr '\n' ',' | sed 's/,$//; s/^,//; s/,/, /g')
 deps="linux-image-kwick-generic | linux-image-kwick-rpi, kwick-gpu, kwick-gaming, kwick-essentials, kwick-update, $deps"
+recs=$(grep -hv '^#' "$SRC/desktop/packages.list" "$SRC/desktop/packages.$ARCH.list" 2>/dev/null | tr -s ' \n' '\n' | grep -E '^(firmware-|bluez-firmware$|intel-microcode$|amd64-microcode$)' | tr '\n' ',' | sed 's/,$//; s/^,//; s/,/, /g')
 deb_control "$P" kwick-desktop "$VER" "$ARCH" metapackages 40000 <<EOF
 Depends: $deps
-Recommends: python3-sympy
+Recommends: python3-sympy${recs:+, $recs}
 Description: KwickOS Desktop (KDE Plasma 6, Wayland)
  Turns a headless KwickOS into the desktop edition: Plasma, SDDM, PipeWire,
  NetworkManager, Mesa/GPU firmware, Flatpak, window effects and gaming tools.

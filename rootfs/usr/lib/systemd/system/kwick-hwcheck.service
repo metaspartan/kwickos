@@ -1,0 +1,9 @@
+[Unit]
+Description=Keep this boot's firmware and microcode kernel messages for kwick-hwcheck
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/kwick-hwcheck save --wait 45
+
+[Install]
+WantedBy=multi-user.target

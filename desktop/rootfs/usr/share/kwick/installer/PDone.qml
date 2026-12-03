@@ -16,8 +16,29 @@ FocusScope {
     property var interceptNext: null
     property var interceptBack: null
     property bool restarting: false
+    property var hw: null
 
     function focusFirst() { restartBtn.forceActiveFocus() }
+
+    function hwNotes() {
+        var out = []
+        if (!p.hw) return out
+        if (p.hw.packages && p.hw.packages.length)
+            out.push("Some hardware here needs firmware that is not on the installation media (" + p.hw.packages.join(", ") + "). After restarting, connect to the internet and choose Install Missing Firmware in Settings, About.")
+        var sb = p.hw.secure_boot
+        if (sb && sb.state === "on" && !sb.shim)
+            out.push("Secure Boot is on, so the installed system will not start yet. " + sb.guidance)
+        else if (sb && sb.state === "off")
+            out.push("Secure Boot is off on this computer. Leave it off: KwickOS's kernel is not signed for Secure Boot yet, and the computer will refuse to start it if Secure Boot is turned back on.")
+        return out
+    }
+
+    Component.onCompleted: {
+        if (Inst.dryRun) return
+        Inst.run("/usr/bin/kwick-hwcheck --json", function (out) {
+            try { p.hw = JSON.parse(out) } catch (e) { p.hw = null }
+        })
+    }
 
     Flickable {
         id: doneFlick
@@ -80,6 +101,26 @@ FocusScope {
                     lineHeight: 1.2
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WordWrap
+                }
+
+                KCard {
+                    Layout.topMargin: 24
+                    visible: p.hwNotes().length > 0
+                    padding: 14
+                    spacing: 8
+                    Repeater {
+                        model: p.hwNotes()
+                        delegate: Text {
+                            required property string modelData
+                            Layout.fillWidth: true
+                            text: modelData
+                            color: Theme.sub
+                            font.family: Theme.sans
+                            font.pixelSize: 12
+                            lineHeight: 1.2
+                            wrapMode: Text.WordWrap
+                        }
+                    }
                 }
 
                 Column {

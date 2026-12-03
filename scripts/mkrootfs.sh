@@ -42,10 +42,12 @@ for l in apt apt-get apt-cache apt-config apt-mark dpkg dpkg-query dpkg-deb dpkg
 
 cp -r --no-preserve=mode,ownership,timestamps "$SRC/rootfs/." "$R/"
 find "$R/etc" "$R/usr/lib/systemd" "$R/usr/share/udhcpc" "$R/usr/lib/kwick" "$R/usr/sbin/kwick-install" "$R/usr/sbin/kwick-installer-tui" "$R/usr/bin/kwick-installer" "$R/usr/sbin/kwick-kernel" "$R/usr/sbin/kwick-update" "$R/usr/sbin/kwick-snapshot" "$R/usr/bin/kwick-vpn" "$R/usr/bin/kwick-nix" "$R/usr/bin/kwick-shell" "$R/usr/sbin/add-shell" "$R/usr/sbin/remove-shell" "$R/usr/share/kwick/zsh" "$R/usr/share/kwick/shell" "$R/usr/share/fish" "$R/usr/share/nushell" "$R/usr/share/elvish" -type f -exec sed -i 's/\r$//' {} +
-chmod 0755 usr/bin/kwick-shell usr/sbin/add-shell usr/sbin/remove-shell usr/share/udhcpc/default.script usr/lib/kwick/autologin usr/sbin/kwick-kernel-install usr/sbin/kwick-kernel usr/sbin/kwick-gpu usr/lib/kwick/bash-on-demand usr/bin/kwick-brew usr/bin/kfetch usr/sbin/kwick-install usr/sbin/kwick-installer-tui usr/bin/kwick-installer usr/lib/kwick/zram-setup usr/sbin/kwick-bootctl usr/bin/setpriv usr/lib/kwick/boot-ok usr/lib/kwick/init-crumb usr/lib/kwick/debsec usr/sbin/kwick-update usr/sbin/kwick-snapshot usr/bin/kwick-vpn usr/lib/kwick/shell-helper usr/lib/kwick/shell-env usr/lib/kwick/openssl-pq usr/lib/kwick/ntp-event usr/bin/kwick-nix
+chmod 0755 usr/bin/kwick-shell usr/sbin/add-shell usr/sbin/remove-shell usr/share/udhcpc/default.script usr/lib/kwick/autologin usr/sbin/kwick-kernel-install usr/sbin/kwick-kernel usr/sbin/kwick-gpu usr/lib/kwick/bash-on-demand usr/bin/kwick-brew usr/bin/kfetch usr/sbin/kwick-install usr/sbin/kwick-installer-tui usr/bin/kwick-installer usr/lib/kwick/zram-setup usr/sbin/kwick-bootctl usr/bin/setpriv usr/lib/kwick/boot-ok usr/lib/kwick/init-crumb usr/lib/kwick/debsec usr/sbin/kwick-update usr/sbin/kwick-snapshot usr/bin/kwick-vpn usr/lib/kwick/shell-helper usr/lib/kwick/shell-env usr/lib/kwick/openssl-pq usr/lib/kwick/ntp-event usr/lib/kwick/ucode-img usr/bin/kwick-nix
 RS="${RUST_OUT:-$OUT/rust-$ARCH}"
 [ -f "$RS/usr/lib/kwick/nix/kwick-nix-index" ] || { echo "no Rust binaries for $ARCH in $RS: make rust ARCH=$ARCH" >&2; exit 1; }
 install -D -m 0755 "$RS/usr/lib/kwick/nix/kwick-nix-index" usr/lib/kwick/nix/kwick-nix-index
+[ -f "$RS/usr/bin/kwick-hwcheck" ] || { echo "no kwick-hwcheck for $ARCH in $RS: make rust ARCH=$ARCH" >&2; exit 1; }
+install -D -m 0755 "$RS/usr/bin/kwick-hwcheck" usr/bin/kwick-hwcheck
 mkdir -p usr/lib/kwick/nix && sed 's/\r$//' "$SRC/config/nix.env" > usr/lib/kwick/nix/nix.env && chmod 0644 usr/lib/kwick/nix/nix.env
 mkdir -p usr/lib/kwick/vendor/keys && for t in repos.tsv apps.tsv; do sed 's/\r$//' "$SRC/config/vendor/$t" > "usr/lib/kwick/vendor/$t"; done && cp "$SRC"/config/vendor/keys/* usr/lib/kwick/vendor/keys/ && chmod 0644 usr/lib/kwick/vendor/*.tsv usr/lib/kwick/vendor/keys/* && sed -i 's/\r$//' usr/bin/kwick-vendor && chmod 0755 usr/bin/kwick-vendor
 rm -f usr/bin/bash && cp usr/lib/kwick/bash-on-demand usr/bin/bash && chmod 0755 usr/bin/bash
@@ -141,7 +143,7 @@ t:1700000000
 p:busybox=1.38.0-r0 busybox-binsh=1.38.0-r0 /bin/sh cmd:sh alpine-baselayout=3.7.2-r1 alpine-baselayout-data=3.7.2-r1 alpine-release=3.24.4-r0 alpine-keys=2.6-r0 apk-tools=3.0.9-r0 ssl_client=1.38.0-r0
 
 EOF
-for u in networking syslog crond ntpd kwick-boot-ok kwick-kernel-confirm; do ln -sf /usr/lib/systemd/system/$u.service etc/systemd/system/multi-user.target.wants/$u.service; done
+for u in networking syslog crond ntpd kwick-boot-ok kwick-kernel-confirm kwick-hwcheck; do ln -sf /usr/lib/systemd/system/$u.service etc/systemd/system/multi-user.target.wants/$u.service; done
 printf '17 * * * * KWICK_JOB=update /usr/sbin/kwick-update scheduled >/dev/null 2>&1\n' > var/spool/cron/crontabs/root
 chmod 600 var/spool/cron/crontabs/root
 echo root > var/spool/cron/crontabs/cron.update
