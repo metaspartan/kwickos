@@ -59,3 +59,10 @@ ccf366ec92502f5a25c5ab72f61e03ee  /etc/xdg/plasma-workspace/env/10-kwick.sh
 7aeb8064dfafca456885f3f2c8a78b87  /etc/xdg/plasmakeyboardrc
 30f2f9b0ce87d530fd9500f972e9e2da  /etc/xdg/plasmarc
 de08bfe8b1fef439b122c25cd98114ce  /etc/xdg/kded5rc
+0132c16a9c9ac54aa5e787541b115a0d  /etc/xdg/autostart/kwick-liquidglass.desktop
+0e7c432fdd32e95f866d90b427009308  /etc/xdg/autostart/kwick-session-settings.desktop
+6263a430a60c834006f18e9cacd78389  /etc/xdg/autostart/kwick-liquidglass.desktop
+7a29a4681969b5a802321c805478f309  /etc/xdg/autostart/kwick-session-settings.desktop
+90273efc4e316b24745ca32f173d1c80  /etc/xdg/autostart/kwick-apps.desktop
+af8cdda4788b49c646cbc725869fe39d  /etc/elogind/sleep.conf.d/10-kwick-power.conf
+bff053b62d864aa469e4584d7b17ddc6  /etc/xdg/plasma-workspace/env/30-kwick-nix.sh
