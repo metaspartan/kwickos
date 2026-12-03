@@ -26,7 +26,7 @@ imagemagick ffmpeg poppler-utils kdialog libnotify-bin libheif-plugin-x265 gnome
 fonts-lmodern
 qt6-svg-plugins libraw23t64 libexiv2-28 qml6-module-qtquick3d
 heif-gdk-pixbuf heif-thumbnailer webp-pixbuf-loader libjxl-gdk-pixbuf libgdk-pixbuf2.0-bin
-libavcodec-extra gstreamer1.0-plugins-ugly vainfo
+gstreamer1.0-plugins-ugly vainfo
 haruna elisa vlc-plugin-base libvlc-bin vlc-plugin-fluidsynth fluidsynth timgm6mb-soundfont
 okular-extra-backends djvulibre-bin ghostscript gnome-epub-thumbnailer ffmpegthumbnailer gnome-font-viewer
 7zip unzip zip bzip2 zstd lzip lz4 libarchive-tools

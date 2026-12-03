@@ -18,7 +18,7 @@ REQUIRED = {
         "heif-gdk-pixbuf", "heif-thumbnailer", "webp-pixbuf-loader", "libjxl-gdk-pixbuf", "librsvg2-common",
         "libgdk-pixbuf2.0-bin",
     ],
-    "codecs": ["ffmpeg", "libavcodec-extra", "gstreamer1.0-plugins-good", "gstreamer1.0-plugins-ugly", "gstreamer1.0-libav"],
+    "codecs": ["ffmpeg", "gstreamer1.0-plugins-good", "gstreamer1.0-plugins-ugly", "gstreamer1.0-libav"],
     "gpu video": ["mesa-va-drivers", "mesa-vdpau-drivers", "mesa-vulkan-drivers", "vainfo"],
     "players": ["haruna", "elisa", "vlc-plugin-base", "vlc-plugin-fluidsynth", "fluidsynth", "timgm6mb-soundfont"],
     "documents": ["okular", "okular-extra-backends", "djvulibre-bin", "ghostscript", "gnome-epub-thumbnailer"],
