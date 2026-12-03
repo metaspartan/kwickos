@@ -5,9 +5,10 @@ DEST=${1:?destdir}
 HERE=$(cd "$(dirname "$0")" && pwd)
 SRC=${NATIVE_SRC:-$HERE/../src}
 DEPS="build-essential cmake extra-cmake-modules pkg-config qt6-base-dev qt6-base-private-dev qt6-declarative-dev qt6-svg-dev libkf6config-dev libkf6coreaddons-dev libkf6dbusaddons-dev libkf6kio-dev liblayershellqtinterface-dev libpoppler-qt6-dev libarchive-dev libssl-dev libnautilus-extension-dev"
-if ! dpkg -s $DEPS >/dev/null 2>&1; then
+RUSTDEPS="cargo rustc librust-serde-json-dev librust-num-bigint-dev librust-num-rational-dev librust-num-traits-dev librust-num-integer-dev"
+if ! dpkg -s $DEPS $RUSTDEPS >/dev/null 2>&1; then
   apt-get update -qq
-  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $DEPS
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $DEPS $RUSTDEPS
 fi
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
@@ -16,20 +17,37 @@ for app in kwick-quicklook kwick-capture kwick-nearby; do
   cmake --build "$W/$app" -j"$(nproc)" >/dev/null
   DESTDIR="$DEST" cmake --install "$W/$app" --strip >/dev/null
 done
+export CARGO_HOME="$W/cargo-home"
+mkdir -p "$CARGO_HOME"
+cat > "$CARGO_HOME/config.toml" <<'CARGO'
+[source.crates-io]
+replace-with = "debian"
+[source.debian]
+directory = "/usr/share/cargo/registry"
+[net]
+offline = true
+CARGO
+cargo build --release --offline --manifest-path "$SRC/kwick-math/Cargo.toml" --target-dir "$W/kwick-math" -j"${CARGO_BUILD_JOBS:-$(nproc)}" >/dev/null 2>&1 || cargo build --release --offline --manifest-path "$SRC/kwick-math/Cargo.toml" --target-dir "$W/kwick-math" -j"${CARGO_BUILD_JOBS:-$(nproc)}"
+install -Dm755 "$W/kwick-math/release/kwick-math-engine" "$DEST/usr/lib/kwick/kwick-math-engine"
+strip "$DEST/usr/lib/kwick/kwick-math-engine"
 mkdir -p "$DEST/usr/share/kglobalaccel"
 ln -sf ../applications/kwick-capture.desktop "$DEST/usr/share/kglobalaccel/kwick-capture.desktop"
 mkdir -p "$DEST/usr/share/doc/kwick-native"
 cat > "$DEST/usr/share/doc/kwick-native/copyright" <<'COPYRIGHT'
 kwick-quicklook (Glance previews for Files, Nautilus and Search, with a Dolphin
 Space-key hook), kwick-capture (screenshots, screen recording, markup, text
-recognition and color picking) and kwick-nearby (Send Nearby: file and text sharing
+recognition and color picking), kwick-nearby (Send Nearby: file and text sharing
 with nearby devices over the LocalSend protocol v2, with a Nautilus menu extension)
+and kwick-math-engine (the live math engine behind the Math app: exact arithmetic,
+algebra, calculus, units, LaTeX output and the Lean 4 bridge)
 
-Source: src/kwick-quicklook, src/kwick-capture and src/kwick-nearby in the KwickOS repository.
+Source: src/kwick-quicklook, src/kwick-capture, src/kwick-nearby and src/kwick-math in the KwickOS repository.
 License of the source: MIT, Copyright (c) 2026 Carsen Klock.
 
 The binaries link against Qt, KDE Frameworks (KConfig, KCoreAddons, KIO,
 KDBusAddons), LayerShellQt, Poppler, libarchive, OpenSSL (libcrypto) and
-libnautilus-extension.
+libnautilus-extension. kwick-math-engine is built from Debian's packaged Rust
+crates serde_json, num-bigint, num-rational, num-traits and num-integer (MIT or
+Apache-2.0).
 COPYRIGHT
-find "$DEST/usr" -type f \( -name kwick-quicklook -o -name kwick-capture -o -name kwick-nearby -o -name 'kwick_quicklook_dolphin.so' -o -name 'libkwick-nearby-nautilus.so' \)
+find "$DEST/usr" -type f \( -name kwick-quicklook -o -name kwick-capture -o -name kwick-nearby -o -name kwick-math-engine -o -name 'kwick_quicklook_dolphin.so' -o -name 'libkwick-nearby-nautilus.so' \)

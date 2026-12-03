@@ -193,7 +193,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: extras-out/kwick-extras.tgz
-          key: kwick-extras-${{ matrix.kind }}-${{ matrix.arch }}-${{ hashFiles('VERSION', 'config/musl-lean/sources', 'scripts/build-musl-lean.sh', 'scripts/mkleancurlpkg.sh', 'scripts/kwin-plugin.sh', 'scripts/mkflippkg.sh', 'scripts/mkglasspkg.sh', 'scripts/mkmacstylepkg.sh', 'scripts/mkroundedpkg.sh', 'scripts/mkkeyboardpkg.sh', 'scripts/mkpolkitpkg.sh', 'scripts/mkspotlightpkg.sh', 'scripts/mksettingspkg.sh', 'scripts/mknativepkg.sh', 'src/kwin-flip/**', 'src/kwin-liquidglass/**', 'src/kwick-macstyle/**', 'src/kwick-spotlight/**', 'src/kwick-settings/**', 'src/kwick-nearby/**', 'src/kwick-quicklook/**', 'src/kwick-capture/**') }}
+          key: kwick-extras-${{ matrix.kind }}-${{ matrix.arch }}-${{ hashFiles('VERSION', 'config/musl-lean/sources', 'scripts/build-musl-lean.sh', 'scripts/mkleancurlpkg.sh', 'scripts/kwin-plugin.sh', 'scripts/mkflippkg.sh', 'scripts/mkglasspkg.sh', 'scripts/mkmacstylepkg.sh', 'scripts/mkroundedpkg.sh', 'scripts/mkkeyboardpkg.sh', 'scripts/mkpolkitpkg.sh', 'scripts/mkspotlightpkg.sh', 'scripts/mksettingspkg.sh', 'scripts/mknativepkg.sh', 'src/kwin-flip/**', 'src/kwin-liquidglass/**', 'src/kwick-macstyle/**', 'src/kwick-spotlight/**', 'src/kwick-settings/**', 'src/kwick-nearby/**', 'src/kwick-quicklook/**', 'src/kwick-capture/**', 'src/kwick-math/**') }}
       - name: Build ${{ matrix.kind }} for ${{ matrix.arch }}
         if: steps.c.outputs.cache-hit != 'true'
         run: |

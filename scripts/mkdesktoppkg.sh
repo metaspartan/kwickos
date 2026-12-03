@@ -48,6 +48,7 @@ deps=$(grep -hv '^#' "$SRC/desktop/packages.list" | tr -s ' \n' '\n' | grep -Ev 
 deps="linux-image-kwick-generic | linux-image-kwick-rpi, kwick-gpu, kwick-gaming, kwick-essentials, kwick-update, $deps"
 deb_control "$P" kwick-desktop "$VER" "$ARCH" metapackages 40000 <<EOF
 Depends: $deps
+Recommends: python3-sympy
 Description: KwickOS Desktop (KDE Plasma 6, Wayland)
  Turns a headless KwickOS into the desktop edition: Plasma, SDDM, PipeWire,
  NetworkManager, Mesa/GPU firmware, Flatpak, window effects and gaming tools.

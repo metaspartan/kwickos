@@ -1,0 +1,23 @@
+#!/bin/sh
+set -u
+dir=${KWICK_MATH_DIR:-/usr/share/kwick/math}
+engine=${KWICK_MATH_ENGINE:-/usr/lib/kwick/kwick-math-engine}
+case ${1:-} in
+  -h|--help)
+    cat <<'EOF'
+usage: kwick-math [eval EXPRESSION...]
+  opens Math, a live math notebook with typeset results, units, plots and Lean 4
+  eval prints each line's result as JSON without opening a window
+EOF
+    exit 0 ;;
+  eval)
+    exec "$engine" "$@" ;;
+esac
+export QT_QUICK_CONTROLS_STYLE=Basic
+export QML_XHR_ALLOW_FILE_READ=1
+export KWICK_MATH_ENGINE="$engine"
+if [ -x /usr/lib/kwick/kwick-settings-app ]; then
+  KWICK_APP_ID=kwick-math KWICK_APP_SINGLE=1 KWICK_APP_ICON=kwick-math KWICK_APP_NAME="Math" KWICK_APP_QML="$dir/Main.qml" exec /usr/lib/kwick/kwick-settings-app
+fi
+echo "kwick-math: /usr/lib/kwick/kwick-settings-app is missing" >&2
+exit 1

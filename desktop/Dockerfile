@@ -29,6 +29,7 @@ FROM debian:trixie AS native
 COPY --from=nativesrc kwick-quicklook /native/src/kwick-quicklook
 COPY --from=nativesrc kwick-capture /native/src/kwick-capture
 COPY --from=nativesrc kwick-nearby /native/src/kwick-nearby
+COPY --from=nativesrc kwick-math /native/src/kwick-math
 COPY --from=kwickscripts mknativepkg.sh /native/scripts/
 RUN bash /native/scripts/mknativepkg.sh /native/out
 

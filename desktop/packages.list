@@ -22,3 +22,4 @@ wireguard-tools openvpn openconnect network-manager-openvpn network-manager-open
 iio-sensor-proxy libinput-tools wvkbd qt6-virtualkeyboard-plugin qml6-module-org-kde-layershell
 libpoppler-qt6-3t64 libarchive13t64 qml6-module-qtmultimedia qml6-module-org-kde-syntaxhighlighting gstreamer1.0-tools gstreamer1.0-pipewire gstreamer1.0-plugins-good wf-recorder
 imagemagick ffmpeg poppler-utils kdialog libnotify-bin libheif-plugin-x265 gnome-characters python3-gi
+fonts-lmodern
