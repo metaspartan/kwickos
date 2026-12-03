@@ -24,6 +24,7 @@ done
   cargo build --release --offline --locked --quiet
 )
 install -D -m 755 "$W/kwick-notes/release/kwick-notes-backend" "$DEST/usr/lib/kwick/notes/backend"
+cp -r "$SRC/kwick-math" "$W/kwick-math-src"
 export CARGO_HOME="$W/cargo-home"
 mkdir -p "$CARGO_HOME"
 cat > "$CARGO_HOME/config.toml" <<'CARGO'
@@ -34,7 +35,7 @@ directory = "/usr/share/cargo/registry"
 [net]
 offline = true
 CARGO
-cargo build --release --offline --manifest-path "$SRC/kwick-math/Cargo.toml" --target-dir "$W/kwick-math" -j"${CARGO_BUILD_JOBS:-$(nproc)}" >/dev/null 2>&1 || cargo build --release --offline --manifest-path "$SRC/kwick-math/Cargo.toml" --target-dir "$W/kwick-math" -j"${CARGO_BUILD_JOBS:-$(nproc)}"
+cargo build --release --offline --manifest-path "$W/kwick-math-src/Cargo.toml" --target-dir "$W/kwick-math" -j"${CARGO_BUILD_JOBS:-$(nproc)}" >/dev/null 2>&1 || cargo build --release --offline --manifest-path "$W/kwick-math-src/Cargo.toml" --target-dir "$W/kwick-math" -j"${CARGO_BUILD_JOBS:-$(nproc)}"
 install -Dm755 "$W/kwick-math/release/kwick-math-engine" "$DEST/usr/lib/kwick/kwick-math-engine"
 strip "$DEST/usr/lib/kwick/kwick-math-engine"
 mkdir -p "$DEST/usr/share/kglobalaccel"
