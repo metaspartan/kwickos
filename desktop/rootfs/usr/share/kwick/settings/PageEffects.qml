@@ -151,7 +151,7 @@ ColumnLayout {
         columnSpacing: 12
         Repeater {
             model: [
-                { id: "automatic", name: "Automatic", sub: Sys.tier === "efficient" ? "Efficient on this computer" : "Liquid Glass on this computer" },
+                { id: "automatic", name: "Automatic", sub: Sys.tier === "efficient" ? "Efficient on this computer" : "Clear Glass on this computer" },
                 { id: "efficient", name: "Efficient", sub: "Quick fades, no blur" },
                 { id: "off", name: "Off", sub: "No animations" },
                 { id: "subtle", name: "Subtle", sub: "Scale, blur, magic lamp" },
@@ -196,8 +196,8 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.leftMargin: 4
         text: Sys.tier === "efficient"
-              ? "This computer's processor or graphics are on the slower side, so KwickOS keeps animations short and skips blur, Liquid Glass, rounded-corner shaders and Dock magnification. Pick another preset to override."
-              : "KwickOS uses the full Liquid Glass look here. On slow processors, older graphics or software rendering it switches to Efficient by itself."
+              ? "This computer's processor or graphics are on the slower side, so KwickOS keeps animations short and skips blur, Clear Glass, rounded-corner shaders and Dock magnification. Pick another preset to override."
+              : "KwickOS uses the full Clear Glass look here. On slow processors, older graphics or software rendering it switches to Efficient by itself."
         color: Theme.sub
         font.family: Theme.sans
         font.pixelSize: 12
