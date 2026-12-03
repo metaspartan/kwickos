@@ -1,5 +1,5 @@
 #!/bin/sh
-SRC=${1:?usage: install-alongside.sh REPO_DIR [SHOTS_DIR]  (run as root in a privileged throwaway container with ntfs-3g, dosfstools, fdisk, grub-efi-amd64-bin, busybox, jq; qemu-system-x86 and ovmf for SHOTS_DIR)}
+SRC=${1:?usage: install-alongside.sh REPO_DIR [SHOTS_DIR]  (run as root in a privileged throwaway container with ntfs-3g, dosfstools, fdisk, grub-efi-amd64-bin, grub-efi-ia32-bin, busybox, jq; qemu-system-x86 and ovmf for SHOTS_DIR)}
 SHOTS=${2:-}
 [ "$(id -u)" = 0 ] || { echo "run as root in a privileged throwaway container"; exit 2; }
 for t in sfdisk losetup mkntfs ntfsresize ntfs-3g mkfs.fat mkfs.ext4 grub-install grub-mkstandalone busybox jq sha256sum truncate; do
@@ -136,8 +136,8 @@ disks_json() { KWICK_INSTALL_TEST_DISKS=${LOOP#/dev/} KWICK_INSTALL_FIRMWARE=${1
 
 install_run() {
 	printf 'secret-pass\n' >"$W/pw"
-	KWICK_INSTALL_TEST_DISKS=${LOOP#/dev/} KWICK_INSTALL_FIRMWARE=uefi KWICK_INSTALL_SOURCE=$W/rootfs \
-		sh "$KI" run --disk "$LOOP" --mode alongside --fs ext4 --edition headless --user tester --fullname "Test User" \
+	KWICK_INSTALL_TEST_DISKS=${LOOP#/dev/} KWICK_INSTALL_FIRMWARE=${FWV:-uefi} KWICK_INSTALL_SOURCE=$W/rootfs \
+		sh "$KI" run --disk "$LOOP" --mode "${IMODE:-alongside}" --fs ext4 --edition headless --user tester --fullname "Test User" \
 		--password-file "$W/pw" --hostname kwicktest --swap none "$@" --yes >"$W/run.out" 2>&1
 	echo $? >"$W/run.rc"
 }
@@ -313,6 +313,52 @@ check "the Windows entry chainloads System Reserved" 'grep -q "^menuentry \"Wind
 check "no firmware settings entry on BIOS" '! grep -q fwsetup "$W/m/root/boot/grub/kwick-other.cfg"'
 umnt root
 detach
+
+if [ -d /usr/lib/grub/i386-efi ]; then
+	echo "== 32-bit UEFI firmware on a 64-bit PC"
+	jb=$(KWICK_INSTALL_FIRMWARE=uefi32 sh "$KI" bootloaders --json --fs ext4)
+	check "bootloaders reports 32-bit firmware and offers only GRUB" 'echo "$jb" | jq -e ".firmware == \"uefi\" and .firmware_bits == 32 and .default == \"grub\" and ([.bootloaders[].id] == [\"grub\"])" >/dev/null'
+	check "GRUB needs grub-efi-ia32-bin" 'echo "$jb" | jq -e ".bootloaders[0].packages | index(\"grub-efi-ia32-bin\")" >/dev/null'
+	check "the EFI stub and systemd-boot say why they are unavailable" 'echo "$jb" | jq -r ".unavailable[] | select(.id == \"efistub\") | .reason" | grep -q "32-bit UEFI" && echo "$jb" | jq -r ".unavailable[] | select(.id == \"systemd-boot\") | .reason" | grep -q "32-bit UEFI"'
+	check "the Advanced Options note explains the choice" 'echo "$jb" | jq -r ".firmware_note" | grep -q "stays 64-bit"'
+	j64=$(KWICK_INSTALL_FIRMWARE=uefi sh "$KI" bootloaders --json --fs ext4)
+	check "64-bit firmware still defaults to the EFI stub" 'echo "$j64" | jq -e ".firmware_bits == 64 and .default == \"efistub\" and .firmware_note == \"\"" >/dev/null'
+
+	rm -f "$W/f.img"
+	truncate -s 12G "$W/f.img"
+	attach "$W/f.img"
+	FWV=uefi32 IMODE=erase install_run
+	sed 's/^/      /' "$W/run.out" | grep -E '^      (ERROR|DONE|LOG (32-bit|GRUB|kept|no EFI))'
+	check "an erase install on 32-bit UEFI finishes" '[ "$(cat "$W/run.rc")" = 0 ] && grep -qx DONE "$W/run.out" && ! grep -q "^ERROR" "$W/run.out"'
+	ep=$(sfdisk -d "$LOOP" | grep -i "type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B" | cut -d' ' -f1)
+	mnt "$ep" esp vfat
+	check "GRUB i386-efi is installed as EFI/kwick/grubia32.efi" '[ -s "$W/m/esp/EFI/kwick/grubia32.efi" ] && [ ! -e "$W/m/esp/EFI/kwick/grubx64.efi" ]'
+	check "GRUB is also the 32-bit fallback loader EFI/BOOT/BOOTIA32.EFI" 'cmp -s "$W/m/esp/EFI/kwick/grubia32.efi" "$W/m/esp/EFI/BOOT/BOOTIA32.EFI"'
+	check "no 64-bit loader was written" '[ ! -e "$W/m/esp/EFI/BOOT/BOOTX64.EFI" ]'
+	check "the i386-efi modules sit next to grub.cfg" '[ -s "$W/m/esp/EFI/kwick/grub/i386-efi/linux.mod" ] && [ -s "$W/m/esp/EFI/kwick/grub/i386-efi/normal.mod" ]'
+	check "grub.cfg starts the 64-bit kernel from the ESP" 'grep -q "linux /EFI/kwick/vmlinuz" "$W/m/esp/EFI/kwick/grub/grub.cfg" && [ -s "$W/m/esp/EFI/kwick/vmlinuz" ]'
+	check "the 32-bit GRUB image carries the i386-efi platform" 'od -An -tx1 -j "$(od -An -tu4 -j60 -N4 "$W/m/esp/EFI/BOOT/BOOTIA32.EFI" | tr -d " ")" -N6 "$W/m/esp/EFI/BOOT/BOOTIA32.EFI" | tr -d " \n" | grep -qx 504500004c01'
+	umnt esp
+	mnt "$(sfdisk -d "$LOOP" | grep -i "type=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709" | cut -d' ' -f1)" root ext4
+	check "install.conf records GRUB on 32-bit UEFI" 'grep -qx BOOTLOADER=grub "$W/m/root/etc/kwick/install.conf" && grep -qx FIRMWARE=uefi "$W/m/root/etc/kwick/install.conf" && grep -qx FIRMWARE_BITS=32 "$W/m/root/etc/kwick/install.conf"'
+	umnt root
+	detach
+
+	echo "== 32-bit Windows tablet, alongside on 32-bit UEFI"
+	make_windows_disk "$W/g.img" 24G 22GiB 100 1
+	FWV=uefi32 install_run --kwick-size 6G
+	sed 's/^/      /' "$W/run.out" | grep -E '^      (ERROR|DONE|LOG (32-bit|boot menu|kept|GRUB))'
+	check "the 32-bit alongside install finishes" '[ "$(cat "$W/run.rc")" = 0 ] && grep -qx DONE "$W/run.out" && ! grep -q "^ERROR" "$W/run.out"'
+	mnt "${LOOP}p1" esp vfat
+	(cd "$W/m/esp" && find EFI -type f -exec sha256sum {} + | sort -k2) >"$W/esp.after"
+	check "Windows boot files and its fallback loader are untouched" '( while read -r s f; do grep -qxF "$s  $f" "$W/esp.after" || exit 1; done <"$W/esp.sums" )'
+	check "GRUB i386-efi is EFI/kwick/grubia32.efi and the BOOTIA32.EFI fallback" '[ -s "$W/m/esp/EFI/kwick/grubia32.efi" ] && bf=$(find "$W/m/esp/EFI" -maxdepth 2 -iname bootia32.efi | head -n 1) && cmp -s "$W/m/esp/EFI/kwick/grubia32.efi" "$bf"'
+	check "the Windows entry is in the 32-bit GRUB menu" 'grep -q "chainloader /EFI/Microsoft/Boot/bootmgfw.efi" "$W/m/esp/EFI/kwick/grub/kwick-other.cfg"'
+	umnt esp
+	detach
+else
+	echo "skip  32-bit UEFI cases: grub-efi-ia32-bin is not installed"
+fi
 
 echo "== refusals"
 make_windows_disk "$W/c.img" 8G 6GiB 100 1

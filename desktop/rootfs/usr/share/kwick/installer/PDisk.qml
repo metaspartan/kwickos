@@ -547,7 +547,7 @@ PageFrame {
                 Layout.leftMargin: 4
                 Layout.topMargin: 4
                 visible: Inst.bootloaders.length > 0 || Inst.mode === "alongside"
-                text: "BOOT LOADER" + (Inst.firmware ? "  ·  " + Inst.firmware.toUpperCase() + " FIRMWARE" : "")
+                text: "BOOT LOADER" + (Inst.firmware ? "  ·  " + (Inst.firmwareBits === 32 && Inst.firmware === "uefi" ? "32-BIT " : "") + Inst.firmware.toUpperCase() + " FIRMWARE" : "")
                 color: Theme.sub
                 font.family: Theme.sans
                 font.pixelSize: 11
@@ -615,6 +615,17 @@ PageFrame {
                         }
                     }
                 }
+            }
+
+            Text {
+                Layout.fillWidth: true
+                Layout.leftMargin: 4
+                visible: Inst.bootNote !== ""
+                text: Inst.bootNote
+                color: Theme.sub
+                font.family: Theme.sans
+                font.pixelSize: 12
+                wrapMode: Text.WordWrap
             }
         }
     }

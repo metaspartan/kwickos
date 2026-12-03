@@ -22,6 +22,7 @@ kdeb() {
   ls "$t"/repo/pool/main/linux-image-kwick-"$2"_*.deb
 }
 . "$SRC/scripts/deb.sh"
+. "$SRC/scripts/live-boot.sh"
 register() {
   local R=$1 deb
   shift
@@ -40,6 +41,26 @@ mke2fs -q -t ext4 -L kwick-root -E root_owner=0:0 -d "$RD" "$W/root.ext4" "${ROO
 mkfs.vfat -n KWICK-ESP -C "$W/esp.vfat" $((ESPMB * 1024)) >/dev/null
 mmd -i "$W/esp.vfat" ::/EFI ::/EFI/BOOT ::/EFI/kwick
 mcopy -i "$W/esp.vfat" "$EFIV" "::/EFI/BOOT/$EFINAME"
+if [ "$ARCH" = amd64 ]; then
+  cat > "$W/grub-ia32.cfg" <<'EOF'
+set timeout=1
+set default=0
+serial --unit=0 --speed=115200
+terminal_input console serial
+terminal_output console serial
+regexp --set=1:root '^\(([^)]*)\)' "$cmdpath"
+if [ ! -f /EFI/BOOT/BOOTX64.EFI ]; then search --no-floppy --label --set=root KWICK-ESP; fi
+menuentry "KwickOS" {
+	linux /EFI/BOOT/BOOTX64.EFI
+}
+EOF
+  if grub_ia32_image "$W/bootia32.efi" "$W/grub-ia32.cfg"; then
+    mcopy -i "$W/esp.vfat" "$W/bootia32.efi" ::/EFI/BOOT/BOOTIA32.EFI
+    echo ">> 32-bit UEFI: the disk image carries EFI/BOOT/BOOTIA32.EFI"
+  else
+    echo "note: no grub-efi-ia32-bin in this builder, the disk image does not start on 32-bit UEFI firmware"
+  fi
+fi
 truncate -s "$((1 + ESPMB + ROOTMB + 1))M" "$W/disk.img"
 sfdisk -q "$W/disk.img" <<EOF
 label: gpt
@@ -56,15 +77,14 @@ KI=$KV; KF=virt; [ -f "$KG/vmlinuz" ] && KI=$KG && KF=generic
 RI="$W/rootfs-iso"; cp -a "$R0" "$RI"
 register "$RI" "$(kdeb "$KI" $KF)"
 EFII=$(efibin "$KI")
-. "$(cd "$(dirname "$0")" && pwd)/live-boot.sh"
 uki_build "$ARCH" "$EFII" "$W/live-efi.efi" kwick.live && EFII="$W/live-efi.efi"
 LR="$W/live"; mkdir -p "$LR/kwick"
 live_slim_kernels "$RI"
 live_erofs "$KI/config" "$LR/kwick/root.erofs" "$RI"
 echo "KwickOS $(cat "$RI/etc/kwick-release" 2>/dev/null) live ($(cat "$KI/version"))" > "$LR/kwick/README"
-mkfs.vfat -n KWICK-ESP -C "$W/efiboot.img" $(( $(stat -c %s "$EFII") / 1024 + 512 )) >/dev/null
-mmd -i "$W/efiboot.img" ::/EFI ::/EFI/BOOT
-mcopy -i "$W/efiboot.img" "$EFII" "::/EFI/BOOT/$EFINAME"
+IA32=""
+if live_ia32 "$ARCH" "$W"; then cp "$KI/vmlinuz" "$LR/kwick/vmlinuz"; IA32="$W/bootia32.efi"; fi
+live_esp "$W/efiboot.img" "$EFII" "$EFINAME" "$IA32"
 xorriso -as mkisofs -quiet -V KWICKOS -J -joliet-long -r \
   -append_partition 2 0xef "$W/efiboot.img" -appended_part_as_gpt \
   -e --interval:appended_partition_2:all:: -no-emul-boot \

@@ -12,7 +12,9 @@ case $ARCH in
   amd64)
     Q=(qemu-system-x86_64 -M q35,accel=$ACCEL -m $MEM -smp $SMP)
     [ $ACCEL = kvm ] && Q+=(-cpu host) || Q+=(-cpu max)
-    FW_CODE=/usr/share/OVMF/OVMF_CODE_4M.fd; FW_VARS=/usr/share/OVMF/OVMF_VARS_4M.fd; CON=ttyS0 ;;
+    FW_CODE=/usr/share/OVMF/OVMF_CODE_4M.fd; FW_VARS=/usr/share/OVMF/OVMF_VARS_4M.fd; CON=ttyS0
+    case $MODE in efi32|iso32) FW_CODE=/usr/share/OVMF/OVMF32_CODE_4M.secboot.fd; FW_VARS=/usr/share/OVMF/OVMF32_VARS_4M.fd
+      [ -f /usr/share/OVMF/OVMF32_CODE_4M.fd ] && FW_CODE=/usr/share/OVMF/OVMF32_CODE_4M.fd ;; esac ;;
   arm64)
     Q=(qemu-system-aarch64 -M virt,accel=$ACCEL -m $MEM -smp $SMP)
     [ $ACCEL = kvm ] && Q+=(-cpu host) || Q+=(-cpu max)
@@ -35,10 +37,11 @@ case $MODE in
        -nographic -no-reboot -serial mon:stdio -kernel "$K/vmlinuz" -initrd "$D/kwickos-$ARCH-initramfs.cpio.zst"
        -append "console=ttyS0 reboot=t $CMDLINE"
        -netdev user,id=n0 -device virtio-net-device,netdev=n0) ;;
-  efi|iso)
+  efi|iso|efi32|iso32)
+    [ -f "$FW_CODE" ] || { echo "RESULT arch=$ARCH mode=$MODE FAIL no firmware $FW_CODE"; exit 1; }
     cp "$FW_VARS" "$W/vars.fd"
     Q+=(-drive if=pflash,format=raw,readonly=on,file="$FW_CODE" -drive if=pflash,format=raw,file="$W/vars.fd")
-    if [ $MODE = efi ]; then
+    if [ $MODE = efi ] || [ $MODE = efi32 ]; then
       cp --sparse=always "$D/kwickos-$ARCH.img" "$W/disk.img"
       Q+=(-drive file="$W/disk.img",if=virtio,format=raw)
     else
@@ -54,7 +57,7 @@ deadline=$(( $(date +%s) + TIMEOUT ))
 while kill -0 $QPID 2>/dev/null; do
   if [ -z "$ready" ]; then
     ready=$(grep -ao 'ready in [0-9]* ms' "$LOG" 2>/dev/null | grep -o '[0-9]*' | head -1)
-    if [ -n "$ready" ] && { [ $MODE = efi ] || [ $MODE = iso ]; }; then sleep 1; kill $QPID; break; fi
+    if [ -n "$ready" ] && { [ $MODE != ram ] && [ $MODE != direct ] && [ $MODE != microvm ]; }; then sleep 1; kill $QPID; break; fi
   fi
   [ "$(date +%s)" -ge $deadline ] && { kill $QPID; break; }
   sleep 0.05

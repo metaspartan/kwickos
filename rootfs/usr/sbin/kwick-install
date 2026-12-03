@@ -98,9 +98,27 @@ need() {
 have() { command -v "$1" >/dev/null 2>&1; }
 
 fwmode() {
-	case ${KWICK_INSTALL_FIRMWARE:-} in uefi | bios) echo "$KWICK_INSTALL_FIRMWARE"; return ;; esac
+	case ${KWICK_INSTALL_FIRMWARE:-} in
+	uefi | bios) echo "$KWICK_INSTALL_FIRMWARE"; return ;;
+	uefi32) echo uefi; return ;;
+	esac
 	if [ -d /sys/firmware/efi ]; then echo uefi; else echo bios; fi
 }
+
+fw_bits() {
+	case ${KWICK_INSTALL_FIRMWARE:-} in
+	uefi32) echo 32; return ;;
+	uefi | bios) echo 64; return ;;
+	esac
+	b=$(cat /sys/firmware/efi/fw_platform_size 2>/dev/null)
+	echo "${b:-64}"
+}
+
+efi32() {
+	[ "${1:-${FW:-}}" = uefi ] && [ "${ARCHN:-}" = amd64 ] && [ "$(fw_bits)" = 32 ]
+}
+
+MIXED_WHY="This computer has 32-bit UEFI firmware. KwickOS itself stays 64-bit and GRUB starts it, because the EFI stub, systemd-boot and Limine cannot reliably start a 64-bit kernel from 32-bit firmware."
 
 archname() {
 	case $(uname -m) in
@@ -113,7 +131,7 @@ archname() {
 
 efi_suffix() {
 	case $ARCHN in
-	amd64) echo x64 ;;
+	amd64) if efi32; then echo ia32; else echo x64; fi ;;
 	arm64) echo aa64 ;;
 	riscv64) echo riscv64 ;;
 	esac
@@ -121,7 +139,7 @@ efi_suffix() {
 
 efi_boot_name() {
 	case $ARCHN in
-	amd64) echo BOOTX64.EFI ;;
+	amd64) if efi32; then echo BOOTIA32.EFI; else echo BOOTX64.EFI; fi ;;
 	arm64) echo BOOTAA64.EFI ;;
 	riscv64) echo BOOTRISCV64.EFI ;;
 	esac
@@ -138,7 +156,7 @@ root_type_guid() {
 grub_target() {
 	if [ "$1" = uefi ]; then
 		case $ARCHN in
-		amd64) echo x86_64-efi ;;
+		amd64) if efi32 uefi; then echo i386-efi; else echo x86_64-efi; fi ;;
 		arm64) echo arm64-efi ;;
 		riscv64) echo riscv64-efi ;;
 		esac
@@ -720,7 +738,7 @@ bl_pkgs() {
 		p="grub-common grub2-common"
 		if [ "$2" = uefi ]; then
 			case $ARCHN in
-			amd64) p="$p grub-efi-amd64-bin" ;;
+			amd64) if efi32 uefi; then p="$p grub-efi-ia32-bin"; else p="$p grub-efi-amd64-bin"; fi ;;
 			arm64) p="$p grub-efi-arm64-bin" ;;
 			riscv64) p="$p grub-efi-riscv64-bin" ;;
 			esac
@@ -737,6 +755,7 @@ bl_unavailable() {
 	case $1 in
 	efistub)
 		[ "$2" = uefi ] || { echo "needs UEFI firmware"; return 0; }
+		efi32 "$2" && { echo "32-bit UEFI firmware cannot start the 64-bit kernel directly, GRUB does it through the kernel's mixed-mode entry"; return 0; }
 		[ "$3" = ext4 ] || { echo "needs an ext4 root filesystem"; return 0; }
 		[ "$4" = 1 ] && { echo "cannot unlock an encrypted root"; return 0; }
 		;;
@@ -748,6 +767,7 @@ bl_unavailable() {
 		;;
 	systemd-boot)
 		[ "$2" = uefi ] || { echo "needs UEFI firmware"; return 0; }
+		efi32 "$2" && { echo "on 32-bit UEFI firmware it cannot reliably start the 64-bit kernel, GRUB can"; return 0; }
 		;;
 	limine)
 		echo "not packaged in Debian 13"
@@ -811,7 +831,13 @@ cmd_bootloaders() {
 		[ -n "$avail" ] && avail="$avail,"
 		avail="$avail{\"id\":\"$id\",\"name\":\"$(jstr "$(bl_name "$id")")\",\"description\":\"$(jstr "$(bl_desc "$id")")\",\"installed\":$(jbool $inst),\"packages\":[$pk]}"
 	done
-	printf '{"firmware":"%s","arch":"%s","default":"%s","fs":"%s","default_fs":"%s","bootloaders":[%s],"unavailable":[%s]}\n' "$FW" "$ARCHN" "$def" "$FS" "$(default_fs)" "$avail" "$unav"
+	bits=64
+	note=""
+	if efi32; then
+		bits=32
+		note=$MIXED_WHY
+	fi
+	printf '{"firmware":"%s","firmware_bits":%s,"firmware_note":"%s","arch":"%s","default":"%s","fs":"%s","default_fs":"%s","bootloaders":[%s],"unavailable":[%s]}\n' "$FW" "$bits" "$(jstr "$note")" "$ARCHN" "$def" "$FS" "$(default_fs)" "$avail" "$unav"
 }
 
 builtin_timezones() {
@@ -1166,7 +1192,7 @@ layout_erase() {
 	[ -n "$DISK" ] || bad "--disk is required for erase mode"
 	DN=${DISK#/dev/}
 	[ -d "/sys/block/$DN" ] || bad "not a whole disk: $DISK"
-	case $DN in loop* | ram* | zram* | dm-* | md* | sr*) bad "not an installable disk: $DISK" ;; esac
+	case $DN in loop* | ram* | zram* | dm-* | md* | sr*) is_test_disk "$DN" || bad "not an installable disk: $DISK" ;; esac
 	disk_is_live "$DN" && bad "$DISK holds the live medium or the running system and cannot be erased"
 	disk_busy "$DN" && bad "$DISK has mounted partitions or active swap"
 	DSZ_MIB=$(($(sectors_of "$DN") / 2048))
@@ -1627,8 +1653,7 @@ do_partition() {
 	} >"$sfscript"
 	cat "$sfscript" >>"$LOGF"
 	need sfdisk --wipe always --wipe-partitions always --no-reread "$DISK" <"$sfscript" || true
-	have partprobe && xrun partprobe "$DISK"
-	have udevadm && xrun udevadm settle
+	reread_parts
 	for p in $P_ESP $P_BIOS $P_BOOT $P_ROOT; do
 		wait_node "$p" || { printf 'ERROR partition node %s did not appear\n' "$p"; exit 1; }
 	done
@@ -2230,6 +2255,7 @@ cfg_conf() {
 	{
 		printf 'BOOTLOADER=%s\n' "$BL"
 		printf 'FIRMWARE=%s\n' "$FW"
+		efi32 && printf 'FIRMWARE_BITS=32\n'
 		printf 'FS=%s\n' "$FS"
 		printf 'ENCRYPT=%s\n' "$ENCRYPT"
 		printf 'ROOT_UUID=%s\n' "$ROOT_UUID"
@@ -2720,7 +2746,7 @@ nvram_register() {
 		xrun efibootmgr -q -B -b "$n"
 	done
 	if xrun efibootmgr -q -c -d "$ed" -p "$pn" -L KwickOS -l "\\EFI\\kwick\\grub$(efi_suffix).efi"; then
-		log "the firmware starts KwickOS first, $OTHER_NAME stays in its boot list"
+		if [ -n "${OTHER_NAME:-}" ]; then log "the firmware starts KwickOS first, $OTHER_NAME stays in its boot list"; else log "the firmware starts KwickOS first"; fi
 	else
 		log "the firmware boot entry could not be created: if Windows starts instead of the menu, pick KwickOS in the firmware boot menu"
 	fi
@@ -2752,7 +2778,8 @@ install_bootloader() {
 		gt=$(grub_target "$FW")
 		if [ "$FW" = uefi ]; then
 			if [ "$KERNEL_ON" = boot ]; then gd=$T/boot; else gd=$T/boot/efi/EFI/kwick; fi
-			if [ "$WIN_ESP" = 1 ] || [ "$MODE" = alongside ]; then
+			if [ "$WIN_ESP" = 1 ] || [ "$MODE" = alongside ] || efi32; then
+				efi32 && log "32-bit UEFI firmware: GRUB $gt starts the 64-bit kernel in mixed mode"
 				need grub-install --target="$gt" --efi-directory="$T/boot/efi" --boot-directory="$gd" --bootloader-id=kwick --no-nvram
 				[ -f "$T/boot/efi/EFI/kwick/grub$(efi_suffix).efi" ] || { printf 'ERROR grub-install did not write EFI/kwick/grub%s.efi\n' "$(efi_suffix)"; exit 1; }
 				efi_fallback

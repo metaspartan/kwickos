@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       dpkg-dev gnupg gpgv golang-go autoconf automake libtool patch device-tree-compiler \
     && rm -rf /var/lib/apt/lists/*
 RUN if [ "$(dpkg --print-architecture)" = amd64 ]; then \
-      apt-get update && apt-get install -y --no-install-recommends grub-common grub-efi-amd64-bin grub-pc-bin \
+      apt-get update && apt-get install -y --no-install-recommends grub-common grub-efi-amd64-bin grub-efi-ia32-bin grub-pc-bin ovmf-ia32 \
       && rm -rf /var/lib/apt/lists/*; \
     fi
 WORKDIR /src

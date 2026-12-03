@@ -3,7 +3,7 @@ set -uo pipefail
 ARCH=${1:?arch}
 HERE=$(cd "$(dirname "$0")" && pwd)
 case $ARCH in
-  amd64)   MODES="microvm ram direct efi iso" ;;
+  amd64)   MODES="microvm ram direct efi iso"; ls /usr/share/OVMF/OVMF32_VARS_4M.fd >/dev/null 2>&1 && MODES="$MODES efi32 iso32" ;;
   arm64)   MODES="ram direct efi iso" ;;
   riscv64) MODES="ram direct" ;;
 esac

@@ -31,6 +31,8 @@ QtObject {
     property var bootloaders: []
     property string bootDefault: ""
     property var bootDesc: ({})
+    property int firmwareBits: 64
+    property string bootNote: ""
     property bool bootTouched: false
     property var keymapLabels: ({})
     property var partitions: []
@@ -365,6 +367,8 @@ QtObject {
         try { j = JSON.parse(out) } catch (e) { j = {} }
         var fw = j.firmware || j.mode || j.boot_mode || ""
         if (fw) inst.firmware = String(fw).toLowerCase()
+        inst.firmwareBits = Number(j.firmware_bits) === 32 ? 32 : 64
+        inst.bootNote = String(j.firmware_note || "")
         var list = j.available || j.bootloaders || j.options || []
         if (!Array.isArray(list)) list = Object.keys(list)
         var desc = {}

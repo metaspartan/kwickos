@@ -131,7 +131,7 @@ kwick-install run --yes --disk /dev/vda --fs btrfs --encrypt --passphrase-file /
 | boot loader | firmware | notes |
 |---|---|---|
 | EFI stub | UEFI | default on UEFI with an unencrypted ext4 root, the kernel is the boot entry |
-| GRUB | UEFI, BIOS (amd64) | any filesystem, LUKS2, kernel and menu on the ESP (UEFI) or `/boot` (BIOS) |
+| GRUB | UEFI, 32-bit UEFI (amd64), BIOS (amd64) | any filesystem, LUKS2, kernel and menu on the ESP (UEFI) or `/boot` (BIOS); the only choice on [32-bit UEFI](#32-bit-uefi-devices) |
 | systemd-boot | UEFI | kernel and initramfs on the ESP |
 
 * Limine is not packaged in Debian 13 and is not offered.
@@ -142,6 +142,33 @@ kwick-install run --yes --disk /dev/vda --fs btrfs --encrypt --passphrase-file /
   with live, safe graphics (`nomodeset`) and install entries. The default boot path stays the EFI stub.
 * Every live boot path (EFI image, isolinux, GRUB) passes `kwick.live`, which makes kinit mount the live medium before any installed
   KwickOS. Without it kinit prefers the `kwick-root` partition, so a live USB left plugged in never hijacks an installed machine.
+
+## 32-bit UEFI devices
+
+Many Intel Atom tablets and 2-in-1s (Bay Trail and Cherry Trail, early GPD, Chuwi and 10-inch convertibles) have a 64-bit CPU but
+32-bit UEFI firmware, which can only start `EFI/BOOT/BOOTIA32.EFI`. KwickOS stays a 64-bit (amd64) system on them; only the first
+step of the boot is 32-bit.
+
+* The amd64 kernels are built with `CONFIG_EFI_MIXED` and `CONFIG_EFI_HANDOVER_PROTOCOL` (`scripts/build-kernel.sh` refuses to build
+  without them), so a 32-bit loader can start the 64-bit kernel and the kernel keeps the firmware's runtime services (boot entries,
+  clock, reboot).
+* The desktop ISO, `kwickos-amd64-headless.iso`, `kwickos-amd64.iso` and the amd64 disk image carry `EFI/BOOT/BOOTIA32.EFI` next to
+  `BOOTX64.EFI`: a standalone GRUB for `i386-efi` (from `grub-efi-ia32-bin`). On the ISOs it shows the live, safe graphics
+  (`nomodeset`) and install entries and starts the same `/kwick/vmlinuz`; on the disk image it starts the kernel in
+  `EFI/BOOT/BOOTX64.EFI`. The ISOs stay hybrid, so a USB stick written with `dd`, Rufus (DD mode) or balenaEtcher starts on these
+  devices. 64-bit firmware keeps using `BOOTX64.EFI` as before.
+* The installer reads `/sys/firmware/efi/fw_platform_size`. When it says `32`, Advanced Options shows **32-bit UEFI firmware** and
+  only offers GRUB, with a note on why: the EFI stub, systemd-boot and Limine cannot reliably start a 64-bit kernel from 32-bit
+  firmware. GRUB is installed with `grub-install --target=i386-efi` as `EFI/kwick/grubia32.efi`, also becomes the fallback
+  `EFI/BOOT/BOOTIA32.EFI` (an existing one, for example Windows', is kept) and gets a firmware boot entry. This is the same for
+  **Erase disk** and **Install alongside** (a 32-bit Windows on the tablet stays in the menu). `install.conf` records
+  `FIRMWARE_BITS=32`.
+* The desktop ISO includes `grub-efi-ia32-bin` and `grub-efi-amd64-bin`, so the install works offline.
+* Kernel updates, `kwick-kernel` trials and rollbacks work the same as on any GRUB install: they only rewrite `grub.cfg` and
+  `grubenv`.
+* To try the 32-bit path in QEMU: `qemu-system-x86_64 -M q35 -m 2048 -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF32_CODE_4M.secboot.fd -drive if=pflash,format=raw,file=OVMF32_VARS_4M.fd -cdrom kwickos-amd64-desktop.iso`
+  (package `ovmf-ia32`). `tests/boot-test.sh amd64 iso32` and `efi32` do this with the serial console, and
+  `tests/install-alongside.sh` installs onto loop disks with `KWICK_INSTALL_FIRMWARE=uefi32`.
 
 ## ZFS root
 

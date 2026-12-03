@@ -32,18 +32,10 @@ live_erofs() {
 	mkfs.erofs --quiet "${z[@]}" -T"${SOURCE_DATE_EPOCH:-$(date +%s)}" "$img" "$dir"
 }
 
-live_boot_prepare() {
-	local arch=$1 kdir=$2 w=$3 efiname=$4
-	local efi="$kdir/vmlinuz"
-	[ -f "$kdir/vmlinuz.efi" ] && efi="$kdir/vmlinuz.efi"
-	LIVE_BOOT=${LIVE_BOOT:-stub}
-	if uki_build "$arch" "$efi" "$w/live-efi.efi" kwick.live; then efi="$w/live-efi.efi"; echo ">> EFI image carries kwick.live"; else echo "note: no systemd EFI stub or objcopy here, the EFI image has no kwick.live marker"; fi
-	BIOSARGS=()
-	mkdir -p "$w/live/kwick"
-	cp "$kdir/vmlinuz" "$w/live/kwick/vmlinuz"
-	if [ "$LIVE_BOOT" = grub ] && [ "$arch" = amd64 ] && command -v grub-mkstandalone >/dev/null \
-	   && [ -d /usr/lib/grub/x86_64-efi ] && [ -d /usr/lib/grub/i386-pc ]; then
-		cat > "$w/grub.cfg" <<'EOF'
+GRUB_LIVE_MODS="part_gpt part_msdos iso9660 fat search search_fs_file search_label normal linux echo serial terminal configfile regexp"
+
+live_grub_cfg() {
+	cat > "$1" <<'EOF'
 set timeout=5
 set default=0
 serial --unit=0 --speed=115200
@@ -60,7 +52,51 @@ menuentry "Install KwickOS" {
 	linux /kwick/vmlinuz kwick.live kwick.install
 }
 EOF
-		local mods="part_gpt part_msdos iso9660 fat search search_fs_file normal linux echo serial terminal configfile"
+}
+
+grub_ia32_image() {
+	local out=$1 cfg=$2
+	command -v grub-mkstandalone >/dev/null && [ -d /usr/lib/grub/i386-efi ] || return 1
+	grub-mkstandalone -O i386-efi -o "$out" --modules="$GRUB_LIVE_MODS all_video" --locales="" --themes="" --fonts="" "boot/grub/grub.cfg=$cfg"
+}
+
+live_ia32() {
+	local arch=$1 w=$2
+	[ "$arch" = amd64 ] || return 1
+	live_grub_cfg "$w/grub-ia32.cfg"
+	if grub_ia32_image "$w/bootia32.efi" "$w/grub-ia32.cfg"; then
+		echo ">> 32-bit UEFI: EFI/BOOT/BOOTIA32.EFI is GRUB i386-efi with the live menu"
+		return 0
+	fi
+	rm -f "$w/bootia32.efi"
+	echo "note: no grub-efi-ia32-bin in this builder, the image does not start on 32-bit UEFI firmware"
+	return 1
+}
+
+live_esp() {
+	local img=$1 x64=$2 efiname=$3 ia32=${4:-} kb
+	kb=$(( $(stat -c %s "$x64") / 1024 + 512 ))
+	[ -n "$ia32" ] && kb=$(( kb + $(stat -c %s "$ia32") / 1024 + 256 ))
+	mkfs.vfat -n KWICK-ESP -C "$img" "$kb" >/dev/null
+	mmd -i "$img" ::/EFI ::/EFI/BOOT
+	mcopy -i "$img" "$x64" "::/EFI/BOOT/$efiname"
+	[ -z "$ia32" ] || mcopy -i "$img" "$ia32" ::/EFI/BOOT/BOOTIA32.EFI
+}
+
+live_boot_prepare() {
+	local arch=$1 kdir=$2 w=$3 efiname=$4 ia32=""
+	local efi="$kdir/vmlinuz"
+	[ -f "$kdir/vmlinuz.efi" ] && efi="$kdir/vmlinuz.efi"
+	LIVE_BOOT=${LIVE_BOOT:-stub}
+	if uki_build "$arch" "$efi" "$w/live-efi.efi" kwick.live; then efi="$w/live-efi.efi"; echo ">> EFI image carries kwick.live"; else echo "note: no systemd EFI stub or objcopy here, the EFI image has no kwick.live marker"; fi
+	BIOSARGS=()
+	mkdir -p "$w/live/kwick"
+	cp "$kdir/vmlinuz" "$w/live/kwick/vmlinuz"
+	live_ia32 "$arch" "$w" && ia32="$w/bootia32.efi"
+	if [ "$LIVE_BOOT" = grub ] && [ "$arch" = amd64 ] && command -v grub-mkstandalone >/dev/null \
+	   && [ -d /usr/lib/grub/x86_64-efi ] && [ -d /usr/lib/grub/i386-pc ]; then
+		live_grub_cfg "$w/grub.cfg"
+		local mods="$GRUB_LIVE_MODS"
 		grub-mkstandalone -O x86_64-efi -o "$w/grubx64.efi" --modules="$mods all_video" --locales="" --themes="" --fonts="" "boot/grub/grub.cfg=$w/grub.cfg"
 		mkdir -p "$w/live/boot/grub/i386-pc"
 		grub-mkimage -O i386-pc-eltorito -o "$w/live/boot/grub/bios.img" -p /boot/grub biosdisk iso9660
@@ -75,17 +111,13 @@ EOF
 			[ -f "/usr/lib/grub/i386-pc/$m.mod" ] && cp "/usr/lib/grub/i386-pc/$m.mod" "$w/live/boot/grub/i386-pc/"
 			for d in $(sed -n "s/^$m: *//p" /usr/lib/grub/i386-pc/moddep.lst); do queue+=("$d"); done
 		done
-		mkfs.vfat -n KWICK-ESP -C "$w/efiboot.img" $(( $(stat -c %s "$w/grubx64.efi") / 1024 + 512 )) >/dev/null
-		mmd -i "$w/efiboot.img" ::/EFI ::/EFI/BOOT
-		mcopy -i "$w/efiboot.img" "$w/grubx64.efi" "::/EFI/BOOT/$efiname"
+		live_esp "$w/efiboot.img" "$w/grubx64.efi" "$efiname" "$ia32"
 		BIOSARGS=(-isohybrid-mbr /usr/lib/grub/i386-pc/boot_hybrid.img -c boot/grub/boot.cat -b boot/grub/bios.img -no-emul-boot -boot-load-size 4 -boot-info-table --grub2-boot-info -eltorito-alt-boot)
 		echo ">> live boot menu: GRUB (UEFI and BIOS)"
 		return 0
 	fi
 	[ "$LIVE_BOOT" = grub ] && echo "note: LIVE_BOOT=grub needs amd64 and grub-efi-amd64-bin + grub-pc-bin in this builder, using the EFI stub"
-	mkfs.vfat -n KWICK-ESP -C "$w/efiboot.img" $(( $(stat -c %s "$efi") / 1024 + 512 )) >/dev/null
-	mmd -i "$w/efiboot.img" ::/EFI ::/EFI/BOOT
-	mcopy -i "$w/efiboot.img" "$efi" "::/EFI/BOOT/$efiname"
+	live_esp "$w/efiboot.img" "$efi" "$efiname" "$ia32"
 	if [ "$arch" = amd64 ] && [ -f /usr/lib/ISOLINUX/isolinux.bin ] && [ -f /usr/lib/syslinux/modules/bios/ldlinux.c32 ]; then
 		mkdir -p "$w/live/isolinux"
 		cp /usr/lib/ISOLINUX/isolinux.bin /usr/lib/syslinux/modules/bios/ldlinux.c32 "$w/live/isolinux/"
