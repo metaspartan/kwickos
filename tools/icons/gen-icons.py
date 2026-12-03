@@ -583,6 +583,7 @@ def build():
 
     app("system-file-manager org.kde.dolphin dolphin kwick-files org.gnome.Nautilus nautilus org.gnome.Files folder-manager", "folder", "blue")
     app("utilities-terminal org.kde.konsole konsole kwick-terminal org.gnome.Terminal org.gnome.Console gnome-terminal foot utilities-terminal-symbolic", "terminal", "night", dark=True)
+    app("kwick-notes", "notes", "yellow")
     app("accessories-text-editor kwick-editor org.kde.kate kate org.gnome.TextEditor org.kde.kwrite kwrite gedit text-editor", "pencilpage", "orange")
     app("org.kde.discover kwick-software plasmadiscover system-software-install org.gnome.Software gnome-software discover org.kde.discover.notifier", "bag", "blue")
     app("kwick-homebrew", "pkg", "yellow")

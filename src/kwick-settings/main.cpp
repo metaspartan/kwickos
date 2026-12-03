@@ -1,4 +1,5 @@
 #include "platform.h"
+#include "texttools.h"
 #include "worker.h"
 
 #include <QApplication>
@@ -107,7 +108,9 @@ int main(int argc, char **argv)
         });
     }
     Workers workers;
+    TextTools textTools;
     engine->rootContext()->setContextProperty(QStringLiteral("Platform"), &platform);
+    engine->rootContext()->setContextProperty(QStringLiteral("KwickText"), &textTools);
     engine->rootContext()->setContextProperty(QStringLiteral("KwickWorkers"), &workers);
     QObject::connect(
         engine.get(),

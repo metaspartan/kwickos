@@ -143,6 +143,25 @@ def o_editor(tone, c1, c2, d):
     return defs, body, '<rect x="14" y="10" width="58" height="78" rx="7" fill="S"/>'
 
 
+def o_notes(tone, c1, c2, d):
+    defs = (
+        lg("o1", [(0, "#ffffff"), (1, "#e9edf4")])
+        + lg("o2", [(0, "#ffe27a"), (0.55, "#ffcf33"), (1, "#f5b414")])
+        + lg("o3", [(0, "#fff", 0.55), (1, "#fff", 0)])
+    )
+    lines = "".join(f'<path d="M24 {y}h52" stroke="#d3d8e2" stroke-width="1.6" stroke-linecap="round"/>' for y in (46, 57, 68, 79))
+    body = (
+        '<rect x="14" y="10" width="72" height="80" rx="11" fill="url(#o1)"/>'
+        '<path d="M14 32V21a11 11 0 0 1 11-11h50a11 11 0 0 1 11 11v11z" fill="url(#o2)"/>'
+        '<path d="M14 21a11 11 0 0 1 11-11h50a11 11 0 0 1 11 11v3H14z" fill="url(#o3)"/>'
+        '<path d="M14 32h72" stroke="#c99410" stroke-opacity="0.35" stroke-width="1"/>'
+        '<path d="M19 35.5h62" stroke="#c2c8d3" stroke-width="1.8" stroke-dasharray="0.1 4" stroke-linecap="round"/>'
+        + lines
+        + '<rect x="14.5" y="10.5" width="71" height="79" rx="10.5" fill="none" stroke="#fff" stroke-opacity="0.85"/>'
+    )
+    return defs, body, '<rect x="14" y="10" width="72" height="80" rx="11" fill="S"/>'
+
+
 def o_bag(tone, c1, c2, d):
     a1, a2, k = accents(tone, c1, c2)
     defs = lg("o1", [(0, a1), (1, a2)], d) + lg("o2", [(0, "#fff", 0.6), (0.5, "#fff", 0)])
@@ -350,7 +369,7 @@ def o_globe(tone, c1, c2, d):
 
 
 OBJECTS = {
-    "folder": o_folder, "folderfill": o_folder, "terminal": o_terminal, "gear": o_gear, "pencilpage": o_editor,
+    "folder": o_folder, "folderfill": o_folder, "terminal": o_terminal, "gear": o_gear, "pencilpage": o_editor, "notes": o_notes,
     "bag": o_bag, "image": o_photo, "book": o_book, "archive": o_archive, "screenshot": o_camera, "camera": o_camera,
     "calc": o_calc, "pulse": o_monitor, "display": o_display, "mail": o_mail, "calendar": o_calendar,
     "music": o_music, "video": o_video, "search": o_search, "globe": o_globe, "sliders": o_sliders,

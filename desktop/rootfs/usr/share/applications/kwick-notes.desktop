@@ -1,0 +1,22 @@
+[Desktop Entry]
+Type=Application
+Name=Notes
+GenericName=Notes
+Comment=Write notes, checklists and ideas, kept as Markdown files in your Notes folder
+Icon=kwick-notes
+Exec=kwick-notes %F
+TryExec=kwick-notes
+Categories=Office;Utility;TextEditor;Qt;
+Keywords=notes;note;notebook;memo;checklist;todo;markdown;journal;quick note;
+StartupNotify=true
+StartupWMClass=kwick-notes
+Terminal=false
+Actions=new-note;quick-note;
+
+[Desktop Action new-note]
+Name=New Note
+Exec=kwick-notes --new
+
+[Desktop Action quick-note]
+Name=Quick Note
+Exec=kwick-notes --quick
