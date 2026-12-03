@@ -1,0 +1,29 @@
+#!/bin/sh
+set -u
+dir=${KWICK_NOTES_QML:-/usr/share/kwick/notes}
+backend=${KWICK_NOTES_BACKEND:-/usr/lib/kwick/notes/backend}
+app=${KWICK_SETTINGS_APP:-/usr/lib/kwick/kwick-settings-app}
+page=""
+case ${1:-} in
+  -h|--help|help|list|search|new|export|purge|dir|id) exec "$backend" "$@" ;;
+  --quick|quick) page=quick ;;
+  --new) page=new ;;
+  --search) shift; page="search:${*:-}" ;;
+  --open) shift; f=${1:?usage: kwick-notes --open FILE}; page="open:$(realpath -- "$f" 2>/dev/null || printf '%s' "$f")" ;;
+  file://*) f=$(printf '%s' "${1#file://}" | sed 's/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g'); f=$(printf '%b' "$f"); page="open:$(realpath -- "$f" 2>/dev/null || printf '%s' "$f")" ;;
+  "") ;;
+  -*) exec "$backend" --help ;;
+  *) page="open:$(realpath -- "$1" 2>/dev/null || printf '%s' "$1")" ;;
+esac
+if [ ! -x "$app" ]; then
+  echo "kwick-notes needs $app (the KwickOS app host)" >&2
+  exit 1
+fi
+export QT_QUICK_CONTROLS_STYLE=Basic
+export QML_XHR_ALLOW_FILE_READ=1
+export KWICK_NOTES_BACKEND="$backend"
+export KWICK_APP_ID=kwick-notes KWICK_APP_ICON=kwick-notes KWICK_APP_NAME=Notes KWICK_APP_SINGLE=1 KWICK_APP_QML="$dir/Main.qml"
+if [ -n "$page" ]; then
+  exec "$app" --page "$page"
+fi
+exec "$app"

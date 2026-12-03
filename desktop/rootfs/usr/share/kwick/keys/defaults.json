@@ -153,6 +153,15 @@
       "keys": {}
     },
     {
+      "id": "quicknote",
+      "title": "Quick Note",
+      "subtitle": "Jot something down in Notes from anywhere",
+      "category": "capture",
+      "keywords": "notes note memo jot write idea scratch",
+      "command": "kwick-notes --quick",
+      "keys": { "*": ["Meta+Alt+N"] }
+    },
+    {
       "id": "window.close",
       "title": "Close Window",
       "category": "windows",
