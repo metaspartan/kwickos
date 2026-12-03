@@ -27,6 +27,7 @@ type Plan struct {
 	planIdx  *pkgIndex
 	instIdx  *pkgIndex
 	instOf   map[*Pkg]*Installed
+	dropped  map[string]bool
 }
 
 func (db *DB) NewPlan(opts ResolveOpts) *Plan {
@@ -328,6 +329,33 @@ func (pl *Plan) replaces(p, t *Pkg) bool {
 	return false
 }
 
+func (pl *Plan) dropReplaced(p, t *Pkg) bool {
+	key := t.Key()
+	if pl.Manual[key] || pl.dropped[key] {
+		return false
+	}
+	provides := false
+	for _, pv := range p.Provides() {
+		if pv.Name == t.Name {
+			provides = true
+		}
+	}
+	if !provides {
+		return false
+	}
+	if pl.dropped == nil {
+		pl.dropped = map[string]bool{}
+	}
+	pl.dropped[key] = true
+	delete(pl.Install, key)
+	delete(pl.NewAuto, key)
+	pl.planIdx = nil
+	for _, k := range sortedKeys(pl.Install) {
+		pl.queue = append(pl.queue, pl.Install[k])
+	}
+	return true
+}
+
 func (pl *Plan) checkConflicts() (bool, error) {
 	changed := false
 	handle := func(p, t *Pkg, kind string) error {
@@ -352,6 +380,10 @@ func (pl *Plan) checkConflicts() (bool, error) {
 				}
 			}
 		}
+		if planned && kind == "Conflicts" && pl.dropReplaced(p, t) {
+			changed = true
+			return nil
+		}
 		if planned {
 			return fmt.Errorf("%s %s %s %s %s; cannot install both", p.Key(), p.Version, strings.ToLower(kind), t.Key(), t.Version)
 		}
@@ -374,6 +406,9 @@ func (pl *Plan) checkConflicts() (bool, error) {
 	names := sortedKeys(pl.Install)
 	for _, n := range names {
 		p := pl.Install[n]
+		if p == nil {
+			continue
+		}
 		for _, kind := range []string{"Conflicts", "Breaks"} {
 			for _, g := range p.Deps(kind) {
 				for _, d := range g {
