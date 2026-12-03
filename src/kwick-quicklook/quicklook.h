@@ -43,6 +43,10 @@ class QuickLook : public QObject
     Q_PROPERTY(bool busy READ busy NOTIFY contentChanged)
     Q_PROPERTY(QString appName READ appName NOTIFY currentChanged)
     Q_PROPERTY(bool shown READ shown NOTIFY shownChanged)
+    Q_PROPERTY(QVariantList meta READ meta NOTIFY contentChanged)
+    Q_PROPERTY(QStringList pageUrls READ pageUrls NOTIFY contentChanged)
+    Q_PROPERTY(QString imageSource READ imageSource NOTIFY contentChanged)
+    Q_PROPERTY(int frames READ frames NOTIFY contentChanged)
 
 public:
     explicit QuickLook(QObject *parent = nullptr);
@@ -72,6 +76,11 @@ public:
     bool busy() const { return m_busy; }
     QString appName() const { return m_appName; }
     bool shown() const;
+    QVariantList meta() const { return m_meta; }
+    QStringList pageUrls() const { return m_pageUrls; }
+    QString imageSource() const { return m_imageSource; }
+    int frames() const { return m_frames; }
+    QQuickView *view() const;
 
     void show(const QStringList &files, int index, const QString &host = QString());
     void showUri(const QString &uri, bool closeIfShown);
@@ -103,6 +112,12 @@ private:
     void readFolder();
     void readPdf(const QString &file);
     void convertOffice();
+    void readComic();
+    void readBook();
+    void readOfficeText();
+    void readRtf();
+    void readImageMeta(const QString &file);
+    void addMeta(const QString &label, const QString &value);
     void resetContent();
 
     QPointer<QQuickView> m_view;
@@ -133,6 +148,10 @@ private:
     QString m_appId;
     int m_serial = 0;
     QPointer<QProcess> m_converter;
+    QVariantList m_meta;
+    QStringList m_pageUrls;
+    QString m_imageSource;
+    int m_frames = 0;
 };
 
 class NautilusPreviewer : public QDBusAbstractAdaptor

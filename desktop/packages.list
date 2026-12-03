@@ -24,3 +24,9 @@ iio-sensor-proxy libinput-tools wvkbd qt6-virtualkeyboard-plugin qml6-module-org
 libpoppler-qt6-3t64 libarchive13t64 libqt6keychain1 libkf6statusnotifieritem6 libcurl4t64 qml6-module-qtmultimedia qml6-module-org-kde-syntaxhighlighting gstreamer1.0-tools gstreamer1.0-pipewire gstreamer1.0-plugins-good wf-recorder
 imagemagick ffmpeg poppler-utils kdialog libnotify-bin libheif-plugin-x265 gnome-characters python3-gi libheif-plugin-libde265 libheif-plugin-dav1d kimageformat6-plugins qt6-image-formats-plugins
 fonts-lmodern
+qt6-image-formats-plugins kimageformat6-plugins qt6-svg-plugins libheif-plugin-dav1d libheif-plugin-libde265 libraw23t64 libexiv2-28 qml6-module-qtquick3d
+heif-gdk-pixbuf heif-thumbnailer webp-pixbuf-loader libjxl-gdk-pixbuf librsvg2-common libgdk-pixbuf2.0-bin
+libavcodec-extra gstreamer1.0-plugins-ugly gstreamer1.0-libav vainfo
+haruna elisa vlc-plugin-base libvlc-bin vlc-plugin-fluidsynth fluidsynth timgm6mb-soundfont
+okular-extra-backends djvulibre-bin ghostscript gnome-epub-thumbnailer ffmpegthumbnailer gnome-font-viewer
+7zip unzip zip bzip2 zstd lzip lz4 libarchive-tools

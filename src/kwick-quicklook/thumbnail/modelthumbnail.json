@@ -1,0 +1,17 @@
+{
+    "CacheThumbnail": true,
+    "KPlugin": {
+        "MimeTypes": [
+            "model/stl",
+            "model/x.stl-ascii",
+            "model/x.stl-binary",
+            "model/obj",
+            "model/gltf+json",
+            "model/gltf-binary",
+            "model/3mf",
+            "application/vnd.ms-3mfdocument",
+            "model/x-ply"
+        ],
+        "Name": "3D Models"
+    }
+}

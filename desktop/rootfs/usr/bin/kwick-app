@@ -6,6 +6,8 @@ case $role in
   editor)          kde="kate"; gnome="gnome-text-editor"; any="gnome-text-editor mousepad kate" ;;
   software)        kde="kwick-store plasma-discover"; gnome="kwick-store gnome-software"; any="kwick-store plasma-discover gnome-software" ;;
   image-viewer)    kde="gwenview"; gnome="loupe eog"; any="imv loupe eog gwenview" ;;
+  video-player)    kde="haruna"; gnome="showtime totem celluloid"; any="mpv celluloid showtime haruna" ;;
+  music-player)    kde="elisa"; gnome="gnome-music rhythmbox"; any="audacious gnome-music elisa" ;;
   document-viewer) kde="okular"; gnome="papers evince"; any="zathura papers evince okular" ;;
   archive-manager) kde="ark"; gnome="file-roller"; any="file-roller ark" ;;
   screenshot)      kde="kwick-capture spectacle"; gnome="kwick-capture gnome-screenshot"; any="kwick-capture spectacle gnome-screenshot" ;;

@@ -1,1 +1,2 @@
 intel-media-va-driver-non-free intel-microcode amd64-microcode grub-pc-bin grub-efi-amd64-bin grub-efi-ia32-bin
+i965-va-driver nvidia-vaapi-driver libmfx-gen1.2 unrar

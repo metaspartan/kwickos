@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Video Player
+Comment=Watch movies and videos
+Icon=kwick-video-player
+Exec=kwick-app video-player %U
+Categories=AudioVideo;Video;Player;
+Keywords=video;movie;film;player;
+MimeType=video/mp4;video/x-matroska;video/webm;video/quicktime;video/vnd.avi;video/mpeg;video/mp2t;video/ogg;video/x-ogm+ogg;video/x-theora+ogg;video/x-flv;video/x-ms-wmv;application/vnd.ms-asf;video/3gpp;video/3gpp2;video/dv;video/vnd.rn-realvideo;
+StartupNotify=true
+StartupWMClass=org.kde.haruna
+Terminal=false

@@ -19,14 +19,51 @@ Item {
         color: view.video ? "#000000" : view.theme.window
     }
 
+    function publish() {
+        const md = player.metaData
+        const rows = []
+        const add = (label, value) => {
+            if (value !== undefined && value !== null && String(value).trim() !== "")
+                rows.push({ label: label, value: String(value).trim() })
+        }
+        if (player.duration > 0)
+            add("Duration", clock(player.duration))
+        add("Container", md.stringValue(MediaMetaData.FileFormat))
+        if (view.video) {
+            add("Video", md.stringValue(MediaMetaData.VideoCodec))
+            const res = md.value(MediaMetaData.Resolution)
+            if (res && res.width > 0)
+                add("Resolution", res.width + " × " + res.height)
+            const fps = md.value(MediaMetaData.VideoFrameRate)
+            if (fps > 0)
+                add("Frame Rate", Math.round(fps * 100) / 100 + " fps")
+        }
+        add("Audio", md.stringValue(MediaMetaData.AudioCodec))
+        const abr = md.value(MediaMetaData.AudioBitRate)
+        if (abr > 0)
+            add("Audio Bitrate", Math.round(abr / 1000) + " kbps")
+        const vbr = md.value(MediaMetaData.VideoBitRate)
+        if (view.video && vbr > 0)
+            add("Video Bitrate", (vbr / 1000000).toFixed(1) + " Mbps")
+        add("Title", md.stringValue(MediaMetaData.Title))
+        add("Artist", md.stringValue(MediaMetaData.ContributingArtist) || md.stringValue(MediaMetaData.AlbumArtist))
+        add("Album", md.stringValue(MediaMetaData.AlbumTitle))
+        add("Genre", md.stringValue(MediaMetaData.Genre))
+        view.theme.extraMeta = rows
+    }
+
     MediaPlayer {
         id: player
         source: ql.url
         videoOutput: output
         audioOutput: AudioOutput {}
         onSourceChanged: play()
+        onMetaDataChanged: view.publish()
+        onDurationChanged: view.publish()
         Component.onCompleted: play()
     }
+
+    Component.onDestruction: view.theme.extraMeta = []
 
     VideoOutput {
         id: output
@@ -176,6 +213,15 @@ Item {
         onTapped: player.playbackState === MediaPlayer.PlayingState ? player.pause() : player.play()
         onDoubleTapped: ql.toggleFullScreen()
     }
+
+    function seekBy(ms) {
+        if (player.duration > 0)
+            player.position = Math.max(0, Math.min(player.duration, player.position + ms))
+    }
+
+    Shortcut { sequences: ["Shift+Left", "J"]; onActivated: view.seekBy(-5000) }
+    Shortcut { sequences: ["Shift+Right", "L"]; onActivated: view.seekBy(5000) }
+    Shortcut { sequences: ["K", "P", "Media Play"]; onActivated: player.playbackState === MediaPlayer.PlayingState ? player.pause() : player.play() }
 
     Connections {
         target: ql

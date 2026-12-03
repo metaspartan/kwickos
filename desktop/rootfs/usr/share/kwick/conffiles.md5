@@ -66,3 +66,6 @@ de08bfe8b1fef439b122c25cd98114ce  /etc/xdg/kded5rc
 90273efc4e316b24745ca32f173d1c80  /etc/xdg/autostart/kwick-apps.desktop
 af8cdda4788b49c646cbc725869fe39d  /etc/elogind/sleep.conf.d/10-kwick-power.conf
 bff053b62d864aa469e4584d7b17ddc6  /etc/xdg/plasma-workspace/env/30-kwick-nix.sh
+841c51e522f264d8d868d637baea62ed  /etc/xdg/kdeglobals
+72fe06947661e6aaace7accbdcc9c719  /etc/xdg/mimeapps.list
+2347570d237d47e25176ab0967bc8530  /etc/xdg/haruna/haruna.conf
