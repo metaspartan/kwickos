@@ -1,7 +1,4 @@
 import gzip
-import importlib.machinery
-import importlib.util
-import io
 import json
 import os
 import re
@@ -12,17 +9,15 @@ import tempfile
 import threading
 import time
 import unittest
-from unittest import mock
 
 sys.dont_write_bytecode = True
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 DESK = os.path.join(REPO, "desktop", "rootfs")
-BACKEND = os.path.join(DESK, "usr", "lib", "kwick", "store", "backend")
+RUST = os.path.join(REPO, "src", "rust")
 STORE_PKG = os.path.join(DESK, "usr", "lib", "kwick", "store", "kwick-store-pkg")
 STORE_QML = os.path.join(DESK, "usr", "share", "kwick", "store")
-NIX_INDEX = os.path.join(REPO, "rootfs", "usr", "lib", "kwick", "nix", "kwick-nix-index")
 NIX_PINS = os.path.join(REPO, "config", "nix.env")
 VENDOR = os.path.join(REPO, "config", "vendor")
 SETTINGS_SRC = os.path.join(REPO, "src", "kwick-settings")
@@ -32,17 +27,32 @@ ARCH = os.uname().machine if POSIX else "x86_64"
 NBSP = "\u00a0"
 
 
+def rust_bin(crate):
+    cands = []
+    if os.environ.get("KWICK_RUST_BIN_DIR"):
+        cands.append(os.path.join(os.environ["KWICK_RUST_BIN_DIR"], crate))
+    for triple in ("riscv64gc-unknown-linux-gnu" if ARCH == "riscv64" else ARCH + "-unknown-linux-gnu", ""):
+        cands.append(os.path.join(RUST, crate, "target", triple, "release", crate))
+    for c in cands:
+        if POSIX and os.path.isfile(c) and os.access(c, os.X_OK):
+            return c
+    return None
+
+
+BACKEND = rust_bin("kwick-store-backend")
+NIX_INDEX = rust_bin("kwick-nix-index")
+BACKEND_SRC = os.path.join(RUST, "kwick-store-backend", "src", "main.rs")
+BUILT = "needs the Rust store backend built (scripts/build-rust.sh or cargo build --release in src/rust/kwick-store-backend)"
+
+
 def lf(path):
     with open(path, encoding="utf-8") as f:
         return f.read().replace("\r\n", "\n")
 
 
-def load(name, path):
-    loader = importlib.machinery.SourceFileLoader(name, path)
-    spec = importlib.util.spec_from_loader(name, loader)
-    mod = importlib.util.module_from_spec(spec)
-    loader.exec_module(mod)
-    return mod
+def nix_index_name():
+    pins = dict(l.split("=", 1) for l in lf(NIX_PINS).split("\n") if "=" in l and not l.lstrip().startswith("#"))
+    return "index-%s-x86_64-linux" % pins.get("NIXPKGS_BRANCH", "nixos-26.05").strip().strip("\"'")
 
 
 def write(path, text, mode=0o644):
@@ -306,12 +316,10 @@ class World:
             "KWICK_STORE_DATA": STORE_QML, "KWICK_STORE_STATE": self.state, "KWICK_UPDATE_DIR": self.update,
             "KWICK_DPKG_DIR": self.dpkg, "KWICK_VENDOR_DIR": VENDOR, "KWICK_VENDOR_SOURCES": self.sources,
             "KWICK_FLATPAK_SUMMARIES": os.path.join(self.tmp, "summaries"),
-            "KWICK_NIX_INDEX_BIN": NIX_INDEX, "KWICK_NIX_BIN": os.path.join(self.tmp, "nixbin"), "KWICK_NIX_CACHE": self.nixcache,
+            "KWICK_NIX_INDEX_BIN": NIX_INDEX or BACKEND, "KWICK_NIX_BIN": os.path.join(self.tmp, "nixbin"), "KWICK_NIX_CACHE": self.nixcache,
             "KWICK_NIX_PINS": NIX_PINS, "KWICK_NIX_CONF": os.path.join(self.tmp, "none"), "KWICK_NIX_MACHINE": "x86_64",
         })
-        with mock.patch.dict(os.environ, self.env, clear=True):
-            ix = load("kwick_nix_index_store_e2e", NIX_INDEX)
-            name = ix.index_name(ix.settings()["NIXPKGS_BRANCH"], ix.nix_system())
+        name = nix_index_name()
         rows = [
             ("hello", "hello", "2.12.2", "Program that produces a familiar, friendly greeting", "https://www.gnu.org/software/hello/", "GPL-3.0-or-later", "", "hello"),
             ("galculator", "galculator", "2.1.4", "GTK 3 based scientific calculator", "http://galculator.mnim.org", "GPL-2.0-or-later", "", "galculator"),
@@ -322,7 +330,7 @@ class World:
 
     def cli(self, *args, extra=None):
         env = dict(self.env, **(extra or {}))
-        p = subprocess.run([sys.executable, "-I", BACKEND] + list(args), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=120, stdin=subprocess.DEVNULL)
+        p = subprocess.run([BACKEND] + list(args), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=120, stdin=subprocess.DEVNULL)
         try:
             return json.loads(p.stdout)
         except ValueError:
@@ -339,7 +347,7 @@ class World:
 
 class Server:
     def __init__(self, world):
-        self.p = subprocess.Popen([sys.executable, "-I", BACKEND, "serve"], env=world.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        self.p = subprocess.Popen([BACKEND, "serve"], env=world.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         self.seq = 0
         self.seen = {}
         self.lock = threading.Lock()
@@ -389,6 +397,7 @@ class Server:
 
 
 @unittest.skipUnless(POSIX and shutil.which("sh") and shutil.which("awk"), "needs a POSIX shell")
+@unittest.skipUnless(BACKEND, BUILT)
 class StoreEndToEnd(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -431,6 +440,9 @@ class StoreEndToEnd(unittest.TestCase):
         self.assertEqual(self.keys(s.out("search-arch", "yay", "--aur")), ["aur:yay"])
         fp = s.out("app", "flathub:org.gnome.Calculator")
         self.assertEqual((fp["installed"], fp["remoteVer"], fp["download"], fp["installedSize"]), (False, "4.2", "77.1 kB", "1.1 MB"))
+        self.assertEqual(fp["desc"], "<p>Calculator solves maths problems.</p>")
+        self.assertEqual(fp["shots"][0]["full"], "https://example.org/calc.png")
+        self.assertTrue(fp["verified"])
         self.assertNotIn(NBSP, fp["download"])
         self.assertEqual({p["id"] for p in fp["permissions"]}, {"network", "files", "display", "audio"})
         deb = s.out("app", "apt:galculator.desktop")
@@ -618,96 +630,85 @@ class StoreEndToEnd(unittest.TestCase):
         self.assertFalse(self.s.out("app", "nix:hello")["installed"])
         self.assertFalse(self.w.cli("userjob", "nix", "install", "a;b")["ok"])
 
-
-class WarmInternals(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.tmp, True)
-        self.be = load("kwick_store_backend_warm", BACKEND)
-        self.be.CACHE = self.tmp
-        self.be.INDEX = os.path.join(self.tmp, "index-6.json")
-        self.be.FULL_CACHE.clear()
-        self.addCleanup(self.be.SERVE.update, {"on": False})
-        self.addCleanup(self.be.forget)
-
-    def test_full_records_are_read_one_at_a_time(self):
-        full = {"flathub:a.b.C": {"desc": "<p>one\ttab</p>", "shots": [{"full": "x"}]}, "apt:x\ny": {"desc": "two"}, "nix:hello": {"license": "GPL"}}
-        self.be.write_full(self.be.INDEX + ".full", full)
-        for on in (False, True):
-            self.be.SERVE["on"] = on
-            self.be.FULL_CACHE.clear()
-            self.assertEqual(self.be.full_record("flathub:a.b.C"), full["flathub:a.b.C"])
-            self.assertEqual(self.be.full_record("nix:hello"), {"license": "GPL"})
-            self.assertEqual(self.be.full_record("nix:missing"), {})
-            self.assertEqual(self.be.full_entry({"key": "nix:hello", "name": "h"}), {"key": "nix:hello", "name": "h", "license": "GPL"})
-
-    def test_memo_follows_file_changes_and_ttl(self):
-        p = os.path.join(self.tmp, "f")
-        write(p, "1")
-        calls = []
-
-        def read():
-            calls.append(1)
-            return lf(p)
-        self.assertEqual(self.be.warm("t", lambda: self.be.stamp(p), read), "1")
-        self.assertEqual(self.be.warm("t", lambda: self.be.stamp(p), read), "1")
-        self.assertEqual(len(calls), 2, "outside serve mode nothing is cached")
-        self.be.SERVE["on"] = True
-        calls.clear()
-        self.assertEqual(self.be.warm("t", lambda: self.be.stamp(p), read), "1")
-        self.assertEqual(self.be.warm("t", lambda: self.be.stamp(p), read), "1")
-        self.assertEqual(len(calls), 1)
-        write(p, "22")
-        self.assertEqual(self.be.warm("t", lambda: self.be.stamp(p), read), "22")
-        self.assertEqual(self.be.warm("ttl", None, read, 0), "22")
-        self.assertEqual(self.be.warm("ttl", None, read, 0), "22")
-        self.assertEqual(len(calls), 4)
-        self.be.forget("t")
-        self.be.warm("t", lambda: self.be.stamp(p), read)
-        self.assertEqual(len(calls), 5)
+    def test_the_index_is_reused_while_its_inputs_are_unchanged(self):
+        meta = os.path.join(self.w.cache, "index-6.json.meta")
+        with open(meta, encoding="utf-8") as f:
+            built = json.load(f)["built"]
+        before = os.stat(os.path.join(self.w.cache, "index-6.json")).st_mtime_ns
+        time.sleep(1.1)
+        self.assertEqual(self.w.cli("index"), {"ok": True})
+        with open(meta, encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["built"], built)
+        self.assertEqual(os.stat(os.path.join(self.w.cache, "index-6.json")).st_mtime_ns, before)
 
     def test_a_cancelled_request_answers_cancelled(self):
-        got = []
-        self.be.serve_one({"id": 7, "cmd": "ping", "args": [], "cancel": True}, got.append)
-        self.assertEqual(got[0]["id"], 7)
-        self.be.SERVE["on"] = True
-        apps = [{"key": "flathub:a%d" % i, "src": "flathub", "id": "a%d" % i, "name": "App %d" % i} for i in range(3000)]
-        self.be.index = lambda: apps
-        with mock.patch.object(self.be, "status_now", lambda: {}), mock.patch.object(self.be, "flatpaks_now", lambda: {}), mock.patch.object(self.be, "nix_els_now", lambda: []), mock.patch.object(self.be, "agents_now", lambda: []):
-            got = []
-            self.be.serve_one({"id": 8, "cmd": "search", "args": ["app"], "cancel": True}, got.append)
-            self.assertEqual(got, [{"id": 8, "cancelled": True}])
-            self.be.serve_one({"id": 9, "cmd": "search", "args": ["app"]}, got.append)
-            self.assertEqual(got[-1]["id"], 9)
-            self.assertEqual(len(got[-1]["out"]["items"]), 80)
+        s = self.s
+        j = s.call("ping", cancel=True)
+        self.assertEqual((j["id"], j["rc"]), (s.seq, 0))
+        j = s.call("search", "a", cancel=True)
+        self.assertEqual(j, {"id": s.seq, "cancelled": True})
+        j = s.call("search", "a")
+        Server.assert_ok(j)
+        self.assertTrue(j["out"]["items"])
 
-    def test_flatpak_table_reads_sizes_without_broken_spaces(self):
-        summaries = os.path.join(self.tmp, "summaries")
-        write(os.path.join(summaries, "flathub.idx"), "x")
-        self.be.FP_SUMMARIES = summaries
-        out = "app/org.a.B/x86_64/stable\t1.0\t102.5\u00a0MB\t268.6\u00a0MB\torg.gnome.Platform/x86_64/49\nruntime/org.x/x86_64/1\t1\t1\u00a0kB\t1\u00a0kB\t\n"
-        calls = []
+    def test_a_newer_request_in_the_same_group_wins(self):
+        s = self.s
+        s.send({"id": 100, "cmd": "search", "args": ["a"], "group": "search"})
+        s.send({"id": 101, "cmd": "search", "args": ["calculator"], "group": "search"})
+        s.send({"id": 102, "cmd": "cancel", "group": "nothing"})
+        last = s.reply(101)
+        Server.assert_ok(last)
+        self.assertIn("flathub:org.gnome.Calculator", self.keys(last["out"]))
+        first = s.reply(100)
+        self.assertTrue(first.get("cancelled") or first.get("rc") == 0, first)
 
-        def run(cmd, timeout=60, env=None):
-            calls.append(cmd)
-            self.assertEqual(env["LC_ALL"], "C.UTF-8")
-            return 0, out, ""
-        with mock.patch.object(self.be, "run", run):
-            t = self.be.fp_table("flathub")
-            self.assertEqual(t, {"app/org.a.B/x86_64/stable": {"version": "1.0", "download": "102.5 MB", "installed": "268.6 MB", "runtime": "org.gnome.Platform/x86_64/49"}})
-            self.assertEqual(self.be.fp_table("flathub"), t)
-            self.assertEqual(len(calls), 1, "the table is kept on disk")
-            self.assertEqual(self.be.fp_table("../etc"), {})
-        self.assertIn("--cached", calls[0])
-        self.assertEqual(self.be.nbsp("1\u00a0GB"), "1 GB")
+    def test_invalidate_drops_cached_answers(self):
+        s = self.s
+        self.assertTrue(s.out("invalidate")["ok"])
+        self.assertTrue(s.out("invalidate", "dpkg", "catalog")["ok"])
+        self.assertGreater(s.out("home")["count"], 0)
+
+    def test_flatpak_table_is_read_once_and_kept_on_disk(self):
+        w = self.w
+        for _ in range(2):
+            fp = w.cli("app", "flathub:com.daidouji.oneko")
+            self.assertEqual((fp["remoteVer"], fp["download"], fp["installedSize"]), ("4.2", "77.1 kB", "1.1 MB"))
+        calls = lf(os.path.join(w.fake, "calls"))
+        self.assertEqual(calls.count("flatpak remote-ls"), 1, calls)
+        self.assertIn("--cached", calls)
+        with open(os.path.join(w.cache, "flatpak-flathub.json"), encoding="utf-8") as f:
+            table = json.load(f)
+        row = table["refs"]["app/com.daidouji.oneko/%s/stable" % ARCH]
+        self.assertEqual(row, {"version": "4.2", "download": "77.1 kB", "installed": "1.1 MB", "runtime": "org.freedesktop.Platform/%s/25.08" % ARCH})
+        self.assertIsInstance(table["key"], list)
+
+    def test_unknown_and_broken_input_on_the_command_line(self):
+        p = subprocess.run([BACKEND], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self.w.env)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("usage: backend {app|appearance|appstream|browse|home|index|installed|job|launch|refresh|search|search-arch|serve|sources|state|updates|userjob}", p.stderr)
+        self.assertEqual(self.w.cli("app", "flathub:org.example.Missing"), {"error": "not found: flathub:org.example.Missing"})
+        self.assertEqual(self.w.cli("app", "vendor:Bad_Name"), {"error": "invalid app name"})
+        self.assertEqual(self.w.cli("userjob", "flatpak"), {"ok": False, "error": "usage: userjob arch|flatpak ACTION [NAME] [flags]"})
+        self.assertEqual(self.w.cli("userjob", "arch", "install", "../x"), {"ok": False, "error": "invalid name"})
+
+    def test_job_reports_the_newest_result(self):
+        w = self.w
+        os.makedirs(os.path.join(w.cache, "job"), exist_ok=True)
+        write(os.path.join(w.state, "result"), "install 0 100 apt:galculator Done\n")
+        write(os.path.join(w.cache, "job", "result"), "remove 1 200 nix:hello kwick-nix: it broke\n")
+        self.assertEqual(self.s.out("job"), {"running": False, "result": {"kind": "remove", "rc": 1, "time": 200, "target": "nix:hello", "message": "kwick-nix: it broke"}})
+        write(os.path.join(w.state, "job"), "%d install apt:galculator 123\n" % os.getpid())
+        write(os.path.join(w.state, "progress"), "40\tUnpacking galculator\n")
+        j = self.s.out("job")
+        self.assertEqual((j["running"], j["kind"], j["target"], j["since"], j["progress"], j["message"]), (True, "install", "apt:galculator", 123, 40, "Unpacking galculator"))
 
 
 class Wiring(unittest.TestCase):
     def test_store_talks_to_one_warm_backend(self):
         store = lf(os.path.join(STORE_QML, "Store.qml"))
         served = json.loads(re.search(r"readonly property var served: (\[[^\]]*\])", store).group(1))
-        be = lf(BACKEND)
-        backend = re.findall(r'"([a-z-]+)"', re.search(r"^SERVED = \(([^)]*)\)", be, re.M).group(1))
+        be = lf(BACKEND_SRC)
+        backend = re.findall(r'"([a-z-]+)"', re.search(r"^pub const SERVED: \[&str; \d+\] = \[([^\]]*)\]", be, re.M).group(1))
         self.assertEqual(sorted(served), sorted(backend))
         for cmd in ("userjob", "refresh", "appstream", "index", "serve"):
             self.assertNotIn(cmd, served)

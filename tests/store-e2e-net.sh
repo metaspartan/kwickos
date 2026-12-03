@@ -18,12 +18,13 @@ ms() { echo $(( $(date +%s%3N) - T0 )); }
 
 if [ "${INSTALL:-0}" = 1 ]; then
 	lf() { mkdir -p "$(dirname "$2")"; sed 's/\r$//' "$1" > "$2"; chmod "${3:-644}" "$2"; }
-	lf "$SRC/desktop/rootfs/usr/lib/kwick/store/backend" /usr/lib/kwick/store/backend 755
+	rbin() { for d in "${KWICK_RUST_BIN_DIR:-}" "$SRC/src/rust/$1/target/release"; do [ -n "$d" ] && [ -x "$d/$1" ] && { echo "$d/$1"; return 0; }; done; echo "missing $1: build it with scripts/build-rust.sh" >&2; return 1; }
+	b=$(rbin kwick-store-backend) && install -D -m 755 "$b" /usr/lib/kwick/store/backend
 	lf "$SRC/desktop/rootfs/usr/lib/kwick/store/kwick-store-pkg" /usr/lib/kwick/store/kwick-store-pkg 755
 	for f in "$SRC"/desktop/rootfs/usr/share/kwick/store/*.qml "$SRC"/desktop/rootfs/usr/share/kwick/store/qmldir "$SRC"/desktop/rootfs/usr/share/kwick/store/curated.json; do lf "$f" "/usr/share/kwick/store/$(basename "$f")"; done
 	lf "$SRC/rootfs/usr/bin/kwick-vendor" /usr/bin/kwick-vendor 755
 	lf "$SRC/rootfs/usr/bin/kwick-nix" /usr/bin/kwick-nix 755
-	lf "$SRC/rootfs/usr/lib/kwick/nix/kwick-nix-index" /usr/lib/kwick/nix/kwick-nix-index 755
+	b=$(rbin kwick-nix-index) && install -D -m 755 "$b" /usr/lib/kwick/nix/kwick-nix-index
 	lf "$SRC/config/nix.env" /usr/lib/kwick/nix/nix.env
 	lf "$SRC/rootfs/usr/sbin/kwick-update" /usr/sbin/kwick-update 755
 	mkdir -p /usr/lib/kwick/vendor
@@ -32,7 +33,7 @@ if [ "${INSTALL:-0}" = 1 ]; then
 	cp -r "$SRC/config/vendor/keys" /usr/lib/kwick/vendor/
 fi
 
-be() { python3 -I "$BE" "$@"; }
+be() { "$BE" "$@"; }
 field() { python3 -I -c 'import json,sys
 try:
     d = json.load(sys.stdin)
@@ -182,17 +183,17 @@ if section nix; then
 	fi
 	if [ -x /nix/var/nix/profiles/default/bin/nix ]; then
 		asu() { su -s /bin/sh kwicktest -c "cd; $*"; }
-		asu "python3 -I $BE refresh" >/dev/null 2>&1
-		a=$(asu "python3 -I $BE app nix:$NIXPKG")
+		asu "$BE refresh" >/dev/null 2>&1
+		a=$(asu "$BE app nix:$NIXPKG")
 		[ "$(printf '%s' "$a" | field installed)" = false ] && ok "app page nix:$NIXPKG not installed" || bad "nix app page: $(printf '%s' "$a" | head -c 300)"
-		t0; r=$(asu "python3 -I $BE userjob nix install $NIXPKG")
+		t0; r=$(asu "$BE userjob nix install $NIXPKG")
 		[ "$(printf '%s' "$r" | field ok)" = true ] && ok "install nix:$NIXPKG ($(ms) ms)" || bad "nix install: $r"
-		[ "$(asu "python3 -I $BE app nix:$NIXPKG" | field installed)" = true ] && ok "app page shows installed" || bad "nix app page after install"
-		asu "python3 -I $BE installed" | has_key "nix:$NIXPKG" && ok "Installed lists nix:$NIXPKG" || bad "Installed misses nix:$NIXPKG"
+		[ "$(asu "$BE app nix:$NIXPKG" | field installed)" = true ] && ok "app page shows installed" || bad "nix app page after install"
+		asu "$BE installed" | has_key "nix:$NIXPKG" && ok "Installed lists nix:$NIXPKG" || bad "Installed misses nix:$NIXPKG"
 		asu "\$HOME/.nix-profile/bin/$NIXPKG" >/dev/null 2>&1 && ok "$NIXPKG runs" || bad "$NIXPKG does not run"
-		r=$(asu "python3 -I $BE userjob nix remove $NIXPKG")
+		r=$(asu "$BE userjob nix remove $NIXPKG")
 		[ "$(printf '%s' "$r" | field ok)" = true ] && ok "remove nix:$NIXPKG" || bad "nix remove: $r"
-		[ "$(asu "python3 -I $BE app nix:$NIXPKG" | field installed)" = false ] && ok "app page shows removed" || bad "nix app page after remove"
+		[ "$(asu "$BE app nix:$NIXPKG" | field installed)" = false ] && ok "app page shows removed" || bad "nix app page after remove"
 	fi
 fi
 
@@ -234,7 +235,7 @@ if section failures; then
 	apt-get remove -y "$DEB" >/dev/null 2>&1
 
 	printf 'Types: deb\nURIs: http://unreachable.invalid/debian\nSuites: trixie\nComponents: main\n' > /etc/apt/sources.list.d/zz-broken.sources
-	t0; r=$(timeout 300 python3 -I "$BE" refresh --force); rc=$?
+	t0; r=$(timeout 300 "$BE" refresh --force); rc=$?
 	[ $rc = 0 ] && [ "$(printf '%s' "$r" | field count)" -gt 100 ] 2>/dev/null && ok "catalog refresh with an unreachable repository still works ($(ms) ms)" || bad "refresh with a broken repo rc=$rc: $r"
 	out=$("$PKG" install apt "$DEB" 2>&1) && ok "install works with an unreachable repository configured" || bad "install with a broken repo: $out"
 	rm -f /etc/apt/sources.list.d/zz-broken.sources

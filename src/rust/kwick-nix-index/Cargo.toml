@@ -1,0 +1,27 @@
+[package]
+name = "kwick-nix-index"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "kwick_nix_index"
+path = "src/lib.rs"
+
+[[bin]]
+name = "kwick-nix-index"
+path = "src/main.rs"
+
+[dependencies]
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+brotli-decompressor = "5"
+memchr = "2"
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true

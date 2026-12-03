@@ -1,4 +1,4 @@
-import contextlib
+import gzip
 import importlib.machinery
 import importlib.util
 import io
@@ -9,18 +9,18 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest import mock
 
 sys.dont_write_bytecode = True
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from test_kwick_store import APPSTREAM, BACKEND, NIX_INDEX, World
+
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 DESK = os.path.join(REPO, "desktop", "rootfs")
 BASE = os.path.join(REPO, "rootfs")
-INDEX_BIN = os.path.join(BASE, "usr", "lib", "kwick", "nix", "kwick-nix-index")
 KWICK_NIX = os.path.join(BASE, "usr", "bin", "kwick-nix")
 KWICK_UPDATE = os.path.join(BASE, "usr", "sbin", "kwick-update")
-BACKEND = os.path.join(DESK, "usr", "lib", "kwick", "store", "backend")
 STORE_PKG = os.path.join(DESK, "usr", "lib", "kwick", "store", "kwick-store-pkg")
 STORE_QML = os.path.join(DESK, "usr", "share", "kwick", "store")
 PINS = os.path.join(REPO, "config", "nix.env")
@@ -29,6 +29,9 @@ SECWATCH = os.path.join(REPO, "scripts", "secwatch.sh")
 POSIX = os.name == "posix"
 ROOT_USER = POSIX and os.geteuid() == 0
 HASH = "a" * 32
+FIELDS = ("attr", "pname", "version", "description", "homepage", "license", "flags", "main")
+INDEX_BUILT = "needs the Rust kwick-nix-index built (scripts/build-rust.sh or cargo build --release in src/rust/kwick-nix-index)"
+STORE_BUILT = "needs the Rust store backend and kwick-nix-index built"
 
 
 def load(name, path):
@@ -47,6 +50,37 @@ def lf(path):
 def rb(path):
     with open(path, "rb") as f:
         return f.read()
+
+
+def brotli_stored(data):
+    out = bytearray()
+    state = [0, 0]
+
+    def put(v, bits):
+        state[0] |= v << state[1]
+        state[1] += bits
+        while state[1] >= 8:
+            out.append(state[0] & 0xff)
+            state[0] >>= 8
+            state[1] -= 8
+
+    def pad():
+        if state[1]:
+            put(0, 8 - state[1])
+
+    put(0, 1)
+    for i in range(0, len(data), 65536):
+        chunk = data[i:i + 65536]
+        put(0, 1)
+        put(0, 2)
+        put(len(chunk) - 1, 16)
+        put(1, 1)
+        pad()
+        out.extend(chunk)
+    put(1, 1)
+    put(1, 1)
+    pad()
+    return bytes(out)
 
 
 def pkg(pname, version, desc, plats=None, **meta):
@@ -86,6 +120,7 @@ def element(attr, version, url="flake:nixpkgs"):
     return {"active": True, "attrPath": "legacyPackages.x86_64-linux." + attr, "originalUrl": url, "outputs": None, "priority": 5, "storePaths": ["/nix/store/%s-%s-%s" % (HASH, pname, version)]}
 
 
+@unittest.skipUnless(NIX_INDEX, INDEX_BUILT)
 class NixEnv(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -95,87 +130,118 @@ class NixEnv(unittest.TestCase):
         self.fixture = os.path.join(self.tmp, "packages.json")
         with open(self.fixture, "w", encoding="utf-8") as f:
             json.dump(FIXTURE, f)
-        self.env = mock.patch.dict(os.environ, {"KWICK_NIX_MACHINE": "x86_64", "HOME": self.home, "XDG_CACHE_HOME": os.path.join(self.home, ".cache"), "XDG_STATE_HOME": os.path.join(self.home, ".local/state")})
-        self.env.start()
-        self.ix = load("kwick_nix_index_t", INDEX_BIN)
-        self.ix.SYS_CACHE = self.cache
-        self.ix.USER_CACHE = os.path.join(self.home, ".cache", "kwick", "nix")
-        self.ix.PINS = PINS
-        self.ix.CONF = os.path.join(self.tmp, "none.conf")
-        self.ix.HOME = self.home
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("KWICK_", "XDG_"))}
+        self.env.update({"KWICK_NIX_MACHINE": "x86_64", "HOME": self.home, "XDG_CACHE_HOME": os.path.join(self.home, ".cache"), "XDG_STATE_HOME": os.path.join(self.home, ".local/state"),
+                         "KWICK_NIX_CACHE": self.cache, "KWICK_NIX_PINS": PINS, "KWICK_NIX_CONF": os.path.join(self.tmp, "none.conf")})
 
     def tearDown(self):
-        self.env.stop()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def build(self):
-        r = self.ix.build(source=self.fixture)
+    def ix(self, *args, inp=None, **extra):
+        return subprocess.run([NIX_INDEX] + list(args), env=dict(self.env, **extra), input=inp, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=120)
+
+    def jx(self, *args, **extra):
+        p = self.ix(*args, **extra)
+        try:
+            return json.loads(p.stdout)
+        except ValueError:
+            raise AssertionError("kwick-nix-index %s printed %r (stderr %r)" % (args, p.stdout[:300], p.stderr[-300:]))
+
+    def build(self, src=None, **extra):
+        r = self.jx("build", "--from", src or self.fixture, **extra)
         self.assertTrue(r["ok"], r)
         return r
+
+    @staticmethod
+    def rows(path):
+        return {p[0]: dict(zip(FIELDS, p)) for p in (l.split("\t") for l in lf(path).splitlines()) if len(p) >= len(FIELDS)}
+
+    def attrs(self, *args):
+        return [r["attr"] for r in self.jx("search", *args, "--json")["results"]]
 
 
 class IndexTests(NixEnv):
     def test_build_filters_and_flags(self):
         r = self.build()
         self.assertEqual(os.path.basename(r["path"]), "index-nixos-26.05-x86_64-linux.tsv")
-        rows = {x["attr"]: x for x in self.ix.rows(path=r["path"])}
+        self.assertTrue(r["changed"])
+        rows = self.rows(r["path"])
         self.assertEqual(sorted(rows), ["gimp", "hello", "kdePackages.kate", "oldssl", "ripgrep", "vscode"])
+        self.assertEqual(list(rows), sorted(rows, key=str.lower))
         self.assertEqual(rows["vscode"]["flags"], "u")
         self.assertEqual(rows["oldssl"]["flags"], "i")
         self.assertEqual(rows["kdePackages.kate"]["pname"], "kate")
         self.assertEqual(rows["hello"]["main"], "hello")
         self.assertIn("\u00e9diteur", rows["gimp"]["description"])
-        meta = self.ix.load_meta(r["path"])
-        self.assertEqual((meta["branch"], meta["system"], meta["count"]), ("nixos-26.05", "x86_64-linux", 6))
+        with open(r["path"][:-4] + ".meta", encoding="utf-8") as f:
+            meta = json.load(f)
+        self.assertEqual((meta["branch"], meta["system"], meta["count"], meta["revision"]), ("nixos-26.05", "x86_64-linux", 6, "local"))
+        p = self.jx("path")
+        self.assertEqual((p["path"], p["count"], p["system"]), (r["path"], 6, "x86_64-linux"))
 
     def test_platform_filter_for_arm(self):
-        os.environ["KWICK_NIX_MACHINE"] = "aarch64"
-        r = self.build()
-        attrs = [x["attr"] for x in self.ix.rows(path=r["path"])]
-        self.assertIn("armonly", attrs)
+        r = self.build(KWICK_NIX_MACHINE="aarch64")
+        self.assertIn("armonly", self.rows(r["path"]))
         self.assertTrue(r["path"].endswith("aarch64-linux.tsv"))
 
-    def test_stream_parser_survives_tiny_chunks(self):
-        raw = json.dumps(FIXTURE, ensure_ascii=False).encode("utf-8")
-        chunks = (raw[i:i + 7] for i in range(0, len(raw), 7))
-        got = dict(self.ix.stream_packages(chunks))
-        self.assertEqual(set(got), set(FIXTURE["packages"]))
-        self.assertEqual(got["gimp"]["meta"]["description"], FIXTURE["packages"]["gimp"]["meta"]["description"])
+    def test_brotli_compressed_index(self):
+        br = os.path.join(self.tmp, "packages.json.br")
+        with open(br, "wb") as f:
+            f.write(brotli_stored(rb(self.fixture)))
+        r = self.build(br)
+        self.assertEqual(r["count"], 6)
+        self.assertTrue(os.path.exists(br))
+
+    def test_a_broken_index_is_reported(self):
+        bad = os.path.join(self.tmp, "bad.json")
+        with open(bad, "w") as f:
+            f.write(json.dumps(FIXTURE)[:200])
+        p = self.ix("build", "--from", bad)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("truncated", json.loads(p.stdout)["error"])
+        with open(bad, "w") as f:
+            f.write('{"packages": {}}')
+        self.assertEqual(self.jx("build", "--from", bad), {"ok": False, "error": "the nixpkgs index looks empty"})
 
     def test_search_ranks_exact_names_first(self):
         self.build()
-        res = self.ix.search("grep")
-        self.assertEqual(res[0]["attr"], "ripgrep")
-        self.assertEqual([r["attr"] for r in self.ix.search("hello")], ["hello"])
-        self.assertEqual(self.ix.search(""), [])
-        self.assertEqual(self.ix.search("kate")[0]["attr"], "kdePackages.kate")
+        self.assertEqual(self.attrs("grep")[0], "ripgrep")
+        self.assertEqual(self.attrs("hello"), ["hello"])
+        self.assertEqual(self.jx("search", "--json"), {"query": "", "results": [], "indexed": True})
+        self.assertEqual(self.attrs("kate")[0], "kdePackages.kate")
+        self.assertEqual(self.ix("search", "grep").stdout, "ripgrep (15.1.0)  Fast grep\n")
 
     def test_search_by_byte_scan(self):
         r = self.build()
-        self.assertEqual([x["attr"] for x in self.ix.search("fast GREP")], ["ripgrep"])
-        self.assertEqual(sorted(x["attr"] for x in self.ix.search("editor")), ["kdePackages.kate", "vscode"])
-        self.assertEqual(self.ix.lookup(["gimp", "nope"]).keys(), {"gimp"})
+        self.assertEqual(self.attrs("fast", "GREP"), ["ripgrep"])
+        self.assertEqual(sorted(self.attrs("editor")), ["kdePackages.kate", "vscode"])
+        self.assertEqual(self.attrs("editor", "--limit", "1"), ["vscode"])
+        self.assertEqual(self.jx("info", "gimp")["version"], "3.0.6")
+        p = self.ix("info", "nope")
+        self.assertEqual((p.returncode, json.loads(p.stdout)), (1, {"error": "not in the index: nope"}))
         with open(r["path"], "a", encoding="utf-8") as f:
             f.write("zzz\tzzz\t1\tNew\t\t\t\t\n")
-        self.assertEqual(self.ix.lookup(["zzz"])["zzz"]["version"], "1")
+        self.assertEqual(self.jx("info", "zzz")["version"], "1")
 
     def test_profile_reports_updates_and_foreign_flakes(self):
         self.build()
-        mp = manifest(self.home, {"hello": element("hello", "2.12.2"), "kate": element("kdePackages.kate", "26.04.3"), "tool": element("tool", "0.1", "github:someone/tool")})
-        self.assertEqual(self.ix.manifest_path(), mp)
-        prof = {e["attr"]: e for e in self.ix.profile()}
+        manifest(self.home, {"hello": element("hello", "2.12.2"), "kate": element("kdePackages.kate", "26.04.3"), "tool": element("tool", "0.1", "github:someone/tool")})
+        prof = {e["attr"]: e for e in self.jx("profile")["elements"]}
         self.assertEqual(prof["hello"]["version"], "2.12.2")
         self.assertEqual(prof["hello"]["update"], "2.12.3")
         self.assertNotIn("update", prof["kdePackages.kate"])
         self.assertEqual(prof["tool"]["version"], "0.1")
         self.assertNotIn("latest", prof["tool"])
-        self.assertEqual(self.ix.element_for("kdePackages.kate"), "kate")
-        self.assertEqual(self.ix.element_for("missing"), "")
+        self.assertEqual([e["attr"] for e in self.jx("updates")["updates"]], ["hello"])
+        p = self.ix("element", "kdePackages.kate")
+        self.assertEqual((p.returncode, p.stdout), (0, "kate\n"))
+        p = self.ix("element", "missing")
+        self.assertEqual((p.returncode, p.stdout), (1, ""))
 
     def test_profile_never_offers_a_downgrade(self):
         self.build()
         manifest(self.home, {"hello": element("hello", "2.13.0")})
-        self.assertNotIn("update", self.ix.profile()[0])
+        self.assertNotIn("update", self.jx("profile")["elements"][0])
 
     def test_manifest_version_2_list(self):
         self.build()
@@ -183,14 +249,16 @@ class IndexTests(NixEnv):
         os.makedirs(d)
         with open(os.path.join(d, "manifest.json"), "w") as f:
             json.dump({"version": 2, "elements": [element("hello", "2.12.2")]}, f)
-        els = self.ix.elements(os.path.join(d, "manifest.json"))
+        els = self.jx("profile")["elements"]
         self.assertEqual((els[0]["name"], els[0]["attr"]), ("hello", "hello"))
 
     def test_tsv_for_kwick_update(self):
         self.build()
         manifest(self.home, {"hello": element("hello", "2.12.2"), "oldssl": element("oldssl", "0.9")})
-        with mock.patch.object(self.ix, "home_users", lambda: iter([("alice", self.home)])):
-            rows = [l.split("\t") for l in self.ix.tsv_all()]
+        passwd = os.path.join(self.tmp, "passwd")
+        with open(passwd, "w") as f:
+            f.write("svc:x:100:100::%s:/bin/sh\nalice:x:1000:1000::%s:/bin/sh\n" % (self.home, self.home))
+        rows = [l.split("\t") for l in self.ix("tsv", KWICK_NIX_PASSWD=passwd).stdout.splitlines()]
         self.assertEqual(len(rows), 2)
         by = {r[1]: r for r in rows}
         self.assertEqual(by["hello"][:5], ["nix", "hello", "2.12.2", "2.12.3", "0"])
@@ -198,30 +266,22 @@ class IndexTests(NixEnv):
         self.assertEqual(by["oldssl"][6], "1")
         self.assertTrue(all(len(r) == 7 for r in rows))
 
+    @unittest.skipUnless(shutil.which("curl") or shutil.which("wget"), "needs curl or wget")
     def test_channel_download_and_unchanged_revision(self):
-        rel = os.path.join(self.tmp, "releases", "nixos-26.05.1.abc")
-        os.makedirs(rel)
-        shutil.copy(self.fixture, os.path.join(rel, "packages.json.br"))
-        with open(os.path.join(rel, "git-revision"), "w") as f:
+        chan = os.path.join(self.tmp, "channels", "nixos-26.05")
+        os.makedirs(chan)
+        with open(os.path.join(chan, "packages.json.br"), "wb") as f:
+            f.write(brotli_stored(rb(self.fixture)))
+        with open(os.path.join(chan, "git-revision"), "w") as f:
             f.write("b" * 40 + "\n")
-        calls = []
-
-        def fake_get(url, dest=None, timeout=0):
-            calls.append(url)
-            if url.endswith("/nixos-26.05/git-revision"):
-                return rb(os.path.join(rel, "git-revision")), rel + "/git-revision"
-            shutil.copy(url, dest)
-            return None, url
-
-        with mock.patch.object(self.ix, "http_get", fake_get), mock.patch.object(self.ix, "decompressed", lambda p: iter([rb(p)])):
-            r = self.ix.build()
-            self.assertTrue(r["ok"] and r["changed"], r)
-            self.assertEqual(r["revision"], "b" * 40)
-            n = len(calls)
-            r2 = self.ix.build()
-            self.assertFalse(r2["changed"])
-            self.assertEqual(len(calls), n + 1)
+        url = "file://" + os.path.join(self.tmp, "channels")
+        r = self.jx("build", KWICK_NIX_CHANNELS=url)
+        self.assertTrue(r["ok"] and r["changed"], r)
+        self.assertEqual(r["revision"], "b" * 40)
+        r2 = self.jx("build", KWICK_NIX_CHANNELS=url)
+        self.assertFalse(r2["changed"])
         self.assertFalse(os.path.exists(os.path.join(self.cache, "packages.json.br")))
+        self.assertFalse(self.jx("build", "--if-stale", "3600", KWICK_NIX_CHANNELS="file:///nonexistent")["changed"])
 
     def test_progress_filter(self):
         lines = [
@@ -232,9 +292,7 @@ class IndexTests(NixEnv):
             '@nix {"action":"msg","level":3,"msg":"chatter"}',
             "plain line",
         ]
-        out = io.StringIO()
-        self.ix.progress(iter(l + "\n" for l in lines), out)
-        text = out.getvalue()
+        text = self.ix("progress", inp="".join(l + "\n" for l in lines)).stdout
         self.assertIn("[0%] copying 3 paths", text)
         self.assertIn("[50%] Downloading", text)
         self.assertIn("error: boom", text)
@@ -243,13 +301,13 @@ class IndexTests(NixEnv):
 
     def test_cli_info_and_invalid_attr(self):
         self.build()
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            self.assertEqual(self.ix.main(["info", "ripgrep"]), 0)
-            self.assertEqual(self.ix.main(["info", "nixpkgs#x"]), 1)
-        out = buf.getvalue().splitlines()
-        self.assertEqual(json.loads(out[0])["main"], "rg")
-        self.assertIn("invalid", json.loads(out[1])["error"])
+        p = self.ix("info", "ripgrep")
+        self.assertEqual((p.returncode, json.loads(p.stdout)["main"]), (0, "rg"))
+        p = self.ix("info", "nixpkgs#x")
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("invalid", json.loads(p.stdout)["error"])
+        self.assertEqual(self.ix().returncode, 2)
+        self.assertEqual(self.ix("nope").returncode, 2)
 
 
 @unittest.skipUnless(POSIX and shutil.which("sh") and shutil.which("python3"), "needs a POSIX shell")
@@ -274,11 +332,7 @@ class CliTests(NixEnv):
         with open(self.cli, "w") as f:
             f.write(lf(KWICK_NIX))
         os.chmod(self.cli, 0o755)
-        idx = os.path.join(self.tmp, "kwick-nix-index")
-        with open(idx, "w") as f:
-            f.write(lf(INDEX_BIN))
-        os.chmod(idx, 0o755)
-        self.cenv = dict(os.environ, KWICK_NIX_DIR=self.nixdir, KWICK_NIX_ETC=self.etc, KWICK_NIX_STATE=os.path.join(self.tmp, "state"), KWICK_NIX_CACHE=self.cache, KWICK_NIX_PINS=PINS, KWICK_NIX_CONF=os.path.join(self.tmp, "none"), KWICK_NIX_INDEX_BIN=idx, KWICK_NIX_PASSWD=self.passwd, KWICK_NIX_GROUP=os.path.join(self.tmp, "group"), KWICK_TEST_LOG=self.log, HOME=self.home)
+        self.cenv = dict(self.env, KWICK_NIX_DIR=self.nixdir, KWICK_NIX_ETC=self.etc, KWICK_NIX_STATE=os.path.join(self.tmp, "state"), KWICK_NIX_CACHE=self.cache, KWICK_NIX_PINS=PINS, KWICK_NIX_CONF=os.path.join(self.tmp, "none"), KWICK_NIX_INDEX_BIN=NIX_INDEX, KWICK_NIX_PASSWD=self.passwd, KWICK_NIX_GROUP=os.path.join(self.tmp, "group"), KWICK_TEST_LOG=self.log, HOME=self.home)
 
     def run_cli(self, *args):
         return subprocess.run(["sh", self.cli] + list(args), env=self.cenv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, stdin=subprocess.DEVNULL)
@@ -370,127 +424,128 @@ class CliTests(NixEnv):
         self.assertIn({"kind": "nix", "name": "hello", "from": "2.12.2", "to": "2.12.3", "size": 0, "summary": "greeting (alice)", "security": False}, d["updates"])
 
 
-class StoreTests(NixEnv):
+GIMP_AS = """<component type="desktop-application"><id>org.gimp.GIMP</id><name>GIMP</name><summary>Create images and edit photographs</summary><description><p>GIMP.</p></description>
+<categories><category>Graphics</category></categories><bundle type="flatpak" runtime="org.gnome.Platform/{a}/49">app/org.gimp.GIMP/{a}/stable</bundle><launchable type="desktop-id">org.gimp.GIMP.desktop</launchable></component>
+</components>"""
+
+GIMP_DEP11 = """File: DEP-11
+Version: '1.0'
+Origin: debian-trixie-main
+---
+Type: desktop-application
+ID: org.gimp.GIMP
+Package: gimp
+Name:
+  C: GIMP
+Summary:
+  C: Image editor
+Icon:
+  stock: gimp
+Launchable:
+  desktop-id:
+  - org.gimp.GIMP.desktop
+---
+Type: desktop-application
+ID: org.kde.kate
+Package: kate
+Name:
+  C: Kate
+Summary:
+  C: Text editor
+Launchable:
+  desktop-id:
+  - org.kde.kate.desktop
+---
+Type: desktop-application
+ID: org.example.None
+Package: nothing-in-nix
+Name:
+  C: None
+"""
+
+
+@unittest.skipUnless(POSIX and shutil.which("sh") and shutil.which("awk"), "needs a POSIX shell")
+@unittest.skipUnless(BACKEND and NIX_INDEX, STORE_BUILT)
+class StoreTests(unittest.TestCase):
     def setUp(self):
-        super().setUp()
-        self.build()
-        self.be = load("kwick_store_backend_nix", BACKEND)
-        self.be.NIX_MOD["m"] = self.ix
-        self.be.nix_on = lambda: True
-        self.be.nix_exe = lambda: "/usr/bin/kwick-nix"
-        self.be.nix_status = lambda: {"enabled": True, "supported": True, "cache": True, "branch": "nixos-26.05", "version": "2.36.0", "index": {"path": "x"}}
-        self.be.CACHE = os.path.join(self.tmp, "store")
-        self.be.INDEX = os.path.join(self.be.CACHE, "index-5.json")
-        self.be.FULL_CACHE.clear()
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.w = w = World(self.tmp)
+        self.home = w.home
+        fixture = os.path.join(self.tmp, "packages.json")
+        with open(fixture, "w", encoding="utf-8") as f:
+            json.dump(FIXTURE, f)
+        p = subprocess.run([NIX_INDEX, "build", "--from", fixture], env=w.env, stdout=subprocess.PIPE, text=True)
+        self.assertTrue(json.loads(p.stdout)["ok"], p.stdout)
+        arch = os.uname().machine
+        as_path = os.path.join(w.home, ".local", "share", "flatpak", "appstream", "flathub", arch, "active", "appstream.xml.gz")
+        with gzip.open(as_path, "wt", encoding="utf-8") as f:
+            f.write(APPSTREAM.replace("{a}", arch).replace("{now}", "1700000000").replace("</components>", GIMP_AS.replace("{a}", arch)))
+        with gzip.open(os.path.join(w.cache, "dep11", "trixie_extra.yml.gz"), "wt", encoding="utf-8") as f:
+            f.write(GIMP_DEP11)
+        self.assertEqual(w.cli("index", "--rebuild"), {"ok": True})
 
-    def apps(self):
-        apt = [
-            {"key": "apt:org.gimp.GIMP", "src": "apt", "id": "org.gimp.GIMP", "pkg": "gimp", "name": "GIMP", "summary": "Image editor", "icon": "theme:gimp", "desktop": ["org.gimp.GIMP.desktop"], "shots": []},
-            {"key": "apt:org.kde.kate", "src": "apt", "id": "org.kde.kate", "pkg": "kate", "name": "Kate", "summary": "Text editor", "desktop": ["org.kde.kate.desktop"], "shots": []},
-            {"key": "apt:org.example.None", "src": "apt", "id": "org.example.None", "pkg": "nothing-in-nix", "name": "None", "shots": []},
-        ]
-        fp = [{"key": "flathub:org.gimp.GIMP", "src": "flathub", "remote": "flathub", "id": "org.gimp.GIMP", "cid": "org.gimp.GIMP", "name": "GIMP", "desktop": ["org.gimp.GIMP.desktop"], "shots": []}]
-        return fp + apt + self.be.nix_twins(apt)
+    def fake_nix(self, text):
+        path = os.path.join(self.w.bin, "kwick-nix")
+        with open(path, "w") as f:
+            f.write(text)
+        os.chmod(path, 0o755)
+        return path
 
-    def test_twins_match_attr_and_pname(self):
-        tw = {t["key"]: t for t in self.be.nix_twins(self.apps()[1:4])}
-        self.assertEqual(sorted(tw), ["nix:gimp", "nix:kdePackages.kate"])
-        self.assertEqual(tw["nix:gimp"]["id"], "org.gimp.GIMP")
-        self.assertEqual(tw["nix:gimp"]["ver"], "3.0.6")
-        self.assertEqual(tw["nix:kdePackages.kate"]["pkg"], "kdePackages.kate")
-        self.assertEqual(tw["nix:gimp"]["icon"], "theme:gimp")
-
-    def test_grouping_shows_nix_as_an_alternative(self):
-        apps = self.apps()
-        self.be.index = lambda: apps
-        ctx = self.be.Ctx(live=False)
-        o = ctx.obj(apps[0])
+    def test_twins_group_with_their_apps(self):
+        r = self.w.cli("search", "gimp")
+        o = r["items"][0]
+        self.assertEqual(o["key"], "flathub:org.gimp.GIMP")
         self.assertEqual(o["srcs"], ["flathub", "apt", "nix"])
-        self.assertEqual(o["alt"]["nix"]["pkg"], "gimp")
-        self.assertEqual(o["alt"]["nix"]["key"], "nix:gimp")
-        self.assertEqual(len(self.be.dedupe(ctx, apps)), 3)
+        self.assertEqual((o["alt"]["nix"]["pkg"], o["alt"]["nix"]["key"]), ("gimp", "nix:gimp"))
+        self.assertEqual(len(r["items"]), 1)
+        self.assertNotIn("nix:gimp", [p["key"] for p in r["packages"]])
+        kate = self.w.cli("search", "kate")["items"][0]
+        self.assertEqual((kate["key"], kate["alt"]["nix"]["pkg"]), ("apt:org.kde.kate", "kdePackages.kate"))
+        twin = self.w.cli("app", "nix:gimp")
+        self.assertEqual((twin["name"], twin["remoteVer"], twin["icon"]), ("GIMP", "3.0.6", "theme:gimp"))
+        self.assertIn("apt", [x["src"] for x in twin["alts"]])
 
     def test_installed_state_comes_from_the_profile(self):
-        apps = self.apps()
-        self.be.index = lambda: apps
         manifest(self.home, {"gimp": element("gimp", "3.0.5")})
-        with mock.patch.object(self.be, "dpkg_status", lambda: {}), mock.patch.object(self.be, "flatpak_installed", lambda: {}):
-            ctx = self.be.Ctx()
-        nixg = ctx.by_nix["gimp"]
-        self.assertTrue(ctx.installed(nixg))
-        self.assertTrue(ctx.obj(apps[0])["installed"])
+        self.assertTrue(self.w.cli("app", "nix:gimp")["installed"])
+        self.assertTrue(self.w.cli("search", "gimp")["items"][0]["installed"])
 
     def test_search_lists_plain_nix_packages_without_twins(self):
-        apps = self.apps()
-        self.be.index = lambda: apps
-        with mock.patch.object(self.be, "dpkg_status", lambda: {}), mock.patch.object(self.be, "flatpak_installed", lambda: {}), mock.patch.object(self.be, "agents_list", lambda: []):
-            buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
-                self.be.cmd_search(["grep"])
-                self.be.cmd_search(["gimp"])
-        a, b = [json.loads(l) for l in buf.getvalue().splitlines()]
-        plain = [p for p in a["packages"] if p["src"] == "nix"]
+        plain = [p for p in self.w.cli("search", "grep")["packages"] if p["src"] == "nix"]
         self.assertEqual(plain[0]["key"], "nix:ripgrep")
         self.assertTrue(plain[0]["plain"])
-        self.assertNotIn("nix:gimp", [p["key"] for p in b["packages"]])
-        self.assertIn("nix", b["items"][0]["srcs"])
+        self.assertTrue([p for p in self.w.cli("search", "vscode")["packages"] if p["key"] == "nix:vscode"][0]["unfree"])
 
     def test_app_page(self):
-        apps = self.apps()
-        self.be.index = lambda: apps
         manifest(self.home, {"hello": element("hello", "2.12.2")})
-        out = []
-        with mock.patch.object(self.be, "dpkg_status", lambda: {}), mock.patch.object(self.be, "flatpak_installed", lambda: {}), mock.patch.object(self.be, "out", out.append), mock.patch.object(self.be, "full_entry", lambda e: e):
-            self.be.cmd_app(["nix:hello"])
-            self.be.cmd_app(["nix:vscode"])
-            self.be.cmd_app(["nix:oldssl"])
-            self.be.cmd_app(["nix:gimp"])
-            self.be.cmd_app(["nix:github:x"])
-            self.be.cmd_app(["nix:nope"])
-        hello, code, ssl, gimp, bad, nope = out
+        hello, code, ssl = (self.w.cli("app", k) for k in ("nix:hello", "nix:vscode", "nix:oldssl"))
         self.assertEqual((hello["installedVer"], hello["remoteVer"]), ("2.12.2", "2.12.3"))
         self.assertEqual(hello["update"], {"from": "2.12.2", "to": "2.12.3"})
         self.assertEqual(hello["security"]["level"], "ok")
         self.assertEqual(hello["repo"], "nixos-26.05")
+        self.assertEqual(hello["main"], "hello")
         self.assertTrue(code["unfree"])
         self.assertEqual(code["security"]["level"], "info")
         self.assertEqual(ssl["security"]["level"], "bad")
-        self.assertEqual(gimp["name"], "GIMP")
-        self.assertIn("apt", [x["src"] for x in gimp["alts"]])
-        self.assertIn("error", bad)
-        self.assertIn("error", nope)
+        self.assertIn("error", self.w.cli("app", "nix:github:x"))
+        self.assertEqual(self.w.cli("app", "nix:nope"), {"error": "not found: nix:nope"})
 
     def test_no_cache_on_riscv_is_explained(self):
-        self.be.nix_status = lambda: {"enabled": True, "supported": True, "cache": False, "branch": "nixos-26.05", "index": {}}
-        self.be.index = lambda: []
-        out = []
-        with mock.patch.object(self.be, "dpkg_status", lambda: {}), mock.patch.object(self.be, "flatpak_installed", lambda: {}), mock.patch.object(self.be, "out", out.append):
-            self.be.cmd_app(["nix:ripgrep"])
-        self.assertIn("RISC-V", out[0]["security"]["text"])
-        src = self.be.nix_source()
+        self.fake_nix("#!/bin/sh\n[ \"$1\" = status ] && echo '{\"enabled\":true,\"supported\":true,\"cache\":false,\"branch\":\"nixos-26.05\",\"index\":{}}'\nexit 0\n")
+        self.assertIn("RISC-V", self.w.cli("app", "nix:ripgrep")["security"]["text"])
+        src = self.w.cli("sources")["nix"]
         self.assertFalse(src["cache"])
+        self.assertFalse(src["indexed"])
 
     def test_updates_and_installed(self):
-        apps = self.apps()
-        self.be.index = lambda: apps
         manifest(self.home, {"hello": element("hello", "2.12.2"), "gimp": element("gimp", "3.0.6")})
-        out = []
-        with mock.patch.object(self.be, "dpkg_status", lambda: {}), mock.patch.object(self.be, "flatpak_installed", lambda: {}), mock.patch.object(self.be, "out", out.append), mock.patch.object(self.be, "agents_list", lambda: []), mock.patch.object(self.be, "local_models_list", lambda: []), mock.patch.object(self.be, "arch_status", lambda: None), mock.patch.object(self.be, "desktop_files_by_pkg", lambda: {}), mock.patch.object(self.be, "pending_updates", lambda: {}):
-            self.be.cmd_updates([])
-            self.be.cmd_installed([])
-        upd, inst = out
+        upd = self.w.cli("updates")
         self.assertEqual([(u["key"], u["from"], u["to"]) for u in upd["nix"]], [("nix:hello", "2.12.2", "2.12.3")])
-        keys = {i["key"]: i for i in inst["items"]}
+        keys = {i["key"]: i for i in self.w.cli("installed")["items"]}
         self.assertEqual(keys["nix:gimp"]["name"], "GIMP")
         self.assertTrue(keys["nix:hello"]["update"])
-
-    def test_apt_tsv_match(self):
-        path = os.path.join(self.tmp, "pkgs.tsv")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write("ripgrep\t14\tutils\t1\t1\th\tdebian\tRecursively searches directories\nvim\t9\teditors\t1\t1\th\tdebian\tVi IMproved\n")
-        self.assertEqual([p[0] for p in self.be.tsv_match(path, ["improved", "vi"])], ["vim"])
-        self.assertEqual(self.be.tsv_match(path, ["nothing"]), [])
-        self.assertEqual(self.be.tsv_match(os.path.join(self.tmp, "missing"), ["x"]), [])
+        self.assertFalse(keys["nix:gimp"]["update"])
 
     def test_list_rows_have_no_dangling_separator(self):
         for page in ("ListPage.qml", "InstalledPage.qml", "UpdatesPage.qml"):
@@ -498,34 +553,32 @@ class StoreTests(NixEnv):
             self.assertNotIn('(modelData.size ? "  ·  "', lf(os.path.join(STORE_QML, page)))
 
     def test_userjob_validates_names(self):
-        out = []
-        with mock.patch.object(self.be, "out", out.append):
-            self.be.cmd_userjob(["nix", "install", "github:evil/x"])
-            self.be.cmd_userjob(["nix", "enable"])
-            self.be.cmd_userjob(["nix", "install", "a", "b"])
+        out = [self.w.cli("userjob", *a) for a in (("nix", "install", "github:evil/x"), ("nix", "enable"), ("nix", "install", "a", "b"))]
         self.assertTrue(all(o["ok"] is False for o in out))
         self.assertEqual(out[0]["error"], "invalid name")
+        self.assertEqual(out[1]["error"], "unsupported")
 
-    @unittest.skipUnless(POSIX, "needs a POSIX shell")
     def test_userjob_runs_kwick_nix_with_progress(self):
-        fake = os.path.join(self.tmp, "kwick-nix")
-        with open(fake, "w") as f:
-            f.write('#!/bin/sh\necho "$*" > "%s/args"\necho "[40%%] copying path"\necho "Installed $2"\n' % self.tmp)
-        os.chmod(fake, 0o755)
-        self.be.nix_exe = lambda: fake
-        out = []
-        with mock.patch.object(self.be, "out", out.append):
-            self.be.cmd_userjob(["nix", "install", "vscode", "--unfree"])
-        self.assertTrue(out[0]["ok"], out)
+        self.fake_nix('#!/bin/sh\necho "$*" > "%s/args"\necho "[40%%] copying path"\necho "Installed $2"\n' % self.tmp)
+        out = self.w.cli("userjob", "nix", "install", "vscode", "--unfree")
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(out, {"ok": True, "rc": 0, "message": "Done"})
         self.assertEqual(lf(os.path.join(self.tmp, "args")).split(), ["install", "vscode", "--progress", "--unfree"])
-        res = lf(os.path.join(self.be.CACHE, "job", "result")).split()
+        job = os.path.join(self.w.cache, "job")
+        res = lf(os.path.join(job, "result")).split()
         self.assertEqual(res[:2] + res[3:4], ["install", "0", "nix:vscode"])
+        self.assertIn("[40%] copying path", lf(os.path.join(job, "log")))
+        self.assertFalse(os.path.exists(os.path.join(job, "job")))
+        self.fake_nix('#!/bin/sh\necho "kwick-nix: no space left"\nexit 5\n')
+        out = self.w.cli("userjob", "nix", "remove", "vscode")
+        self.assertEqual(out, {"ok": False, "rc": 5, "message": "kwick-nix: no space left"})
+        self.assertTrue(lf(os.path.join(job, "result")).startswith("remove 5 "))
+        self.assertTrue(lf(os.path.join(job, "result")).rstrip("\n").endswith(" nix:vscode no space left"))
 
     def test_sources_and_qml_wiring(self):
-        src = self.be.nix_source()
+        src = self.w.cli("sources")["nix"]
         self.assertTrue(src["enabled"] and src["installed"] and src["indexed"])
-        self.be.nix_status = lambda: None
-        self.assertEqual(self.be.nix_source(), {"installed": False, "available": False})
+        self.assertEqual(self.w.cli("sources", extra={"KWICK_STORE_PATH": "/usr/bin:/bin"})["nix"], {"installed": False, "available": False})
         store = lf(os.path.join(STORE_QML, "Store.qml"))
         self.assertIn('userjob nix install', store)
         self.assertIn('" enable nix"', store.replace("(o.kind === \"remove\" ? \"disable\" : \"enable\") + \" nix\"", '" enable nix"'))
@@ -538,6 +591,11 @@ class StoreTests(NixEnv):
         pkgsh = lf(STORE_PKG)
         self.assertIn("enable:nix | disable:nix)", pkgsh)
         self.assertIn("disable --yes", pkgsh)
+
+    def test_kwick_nix_calls_the_index_directly(self):
+        s = lf(KWICK_NIX)
+        self.assertNotIn('python3 -I "$INDEX"', s)
+        self.assertIn('"$INDEX" progress', s)
 
 
 class PackagingTests(unittest.TestCase):

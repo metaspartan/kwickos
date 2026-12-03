@@ -20,7 +20,7 @@ while read -r f; do
   mkdir -p "$P/usr/share/kwick/base-etc/$(dirname "$f")"; tr -d '\r' < "$SRC/rootfs/$f" > "$P/usr/share/kwick/base-etc/$f"; chmod 644 "$P/usr/share/kwick/base-etc/$f"
 done < "$SRC/config/etc-managed"
 tr -d '\r' < "$SRC/config/etc-history.md5" > "$P/usr/share/kwick/base-etc.md5"; chmod 644 "$P/usr/share/kwick/base-etc.md5"
-for f in usr/bin/kwick-shell usr/bin/kwick-vpn usr/bin/kfetch usr/lib/kwick/shell-helper usr/lib/kwick/shell-env usr/bin/kwick-nix usr/lib/kwick/nix/kwick-nix-index usr/bin/kwick-vendor; do
+for f in usr/bin/kwick-shell usr/bin/kwick-vpn usr/bin/kfetch usr/lib/kwick/shell-helper usr/lib/kwick/shell-env usr/bin/kwick-nix usr/bin/kwick-vendor; do
   mkdir -p "$P/$(dirname "$f")"; sed 's/\r$//' "$SRC/rootfs/$f" > "$P/$f"; chmod 755 "$P/$f"
 done
 mkdir -p "$P/usr/lib/kwick/base"
