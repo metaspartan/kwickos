@@ -29,7 +29,7 @@ jobs:
           - arch: riscv64
             runner: ubuntu-24.04
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 300
+    timeout-minutes: 355
     env:
       ARCH: ${{ matrix.arch }}
     steps:
@@ -73,10 +73,21 @@ jobs:
         run: make userland ARCH=$ARCH
       - name: kpkg
         run: make kpkg ARCH=$ARCH
+      - name: Reuse kernels built from the same sources
+        id: kcache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            out/${{ matrix.arch }}/kernel-virt
+            out/${{ matrix.arch }}/kernel-generic
+            out/${{ matrix.arch }}/kernel-k1mainline
+            out/repo/pool/main/kwick-zfs*_${{ matrix.arch }}.deb
+          key: kernels-${{ matrix.arch }}-${{ inputs.release && 'rel' || 'ci' }}-${{ steps.kver.outputs.kver }}-${{ hashFiles('config/kernel/**', 'scripts/build-kernel*.sh', 'scripts/kernel-debian*', 'scripts/mkzfspkg.sh', 'config/zfs.env', 'src/kinit/**', 'scripts/build-userland.sh', 'config/busybox*', 'docker/Dockerfile.builder', 'Makefile') }}
       - name: Kernel (virt)
+        if: steps.kcache.outputs.cache-hit != 'true'
         run: make kernel ARCH=$ARCH KVER=${{ steps.kver.outputs.kver }}
       - name: Kernel (generic)
-        if: matrix.arch != 'riscv64' || inputs.release
+        if: steps.kcache.outputs.cache-hit != 'true' && (matrix.arch != 'riscv64' || inputs.release)
         env:
           DEBIAN_CHECK_STRICT: 1
         run: make kernel-generic ARCH=$ARCH KVER=${{ steps.kver.outputs.kver }}
@@ -84,11 +95,11 @@ jobs:
         if: matrix.arch == 'riscv64' && inputs.release && vars.KWICK_BUILD_K1_VENDOR == 'true'
         run: docker run --rm -v "$PWD:/src" -v "$PWD/out:/out" -v kwick-build:/build -v kwick-cache:/cache kwick-builder bash /src/scripts/build-kernel-variant.sh riscv64 k1
       - name: Kernel (k1mainline, kernel.org kernel for the Banana Pi BPI-F3)
-        if: matrix.arch == 'riscv64' && inputs.release
+        if: steps.kcache.outputs.cache-hit != 'true' && matrix.arch == 'riscv64' && inputs.release
         run: docker run --rm -v "$PWD:/src" -v "$PWD/out:/out" -v kwick-build:/build -v kwick-cache:/cache kwick-builder bash /src/scripts/build-kernel-variant.sh riscv64 k1mainline ${{ steps.kver.outputs.kver }}
       - name: OpenZFS modules for the generic kernel
         id: zfs
-        if: matrix.arch != 'riscv64' || inputs.release
+        if: steps.kcache.outputs.cache-hit != 'true' && (matrix.arch != 'riscv64' || inputs.release)
         continue-on-error: true
         run: |
           make zfs ARCH=$ARCH
@@ -156,8 +167,9 @@ jobs:
           retention-days: 14
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.zfs.outcome == 'success'
+        if: steps.zfs.outcome == 'success' || steps.kcache.outputs.cache-hit == 'true'
         with:
           name: kwickos-zfs-${{ matrix.arch }}
           path: out/repo/pool/main/kwick-zfs*.deb
+          if-no-files-found: ignore
           retention-days: 14
