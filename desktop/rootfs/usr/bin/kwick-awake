@@ -87,8 +87,8 @@ start() {
   mkdir -p "$run"
   (
     trap '' HUP
-    if [ -f "$hold" ] && command -v python3 >/dev/null 2>&1; then
-      python3 -I "$hold" --until "$u" --display "$disp" --pid "$watch" --reason "$why" &
+    if [ -x "$hold" ]; then
+      "$hold" --until "$u" --display "$disp" --pid "$watch" --reason "$why" &
     elif [ "$u" -gt 0 ]; then
       sleep $((u - $(now))) &
     else

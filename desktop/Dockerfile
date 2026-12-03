@@ -29,8 +29,6 @@ FROM debian:trixie AS native
 COPY --from=nativesrc kwick-quicklook /native/src/kwick-quicklook
 COPY --from=nativesrc kwick-capture /native/src/kwick-capture
 COPY --from=nativesrc kwick-nearby /native/src/kwick-nearby
-COPY --from=nativesrc kwick-notes /native/src/kwick-notes
-COPY --from=nativesrc kwick-math /native/src/kwick-math
 COPY --from=kwickscripts mknativepkg.sh /native/scripts/
 RUN bash /native/scripts/mknativepkg.sh /native/out
 
@@ -71,6 +69,7 @@ COPY --from=native /native/out/ /
 COPY --from=osk /osk/out/ /
 COPY --from=polkit /polkit/out/ /
 COPY --from=livewalls /walls/out/ /
+COPY --from=rustout . /
 RUN sed -i 's/^# *en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen && grep -q '^en_US.UTF-8 UTF-8' /etc/locale.gen || echo 'en_US.UTF-8 UTF-8' >> /etc/locale.gen; locale-gen && update-locale LANG=en_US.UTF-8
 RUN chmod 755 /usr/lib/kwick/fetch-fonts /usr/lib/kwick/fetch-effects && /usr/lib/kwick/fetch-fonts / all && fc-cache -f && /usr/lib/kwick/fetch-effects / all && glib-compile-schemas /usr/share/glib-2.0/schemas
 RUN set -e; \

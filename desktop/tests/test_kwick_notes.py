@@ -8,16 +8,18 @@ import time
 import unittest
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rustbin
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "rootfs")
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
-CRATE = os.path.join(REPO, "src", "kwick-notes")
+CRATE = os.path.join(REPO, "src", "rust", "kwick-notes")
 WRAPPER = os.path.join(ROOT, "usr", "bin", "kwick-notes")
 QML = os.path.join(ROOT, "usr", "share", "kwick", "notes")
 LAUNCHER = os.path.join(ROOT, "usr", "share", "applications", "kwick-notes.desktop")
 KEYS = os.path.join(ROOT, "usr", "share", "kwick", "keys", "defaults.json")
-BIN = os.environ.get("KWICK_NOTES_BACKEND_BIN") or os.path.join(CRATE, "target", "release", "kwick-notes-backend")
+BIN = os.environ.get("KWICK_NOTES_BACKEND_BIN") or rustbin.rust_bin("usr/lib/kwick/notes/backend", "kwick-notes", "kwick-notes-backend") or os.path.join(CRATE, "target", "release", "kwick-notes-backend")
 
 
 def read(p):
@@ -34,7 +36,7 @@ def usable():
         return False
 
 
-@unittest.skipUnless(usable(), "kwick-notes-backend is not built (cargo build --release in src/kwick-notes, or set KWICK_NOTES_BACKEND_BIN)")
+@unittest.skipUnless(usable(), "kwick-notes-backend is not built (cargo build --release in src/rust/kwick-notes, bash scripts/build-rust.sh native out/rust, or set KWICK_NOTES_BACKEND_BIN)")
 class Backend(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="kwick-notes-serve-")
@@ -144,10 +146,8 @@ class Packaging(unittest.TestCase):
         self.assertIn('name = "kwick-notes-backend"', cargo)
         self.assertIn("[dependencies]\n\n", cargo)
         self.assertTrue(os.path.isfile(os.path.join(CRATE, "Cargo.lock")))
-        build = read(os.path.join(REPO, "scripts", "mknativepkg.sh"))
-        self.assertIn("cargo test --release --offline --locked", build)
-        self.assertIn("/usr/lib/kwick/notes/backend", build)
-        self.assertIn("COPY --from=nativesrc kwick-notes", read(os.path.join(REPO, "desktop", "Dockerfile")))
+        self.assertEqual(read(os.path.join(CRATE, "install-path")).split(), ["kwick-notes-backend", "usr/lib/kwick/notes/backend"])
+        self.assertIn("cargo build --release --locked", read(os.path.join(REPO, "scripts", "build-rust.sh")))
         self.assertFalse(os.path.exists(os.path.join(ROOT, "usr", "lib", "kwick", "notes", "backend")))
 
     def test_wrapper(self):

@@ -11,6 +11,7 @@ build/overlay/
 /keys/*
 !/keys/*.pub
 __pycache__/
+/src/rust/*/target/
 /.claude/
 
 /desktop/rootfs/usr/share/plasma/wallpapers/org.kwickos.procedural/contents/shaders/

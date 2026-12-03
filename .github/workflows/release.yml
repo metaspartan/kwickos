@@ -193,7 +193,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: extras-out/kwick-extras.tgz
-          key: kwick-extras-${{ matrix.kind }}-${{ matrix.arch }}-${{ hashFiles('VERSION', 'config/musl-lean/sources', 'scripts/build-musl-lean.sh', 'scripts/mkleancurlpkg.sh', 'scripts/kwin-plugin.sh', 'scripts/mkflippkg.sh', 'scripts/mkglasspkg.sh', 'scripts/mkmacstylepkg.sh', 'scripts/mkroundedpkg.sh', 'scripts/mkkeyboardpkg.sh', 'scripts/mkpolkitpkg.sh', 'scripts/mkspotlightpkg.sh', 'scripts/mksettingspkg.sh', 'scripts/mknativepkg.sh', 'src/kwin-flip/**', 'src/kwin-liquidglass/**', 'src/kwick-macstyle/**', 'src/kwick-spotlight/**', 'src/kwick-settings/**', 'src/kwick-nearby/**', 'src/kwick-quicklook/**', 'src/kwick-capture/**', 'src/kwick-notes/**', 'src/kwick-math/**') }}
+          key: kwick-extras-${{ matrix.kind }}-${{ matrix.arch }}-${{ hashFiles('VERSION', 'config/musl-lean/sources', 'scripts/build-musl-lean.sh', 'scripts/mkleancurlpkg.sh', 'scripts/kwin-plugin.sh', 'scripts/mkflippkg.sh', 'scripts/mkglasspkg.sh', 'scripts/mkmacstylepkg.sh', 'scripts/mkroundedpkg.sh', 'scripts/mkkeyboardpkg.sh', 'scripts/mkpolkitpkg.sh', 'scripts/mkspotlightpkg.sh', 'scripts/mksettingspkg.sh', 'scripts/mknativepkg.sh', 'src/kwin-flip/**', 'src/kwin-liquidglass/**', 'src/kwick-macstyle/**', 'src/kwick-spotlight/**', 'src/kwick-settings/**', 'src/kwick-nearby/**', 'src/kwick-quicklook/**', 'src/kwick-capture/**') }}
       - name: Build ${{ matrix.kind }} for ${{ matrix.arch }}
         if: steps.c.outputs.cache-hit != 'true'
         run: |
@@ -320,6 +320,7 @@ jobs:
           docker run --rm -v "$PWD:/src" -v "$PWD/out:/out" kwick-builder bash /src/scripts/mkstoragepkg.sh
           docker run --rm -v "$PWD:/src" -v "$PWD/out:/out" debian:trixie bash /src/scripts/mkcarrierpkg.sh
           sudo mkdir -p out; for t in dl/kwick-extras-*/kwick-extras.tgz; do sudo tar -C out -xzf "$t"; done
+          for a in amd64 arm64 riscv64; do docker run --rm -v "$PWD:/src" -v "$PWD/out:/out" -v kwick-cargo:/usr/local/cargo/registry rust:1-slim-trixie bash /src/scripts/build-rust.sh $a /out/rust-$a; done
           for a in amd64 arm64 riscv64; do docker run --rm -v "$PWD:/src" -v "$PWD/out:/out" kwick-builder bash /src/scripts/mkdesktoppkg.sh $a; done
           sudo chown -R "$(id -u):$(id -g)" out
           cp dl/kwickos-zfs-*/kwick-zfs*.deb out/repo/pool/main/ 2>/dev/null || echo "::warning::no OpenZFS module packages in this release"

@@ -63,8 +63,13 @@ jobs:
           gzip -dc out/$ARCH/kwickos-rootfs-$ARCH.tar.gz | tar --delete -f - ./etc/dpkg/dpkg.cfg.d/excludes | gzip -n > "$RUNNER_TEMP/desktop-base-$ARCH.tar.gz"
           make container ARCH=$ARCH ROOTFS_TAR="$RUNNER_TEMP/desktop-base-$ARCH.tar.gz"
 
+      - name: Rust tools (src/rust) and desktop tests
+        run: |
+          docker run --rm -v "$PWD:/src" -v "$PWD/out:/out" -v kwick-cargo:/usr/local/cargo/registry rust:1-slim-trixie sh -c "bash /src/scripts/build-rust.sh test && bash /src/scripts/build-rust.sh $ARCH /out/rust-$ARCH"
+          docker run --rm -e KWICK_RUST_DEST=/src/out/rust-$ARCH -v "$PWD:/src" -w /src/desktop python:3.13-slim python -B -m unittest discover -s tests
+
       - name: Desktop rootfs (Plasma, drivers, firmware, effects)
-        run: docker build --progress=plain --build-context kwinflipsrc=src/kwin-flip --build-context kwinglasssrc=src/kwin-liquidglass --build-context macstylesrc=src/kwick-macstyle --build-context spotlightsrc=src/kwick-spotlight --build-context settingssrc=src/kwick-settings --build-context nativesrc=src --build-context kwickscripts=scripts --build-context wallsrc=wallpapers --build-arg BASE=kwickos:$(cat VERSION)-$ARCH -t kwickos-desktop:ci desktop/
+        run: docker build --progress=plain --build-context kwinflipsrc=src/kwin-flip --build-context kwinglasssrc=src/kwin-liquidglass --build-context macstylesrc=src/kwick-macstyle --build-context spotlightsrc=src/kwick-spotlight --build-context settingssrc=src/kwick-settings --build-context nativesrc=src --build-context kwickscripts=scripts --build-context wallsrc=wallpapers --build-context rustout=out/rust-$ARCH --build-arg BASE=kwickos:$(cat VERSION)-$ARCH -t kwickos-desktop:ci desktop/
 
       - name: KwickOS packages the image registers (kwick-desktop and what it depends on)
         run: |

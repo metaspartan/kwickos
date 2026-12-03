@@ -474,7 +474,7 @@ kwick-awake off | toggle
 kwick-awake [-d|-i] [-t SECONDS] [-w PID] [COMMAND ...]    caffeinate-style: while COMMAND runs or PID lives
 ```
 
-`/usr/lib/kwick/awake-hold` (Python with GObject, already on the image) holds the inhibitors for as long as Keep Awake is on and
+`/usr/lib/kwick/awake-hold` (a small Rust program, `src/rust/awake-hold`) holds the inhibitors for as long as Keep Awake is on and
 exits at the end time, when the watched process exits, or on `off`: `org.freedesktop.ScreenSaver.Inhibit` (with the display
 kept on) and `org.freedesktop.PowerManagement.Inhibit` on Plasma, `org.gnome.SessionManager.Inhibit` (suspend, plus idle with
 the display) on GNOME, and an `idle` logind inhibitor everywhere. On Hyprland and sway the swayidle actions that

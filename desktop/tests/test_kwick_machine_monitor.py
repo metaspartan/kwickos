@@ -1,28 +1,34 @@
-import importlib.machinery
-import importlib.util
-import io
 import json
 import os
+import queue
 import shutil
+import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from rustbin import needs_rust_bin, rust_bin
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "rootfs")
-SCRIPT = os.path.abspath(os.path.join(ROOT, "usr", "bin", "kwick-machine-stats"))
+REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+CRATE = os.path.join(REPO, "src", "rust", "kwick-machine-stats")
+INSTALL = "usr/bin/kwick-machine-stats"
+BIN = rust_bin(INSTALL)
 WRAPPER = os.path.join(ROOT, "usr", "bin", "kwick-machine-monitor")
 DATA = os.path.join(ROOT, "usr", "share", "kwick", "machine-monitor")
 LAUNCHER = os.path.join(ROOT, "usr", "share", "applications", "kwick-machine-monitor.desktop")
 KEYS = os.path.join(ROOT, "usr", "share", "kwick", "keys", "defaults.json")
 ICONS = os.path.join(ROOT, "usr", "share", "icons")
-
-_loader = importlib.machinery.SourceFileLoader("kwick_machine_stats", SCRIPT)
-_spec = importlib.util.spec_from_loader("kwick_machine_stats", _loader)
-ka = importlib.util.module_from_spec(_spec)
-_loader.exec_module(ka)
 POSIX = os.name == "posix"
+HZ = os.sysconf("SC_CLK_TCK") if POSIX else 100
+PAGE = os.sysconf("SC_PAGE_SIZE") if POSIX else 4096
+PF_KTHREAD = 0x00200000
+PCI_IDS = ("/usr/share/misc/pci.ids", "/usr/share/hwdata/pci.ids", "/usr/share/pci.ids")
 
 PROC_STAT_1 = """cpu  1000 0 500 8000 100 0 0 0 0 0
 cpu0 500 0 250 4000 50 0 0 0 0 0
@@ -84,55 +90,37 @@ DISKSTATS_2 = """   7       0 loop0 100 0 2000 10 0 0 0 0 0 20 30 0 0 0 0
 NET_DEV_1 = """Inter-|   Receive                                                |  Transmit
  face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
     lo:  5000      50    0    0    0     0          0         0     5000      50    0    0    0     0       0          0
-  eth0: 100000    1000    0    0    0     0          0         0    20000     200    0    0    0     0       0          0
- wlan0:      0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+  kweth0: 100000    1000    0    0    0     0          0         0    20000     200    0    0    0     0       0          0
+ kwlan0:      0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
 """
 
 NET_DEV_2 = """Inter-|   Receive                                                |  Transmit
  face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
     lo:  9000      90    0    0    0     0          0         0     9000      90    0    0    0     0       0          0
-  eth0: 300000    1200    0    0    0     0          0         0    30000     250    0    0    0     0       0          0
- wlan0:   1000       4    0    0    0     0          0         0     2000       8    0    0    0     0       0          0
+  kweth0: 300000    1200    0    0    0     0          0         0    30000     250    0    0    0     0       0          0
+ kwlan0:   1000       4    0    0    0     0          0         0     2000       8    0    0    0     0       0          0
 """
 
 AMD_FDINFO = """pos:	0
 flags:	02100002
-mnt_id:	26
-ino:	1067
 drm-driver:	amdgpu
 drm-client-id:	17
 drm-pdev:	0000:03:00.0
-pasid:	32790
 drm-memory-vram:	123456 KiB
 drm-memory-gtt: 	2048 KiB
-drm-memory-cpu: 	0 KiB
-amd-memory-visible-vram:	100 KiB
 drm-engine-gfx:	5000000000 ns
 drm-engine-compute:	0 ns
-drm-engine-dec:	0 ns
 """
 
 I915_FDINFO = """pos:	0
-flags:	02100002
 drm-driver:	i915
 drm-client-id:	4
 drm-pdev:	0000:00:02.0
 drm-total-system0:	32 MiB
 drm-resident-system0:	24 MiB
 drm-engine-render:	2000000000 ns
-drm-engine-copy:	0 ns
 drm-engine-video:	800000000 ns
 drm-engine-capacity-video:	2
-"""
-
-PCI_IDS = """# comment
-1002  Advanced Micro Devices, Inc. [AMD/ATI]
-	73bf  Navi 21 [Radeon RX 6800/6800 XT / 6900 XT]
-		1002 0e3a  Radeon RX 6900 XT
-	744c  Navi 31 [Radeon RX 7900 XT/7900 XTX/7900M]
-8086  Intel Corporation
-	46a6  Alder Lake-P GT2 [Iris Xe Graphics]
-10de  NVIDIA Corporation
 """
 
 
@@ -142,83 +130,192 @@ def write(path, text):
         f.write(text)
 
 
-def stat_line(pid, comm, ppid=1, utime=0, stime=0, threads=1, start=1000, rss=100, flags=0, state="S"):
-    f = [state, str(ppid), "0", "0", "0", "0", str(flags), "0", "0", "0", "0", str(utime), str(stime), "0", "0", "20", "0", str(threads),
+def stat_line(pid, comm, ppid=1, utime=0, stime=0, threads=1, start=1000, rss=100, flags=0, state="S", nice=0):
+    f = [state, str(ppid), "0", "0", "0", "0", str(flags), "0", "0", "0", "0", str(utime), str(stime), "0", "0", "20", str(nice), str(threads),
          "0", str(start), "1000000", str(rss)] + ["0"] * 30
     return "%d (%s) %s\n" % (pid, comm, " ".join(f))
 
 
-class Tmp(unittest.TestCase):
+class Fixture(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix="kwick-machine-")
         self.proc = os.path.join(self.dir, "proc")
         self.sys = os.path.join(self.dir, "sys")
+        self.share = os.path.join(self.dir, "share")
+        self.config = os.path.join(self.dir, "config")
         os.makedirs(self.proc)
         os.makedirs(self.sys)
+        write(os.path.join(self.proc, "stat"), PROC_STAT_1)
+        write(os.path.join(self.proc, "meminfo"), MEMINFO)
+        write(os.path.join(self.proc, "loadavg"), "0.52 0.58 0.59 3/712 12345\n")
+        write(os.path.join(self.proc, "uptime"), "1234.5 100.0\n")
+        write(os.path.join(self.proc, "diskstats"), "")
+        write(os.path.join(self.proc, "net", "dev"), "")
+        write(os.path.join(self.proc, "self", "mounts"), "")
+        self.force_quit = os.path.join(self.dir, "missing-force-quit")
 
     def tearDown(self):
         shutil.rmtree(self.dir, ignore_errors=True)
 
+    def p(self, *parts):
+        return os.path.join(self.dir, *parts)
 
-class CpuTests(unittest.TestCase):
-    def test_parse_stat(self):
-        s = ka.parse_cpu_stat(PROC_STAT_1)
-        self.assertEqual(s["total"][:4], [1000, 0, 500, 8000])
-        self.assertEqual(s["ids"], [0, 1])
-        self.assertEqual(len(s["cores"]), 2)
-        self.assertEqual(s["ctxt"], 50000)
-        self.assertEqual(s["running"], 2)
+    def env(self, **extra):
+        e = dict(os.environ)
+        e.update(KWICK_PROC=self.proc, KWICK_SYS=self.sys, KWICK_FORCE_QUIT=self.force_quit, XDG_CONFIG_HOME=self.config,
+                 XDG_DATA_HOME=self.share, XDG_DATA_DIRS=self.p("no-data-dirs"), HOME=self.p("home"), PATH="/usr/bin:/bin")
+        e.update(extra)
+        return e
 
-    def test_split(self):
-        a, b = ka.parse_cpu_stat(PROC_STAT_1), ka.parse_cpu_stat(PROC_STAT_2)
-        u = ka.cpu_split(a["total"], b["total"])
-        self.assertAlmostEqual(u["user"], 33.3, places=1)
-        self.assertAlmostEqual(u["system"], 11.1, places=1)
-        self.assertAlmostEqual(u["idle"], 55.6, places=1)
-        self.assertAlmostEqual(u["total"], 44.4, places=1)
-        c0 = ka.cpu_split(a["cores"][0], b["cores"][0])
-        c1 = ka.cpu_split(a["cores"][1], b["cores"][1])
-        self.assertAlmostEqual(c0["total"], 71.4, places=1)
-        self.assertAlmostEqual(c1["total"], 27.3, places=1)
+    def run_bin(self, *args, env=None, timeout=30):
+        return subprocess.run([BIN] + list(args), env=env or self.env(), capture_output=True, text=True, timeout=timeout)
 
-    def test_split_without_history(self):
-        self.assertEqual(ka.cpu_split(None, [1, 2, 3, 4, 0, 0, 0, 0])["idle"], 100.0)
-        self.assertEqual(ka.cpu_split([1] * 8, [1] * 8)["total"], 0.0)
+    def snapshot(self, *args):
+        r = self.run_bin("snapshot", "--json", *args)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
 
-    def test_loadavg(self):
-        load, threads = ka.parse_loadavg("0.52 0.58 0.59 3/712 12345\n")
-        self.assertEqual(load, [0.52, 0.58, 0.59])
-        self.assertEqual(threads, 712)
-        self.assertEqual(ka.parse_loadavg(""), ([0.0, 0.0, 0.0], 0))
+    def add(self, pid, comm, argv, exe=None, **kw):
+        d = os.path.join(self.proc, str(pid))
+        write(os.path.join(d, "stat"), stat_line(pid, comm, **kw))
+        write(os.path.join(d, "statm"), "%d %d %d 1 0 1 0\n" % (kw.get("rss", 100) * 2, kw.get("rss", 100), 10))
+        write(os.path.join(d, "cmdline"), "\0".join(argv) + ("\0" if argv else ""))
+        if exe and not os.path.lexists(os.path.join(d, "exe")):
+            os.symlink(exe, os.path.join(d, "exe"))
+        return d
+
+    def serve(self, **extra):
+        return Server(self, self.env(**extra))
 
 
-class CpuInfoTests(Tmp):
+class Server:
+    def __init__(self, test, env):
+        self.p = subprocess.Popen([BIN, "serve"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.q = queue.Queue()
+        test.addCleanup(self.close)
+        threading.Thread(target=self.pump, daemon=True).start()
+
+    def pump(self):
+        for line in self.p.stdout:
+            self.q.put(line)
+        self.q.put(None)
+
+    def send(self, obj):
+        self.p.stdin.write((obj if isinstance(obj, str) else json.dumps(obj)).encode() + b"\n")
+        self.p.stdin.flush()
+
+    def raw(self, timeout=15):
+        line = self.q.get(timeout=timeout)
+        if line is None:
+            raise EOFError("server exited")
+        return line
+
+    def next(self, kind="tick", timeout=15, where=None):
+        deadline = time.monotonic() + timeout
+        while True:
+            line = self.raw(max(0.1, deadline - time.monotonic()))
+            obj = json.loads(line)
+            if obj.get("type") == kind and (where is None or where(obj)):
+                return obj
+
+    def close(self):
+        if self.p.poll() is None:
+            try:
+                self.send({"cmd": "quit"})
+                self.p.wait(timeout=5)
+            except (OSError, subprocess.TimeoutExpired, ValueError):
+                self.p.kill()
+                self.p.wait()
+        for f in (self.p.stdin, self.p.stdout, self.p.stderr):
+            try:
+                f.close()
+            except OSError:
+                pass
+
+
+def near(test, got, want, rel=0.12):
+    test.assertTrue(abs(got - want) <= abs(want) * rel + 0.15, "%r is not near %r" % (got, want))
+
+
+@needs_rust_bin(INSTALL)
+class CliTests(Fixture):
+    def test_help_and_usage(self):
+        r = self.run_bin("--help")
+        self.assertEqual(r.returncode, 0)
+        self.assertTrue(r.stdout.startswith("usage: kwick-machine-stats serve "))
+        self.assertIn("kwick-machine-stats snapshot [--json] [--names]", r.stdout)
+        self.assertIn("kwick-machine-stats signal [--force] PID:START...", r.stdout)
+        self.assertEqual(self.run_bin().stdout, r.stdout)
+        self.assertEqual(self.run_bin("help").returncode, 0)
+        bad = self.run_bin("bogus")
+        self.assertEqual(bad.returncode, 2)
+        self.assertEqual(bad.stdout, r.stdout)
+
+    def test_text_snapshot(self):
+        self.add(100, "busy", ["busy"])
+        r = self.run_bin("snapshot")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        lines = r.stdout.splitlines()
+        self.assertTrue(lines[0].startswith("CPU      Processor, 2 logical processors: 0.0% (user 0.0%, system 0.0%)"), lines[0])
+        self.assertEqual(lines[1], "Memory   5.1 GB of 8.2 GB used, 2.7 GB cached, swap 1.0 GB")
+        self.assertEqual(lines[-1], "     100 busy                       0.0%% %10s" % ("%.1f KB" % (90 * PAGE / 1000.0)))
+
+
+@needs_rust_bin(INSTALL)
+class CpuTests(Fixture):
+    def test_split_between_ticks(self):
+        s = self.serve()
+        s.send({"cmd": "interval", "value": 0.5})
+        hello = s.next("hello")
+        self.assertEqual(hello["info"]["cpu"]["logical"], 2)
+        first = s.next()
+        self.assertEqual(first["cpu"]["total"], 0.0)
+        self.assertEqual(first["cpu"]["idle"], 100.0)
+        write(os.path.join(self.proc, "stat"), PROC_STAT_2)
+        t = s.next(where=lambda t: t["cpu"]["total"] != 0.0)
+        c = t["cpu"]
+        self.assertEqual((c["user"], c["system"], c["idle"], c["total"], c["iowait"], c["steal"]), (33.3, 11.1, 55.6, 44.4, 0.0, 0.0))
+        self.assertEqual(c["cores"], [71.4, 27.3])
+        self.assertGreater(c["ctxt"], 0)
+
+    def test_loadavg_uptime_threads(self):
+        c = self.snapshot()["cpu"]
+        self.assertEqual(c["load"], [0.52, 0.58, 0.59])
+        self.assertEqual(c["threads"], 712)
+        self.assertEqual(c["uptime"], 1234)
+        self.assertEqual(c["cores"], [0.0, 0.0])
+        write(os.path.join(self.proc, "loadavg"), "")
+        c = self.snapshot()["cpu"]
+        self.assertEqual((c["load"], c["threads"]), ([0.0, 0.0, 0.0], 0))
+
+
+@needs_rust_bin(INSTALL)
+class CpuInfoTests(Fixture):
+    def model(self, text):
+        write(os.path.join(self.proc, "cpuinfo"), text)
+        return self.snapshot()["info"]["cpu"]
+
     def test_model_x86(self):
-        write(os.path.join(self.proc, "cpuinfo"), "processor\t: 0\nmodel name\t: Intel(R) Core(TM) i7-1165G7 CPU @ 2.80GHz\nphysical id\t: 0\ncore id\t: 0\n"
-              "cpu MHz\t\t: 2800.000\nflags\t\t: fpu vme hypervisor sse\n\nprocessor\t: 1\nmodel name\t: Intel(R) Core(TM) i7-1165G7 CPU @ 2.80GHz\n"
-              "physical id\t: 0\ncore id\t: 1\n")
-        m = ka.cpu_model(self.proc, self.sys)
+        m = self.model("processor\t: 0\nmodel name\t: Intel(R) Core(TM) i7-1165G7 CPU @ 2.80GHz\nphysical id\t: 0\ncore id\t: 0\n"
+                       "cpu MHz\t\t: 2800.000\nflags\t\t: fpu vme hypervisor sse\n\nprocessor\t: 1\nmodel name\t: Intel(R) Core(TM) i7-1165G7 CPU @ 2.80GHz\n"
+                       "physical id\t: 0\ncore id\t: 1\n")
         self.assertEqual(m["model"], "Intel Core i7-1165G7")
         self.assertTrue(m["vm"])
-        self.assertEqual(m["cores"], 2)
-        self.assertEqual(m["sockets"], 1)
+        self.assertEqual((m["cores"], m["sockets"], m["mhz"], m["logical"]), (2, 1, 2800.0, 2))
+        self.assertEqual(list(m), ["model", "vm", "sockets", "cores", "mhz", "logical", "caches", "max_mhz"])
 
-    def test_model_amd_strips_core_count(self):
-        write(os.path.join(self.proc, "cpuinfo"), "model name\t: AMD Ryzen 7 5800X 8-Core Processor\n")
-        self.assertEqual(ka.cpu_model(self.proc, self.sys)["model"], "AMD Ryzen 7 5800X")
-
-    def test_model_riscv(self):
-        write(os.path.join(self.proc, "cpuinfo"), "processor\t: 0\nhart\t\t: 0\nisa\t\t: rv64imafdcv_zicbom\nmmu\t\t: sv39\nuarch\t\t: spacemit,x60\n")
-        self.assertEqual(ka.cpu_model(self.proc, self.sys)["model"], "RISC-V rv64imafdcv")
-
-    def test_model_device_tree(self):
-        write(os.path.join(self.proc, "cpuinfo"), "processor\t: 0\nBogoMIPS\t: 48.00\n")
+    def test_model_amd_riscv_device_tree(self):
+        self.assertEqual(self.model("model name\t: AMD Ryzen 7 5800X 8-Core Processor\n")["model"], "AMD Ryzen 7 5800X")
+        self.assertEqual(self.model("processor\t: 0\nhart\t\t: 0\nisa\t\t: rv64imafdcv_zicbom\nmmu\t\t: sv39\nuarch\t\t: spacemit,x60\n")["model"],
+                         "RISC-V rv64imafdcv")
         write(os.path.join(self.proc, "device-tree", "model"), "Raspberry Pi 5 Model B Rev 1.0\0")
-        self.assertEqual(ka.cpu_model(self.proc, self.sys)["model"], "Raspberry Pi 5 Model B Rev 1.0")
+        m = self.model("processor\t: 0\nBogoMIPS\t: 48.00\n")
+        self.assertEqual(m["model"], "Raspberry Pi 5 Model B Rev 1.0")
+        self.assertEqual((m["sockets"], m["cores"], m["mhz"]), (1, 0, 0.0))
 
-    def test_caches_count_shared_once(self):
+    def test_caches_freq_and_temp(self):
         base = os.path.join(self.sys, "devices", "system", "cpu")
-        for cpu in ("cpu0", "cpu1"):
+        for i, cpu in enumerate(("cpu0", "cpu1")):
             for idx, level, ctype, size, shared in (("index0", "1", "Data", "48K", cpu[3:]), ("index1", "1", "Instruction", "32K", cpu[3:]),
                                                     ("index2", "2", "Unified", "1280K", cpu[3:]), ("index3", "3", "Unified", "12288K", "0-1")):
                 d = os.path.join(base, cpu, "cache", idx)
@@ -226,12 +323,9 @@ class CpuInfoTests(Tmp):
                 write(os.path.join(d, "type"), ctype)
                 write(os.path.join(d, "size"), size)
                 write(os.path.join(d, "shared_cpu_list"), shared)
-        c = ka.cpu_caches(self.sys)
-        self.assertEqual(c["L1"], 2 * (48 + 32) * 1024)
-        self.assertEqual(c["L2"], 2 * 1280 * 1024)
-        self.assertEqual(c["L3"], 12288 * 1024)
-
-    def test_temp_prefers_package(self):
+            d = os.path.join(base, cpu, "cpufreq")
+            write(os.path.join(d, "scaling_cur_freq"), str((1200000, 2400000)[i]))
+            write(os.path.join(d, "cpuinfo_max_freq"), str((3000000, 4200000)[i]))
         h0 = os.path.join(self.sys, "class", "hwmon", "hwmon0")
         write(os.path.join(h0, "name"), "acpitz")
         write(os.path.join(h0, "temp1_input"), "40000")
@@ -241,77 +335,67 @@ class CpuInfoTests(Tmp):
         write(os.path.join(h1, "temp1_label"), "Core 0")
         write(os.path.join(h1, "temp2_input"), "65000")
         write(os.path.join(h1, "temp2_label"), "Package id 0")
-        self.assertEqual(ka.find_cpu_temp(self.sys), os.path.join(h1, "temp2_input"))
-        self.assertEqual(ka.milli(ka.read_int(ka.find_cpu_temp(self.sys))), 65.0)
+        t = self.snapshot()
+        c = t["info"]["cpu"]["caches"]
+        self.assertEqual(c["L1"], 2 * (48 + 32) * 1024)
+        self.assertEqual(c["L2"], 2 * 1280 * 1024)
+        self.assertEqual(c["L3"], 12288 * 1024)
+        self.assertEqual(t["info"]["cpu"]["max_mhz"], 4200)
+        self.assertEqual((t["cpu"]["freq"], t["cpu"]["freqs"]), (1800, [1200, 2400]))
+        self.assertEqual(t["cpu"]["temp"], 65.0)
 
-    def test_temp_thermal_zone_fallback(self):
+    def test_temp_thermal_zone_fallback_and_none(self):
+        self.assertIsNone(self.snapshot()["cpu"]["temp"])
         z = os.path.join(self.sys, "class", "thermal", "thermal_zone0")
         write(os.path.join(z, "type"), "cpu-thermal")
         write(os.path.join(z, "temp"), "52000")
-        self.assertEqual(ka.find_cpu_temp(self.sys), os.path.join(z, "temp"))
-
-    def test_no_temp(self):
-        self.assertEqual(ka.find_cpu_temp(self.sys), "")
-
-    def test_freq_paths(self):
-        for i, (cur, mx) in enumerate(((1200000, 3000000), (2400000, 4200000))):
-            d = os.path.join(self.sys, "devices", "system", "cpu", "cpu%d" % i, "cpufreq")
-            write(os.path.join(d, "scaling_cur_freq"), str(cur))
-            write(os.path.join(d, "cpuinfo_max_freq"), str(mx))
-        paths, maxf = ka.cpu_freq_paths([0, 1], self.sys)
-        self.assertEqual(len(paths), 2)
-        self.assertEqual(maxf, 4200)
+        t = self.snapshot()
+        self.assertEqual(t["cpu"]["temp"], 52.0)
+        self.assertIsNone(t["cpu"]["freq"])
+        self.assertNotIn("freqs", t["cpu"])
 
 
-class MemoryTests(Tmp):
-    def test_meminfo(self):
-        m = ka.parse_meminfo(MEMINFO)
-        self.assertEqual(m["MemTotal"], 8000000 * 1024)
-        self.assertEqual(m["HugePages_Total"], 0)
-
+@needs_rust_bin(INSTALL)
+class MemoryTests(Fixture):
     def test_summary(self):
-        s = ka.memory_summary(ka.parse_meminfo(MEMINFO), {"devices": 1, "orig": 900 << 20, "compr": 300 << 20, "used": 320 << 20},
-                              {"some": 0.0, "full": 0.0})
+        write(os.path.join(self.sys, "block", "zram0", "mm_stat"), "%d %d %d 0 0 0 0 0 0\n" % (900 << 20, 300 << 20, 320 << 20))
+        write(os.path.join(self.sys, "block", "zram1", "mm_stat"), "garbage\n")
+        write(os.path.join(self.proc, "pressure", "memory"), "some avg10=0.00 avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n")
+        s = self.snapshot()["mem"]
         k = 1024
+        self.assertEqual(list(s), ["total", "used", "avail", "free", "app", "wired", "cached", "buffers", "shmem", "dirty", "compressed", "zram_orig",
+                                   "zram", "swap_total", "swap_used", "committed", "commit_limit", "pressure", "level", "psi"])
         self.assertEqual(s["total"], 8000000 * k)
         self.assertEqual(s["used"], 5000000 * k)
         self.assertEqual(s["app"], (3500000 + 300000) * k)
         self.assertEqual(s["wired"], (150000 + 20000 + 40000 + 10000) * k)
         self.assertEqual(s["cached"], (2500000 + 200000 + 250000 - 300000) * k)
         self.assertEqual(s["swap_used"], (4000000 - 3000000 - 10000) * k)
-        self.assertEqual(s["compressed"], 320 << 20)
-        self.assertTrue(s["zram"])
+        self.assertEqual((s["compressed"], s["zram_orig"], s["zram"]), (320 << 20, 900 << 20, True))
+        self.assertEqual((s["committed"], s["commit_limit"]), (10000000 * k, 8000000 * k))
         self.assertEqual(s["level"], "normal")
-        self.assertAlmostEqual(s["pressure"], 100 - 37.5 * 1.25, places=1)
+        self.assertEqual(s["pressure"], 53.1)
+        self.assertEqual(s["psi"], 0.0)
 
     def test_pressure_levels(self):
-        mi = ka.parse_meminfo(MEMINFO)
-        self.assertEqual(ka.memory_summary(mi, None, {"some": 12.0, "full": 1.0})["level"], "warning")
-        self.assertEqual(ka.memory_summary(mi, None, {"some": 40.0, "full": 15.0})["level"], "critical")
-        low = dict(mi, MemAvailable=200000 * 1024)
-        self.assertEqual(ka.memory_summary(low, None, {})["level"], "critical")
-        self.assertEqual(ka.memory_summary(mi, None, {"some": 40.0, "full": 15.0})["pressure"], 80.0)
-        self.assertEqual(ka.memory_summary(mi, None, {"some": 10.0, "full": 20.0})["pressure"], 80.0)
-
-    def test_psi(self):
-        p = ka.parse_psi("some avg10=1.50 avg60=0.80 avg300=0.20 total=1234\nfull avg10=0.25 avg60=0.00 avg300=0.00 total=99\n")
-        self.assertEqual(p, {"some": 1.5, "full": 0.25})
-        self.assertEqual(ka.parse_psi(None), {})
-
-    def test_zram(self):
-        write(os.path.join(self.sys, "block", "zram0", "mm_stat"), "104857600 31457280 33554432 0 33554432 10 0 100 0\n")
-        write(os.path.join(self.sys, "block", "zram1", "mm_stat"), "garbage\n")
-        write(os.path.join(self.sys, "block", "sda", "size"), "100")
-        z = ka.parse_zram(self.sys)
-        self.assertEqual(z, {"devices": 1, "orig": 104857600, "compr": 31457280, "used": 33554432})
+        psi = os.path.join(self.proc, "pressure", "memory")
+        for some, full, level, pressure in ((12.0, 1.0, "warning", 53.1), (40.0, 15.0, "critical", 80.0), (10.0, 20.0, "critical", 80.0)):
+            write(psi, "some avg10=%.2f avg60=0 avg300=0 total=1\nfull avg10=%.2f avg60=0 avg300=0 total=1\n" % (some, full))
+            s = self.snapshot()["mem"]
+            self.assertEqual((s["level"], s["pressure"], s["psi"]), (level, pressure, some))
+        os.remove(psi)
+        write(os.path.join(self.proc, "meminfo"), MEMINFO.replace("MemAvailable:    3000000", "MemAvailable:     200000"))
+        s = self.snapshot()["mem"]
+        self.assertEqual((s["level"], s["psi"], s["zram"]), ("critical", -1, False))
 
     def test_no_available_field(self):
-        s = ka.memory_summary({"MemTotal": 1000, "MemFree": 100, "Cached": 200, "Buffers": 50})
-        self.assertEqual(s["avail"], 350)
-        self.assertEqual(s["used"], 650)
+        write(os.path.join(self.proc, "meminfo"), "MemTotal: 1000\nMemFree: 100\nCached: 200\nBuffers: 50\n")
+        s = self.snapshot()["mem"]
+        self.assertEqual((s["avail"], s["used"]), (350, 650))
 
 
-class DiskTests(Tmp):
+@needs_rust_bin(INSTALL)
+class DiskTests(Fixture):
     def make_block(self, name, size, model="", rot=0, removable=0, device=True):
         b = os.path.join(self.sys, "block", name)
         write(os.path.join(b, "size"), str(size))
@@ -320,287 +404,247 @@ class DiskTests(Tmp):
         if device:
             write(os.path.join(b, "device", "model"), model)
 
-    def test_parse(self):
-        d = ka.parse_diskstats(DISKSTATS_1)
-        self.assertEqual(d["sda"]["rsec"], 20000)
-        self.assertEqual(d["sda"]["wsec"], 40000)
-        self.assertEqual(d["sda"]["busy"], 1500)
-        self.assertIn("loop0", d)
-
-    def test_physical(self):
-        self.make_block("sda", 1000, "Samsung SSD 870")
-        self.make_block("nvme0n1", 0, "Empty")
-        self.make_block("loop0", 100, device=False)
-        self.make_block("zram0", 100, device=False)
-        self.assertTrue(ka.physical_disk("sda", self.sys))
-        self.assertFalse(ka.physical_disk("nvme0n1", self.sys))
-        self.assertFalse(ka.physical_disk("loop0", self.sys))
-        self.assertFalse(ka.physical_disk("zram0", self.sys))
-        self.assertFalse(ka.physical_disk("sdz", self.sys))
-
-    def test_info(self):
+    def test_physical_and_info(self):
         self.make_block("sda", 2000, "WDC WD10EZEX", rot=1)
         write(os.path.join(self.sys, "block", "sda", "device", "vendor"), "ATA     ")
-        self.make_block("nvme0n1", 4000, "Samsung SSD 980 PRO 1TB")
+        self.make_block("nvme0n1", 0, "Empty")
+        self.make_block("nvme1n1", 4000, "Samsung SSD 980 PRO 1TB")
         self.make_block("vda", 4000, "", device=False)
-        i = ka.disk_info("sda", self.sys)
-        self.assertEqual(i["model"], "WDC WD10EZEX")
-        self.assertEqual(i["kind"], "HDD")
-        self.assertEqual(i["size"], 2000 * 512)
-        self.assertEqual(ka.disk_info("nvme0n1", self.sys)["kind"], "NVMe SSD")
-        self.assertEqual(ka.disk_info("vda", self.sys)["kind"], "Virtual disk")
+        self.make_block("sdb", 100, "Stick", removable=1)
+        self.make_block("loop0", 100, device=False)
+        self.make_block("zram0", 100, device=False)
+        write(os.path.join(self.proc, "diskstats"), DISKSTATS_1 + " 259 1 nvme1n1 1 0 8 0 0 0 0 0 0 0 0 0 0 0 0\n 253 0 vda 1 0 8 0 0 0 0 0 0 0 0 0 0 0 0\n"
+              "   8 16 sdb 1 0 8 0 0 0 0 0 0 0 0 0 0 0 0\n   8 32 sdz 1 0 8 0 0 0 0 0 0 0 0 0 0 0 0\n")
+        d = self.snapshot()["disks"]
+        self.assertEqual([x["name"] for x in d], ["nvme1n1", "sda", "vda", "sdb"])
+        by = {x["name"]: x for x in d}
+        self.assertEqual(list(by["sda"]), ["name", "model", "size", "kind", "removable", "r", "w", "busy", "resp", "rt", "wt"])
+        self.assertEqual((by["sda"]["model"], by["sda"]["kind"], by["sda"]["size"]), ("WDC WD10EZEX", "HDD", 2000 * 512))
+        self.assertEqual((by["sda"]["rt"], by["sda"]["wt"], by["sda"]["busy"], by["sda"]["resp"]), (20000 * 512, 40000 * 512, 0.0, 0.0))
+        self.assertEqual(by["nvme1n1"]["kind"], "NVMe SSD")
+        self.assertEqual(by["vda"]["kind"], "Virtual disk")
+        self.assertEqual((by["sdb"]["kind"], by["sdb"]["removable"]), ("Removable", True))
 
     def test_rates(self):
         self.make_block("sda", 2000, "Disk")
-        self.make_block("nvme0n1", 0, "Empty")
-        s = ka.Sampler(self.proc, self.sys)
         write(os.path.join(self.proc, "diskstats"), DISKSTATS_1)
-        s.disks(0.0, 0.0)
+        s = self.serve()
+        s.send({"cmd": "interval", "value": 0.5})
+        a = s.next()
         write(os.path.join(self.proc, "diskstats"), DISKSTATS_2)
-        out = s.disks(2.0, 2.0)
-        self.assertEqual([d["name"] for d in out], ["sda"])
-        d = out[0]
-        self.assertEqual(d["r"], 2048 * 512 // 2)
-        self.assertEqual(d["w"], 4096 * 512 // 2)
-        self.assertEqual(d["busy"], 25.0)
-        self.assertEqual(d["resp"], round(200 / 200, 1))
-
-    def test_mounts(self):
-        text = ("/dev/sda2 / ext4 rw 0 0\nproc /proc proc rw 0 0\ntmpfs /run tmpfs rw 0 0\n/dev/sda1 /boot/efi vfat rw 0 0\n"
-                "/dev/sda2 /home ext4 rw 0 0\n/dev/sdb1 /media/me/My\\040Stick exfat rw 0 0\n/dev/loop3 /snap/core/1 squashfs ro 0 0\n"
-                "server:/x /mnt/nfs nfs4 rw 0 0\n")
-        m = ka.parse_mounts(text)
-        self.assertEqual([x["point"] for x in m], ["/", "/boot/efi", "/media/me/My Stick", "/mnt/nfs"])
+        b = s.next()
+        dt = b["t"] - a["t"]
+        d = b["disks"][0]
+        near(self, d["r"], 2048 * 512 / dt)
+        near(self, d["w"], 4096 * 512 / dt)
+        near(self, d["busy"], min(100.0, 500 / (dt * 10)))
+        self.assertEqual(d["resp"], 1.0)
+        self.assertIsInstance(d["r"], int)
+        self.assertIsInstance(d["busy"], float)
 
     @unittest.skipUnless(POSIX, "symlinks")
-    def test_disk_of_partition(self):
+    def test_volumes(self):
         self.make_block("sda", 1000, "Disk")
         dev = os.path.join(self.sys, "devices", "pci", "block", "sda", "sda1")
         os.makedirs(dev)
         os.makedirs(os.path.join(self.sys, "class", "block"))
         os.symlink(dev, os.path.join(self.sys, "class", "block", "sda1"))
-        devdir = os.path.join(self.dir, "dev")
-        os.makedirs(devdir)
-        write(os.path.join(devdir, "sda1"), "")
-        self.assertEqual(ka.disk_of(os.path.join(devdir, "sda1"), self.sys), "")
-        self.assertEqual(ka.disk_of("/dev/sda1", self.sys), "sda")
-        self.assertEqual(ka.disk_of("server:/x", self.sys), "")
+        stick = self.p("My Stick")
+        os.makedirs(stick)
+        write(os.path.join(self.proc, "self", "mounts"),
+              "/dev/sda1 / ext4 rw 0 0\nproc /proc proc rw 0 0\ntmpfs /tmp tmpfs rw 0 0\n/dev/sda1 /tmp ext4 rw 0 0\n"
+              "/dev/sdb1 %s exfat rw 0 0\n/dev/loop3 /snap/core/1 squashfs ro 0 0\nserver:/x %s nfs4 rw 0 0\n/dev/sdc1 /nonexistent-kwick ext4 rw 0 0\n"
+              % (stick.replace(" ", "\\040"), self.dir))
+        s = self.serve()
+        s.next("hello")
+        s.send({"cmd": "view"})
+        v = s.next(where=lambda t: "volumes" in t)["volumes"]
+        self.assertEqual([x["point"] for x in v], ["/", stick, self.dir])
+        self.assertEqual(list(v[0]), ["source", "point", "fs", "total", "used", "free", "disk"])
+        if not os.path.exists("/dev/sda1"):
+            self.assertEqual(v[0]["disk"], "sda")
+        self.assertEqual(v[2]["disk"], "")
+        self.assertGreater(v[0]["total"], 0)
 
 
-class NetTests(Tmp):
-    def test_parse(self):
-        n = ka.parse_net_dev(NET_DEV_1)
-        self.assertEqual(n["eth0"], {"rx": 100000, "rxp": 1000, "tx": 20000, "txp": 200})
-        self.assertIn("lo", n)
+@needs_rust_bin(INSTALL)
+class NetTests(Fixture):
+    def iface(self, name, device=True, oper=None, speed=None, wireless=False):
+        b = os.path.join(self.sys, "class", "net", name)
+        os.makedirs(os.path.join(b, "device") if device else b, exist_ok=True)
+        if wireless:
+            os.makedirs(os.path.join(b, "wireless"))
+        if oper:
+            write(os.path.join(b, "operstate"), oper)
+        if speed:
+            write(os.path.join(b, "speed"), speed)
 
-    def test_kind(self):
-        for name in ("eth0", "wlan0", "docker0", "wg0"):
-            os.makedirs(os.path.join(self.sys, "class", "net", name))
-        os.makedirs(os.path.join(self.sys, "class", "net", "eth0", "device"))
-        os.makedirs(os.path.join(self.sys, "class", "net", "wlan0", "device"))
-        os.makedirs(os.path.join(self.sys, "class", "net", "wlan0", "wireless"))
-        self.assertEqual(ka.iface_kind("eth0", self.sys), "ethernet")
-        self.assertEqual(ka.iface_kind("wlan0", self.sys), "wifi")
-        self.assertEqual(ka.iface_kind("docker0", self.sys), "virtual")
-        self.assertEqual(ka.iface_kind("wg0", self.sys), "vpn")
+    def test_kinds_and_meta(self):
+        self.iface("kweth0", oper="up", speed="1000")
+        self.iface("kwlan0", oper="down", speed="-1", wireless=True)
+        self.iface("kwdock0", device=False, oper="unknown")
+        self.iface("wg9", device=False, oper="unknown")
+        write(os.path.join(self.sys, "class", "net", "kweth0", "address"), "00:11:22:33:44:55\n")
+        write(os.path.join(self.proc, "net", "dev"), NET_DEV_1 + "kwdock0: 1 1 0 0 0 0 0 0 1 1 0 0 0 0 0 0\n   wg9: 1 1 0 0 0 0 0 0 1 1 0 0 0 0 0 0\n")
+        n = self.snapshot()["net"]
+        self.assertEqual([(x["name"], x["kind"]) for x in n], [("kweth0", "ethernet"), ("kwlan0", "wifi"), ("wg9", "vpn"), ("kwdock0", "virtual")])
+        e = n[0]
+        self.assertEqual(list(e), ["name", "kind", "up", "speed", "mac", "ip", "rx", "tx", "rxp", "txp", "rxt", "txt", "rxpt", "txpt"])
+        self.assertEqual((e["up"], e["speed"], e["mac"], e["ip"], e["rxt"], e["txpt"]), (True, 1000, "00:11:22:33:44:55", "", 100000, 200))
+        self.assertEqual((n[1]["up"], n[1]["speed"]), (False, None))
+        self.assertEqual((n[2]["up"], n[3]["up"]), (True, False))
 
     def test_rates(self):
-        for name in ("eth0", "wlan0"):
-            b = os.path.join(self.sys, "class", "net", name)
-            os.makedirs(os.path.join(b, "device"))
-            write(os.path.join(b, "operstate"), "up" if name == "eth0" else "down")
-            write(os.path.join(b, "speed"), "1000" if name == "eth0" else "-1")
-        os.makedirs(os.path.join(self.sys, "class", "net", "wlan0", "wireless"))
-        s = ka.Sampler(self.proc, self.sys)
+        self.iface("kweth0", oper="up", speed="1000")
         write(os.path.join(self.proc, "net", "dev"), NET_DEV_1)
-        s.network(0.0, True)
+        s = self.serve()
+        s.send({"cmd": "interval", "value": 0.5})
+        a = s.next()
         write(os.path.join(self.proc, "net", "dev"), NET_DEV_2)
-        out = s.network(2.0, False)
-        self.assertEqual([n["name"] for n in out], ["eth0", "wlan0"])
-        e = out[0]
-        self.assertEqual((e["rx"], e["tx"], e["rxp"], e["txp"]), (100000, 5000, 100, 25))
-        self.assertTrue(e["up"])
-        self.assertEqual(e["speed"], 1000)
-        self.assertFalse(out[1]["up"])
-        self.assertIsNone(out[1]["speed"])
-        self.assertEqual(out[1]["kind"], "wifi")
+        b = s.next()
+        dt = b["t"] - a["t"]
+        e = b["net"][0]
+        near(self, e["rx"], 200000 / dt)
+        near(self, e["tx"], 10000 / dt)
+        near(self, e["rxp"], 200 / dt)
+        near(self, e["txp"], 50 / dt)
 
 
-class ProcessParseTests(unittest.TestCase):
-    def test_stat_with_odd_comm(self):
-        s = ka.parse_pid_stat(stat_line(42, "Web (Content) x", ppid=7, utime=30, stime=12, threads=9, start=555, rss=200))
-        self.assertEqual(s["comm"], "Web (Content) x")
-        self.assertEqual((s["ppid"], s["utime"], s["stime"], s["threads"], s["start"], s["rss"]), (7, 30, 12, 9, 555, 200))
-        self.assertIsNone(ka.parse_pid_stat("garbage"))
-        self.assertIsNone(ka.parse_pid_stat(None))
+@needs_rust_bin(INSTALL)
+class ProcessTests(Fixture):
+    def rows(self, t):
+        return {r["p"]: r for r in t["procs"]}
 
-    def test_statm(self):
-        self.assertEqual(ka.parse_statm("1000 300 100 1 0 200 0\n"), (300, 100))
-        self.assertEqual(ka.parse_statm(""), (0, 0))
+    def test_names_and_parsing(self):
+        self.add(42, "Web (Content) x", ["/opt/web/content"], ppid=7, utime=30, stime=12, threads=9, start=555, rss=200, nice=-5, state="R")
+        self.add(43, "plasma-systemmo", ["/usr/bin/plasma-systemmonitor"])
+        self.add(44, "python3", ["/usr/bin/python3", "-I", "/usr/bin/kwick-store", "serve"])
+        self.add(45, "bash", ["bash"])
+        self.add(46, "", [], exe="/usr/bin/foo (deleted)")
+        self.add(47, "python3", ["python3", "-c", "import time\nwhile True: pass"])
+        self.add(48, "python3", ["python3", "-m", "http.server"])
+        self.add(49, "sh", ["sh", "-c", "while :; do :; done"])
+        self.add(50, "kwick-machine-s", ["/usr/bin/python3", "-I", "/usr/bin/kwick-machine-stats", "serve"], exe="/usr/bin/python3.13")
+        self.add(51, "a\nb", ["x y"])
+        self.add(52, "Ünïcode", ["/usr/bin/ünï", "arg"])
+        write(os.path.join(self.proc, "53", "stat"), "garbage")
+        rows = self.rows(self.snapshot())
+        names = {p: rows[p]["n"] for p in range(42, 53)}
+        self.assertEqual(names, {42: "Web (Content) x", 43: "plasma-systemmonitor", 44: "kwick-store", 45: "bash", 46: "foo", 47: "python3",
+                                 48: "http.server", 49: "sh", 50: "kwick-machine-stats", 51: "a b", 52: "Ünïcode"})
+        self.assertNotIn(53, rows)
+        r = rows[42]
+        self.assertEqual(list(r), ["p", "t", "n", "u", "c", "ct", "m", "th", "s", "ni", "e", "ea", "g", "gm", "cmd", "sys", "mine", "self"])
+        self.assertEqual((r["t"], r["th"], r["s"], r["ni"], r["ct"], r["m"]), ("42:555", 9, "R", -5, 42 // HZ, (200 - 10) * PAGE))
+        self.assertEqual((r["c"], r["e"], r["ea"], r["g"], r["gm"]), (0.0, 0.0, 0.0, 0.0, 0))
+        self.assertEqual(rows[47]["cmd"], "python3 -c import time\nwhile True: pass")
+        self.assertEqual(rows[52]["cmd"], "/usr/bin/ünï arg")
+        self.assertFalse(r["self"])
+        r = self.run_bin("snapshot", "--json")
+        self.assertIn("Ünïcode", r.stdout)
+        self.assertIn('"n": "a b"', r.stdout)
 
-    def test_io(self):
-        io_text = "rchar: 100\nwchar: 200\nsyscr: 1\nsyscw: 2\nread_bytes: 4096\nwrite_bytes: 8192\ncancelled_write_bytes: 0\n"
-        self.assertEqual(ka.parse_pid_io(io_text), {"rchar": 100, "wchar": 200, "read_bytes": 4096, "write_bytes": 8192})
-
-    def test_display_name(self):
-        self.assertEqual(ka.display_name("plasma-systemmo", ["/usr/bin/plasma-systemmonitor"], "/usr/bin/plasma-systemmonitor"),
-                         "plasma-systemmonitor")
-        self.assertEqual(ka.display_name("python3", ["/usr/bin/python3", "-I", "/usr/bin/kwick-store", "serve"], ""), "kwick-store")
-        self.assertEqual(ka.display_name("bash", ["bash"], ""), "bash")
-        self.assertEqual(ka.display_name("", [], "/usr/bin/foo"), "foo")
-        self.assertEqual(ka.display_name("python3", ["python3", "-c", "import time\nwhile True: pass"], ""), "python3")
-        self.assertEqual(ka.display_name("python3", ["python3", "-m", "http.server"], ""), "http.server")
-        self.assertEqual(ka.display_name("sh", ["sh", "-c", "while :; do :; done"], ""), "sh")
-        self.assertEqual(ka.display_name("kwick-machine-s", ["/usr/bin/python3", "-I", "/usr/bin/kwick-machine-stats", "serve"],
-                                         "/usr/bin/python3.13"), "kwick-machine-stats")
-        self.assertEqual(ka.display_name("a\nb", ["x y"], ""), "a b")
-
-
-class FakeNames:
-    ready = True
-    started = True
-
-    def __init__(self, table):
-        self.table = table
-
-    def find(self, base, comm):
-        for k in (base, comm):
-            if k and k.lower() in self.table:
-                return self.table[k.lower()]
-        return None
-
-    def icon(self, name):
-        return "/icons/%s.svg" % name if name else ""
-
-    def session(self, comm, base, argv):
-        return comm in ("plasmashell", "systemd")
-
-
-class ProcessSampleTests(Tmp):
-    def add(self, pid, comm, argv, **kw):
-        d = os.path.join(self.proc, str(pid))
-        write(os.path.join(d, "stat"), stat_line(pid, comm, **kw))
-        write(os.path.join(d, "statm"), "%d %d %d 1 0 1 0\n" % (kw.get("rss", 100) * 2, kw.get("rss", 100), 10))
-        write(os.path.join(d, "cmdline"), "\0".join(argv) + ("\0" if argv else ""))
-        return d
-
-    def test_cpu_memory_and_apps(self):
-        names = FakeNames({"firefox-esr": {"id": "firefox-esr", "Name": "Firefox", "Icon": "firefox-esr"},
-                           "kwick-helper": {"id": "kwick-helper", "Name": "Helper", "Icon": "helper", "NoDisplay": "true"}})
+    def test_cpu_kernel_and_session(self):
         self.add(100, "firefox-esr", ["/usr/lib/firefox-esr/firefox-esr"], utime=100, threads=40, rss=1000)
         self.add(101, "Isolated Web Co", ["/usr/lib/firefox-esr/firefox-esr", "-contentproc"], ppid=100, utime=10, threads=20, rss=500)
-        self.add(200, "kworker/0:1", [], ppid=2, flags=ka.PF_KTHREAD, utime=5)
-        self.add(201, "kthreadd", [], ppid=0, utime=1)
-        self.add(300, "plasmashell", ["/usr/bin/plasmashell"], utime=50)
-        self.add(400, "kwick-helper", ["/usr/bin/kwick-helper"], utime=0)
-        p = ka.Procs(self.proc, names, me=999)
-        first = p.sample(now=10.0)
-        self.assertTrue(all(r["c"] == 0 for r in first))
-        self.add(100, "firefox-esr", ["/usr/lib/firefox-esr/firefox-esr"], utime=100 + ka.HZ, threads=40, rss=1000)
-        self.add(101, "Isolated Web Co", ["/usr/lib/firefox-esr/firefox-esr", "-contentproc"], ppid=100, utime=10 + ka.HZ // 2, threads=20, rss=500)
-        self.add(200, "kworker/0:1", [], ppid=2, flags=ka.PF_KTHREAD, utime=5 + ka.HZ // 4)
-        rows = {r["p"]: r for r in p.sample(now=11.0)}
-        self.assertEqual(rows[100]["c"], 100.0)
-        self.assertEqual(rows[101]["c"], 50.0)
-        self.assertEqual(rows[100]["n"], "Firefox")
-        self.assertEqual(rows[100]["a"], "firefox-esr")
-        self.assertTrue(rows[100]["lead"])
-        self.assertEqual(rows[101]["a"], "firefox-esr")
-        self.assertFalse(rows[101]["lead"])
-        self.assertEqual(rows[101]["n"], "Isolated Web Co")
-        self.assertEqual(rows[101]["i"], "/icons/firefox-esr.svg")
-        self.assertEqual(rows[100]["m"], (1000 - 10) * ka.PAGE)
-        self.assertEqual(rows[100]["th"], 40)
+        self.add(200, "kworker/0:1", [], ppid=2, flags=PF_KTHREAD, utime=5, threads=1)
+        self.add(201, "kthreadd", [], ppid=0, utime=1, threads=1)
+        self.add(300, "agetty", ["/sbin/agetty", "tty1"], utime=50)
+        s = self.serve()
+        s.send({"cmd": "interval", "value": 0.5})
+        s.send({"cmd": "view", "procs": True})
+        a = s.next(where=lambda t: "procs" in t)
+        self.add(100, "firefox-esr", ["/usr/lib/firefox-esr/firefox-esr"], utime=100 + HZ, threads=40, rss=1000)
+        self.add(101, "Isolated Web Co", ["/usr/lib/firefox-esr/firefox-esr", "-contentproc"], ppid=100, utime=10 + HZ // 2, threads=20, rss=500)
+        self.add(200, "kworker/0:1", [], ppid=2, flags=PF_KTHREAD, utime=5 + HZ // 4)
+        b = s.next(where=lambda t: "procs" in t)
+        dt = b["t"] - a["t"]
+        rows = self.rows(b)
+        near(self, rows[100]["c"], 100.0 / dt)
+        near(self, rows[101]["c"], 50.0 / dt)
         self.assertNotIn(200, rows)
         self.assertNotIn(201, rows)
-        self.assertTrue(rows[0]["kernel"])
-        self.assertEqual(rows[0]["c"], 25.0)
+        k = rows[0]
+        self.assertEqual(list(k), ["p", "pp", "t", "n", "u", "uid", "c", "ct", "m", "rss", "th", "s", "ni", "e", "ea", "g", "gm", "cmd", "sys", "mine",
+                                   "self", "kernel"])
+        self.assertEqual((k["n"], k["cmd"], k["th"], k["kernel"], k["t"]), ("kernel", "2 kernel threads", 2, True, "0:0"))
+        near(self, k["c"], 25.0 / dt)
         self.assertTrue(rows[300]["sys"])
+        near(self, rows[100]["e"], rows[100]["c"], 0.01)
+        self.assertTrue(0 < rows[100]["ea"] < rows[100]["c"])
+        self.assertEqual(rows[100]["m"], (1000 - 10) * PAGE)
+        self.assertEqual(rows[100]["mine"], os.getuid() == os.stat(self.proc).st_uid)
+
+    def test_apps_from_desktop_files(self):
+        write(os.path.join(self.share, "applications", "firefox-esr.desktop"),
+              "[Desktop Entry]\nType=Application\nName=Firefox\nIcon=firefox-esr\nExec=/usr/lib/firefox-esr/firefox-esr %u\n")
+        write(os.path.join(self.share, "applications", "kwick-helper.desktop"),
+              "[Desktop Entry]\nType=Application\nName=Helper\nIcon=helper\nExec=kwick-helper\nNoDisplay=true\n")
+        icon = os.path.join(self.share, "icons", "hicolor", "scalable", "apps", "firefox-esr.svg")
+        write(icon, "<svg/>")
+        self.force_quit = self.p("force-quit")
+        write(self.force_quit, "")
+        self.add(100, "firefox-esr", ["/usr/lib/firefox-esr/firefox-esr"])
+        self.add(101, "Isolated Web Co", ["/usr/lib/firefox-esr/firefox-esr", "-contentproc"], ppid=100)
+        self.add(102, "crashhelper", ["/opt/crash/helper"], ppid=101)
+        self.add(400, "kwick-helper", ["/usr/bin/kwick-helper"])
+        self.add(500, "kwin_wayland", ["/usr/bin/kwin_wayland"])
+        s = self.serve()
+        s.send({"cmd": "interval", "value": 0.5})
+        s.send({"cmd": "view", "procs": True})
+        t = s.next(where=lambda t: t.get("named"), timeout=20)
+        rows = self.rows(t)
+        self.assertEqual((rows[100]["n"], rows[100]["a"], rows[100]["an"], rows[100]["lead"], rows[100]["i"]), ("Firefox", "firefox-esr", "Firefox", True, icon))
+        self.assertEqual((rows[101]["n"], rows[101]["a"], rows[101]["lead"]), ("Isolated Web Co", "firefox-esr", False))
+        self.assertEqual((rows[102]["a"], rows[102]["lead"]), ("firefox-esr", False))
         self.assertNotIn("a", rows[400])
-        self.assertEqual(rows[100]["e"], 100.0)
-        self.assertEqual(rows[100]["ea"], 50.0)
-        self.assertEqual(rows[100]["t"], "100:1000")
+        self.assertNotIn("i", rows[400])
+        self.assertEqual(list(rows[100])[-4:], ["i", "a", "an", "lead"])
+        self.assertTrue(rows[500]["sys"])
 
-    def test_gone_processes_are_forgotten(self):
-        self.add(100, "a", ["a"])
-        self.add(101, "b", ["b"])
-        p = ka.Procs(self.proc, None, me=999)
-        p.sample(now=1.0)
-        shutil.rmtree(os.path.join(self.proc, "101"))
-        rows = p.sample(now=2.0)
-        self.assertEqual([r["p"] for r in rows], [100])
-        self.assertEqual(set(p.info), {"100:1000"})
-
-    def test_reused_pid_is_new_process(self):
+    def test_gone_and_reused(self):
         self.add(100, "a", ["a"], utime=1000, start=1)
-        p = ka.Procs(self.proc, None, me=999)
-        p.sample(now=1.0)
+        self.add(101, "b", ["b"])
+        s = self.serve()
+        s.send({"cmd": "interval", "value": 0.5})
+        s.send({"cmd": "view", "procs": True})
+        a = s.next(where=lambda t: "procs" in t)
+        self.assertEqual(sorted(self.rows(a)), [100, 101])
+        shutil.rmtree(os.path.join(self.proc, "101"))
+        shutil.rmtree(os.path.join(self.proc, "100"))
         self.add(100, "b", ["b"], utime=10, start=2)
-        rows = p.sample(now=2.0)
-        self.assertEqual(rows[0]["n"], "b")
-        self.assertEqual(rows[0]["c"], 0.0)
+        b = s.next(where=lambda t: "procs" in t)
+        rows = self.rows(b)
+        self.assertEqual(sorted(rows), [100])
+        self.assertEqual((rows[100]["n"], rows[100]["c"], rows[100]["t"]), ("b", 0.0, "100:2"))
 
     def test_io_rates(self):
         d = self.add(100, "a", ["a"])
         write(os.path.join(d, "io"), "read_bytes: 1000\nwrite_bytes: 0\n")
-        p = ka.Procs(self.proc, None, me=999)
-        p.sample(now=1.0, want_io=True)
+        self.add(101, "b", ["b"])
+        s = self.serve()
+        s.send({"cmd": "interval", "value": 0.5})
+        s.send({"cmd": "view", "procs": True, "io": True})
+        a = s.next(where=lambda t: "procs" in t)
         write(os.path.join(d, "io"), "read_bytes: 5000\nwrite_bytes: 2000\n")
-        r = p.sample(now=3.0, want_io=True)[0]
-        self.assertEqual((r["rr"], r["wr"], r["rb"], r["wb"]), (2000, 1000, 5000, 2000))
+        b = s.next(where=lambda t: "procs" in t)
+        r = self.rows(b)[100]
+        dt = b["t"] - a["t"]
+        self.assertEqual((r["rb"], r["wb"]), (5000, 2000))
+        near(self, r["rr"], 4000 / dt)
+        near(self, r["wr"], 2000 / dt)
+        self.assertNotIn("rb", self.rows(b)[101])
 
-    def test_gpu_column(self):
-        self.add(100, "game", ["game"])
-        p = ka.Procs(self.proc, None, me=999)
-        r = p.sample(now=1.0, gpu={100: {"busy": 40.0, "mem": 4096, "pdev": "x"}})[0]
-        self.assertEqual((r["g"], r["gm"], r["e"]), (40.0, 4096, 60.0))
 
-
-class GpuTests(Tmp):
-    def test_fdinfo_amd(self):
-        f = ka.parse_fdinfo(AMD_FDINFO)
-        self.assertEqual(f["driver"], "amdgpu")
-        self.assertEqual(f["pdev"], "0000:03:00.0")
-        self.assertEqual(f["client"], "17")
-        self.assertEqual(f["engines"]["gfx"], 5000000000)
-        self.assertEqual(f["mem"], 123456 * 1024)
-
-    def test_fdinfo_i915(self):
-        f = ka.parse_fdinfo(I915_FDINFO)
-        self.assertEqual(f["capacity"], {"video": 2})
-        self.assertEqual(f["mem"], 24 * 1048576)
-        self.assertNotIn("capacity-video", f["engines"])
-
-    def test_engine_busy(self):
-        self.assertEqual(ka.engine_busy({"gfx": 0}, {"gfx": 500000000}, 1000000000), 50.0)
-        self.assertEqual(ka.engine_busy({"video": 0}, {"video": 1000000000}, 1000000000, {"video": 2}), 50.0)
-        self.assertEqual(ka.engine_busy({"gfx": 10}, {"gfx": 5}, 1000000000), 0.0)
-        self.assertEqual(ka.engine_busy({}, {"gfx": 5}, 0), 0.0)
-        self.assertEqual(ka.engine_busy({"gfx": 0}, {"gfx": 5000000000}, 1000000000), 100.0)
-
-    def test_pci_name(self):
-        ids = os.path.join(self.dir, "pci.ids")
-        write(ids, PCI_IDS)
-        self.assertEqual(ka.pci_name("0x1002", "0x73bf", (ids,)), ("Advanced Micro Devices, Inc. [AMD/ATI]", "Navi 21 [Radeon RX 6800/6800 XT / 6900 XT]"))
-        self.assertEqual(ka.pci_name("8086", "46a6", (ids,))[1], "Alder Lake-P GT2 [Iris Xe Graphics]")
-        self.assertEqual(ka.pci_name("10de", "2684", (ids,)), ("NVIDIA Corporation", ""))
-        self.assertEqual(ka.pci_name("ffff", "0001", (ids,)), ("", ""))
-        self.assertEqual(ka.pci_name("1002", "73bf", (os.path.join(self.dir, "missing"),)), ("", ""))
-
-    def test_friendly(self):
-        self.assertEqual(ka.friendly_gpu("", "Navi 21 [Radeon RX 6800/6800 XT / 6900 XT]", "1002", "amdgpu"), "AMD Radeon RX 6800/6800 XT / 6900 XT")
-        self.assertEqual(ka.friendly_gpu("", "Alder Lake-P GT2 [Iris Xe Graphics]", "8086", "i915"), "Intel Iris Xe Graphics")
-        self.assertEqual(ka.friendly_gpu("NVIDIA Corporation", "", "10de", "nvidia"), "NVIDIA GPU (nvidia)")
-        self.assertEqual(ka.friendly_gpu("", "", "", "virtio_gpu"), "GPU (virtio_gpu)")
-
-    def make_amd(self):
-        ids = os.path.join(self.dir, "pci.ids")
-        write(ids, PCI_IDS)
+@needs_rust_bin(INSTALL)
+class GpuTests(Fixture):
+    def make_amd(self, busy=True):
         dev = os.path.join(self.sys, "devices", "pci0000:00", "0000:03:00.0")
         write(os.path.join(dev, "uevent"), "DRIVER=amdgpu\nPCI_ID=1002:73BF\n")
         write(os.path.join(dev, "vendor"), "0x1002")
         write(os.path.join(dev, "device"), "0x73bf")
-        write(os.path.join(dev, "gpu_busy_percent"), "37")
+        if busy:
+            write(os.path.join(dev, "gpu_busy_percent"), "37")
         write(os.path.join(dev, "mem_info_vram_used"), str(2 << 30))
         write(os.path.join(dev, "mem_info_vram_total"), str(16 << 30))
         write(os.path.join(dev, "mem_info_gtt_used"), str(100 << 20))
@@ -612,23 +656,22 @@ class GpuTests(Tmp):
         os.makedirs(os.path.join(drm, "card1-DP-1"))
         os.makedirs(os.path.join(drm, "renderD128"))
         os.symlink(dev, os.path.join(drm, "card1", "device"))
-        return ids
 
     @unittest.skipUnless(POSIX, "symlinks")
     def test_find_and_sample_amd(self):
-        ids = self.make_amd()
-        gpus = ka.find_gpus(self.sys, (ids,))
-        self.assertEqual(len(gpus), 1)
-        g = gpus[0]
-        self.assertEqual((g["card"], g["vendor"], g["driver"], g["pdev"]), ("card1", "AMD", "amdgpu", "0000:03:00.0"))
-        self.assertEqual(g["name"], "AMD Radeon RX 6800/6800 XT / 6900 XT")
-        s = ka.gpu_device_sample(g)
-        self.assertEqual(s["busy"], 37)
-        self.assertEqual(s["vram_used"], 2 << 30)
-        self.assertEqual(s["vram_total"], 16 << 30)
-        self.assertEqual(s["temp"], 54.0)
-        self.assertEqual(s["power"], 45.0)
-        self.assertEqual(s["freq"], 2100)
+        self.make_amd()
+        t = self.snapshot()
+        g = t["info"]["gpus"]
+        self.assertEqual(len(g), 1)
+        self.assertEqual((g[0]["card"], g[0]["vendor"], g[0]["driver"], g[0]["pdev"]), ("card1", "AMD", "amdgpu", "0000:03:00.0"))
+        if not any(os.path.exists(p) for p in PCI_IDS):
+            self.assertEqual(g[0]["name"], "AMD GPU (amdgpu)")
+        s = t["gpus"][0]
+        self.assertEqual(list(s), ["busy", "vram_used", "vram_total", "gtt_used", "gtt_total", "freq", "max_freq", "temp", "power", "card", "name",
+                                   "vendor", "driver", "src", "shared"])
+        self.assertEqual((s["busy"], s["vram_used"], s["vram_total"], s["gtt_used"], s["gtt_total"]), (37, 2 << 30, 16 << 30, 100 << 20, None))
+        self.assertEqual((s["temp"], s["power"], s["freq"], s["max_freq"], s["src"], s["shared"]), (54.0, 45.0, 2100, None, "sysfs", False))
+        self.assertIsInstance(s["temp"], float)
 
     @unittest.skipUnless(POSIX, "symlinks")
     def test_intel_freq_from_card(self):
@@ -640,202 +683,205 @@ class GpuTests(Tmp):
         write(os.path.join(card, "gt_act_freq_mhz"), "650")
         write(os.path.join(card, "gt_max_freq_mhz"), "1300")
         os.symlink(dev, os.path.join(card, "device"))
-        g = ka.find_gpus(self.sys, ())[0]
-        self.assertEqual(g["name"], "Intel GPU (i915)")
-        s = ka.gpu_device_sample(g)
-        self.assertIsNone(s["busy"])
-        self.assertEqual((s["freq"], s["max_freq"]), (650, 1300))
-        self.assertIsNone(s["vram_total"])
+        r = self.run_bin("snapshot", "--json")
+        t = json.loads(r.stdout)
+        if not any(os.path.exists(p) for p in PCI_IDS):
+            self.assertEqual(t["info"]["gpus"][0]["name"], "Intel GPU (i915)")
+        s = t["gpus"][0]
+        self.assertEqual((s["busy"], s["freq"], s["max_freq"], s["vram_total"], s["shared"], s["src"]), (None, 650, 1300, None, True, "fdinfo"))
+        r = self.run_bin("snapshot")
+        self.assertIn("utilization not available", r.stdout)
 
     def test_no_gpus(self):
-        self.assertEqual(ka.find_gpus(self.sys, ()), [])
+        t = self.snapshot()
+        self.assertEqual((t["gpus"], t["info"]["gpus"]), ([], []))
 
     @unittest.skipUnless(POSIX, "symlinks")
     def test_clients(self):
+        self.make_amd(busy=False)
         for pid, text in ((10, AMD_FDINFO), (11, I915_FDINFO)):
-            d = os.path.join(self.proc, str(pid))
+            d = self.add(pid, "game%d" % pid, ["game%d" % pid])
             os.makedirs(os.path.join(d, "fd"))
             os.symlink("/dev/dri/renderD128", os.path.join(d, "fd", "5"))
             os.symlink("/dev/dri/renderD128", os.path.join(d, "fd", "6"))
             os.symlink("/dev/null", os.path.join(d, "fd", "0"))
             write(os.path.join(d, "fdinfo", "5"), text)
             write(os.path.join(d, "fdinfo", "6"), text)
+        self.add(12, "idle", ["idle"])
         os.makedirs(os.path.join(self.proc, "12", "fd"))
-        c = ka.GpuClients(self.proc)
-        c.last_scan = 0
-        c.scan()
-        self.assertEqual({k: sorted(v) for k, v in c.fds.items()}, {10: ["5", "6"], 11: ["5", "6"]})
-        per_pid, dev = c.sample(now=100.0)
-        self.assertEqual(per_pid[10]["busy"], 0.0)
-        self.assertEqual(per_pid[10]["mem"], 123456 * 1024)
-        write(os.path.join(self.proc, "10", "fdinfo", "5"), AMD_FDINFO.replace("5000000000 ns", "5250000000 ns"))
-        write(os.path.join(self.proc, "10", "fdinfo", "6"), AMD_FDINFO.replace("5000000000 ns", "5250000000 ns"))
-        write(os.path.join(self.proc, "11", "fdinfo", "5"), I915_FDINFO.replace("800000000 ns", "1800000000 ns"))
-        write(os.path.join(self.proc, "11", "fdinfo", "6"), I915_FDINFO.replace("800000000 ns", "1800000000 ns"))
-        c.last_scan = 100.0
-        per_pid, dev = c.sample(now=101.0)
-        self.assertEqual(per_pid[10]["busy"], 25.0)
-        self.assertEqual(per_pid[11]["busy"], 50.0)
-        self.assertEqual(dev["0000:03:00.0"]["busy"], 25.0)
-        self.assertEqual(dev["0000:03:00.0"]["clients"], 1)
-        self.assertEqual(dev["0000:00:02.0"]["engines"]["video"], 50.0)
-
-    def test_nvidia_line(self):
-        v = ka.parse_nvidia_line("0, NVIDIA GeForce RTX 4070, 23, 1536, 12282, 48, 31.50, 2475, 3105, 00000000:01:00.0")
-        self.assertEqual(v["name"], "NVIDIA GeForce RTX 4070")
-        self.assertEqual(v["busy"], 23.0)
-        self.assertEqual(v["vram_used"], 1536 * 1048576)
-        self.assertEqual(v["vram_total"], 12282 * 1048576)
-        self.assertEqual(v["power"], 31.5)
-        self.assertEqual(v["bus"], "00000000:01:00.0")
-        n = ka.parse_nvidia_line("0, Tesla, [N/A], 10, 100, 40, [N/A], 100, 200, 00000000:02:00.0")
-        self.assertIsNone(n["busy"])
-        self.assertIsNone(n["power"])
-        self.assertIsNone(ka.parse_nvidia_line("garbage"))
-        self.assertTrue(ka.bus_match("00000000:01:00.0", "0000:01:00.0"))
-        self.assertFalse(ka.bus_match("00000000:01:00.0", "0000:02:00.0"))
+        rows = {r["p"]: r for r in self.snapshot()["procs"]}
+        self.assertEqual((rows[10]["gm"], rows[11]["gm"], rows[12]["gm"]), (123456 * 1024, 24 * 1048576, 0))
+        s = self.serve()
+        s.send({"cmd": "interval", "value": 1.0})
+        s.send({"cmd": "view", "procs": True, "gpuprocs": True})
+        a = s.next(where=lambda t: "procs" in t)
+        for pid, text, old, new in ((10, AMD_FDINFO, "5000000000 ns", "5250000000 ns"), (11, I915_FDINFO, "800000000 ns", "1800000000 ns")):
+            for fd in ("5", "6"):
+                write(os.path.join(self.proc, str(pid), "fdinfo", fd), text.replace(old, new))
+        b = s.next(where=lambda t: "procs" in t)
+        dt = b["t"] - a["t"]
+        rows = {r["p"]: r for r in b["procs"]}
+        near(self, rows[10]["g"], 25.0 / dt)
+        near(self, rows[11]["g"], min(100.0, 50.0 / dt))
+        near(self, rows[10]["e"], rows[10]["g"] * 1.5, 0.05)
+        g = b["gpus"][0]
+        self.assertEqual((g["src"], g["clients"]), ("fdinfo", 1))
+        near(self, g["busy"], 25.0 / dt)
+        self.assertEqual(list(g["engines"]), ["gfx", "compute"])
+        self.assertEqual(list(g)[9:11], ["engines", "clients"])
 
 
-class BatteryTests(Tmp):
+@needs_rust_bin(INSTALL)
+class BatteryTests(Fixture):
     def supply(self, name, **values):
         d = os.path.join(self.sys, "class", "power_supply", name)
         for k, v in values.items():
             write(os.path.join(d, k), str(v))
-        return d
 
     def test_energy_discharging(self):
         self.supply("BAT0", type="Battery", status="Discharging", capacity=50, energy_now=25000000, energy_full=50000000,
                     energy_full_design=60000000, power_now=10000000, cycle_count=120, manufacturer="SMP", model_name="L19M3PD6")
         self.supply("AC", type="Mains", online=0)
         self.supply("hidpp_battery_0", type="Battery", scope="Device", capacity=10)
-        bats, ac = ka.battery_paths(self.sys)
-        self.assertEqual(len(bats), 1)
-        b = ka.battery_sample(bats, ac)
-        self.assertEqual(b["level"], 50)
-        self.assertFalse(b["plugged"])
-        self.assertEqual(b["power"], 10.0)
-        self.assertEqual(b["remaining"], 9000)
-        self.assertEqual(b["health"], 83)
-        self.assertEqual(b["cycles"], 120)
-        self.assertEqual(b["model"], "SMP L19M3PD6")
+        t = self.snapshot()
+        self.assertTrue(t["info"]["battery"])
+        self.assertEqual(t["battery"], {"level": 50, "status": "Discharging", "plugged": False, "power": 10.0, "remaining": 9000, "health": 83,
+                                        "cycles": 120, "energy": 25.0, "full": 50.0, "design": 60.0, "model": "SMP L19M3PD6"})
+        self.assertIn("Battery  50% discharging", self.run_bin("snapshot").stdout)
 
     def test_charge_charging(self):
         self.supply("BAT1", type="Battery", status="Charging", capacity=80, charge_now=4000000, charge_full=5000000,
                     charge_full_design=5000000, current_now=1000000, voltage_now=10000000)
         self.supply("ADP1", type="Mains", online=1)
-        bats, ac = ka.battery_paths(self.sys)
-        b = ka.battery_sample(bats, ac)
-        self.assertEqual(b["level"], 80)
-        self.assertTrue(b["plugged"])
-        self.assertEqual(b["power"], 10.0)
-        self.assertEqual(b["remaining"], 3600)
-        self.assertEqual(b["health"], 100)
+        b = self.snapshot()["battery"]
+        self.assertEqual((b["level"], b["plugged"], b["power"], b["remaining"], b["health"], b["cycles"], b["model"]), (80, True, 10.0, 3600, 100, None, ""))
 
     def test_none(self):
         self.supply("AC", type="Mains", online=1)
-        bats, ac = ka.battery_paths(self.sys)
-        self.assertIsNone(ka.battery_sample(bats, ac))
+        t = self.snapshot()
+        self.assertIsNone(t["battery"])
+        self.assertFalse(t["info"]["battery"])
 
 
-class SignalTests(Tmp):
-    def test_refuses_init_and_self(self):
-        self.assertNotEqual(ka.send_signal(1, "1", False, self.proc), "")
-        self.assertNotEqual(ka.send_signal(55, "1", False, self.proc, me=55), "")
-        self.assertNotEqual(ka.send_signal("x", "1", False, self.proc), "")
-
-    def test_mismatched_start_is_ignored(self):
+@needs_rust_bin(INSTALL)
+class SignalTests(Fixture):
+    def test_cli_refusals_and_tokens(self):
         write(os.path.join(self.proc, "4242", "stat"), stat_line(4242, "x", start=77))
-        self.assertTrue(ka.same_process(4242, 77, self.proc))
-        self.assertFalse(ka.same_process(4242, 78, self.proc))
-        self.assertEqual(ka.send_signal(4242, 78, True, self.proc), "")
-
-    def test_kernel_thread_is_not_same(self):
-        write(os.path.join(self.proc, "9", "stat"), stat_line(9, "kworker", start=5, flags=ka.PF_KTHREAD))
-        self.assertFalse(ka.same_process(9, 5, self.proc))
+        write(os.path.join(self.proc, "9", "stat"), stat_line(9, "kworker", start=5, flags=PF_KTHREAD))
+        r = self.run_bin("signal", "1:1")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(r.stderr, "kwick-machine-stats: 1:1: This process can’t be ended.\n")
+        r = self.run_bin("signal", "x", "4242:78", "9:5", "--force")
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(r.stderr, "kwick-machine-stats: not a PID:START token: x\n")
+        self.assertEqual(self.run_bin("signal", "4242:78").returncode, 0)
+        self.assertEqual(self.run_bin("signal").returncode, 0)
 
     @unittest.skipUnless(POSIX, "signals")
     def test_really_signals_child(self):
-        import subprocess
         child = subprocess.Popen(["sleep", "30"])
         try:
-            st = ka.parse_pid_stat(ka.read("/proc/%d/stat" % child.pid))
-            self.assertEqual(ka.send_signal(child.pid, st["start"], False, "/proc"), "")
+            with open("/proc/%d/stat" % child.pid, encoding="utf-8") as f:
+                start = f.read().rsplit(")", 1)[1].split()[19]
+            env = self.env()
+            del env["KWICK_PROC"]
+            r = self.run_bin("signal", "%d:%s" % (child.pid, start), env=env)
+            self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(child.wait(timeout=5), -15)
         finally:
             if child.poll() is None:
                 child.kill()
+                child.wait()
 
 
-class ServerTests(Tmp):
-    def server(self):
-        out = io.StringIO()
-        sampler = ka.Sampler(self.proc, self.sys)
-        return ka.Server(out=out, inp=io.StringIO(), sampler=sampler), out
+@needs_rust_bin(INSTALL)
+class ServerTests(Fixture):
+    def test_hello_interval_view_and_quit(self):
+        write(os.path.join(self.config, "kwick", "layout"), "windows")
+        write(os.path.join(self.config, "kwick", "appearance"), "light")
+        write(os.path.join(self.config, "kwick", "colors.json"), '{"dark": {"accent": "#0a84ff", "n": 1.0}}')
+        s = self.serve()
+        hello = json.loads(s.raw())
+        self.assertEqual(list(hello), ["layout", "appearance", "colors", "type", "info", "interval"])
+        self.assertEqual((hello["type"], hello["layout"], hello["appearance"], hello["interval"]), ("hello", "windows", "light", 1.0))
+        self.assertEqual(hello["colors"], {"dark": {"accent": "#0a84ff", "n": 1.0}})
+        self.assertEqual(list(hello["info"]), ["cpu", "mem_total", "host", "os", "gpus", "battery", "nvidia"])
+        self.assertEqual(hello["info"]["mem_total"], 8000000 * 1024)
+        s.send("not json")
+        s.send("[1]")
+        s.send({"cmd": "nope"})
+        s.send({"cmd": "interval", "value": 3})
+        s.send({"cmd": "interval", "value": "0.5"})
+        t = s.next()
+        self.assertEqual(t["interval"], 0.5)
+        self.assertNotIn("procs", t)
+        self.assertEqual(list(t)[:3], ["type", "t", "dt"])
+        self.assertNotIn("volumes", t)
+        s.send({"cmd": "view", "procs": True, "gpu": False})
+        t = s.next(where=lambda t: "procs" in t)
+        self.assertNotIn("gpus", t)
+        self.assertIn("volumes", t)
+        self.assertEqual(list(t)[-3:], ["procs", "named", "interval"])
+        t = s.next()
+        self.assertNotIn("volumes", t)
+        self.assertIsInstance(t["dt"], float)
+        s.send({"cmd": "quit"})
+        self.assertEqual(s.p.wait(timeout=5), 0)
 
-    def test_interval_and_view(self):
-        s, _ = self.server()
-        s.handle(json.dumps({"cmd": "interval", "value": 2}))
-        self.assertEqual(s.interval, 2.0)
-        s.handle(json.dumps({"cmd": "interval", "value": 3}))
-        self.assertEqual(s.interval, 2.0)
-        s.handle(json.dumps({"cmd": "view", "procs": True, "gpuprocs": True}))
-        self.assertTrue(s.view["procs"])
-        self.assertTrue(s.view["gpuprocs"])
-        self.assertTrue(s.kick)
-        s.handle("not json")
-        s.handle("[1]")
-        s.handle(json.dumps({"cmd": "quit"}))
-        self.assertFalse(s.running)
-
-    def test_signal_reply(self):
-        s, out = self.server()
+    def test_signal_appearance_and_history_replies(self):
         write(os.path.join(self.proc, "4242", "stat"), stat_line(4242, "x", start=77))
-        s.handle(json.dumps({"cmd": "signal", "id": 3, "force": True, "targets": [[1, 1], [4242, 78], "junk"]}))
-        reply = json.loads(out.getvalue().strip())
-        self.assertEqual(reply["type"], "signal")
-        self.assertEqual(reply["id"], 3)
-        self.assertTrue(reply["force"])
-        self.assertEqual(len(reply["results"]), 2)
-        self.assertNotEqual(reply["error"], "")
-        self.assertFalse(reply["perm"])
+        s = self.serve()
+        s.next("hello")
+        s.send({"cmd": "signal", "id": 3, "force": True, "targets": [[1, 1], [4242, 78], "junk", ["abc", 1]]})
+        reply = s.next("signal")
+        self.assertEqual(reply, {"type": "signal", "id": 3, "force": True, "results": [
+            {"pid": 1, "error": "This process can’t be ended.", "perm": False}, {"pid": 4242, "error": "", "perm": False},
+            {"pid": "abc", "error": "That process could not be found.", "perm": False}], "perm": False, "error": "This process can’t be ended."})
+        s.send({"cmd": "signal"})
+        self.assertEqual(s.next("signal"), {"type": "signal", "id": None, "force": False, "results": [], "perm": False, "error": ""})
+        s.send({"cmd": "appearance"})
+        a = s.next("appearance")
+        self.assertEqual(a, {"layout": "macos", "appearance": "dark", "colors": {}, "type": "appearance"})
+        s.send({"cmd": "battery-history"})
+        self.assertEqual(s.next("battery-history"), {"type": "battery-history", "history": None})
+
+    def test_exits_on_stdin_eof(self):
+        s = self.serve()
+        s.next("hello")
+        s.p.stdin.close()
+        self.assertEqual(s.p.wait(timeout=5), 0)
 
     def test_tick_shape(self):
-        write(os.path.join(self.proc, "stat"), PROC_STAT_1)
-        write(os.path.join(self.proc, "meminfo"), MEMINFO)
-        write(os.path.join(self.proc, "loadavg"), "0.1 0.2 0.3 1/100 5\n")
-        write(os.path.join(self.proc, "uptime"), "1234.5 100.0\n")
-        write(os.path.join(self.proc, "diskstats"), "")
         write(os.path.join(self.proc, "net", "dev"), NET_DEV_1)
-        write(os.path.join(self.proc, "self", "mounts"), "")
-        sampler = ka.Sampler(self.proc, self.sys)
-        info = sampler.static_info()
+        s = self.serve()
+        info = s.next("hello")["info"]
         self.assertEqual(info["cpu"]["logical"], 2)
         self.assertFalse(info["battery"])
         self.assertEqual(info["gpus"], [])
-        sampler.tick({"procs": False}, 1.0, now=1.0)
-        write(os.path.join(self.proc, "stat"), PROC_STAT_2)
-        t = sampler.tick({"procs": True}, 1.0, now=2.0)
-        self.assertEqual(t["type"], "tick")
-        self.assertAlmostEqual(t["cpu"]["total"], 44.4, places=1)
-        self.assertEqual(len(t["cpu"]["cores"]), 2)
-        self.assertEqual(t["cpu"]["threads"], 100)
-        self.assertEqual(t["cpu"]["uptime"], 1234)
+        t = s.next()
+        self.assertEqual(list(t), ["type", "t", "dt", "cpu", "mem", "disks", "net", "gpus", "battery", "interval"])
+        self.assertEqual(list(t["cpu"]), ["total", "user", "system", "idle", "iowait", "steal", "cores", "load", "threads", "procs", "uptime", "ctxt",
+                                          "freq", "temp"])
+        self.assertEqual(t["cpu"]["procs"], 0)
         self.assertEqual(t["mem"]["total"], 8000000 * 1024)
-        self.assertEqual(t["gpus"], [])
-        self.assertIsNone(t["battery"])
-        self.assertEqual(t["procs"], [])
-        json.dumps(t)
+        self.assertEqual((t["gpus"], t["battery"]), ([], None))
 
 
 class PackagingTests(unittest.TestCase):
-    def test_backend_is_python_isolated(self):
-        with open(SCRIPT, encoding="utf-8") as f:
-            self.assertEqual(f.readline().strip(), "#!/usr/bin/python3 -I")
+    def test_backend_is_rust(self):
+        self.assertFalse(os.path.exists(os.path.join(ROOT, "usr", "bin", "kwick-machine-stats")))
+        with open(os.path.join(CRATE, "install-path"), encoding="utf-8") as f:
+            self.assertEqual(f.read().split(), [INSTALL])
+        with open(os.path.join(CRATE, "Cargo.toml"), encoding="utf-8") as f:
+            self.assertIn('name = "kwick-machine-stats"', f.read())
+        self.assertTrue(os.path.isfile(os.path.join(CRATE, "Cargo.lock")))
 
     def test_no_comments_in_backend(self):
-        with open(SCRIPT, encoding="utf-8") as f:
-            lines = f.read().splitlines()[1:]
-        self.assertFalse([l for l in lines if l.strip().startswith("#")])
+        src = os.path.join(CRATE, "src")
+        for n in sorted(os.listdir(src)):
+            with open(os.path.join(src, n), encoding="utf-8") as f:
+                lines = f.read().splitlines()
+            self.assertFalse([l for l in lines if l.strip().startswith(("//", "/*"))], n)
 
     def test_wrapper(self):
         with open(WRAPPER, encoding="utf-8") as f:
@@ -844,6 +890,7 @@ class PackagingTests(unittest.TestCase):
         self.assertIn("KWICK_APP_QML", text)
         self.assertIn("kwick-settings-app", text)
         self.assertIn("Machine Monitor", text)
+        self.assertIn("exec kwick-machine-stats snapshot", text)
         self.assertTrue(os.path.isfile(os.path.join(DATA, "Main.qml")))
 
     def test_qml_files_listed(self):
@@ -856,6 +903,8 @@ class PackagingTests(unittest.TestCase):
                 text = f.read()
             self.assertEqual(text.count("{"), text.count("}"), n)
             self.assertNotIn("//", text.replace("://", ""), n)
+        with open(os.path.join(DATA, "Mon.qml"), encoding="utf-8") as f:
+            self.assertIn('"/usr/bin/kwick-machine-stats"', f.read())
 
     def test_launcher(self):
         with open(LAUNCHER, encoding="utf-8") as f:

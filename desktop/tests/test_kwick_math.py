@@ -12,7 +12,7 @@ sys.dont_write_bytecode = True
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "rootfs")
 MATH = os.path.abspath(os.path.join(ROOT, "usr", "share", "kwick", "math"))
 CAS = os.path.join(MATH, "cas.py")
-CRATE = os.path.abspath(os.path.join(ROOT, "..", "..", "src", "kwick-math"))
+CRATE = os.path.abspath(os.path.join(ROOT, "..", "..", "src", "rust", "kwick-math"))
 WRAPPER = os.path.abspath(os.path.join(ROOT, "usr", "bin", "kwick-math"))
 DESKTOP = os.path.abspath(os.path.join(ROOT, "usr", "share", "applications", "kwick-math.desktop"))
 
