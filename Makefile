@@ -9,7 +9,7 @@ RUST_IMAGE ?= rust:1-slim-trixie
 ROOTFS_TAR ?= $(OUT)/$(ARCH)/kwickos-rootfs-$(ARCH).tar.gz
 
 RUN_BUILDER = docker run --rm -v $(CURDIR):/src -v $(OUT):/out -v kwick-build:/build -v kwick-cache:/cache \
-              -e KVER=$(KVER) -e KWICK_REPO_URL -e KWICK_REPO_KEY -e KWICK_SIGNING_KEY $(BUILDER)
+              -e KVER=$(KVER) -e DEBIAN_CHECK_STRICT -e KWICK_REPO_URL -e KWICK_REPO_KEY -e KWICK_SIGNING_KEY $(BUILDER)
 KVM := $(shell [ -w /dev/kvm ] && echo --device /dev/kvm)
 
 .PHONY: all builder userland kpkg kernel kernel-generic zfs storage-pkg rust rootfs images headless-iso headless-iso-grub container repo test boot-test compat bench clean

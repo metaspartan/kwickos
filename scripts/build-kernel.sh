@@ -48,7 +48,14 @@ echo "CONFIG_INITRAMFS_SOURCE=\"$O/initramfs.list\"" > "$FR/initramfs.config"
 
 if [ "$FLAVOR" = virt ]; then BASE=tinyconfig; else BASE=defconfig; fi
 "${M[@]}" $BASE >/dev/null
-"$KSRC/scripts/kconfig/merge_config.sh" -m -O "$O" "$O/.config" "$FR"/common.config "$FR/$FRAG.config" "$FR/$FLAVOR.config" ${XF:+"$FR/$XF.config"} "$FR/initramfs.config" >/dev/null
+DEB=""
+case "$KARCH" in x86_64) KDIR=x86 ;; *) KDIR=$KARCH ;; esac
+if [ "$FLAVOR" = generic ] && [ -f "$SRC/config/kernel/debian-$FRAG.config" ]; then
+  sed 's/\r$//' "$SRC/config/kernel/debian-$FRAG.config" > "$FR/debian-all.config"
+  python3 "$SRC/scripts/kernel-debian.py" raise "$FR/debian-all.config" "$O/.config" "$FR/debian.config"
+  DEB="$FR/debian.config"
+fi
+"$KSRC/scripts/kconfig/merge_config.sh" -m -O "$O" "$O/.config" ${DEB:+"$DEB"} "$FR"/common.config "$FR/$FRAG.config" "$FR/$FLAVOR.config" ${XF:+"$FR/$XF.config"} "$FR/initramfs.config" >/dev/null
 "${M[@]}" olddefconfig >/dev/null
 
 REQ="DEVTMPFS BLK_DEV_INITRD VIRTIO_PCI VIRTIO_BLK VIRTIO_NET VIRTIO_CONSOLE EXT4_FS EROFS_FS OVERLAY_FS
@@ -62,6 +69,12 @@ for f in "$FR"/common.config "$FR/$FRAG.config" "$FR/$FLAVOR.config" ${XF:+"$FR/
   done < "$f"
 done
 [ -z "$dropped" ] || echo "note: options not applied (unavailable on this arch/version or unmet deps):$dropped"
+if [ -n "$DEB" ]; then
+  python3 "$SRC/scripts/kernel-debian.py" check ${DEBIAN_CHECK_STRICT:+--strict} --known "$SRC/config/kernel/debian-$FRAG.known" \
+    "$KSRC" "$KDIR" "$O/.config" "$FR/debian-all.config" \
+    "$FR"/common.config "$FR/$FRAG.config" "$FR/$FLAVOR.config" ${XF:+"$FR/$XF.config"} > "$O/debian-check.txt" || { cat "$O/debian-check.txt"; exit 1; }
+  tail -n "${DEBIAN_CHECK_LINES:-15}" "$O/debian-check.txt"
+fi
 missing=""
 for o in $REQ; do grep -q "^CONFIG_$o=y" "$O/.config" || missing="$missing $o"; done
 [ -z "$missing" ] || { echo "!! required kernel options missing:$missing"; exit 1; }

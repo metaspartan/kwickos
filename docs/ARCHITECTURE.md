@@ -195,6 +195,18 @@ archive and pulls in only what nginx really needs (libc6, libssl, pcre2, ...).
 **fails if any required option was dropped** by kconfig, and lists every
 non-applied option.
 
+The `generic` kernels take Debian's driver coverage as their baseline:
+`config/kernel/debian-{x86_64,arm64,riscv64}.config` hold every driver, sound,
+filesystem, network protocol and crypto option Debian trixie's
+`linux-image-{amd64,arm64,riscv64}` enables. They are merged before our fragments
+and only raise options (never turn a built-in `defconfig` option into a module),
+so our fragments win wherever we differ, for example the storage, pinctrl, I2C and
+PMIC drivers that must be built in to find the disk on Atom tablets.
+`scripts/kernel-debian-config.sh ARCH` regenerates a list from the current Debian
+package. After every generic config merge `scripts/kernel-debian.py check` lists
+Debian drivers our `.config` still lacks; `config/kernel/debian-*.known` holds the
+accepted gaps, and CI (`DEBIAN_CHECK_STRICT=1`) fails on any new one.
+
 Kernel updates are packages (`linux-image-kwick-virt`, `linux-image-kwick-generic`)
 in the KwickOS apt repository published by CI to GitHub Pages. Their postinst runs
 `kwick-kernel-install`, which copies the new EFI image to the ESP and keeps the

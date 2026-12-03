@@ -77,6 +77,8 @@ jobs:
         run: make kernel ARCH=$ARCH KVER=${{ steps.kver.outputs.kver }}
       - name: Kernel (generic)
         if: matrix.arch != 'riscv64' || inputs.release
+        env:
+          DEBIAN_CHECK_STRICT: 1
         run: make kernel-generic ARCH=$ARCH KVER=${{ steps.kver.outputs.kver }}
       - name: Kernel (k1, unsupported SpacemiT vendor BSP, only when KWICK_BUILD_K1_VENDOR is true)
         if: matrix.arch == 'riscv64' && inputs.release && vars.KWICK_BUILD_K1_VENDOR == 'true'
