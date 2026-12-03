@@ -257,22 +257,107 @@ QtObject {
             } catch (e) {
                 inst.disksError = (err || out).trim().split("\n")[0] || "The list of disks could not be read."
             }
-            inst.disks = arr.map(function (d) {
+            var all = arr.map(function (d) {
+                var a = d.alongside || {}
                 return {
                     path: String(d.path || ""),
                     size: Number(d.size_bytes || 0),
                     sizeHuman: String(d.size_human || ""),
                     model: String(d.model || "").trim(),
                     transport: String(d.transport || "").toLowerCase(),
+                    media: String(d.media || "").toLowerCase(),
                     removable: d.removable === true || d.removable === 1 || d.removable === "1" || d.removable === "true",
-                    live: d.is_live_medium === true || d.is_live_medium === 1 || d.is_live_medium === "true"
+                    live: d.is_live_medium === true || d.is_live_medium === 1 || d.is_live_medium === "true",
+                    table: String(d.table || ""),
+                    parts: Array.isArray(d.partitions) ? d.partitions : [],
+                    systems: Array.isArray(d.systems) ? d.systems : [],
+                    freeBytes: Number(d.free_bytes || 0),
+                    along: {
+                        possible: a.possible === true,
+                        reason: String(a.reason || ""),
+                        os: String(a.os || ""),
+                        method: String(a.method || ""),
+                        partition: String(a.partition || ""),
+                        partBytes: Number(a.partition_bytes || 0),
+                        used: Number(a.used_bytes || 0),
+                        keepMin: Number(a.keep_min_bytes || 0),
+                        min: Number(a.min_bytes || 0),
+                        max: Number(a.max_bytes || 0),
+                        def: Number(a.default_bytes || 0),
+                        bootPart: a.boot_partition === true,
+                        warning: String(a.warning || "")
+                    }
                 }
             })
+            inst.liveHidden = all.some(function (d) { return d.live })
+            inst.disks = all.filter(function (d) { return !d.live })
             inst.disksLoaded = true
             var ok = inst.disks.filter(function (d) { return usable(d) })
             if (!ok.some(function (d) { return d.path === inst.disk }))
                 inst.disk = ok.length === 1 ? ok[0].path : ""
+            diskPicked()
         })
+    }
+
+    property bool liveHidden: false
+    property bool modeTouched: false
+    property real kwickBytes: 0
+    property bool eraseAck: false
+
+    onDiskChanged: diskPicked()
+
+    function diskPicked() {
+        var d = diskByPath(inst.disk)
+        inst.eraseAck = false
+        if (!d) { inst.kwickBytes = 0; return }
+        inst.kwickBytes = d.along.possible ? d.along.def : 0
+        if (!inst.modeTouched || (inst.mode === "alongside" && !d.along.possible))
+            inst.mode = d.along.possible ? "alongside" : "erase"
+    }
+
+    function pickMode(m) {
+        inst.modeTouched = true
+        inst.mode = m
+        inst.eraseAck = false
+    }
+
+    function alongsideOs(d) {
+        return d && d.along.os !== "" ? d.along.os : (d && d.systems.length ? String(d.systems[0].name) : "")
+    }
+
+    function systemsText(d) {
+        if (!d) return ""
+        var seen = {}
+        var names = []
+        d.systems.forEach(function (s) {
+            var n = String(s.name || "")
+            if (n !== "" && !seen[n]) { seen[n] = true; names.push(n) }
+        })
+        if (names.length === 0) return ""
+        if (names.length === 1) return names[0]
+        return names.slice(0, -1).join(", ") + " and " + names[names.length - 1]
+    }
+
+    function dataParts(d) {
+        if (!d) return []
+        return d.parts.filter(function (p) {
+            var t = String(p.type || "").toUpperCase()
+            return !p.esp && t !== "E3C9E316-0B5C-4DB8-817D-F92DF00215AE" && t !== "21686148-6449-6E6F-744E-656564454649" && Number(p.size_bytes || 0) > 0
+        })
+    }
+
+    function lossText(d) {
+        if (!d) return ""
+        var where = diskTitle(d) + " " + bytes(d.size)
+        var sys = systemsText(d)
+        if (sys !== "") return sys + " and all " + (d.systems.length > 1 ? "their" : "its") + " files on " + where
+        var n = dataParts(d).length
+        if (n > 0) return "All " + n + " partition" + (n === 1 ? "" : "s") + " and the files on " + where
+        return "Everything on " + where
+    }
+
+    function hasData(d) {
+        return !!d && (d.systems.length > 0 || dataParts(d).length > 0)
     }
 
     function parseBoot(out) {
@@ -372,7 +457,7 @@ QtObject {
         if (t === "usb") return "USB"
         if (t === "sata" || t === "ata") return "SATA"
         if (t === "virtio") return "Virtual disk"
-        if (t === "mmc") return "SD card"
+        if (t === "mmc") return d.media === "sd" ? "SD card" : "eMMC"
         if (t === "scsi" || t === "sas") return "SCSI"
         return t ? t.toUpperCase() : (d.removable ? "Removable" : "Internal")
     }
@@ -482,6 +567,10 @@ QtObject {
     function diskValid() {
         var d = diskByPath(inst.disk)
         if (!d || !usable(d)) return false
+        if (inst.mode === "alongside") {
+            if (!d.along.possible) return false
+            if (inst.kwickBytes < d.along.min || inst.kwickBytes > d.along.max) return false
+        }
         if (inst.mode === "manual") {
             if (inst.rootPart === "") return false
             if (inst.firmware === "uefi" && inst.efiPart === "") return false
@@ -499,9 +588,11 @@ QtObject {
             if (inst.efiPart !== "") a.push("--efi-part", inst.efiPart)
             if (inst.homePart !== "") a.push("--home-part", inst.homePart)
         }
+        if (inst.mode === "alongside") a.push("--kwick-size", Math.floor(inst.kwickBytes / 1048576) + "M")
         a.push("--fs", inst.fs)
         if (inst.encrypt && inst.mode === "erase") a.push("--encrypt")
-        if (inst.bootloader !== "") a.push("--bootloader", inst.bootloader)
+        if (inst.mode === "alongside") a.push("--bootloader", "grub")
+        else if (inst.bootloader !== "") a.push("--bootloader", inst.bootloader)
         a.push("--hostname", inst.hostname, "--user", inst.user, "--fullname", inst.fullname.trim(),
                "--autologin", inst.autologin ? "yes" : "no", "--timezone", inst.timezone, "--locale", inst.locale,
                "--keymap", inst.keymap, "--edition", "desktop", "--layout", inst.layout, "--swap", inst.swap)

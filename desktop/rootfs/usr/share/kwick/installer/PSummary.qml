@@ -9,7 +9,10 @@ PageFrame {
     maxWidth: 580
     iconSize: 56
     continueText: Inst.mode === "erase" ? "Erase and Install" : "Install"
-    continueKind: "destructive"
+    continueKind: Inst.mode === "alongside" ? "primary" : "destructive"
+    readonly property string os: Inst.alongsideOs(d)
+    readonly property bool along: Inst.mode === "alongside"
+    readonly property color boxColor: along ? Theme.warn : Theme.bad
     canContinue: !Inst.planLoading && !Inst.planBlocking
     busy: Inst.planLoading
     interceptNext: function () { Inst.requestInstall(); return true }
@@ -25,7 +28,12 @@ PageFrame {
         r.push({ k: "Look", v: Inst.layoutName(Inst.layout) + " layout" })
         if (Inst.mode === "erase")
             r.push({ k: "Disk", v: "Erase " + Inst.diskTitle(d) + " (" + Inst.bytes(d ? d.size : 0) + ")" })
-        else {
+        else if (Inst.mode === "alongside") {
+            if (d && d.along.method === "shrink")
+                r.push({ k: "Disk", v: Inst.diskTitle(d) + ": " + p.os + " " + Inst.bytes(d.along.partBytes - Inst.kwickBytes) + ", KwickOS " + Inst.bytes(Inst.kwickBytes) })
+            else
+                r.push({ k: "Disk", v: Inst.diskTitle(d) + ": KwickOS in " + Inst.bytes(Inst.kwickBytes) + " of free space, " + p.os + " unchanged" })
+        } else {
             var parts = ["system on " + Inst.rootPart.replace("/dev/", "")]
             if (Inst.efiPart) parts.push("EFI on " + Inst.efiPart.replace("/dev/", ""))
             if (Inst.homePart) parts.push("home on " + Inst.homePart.replace("/dev/", ""))
@@ -34,7 +42,8 @@ PageFrame {
         var st = Inst.fsName(Inst.fs)
         if (Inst.encrypt && Inst.mode === "erase") st += ", encrypted"
         r.push({ k: "Storage", v: st + " · " + Inst.swapName(Inst.swap) })
-        if (Inst.bootloader) r.push({ k: "Boot loader", v: Inst.bootName(Inst.bootloader) })
+        if (Inst.mode === "alongside") r.push({ k: "Boot loader", v: "GRUB, with a menu for KwickOS and " + p.os })
+        else if (Inst.bootloader) r.push({ k: "Boot loader", v: Inst.bootName(Inst.bootloader) })
         r.push({ k: "Account", v: Inst.fullname.trim() + " (" + Inst.user + ")" + (Inst.autologin ? ", logs in automatically" : "") })
         r.push({ k: "Computer name", v: Inst.hostname })
         return r
@@ -89,9 +98,9 @@ PageFrame {
         Layout.fillWidth: true
         implicitHeight: warnRow.implicitHeight + 24
         radius: Theme.radius
-        color: Qt.rgba(Theme.bad.r, Theme.bad.g, Theme.bad.b, Theme.dark ? 0.13 : 0.08)
+        color: Qt.rgba(p.boxColor.r, p.boxColor.g, p.boxColor.b, Theme.dark ? 0.13 : 0.08)
         border.width: 1
-        border.color: Qt.rgba(Theme.bad.r, Theme.bad.g, Theme.bad.b, 0.35)
+        border.color: Qt.rgba(p.boxColor.r, p.boxColor.g, p.boxColor.b, 0.35)
         RowLayout {
             id: warnRow
             anchors.left: parent.left
@@ -105,7 +114,7 @@ PageFrame {
                 implicitWidth: 22
                 implicitHeight: 22
                 radius: 11
-                color: Theme.bad
+                color: p.boxColor
                 Text { anchors.centerIn: parent; text: "!"; color: "#ffffff"; font.family: Theme.sans; font.pixelSize: 14; font.weight: Font.Bold }
             }
             Text {
@@ -113,8 +122,12 @@ PageFrame {
                 text: Inst.dryRun
                       ? "This is a dry run. The installer will go through every step without changing your disks."
                       : Inst.mode === "erase"
-                        ? "All files, apps and operating systems on " + Inst.diskTitle(p.d) + " will be permanently erased."
-                        : "The partitions you chose will be formatted, and everything on them will be lost."
+                        ? "This deletes " + Inst.lossText(p.d) + ". All files, apps and operating systems on it will be permanently erased."
+                        : Inst.mode === "alongside"
+                          ? (p.d && p.d.along.method === "shrink"
+                             ? p.os + "’s drive will be resized. Back up important files first. " + p.os + " checks its drive once the next time it starts."
+                             : "KwickOS goes into free space on " + Inst.diskTitle(p.d) + ". " + p.os + " isn’t changed.")
+                          : "The partitions you chose will be formatted, and everything on them will be lost."
                 color: Theme.text
                 font.family: Theme.sans
                 font.pixelSize: 13

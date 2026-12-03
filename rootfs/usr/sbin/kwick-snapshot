@@ -1016,7 +1016,10 @@ cmd_boot() {
 grub_paths() {
 	FW=$(iconf FIRMWARE)
 	[ -n "$FW" ] || { [ -d /sys/firmware/efi ] && FW=uefi || FW=bios; }
-	if [ "$FW" = uefi ]; then
+	if [ "$FW" = uefi ] && [ "$(iconf KERNEL_ON)" = boot ]; then
+		awk '$2 == "/boot"' /proc/mounts | grep -q . || mount /boot >/dev/null 2>&1
+		GCFG=/boot/grub/grub.cfg
+	elif [ "$FW" = uefi ]; then
 		awk '$2 == "/boot/efi"' /proc/mounts | grep -q . || mount /boot/efi >/dev/null 2>&1
 		GCFG=$ESP/EFI/kwick/grub/grub.cfg
 	else
@@ -1159,7 +1162,7 @@ cmd_boot_sync() {
 		grub_paths
 		ini=$(grub_entries "$GCFG" | head -n 1 | cut -f4)
 		base=""
-		if [ "$(iconf FIRMWARE)" = uefi ]; then base=$ESP; elif [ -n "$(iconf BOOT_UUID)" ]; then base=/boot; else ini=""; fi
+		if [ "$(iconf FIRMWARE)" = uefi ] && [ "$(iconf KERNEL_ON)" != boot ]; then base=$ESP; elif [ -n "$(iconf BOOT_UUID)" ]; then base=/boot; else ini=""; fi
 		if [ -n "$ini" ] && ! initrd_ok "$base$ini"; then stale=1; fi
 	else
 		awk '$2 == "/boot/efi"' /proc/mounts | grep -q . || mount /boot/efi >/dev/null 2>&1

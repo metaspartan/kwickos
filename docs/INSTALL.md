@@ -57,10 +57,36 @@ decision per screen:
 2. keyboard (with a test field)
 3. time zone
 4. look (macOS, Windows or Linux layout)
-5. disk: erase or existing partitions, with file system, encryption, swap and the boot loaders this machine supports under
+5. disk: each disk shows what is on it (Windows 11, another Linux), then the installation type: **Install alongside**, **Erase
+   disk** or **Use existing partitions**, with file system, encryption, swap and the boot loaders this machine supports under
    Advanced Options
 6. account
-7. a summary that ends in an **Erase and Install** confirmation
+7. a summary that ends in an **Install** or **Erase and Install** confirmation; erasing a disk that holds an operating system or
+   files lists what will be lost and needs a tick before the button works
+
+## Next to Windows or another Linux
+
+When a disk holds Windows (NTFS with `Windows/System32`, a UEFI `EFI/Microsoft/Boot/bootmgfw.efi` or a BIOS `bootmgr`) or another
+Linux (`os-release` on ext4, btrfs or XFS), **Install alongside** is offered first. Partitions are only ever mounted read-only to
+look at them. The bar under the choice splits the space: KwickOS needs at least 20 GB (4 GB headless), and Windows keeps what it
+uses plus 10 GB. Unallocated space of at least that size is used as is, without resizing anything.
+
+Before anything is written the installer refuses, with the fix spelled out, when:
+
+* the drive uses BitLocker or Device Encryption (it cannot be resized, and Windows would ask for its recovery key from a new boot
+  menu): turn it off in Windows and wait for decryption to finish;
+* Windows is hibernated or was shut down with Fast Startup (`hiberfil.sys` starts with `hibr`): turn off Fast Startup and shut down
+  fully;
+* the NTFS volume is marked dirty or fails `ntfsresize --check`: run `chkdsk C: /f` in Windows;
+* Windows was installed for the other firmware mode (UEFI versus legacy BIOS) than the installer was started in.
+
+Then `ntfsresize` (or `e2fsck` and `resize2fs` for ext4) shrinks the file system after a test run, `sfdisk` moves the end of the
+partition and adds the KwickOS partitions in the freed space, and the old partition table is saved to
+`/var/log/kwick-install-table-before.sfdisk` in the new system. The Windows EFI system partition is reused and Windows' files in it
+are never changed; GRUB goes to `EFI/kwick/grubx64.efi`, gets a firmware boot entry, and only becomes the fallback
+`EFI/BOOT/BOOTX64.EFI` when there is none. When the ESP has too little room for three kernels, the kernel and GRUB's files go to a
+1 GB ext4 `/boot` instead. The menu shows for 5 seconds with KwickOS first, then Windows (chainloading `bootmgfw.efi`, or `bootmgr`
+on BIOS), other Linux loaders found on the ESP, and UEFI Firmware Settings. Windows checks its drive once the next time it starts.
 
 It follows the system's light or dark appearance and works entirely from the keyboard (Return continues, Alt+Left goes back).
 `kwick-installer-gui --dry-run` runs every step without writing to disk. The work is done by `kwick-install`, which can also be
@@ -85,7 +111,7 @@ no extra packages) everywhere else. The headless live ISO prints `Run kwick-inst
 Both front ends call `kwick-install`, which also scripts the whole thing. Secrets are only ever read from files:
 
 ```sh
-kwick-install disks --json                     # path, size, model, transport, removable, is_live_medium
+kwick-install disks --json                     # path, size, model, transport, media, is_live_medium, partitions, systems, alongside
 kwick-install bootloaders --json --fs btrfs    # what this machine can boot, and the default
 kwick-install plan --disk /dev/vda --user alice --password-file /root/pw
 kwick-install run --yes --disk /dev/vda --fs btrfs --encrypt --passphrase-file /root/luks --bootloader grub \
@@ -94,6 +120,7 @@ kwick-install run --yes --disk /dev/vda --fs btrfs --encrypt --passphrase-file /
 
 * `run` prints only `PROGRESS <0-100> <text>`, `STEP <id> <title>`, `LOG <text>`, `ERROR <text>` (then exits non-zero) and `DONE`.
 * `--mode manual --root-part P --efi-part P [--home-part P]` uses existing partitions.
+* `--mode alongside --disk D [--kwick-size 40G]` installs next to the system found on `D` (default size: 40% of its free space).
 * `--dry-run` walks the steps without touching the disk.
 * The disk holding the live medium is always refused.
 * Installer tools (`fdisk`, `e2fsprogs`, `dosfstools`, `grub`, ...) that the live system lacks are fetched with `apt` first, so the
