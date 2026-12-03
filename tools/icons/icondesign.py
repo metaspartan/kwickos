@@ -286,6 +286,40 @@ def o_math(tone, c1, c2, d):
     return defs, body, '<rect x="12" y="12" width="76" height="76" rx="18" fill="S"/>'
 
 
+def o_photoedit(tone, c1, c2, d):
+    defs = (
+        lg("o1", [(0, mix(c1, "#ffffff", 0.14)), (1, c2)], d)
+        + lg("o2", [(0, "#fff", 0.34), (0.5, "#fff", 0)])
+        + lg("o3", [(0, "#ffffff"), (1, "#e3e8f2")])
+        + lg("o4", [(0, "#9be0ff"), (1, "#4d93ec")])
+        + lg("o5", [(0, "#7ee39a"), (1, "#1f9a55")])
+        + lg("o6", [(0, "#ffe27a"), (1, "#ffab2e")], DD)
+        + lg("o7", [(0, "#ff9a6b"), (1, "#f0465c")])
+        + lg("o8", [(0, "#f4f6fa"), (0.5, "#a7afbf"), (1, "#dde1e8")], 'x1="0" y1="0" x2="1" y2="0"')
+        + lg("o9", [(0, "#4a4f60"), (1, "#23262f")], 'x1="0" y1="0" x2="1" y2="0"')
+        + '<clipPath id="c1"><rect x="25" y="38" width="40" height="30" rx="3"/></clipPath>'
+    )
+    body = (
+        '<rect x="12" y="12" width="76" height="76" rx="18" fill="url(#o1)"/>'
+        '<rect x="12" y="12" width="76" height="76" rx="18" fill="url(#o2)"/>'
+        '<rect x="12.5" y="12.5" width="75" height="75" rx="17.5" fill="none" stroke="#fff" stroke-opacity="0.3"/>'
+        '<rect x="31" y="24" width="48" height="38" rx="6" fill="#fff" fill-opacity="0.32"/>'
+        '<rect x="21" y="34" width="48" height="38" rx="6" fill="#000" fill-opacity="0.18" transform="translate(0 1.6)"/>'
+        '<rect x="21" y="34" width="48" height="38" rx="6" fill="url(#o3)"/>'
+        '<rect x="25" y="38" width="40" height="30" rx="3" fill="url(#o4)"/>'
+        '<g clip-path="url(#c1)"><circle cx="54" cy="47" r="4.6" fill="url(#o6)"/>'
+        '<path d="M22 70l14-17 9 10 6-6 16 13z" fill="url(#o5)"/></g>'
+        '<g transform="translate(71.5 52) rotate(40)">'
+        '<rect x="-3.8" y="-20" width="7.6" height="19" rx="3.8" fill="#000" fill-opacity="0.2" transform="translate(1.2 1.2)"/>'
+        '<rect x="-3.8" y="-20" width="7.6" height="19" rx="3.8" fill="url(#o9)"/>'
+        '<rect x="-4.4" y="-2" width="8.8" height="7" rx="1.4" fill="url(#o8)"/>'
+        '<path d="M-4.4 5h8.8c0 7.5-2 13.5-4.4 17.5C-2.4 18.5-4.4 12.5-4.4 5z" fill="url(#o7)"/>'
+        '<path d="M-1.8 7v8" stroke="#fff" stroke-opacity="0.45" stroke-width="1.4" stroke-linecap="round"/>'
+        '</g>'
+    )
+    return defs, body, '<rect x="12" y="12" width="76" height="76" rx="18" fill="S"/>'
+
+
 def o_monitor(tone, c1, c2, d, pulse=True):
     defs = (
         lg("o1", [(0, "#eef1f7"), (1, "#a3abbb")], d)
@@ -392,7 +426,7 @@ def o_globe(tone, c1, c2, d):
 OBJECTS = {
     "folder": o_folder, "folderfill": o_folder, "terminal": o_terminal, "gear": o_gear, "pencilpage": o_editor, "notes": o_notes,
     "bag": o_bag, "image": o_photo, "book": o_book, "archive": o_archive, "screenshot": o_camera, "camera": o_camera,
-    "calc": o_calc, "math": o_math, "pulse": o_monitor, "display": o_display, "mail": o_mail, "calendar": o_calendar,
+    "calc": o_calc, "math": o_math, "photo": o_photoedit, "pulse": o_monitor, "display": o_display, "mail": o_mail, "calendar": o_calendar,
     "music": o_music, "video": o_video, "search": o_search, "globe": o_globe, "sliders": o_sliders,
 }
 

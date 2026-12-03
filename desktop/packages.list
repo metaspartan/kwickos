@@ -22,5 +22,5 @@ fdisk e2fsprogs dosfstools cryptsetup-bin btrfs-progs xfsprogs grub-common grub2
 wireguard-tools openvpn openconnect network-manager-openvpn network-manager-openconnect network-manager-vpnc network-manager-l2tp network-manager-strongswan network-manager-sstp network-manager-openvpn-gnome network-manager-vpnc-gnome network-manager-l2tp-gnome network-manager-sstp-gnome
 iio-sensor-proxy libinput-tools wvkbd qt6-virtualkeyboard-plugin qml6-module-org-kde-layershell
 libpoppler-qt6-3t64 libarchive13t64 libqt6keychain1 libkf6statusnotifieritem6 libcurl4t64 qml6-module-qtmultimedia qml6-module-org-kde-syntaxhighlighting gstreamer1.0-tools gstreamer1.0-pipewire gstreamer1.0-plugins-good wf-recorder
-imagemagick ffmpeg poppler-utils kdialog libnotify-bin libheif-plugin-x265 gnome-characters python3-gi
+imagemagick ffmpeg poppler-utils kdialog libnotify-bin libheif-plugin-x265 gnome-characters python3-gi libheif-plugin-libde265 libheif-plugin-dav1d kimageformat6-plugins qt6-image-formats-plugins
 fonts-lmodern
