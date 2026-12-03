@@ -208,6 +208,44 @@ pub struct Report {
     pub secure_boot: SecureBoot,
     pub packages: Vec<String>,
     pub issues: Vec<Issue>,
+    pub headless: bool,
+}
+
+pub const DRIVERS_EDITION: &str = "the headless drivers edition (kwickos-<arch>-headless-drivers.iso)";
+
+pub fn wireless(package: &str, file: &str) -> bool {
+    match package {
+        "firmware-realtek" => !file.starts_with("rtl_nic/"),
+        "firmware-iwlwifi" | "firmware-atheros" | "firmware-ath9k-htc" | "firmware-carl9170" | "firmware-zd1211" | "firmware-brcm80211" | "firmware-mediatek" | "firmware-libertas" | "firmware-ti-connectivity" | "bluez-firmware" | "wireless-regdb" => true,
+        _ => false,
+    }
+}
+
+pub fn wireless_packages(r: &Report) -> Vec<String> {
+    let mut set: BTreeSet<String> = BTreeSet::new();
+    for m in &r.missing {
+        if m.optional || m.present || m.package_installed {
+            continue;
+        }
+        if let Some(p) = m.package {
+            if wireless(p, &m.file) {
+                set.insert(p.to_string());
+            }
+        }
+    }
+    set.into_iter().collect()
+}
+
+pub fn hint(r: &Report) -> String {
+    let w = wireless_packages(r);
+    if w.is_empty() {
+        return String::new();
+    }
+    format!(
+        "Wi-Fi or Bluetooth hardware here needs firmware that is not installed ({}).\nConnect Ethernet and run: sudo kwick-hwcheck install\nWithout a network: copy those .deb files to a USB stick and run sudo kwick-hwcheck install --from <folder>, or use {}.\n",
+        w.join(", "),
+        DRIVERS_EDITION
+    )
 }
 
 fn classify_missing(root: &Path, f: &FwFailure, source: &'static str, installed: &BTreeSet<String>) -> Option<Missing> {
@@ -340,6 +378,7 @@ pub fn build(env: &Env) -> Report {
         secure_boot,
         packages: Vec::new(),
         issues: Vec::new(),
+        headless: !fs::read_to_string(root.join("etc/kwick-edition")).unwrap_or_default().to_ascii_lowercase().contains("desktop"),
     };
     r.packages = packages(&r);
     r.issues = issues(&r);
@@ -428,7 +467,7 @@ pub fn issues(r: &Report) -> Vec<Issue> {
                 id: format!("firmware:{}", p),
                 severity: "warning",
                 text: format!("Firmware for {}{} is missing: {}", fam, who, list.iter().map(|m| m.file.as_str()).take(3).collect::<Vec<_>>().join(", ")),
-                fix: format!("install {}", p),
+                fix: if r.headless && list.iter().any(|m| wireless(p, &m.file)) { format!("install {} once a network is up, or use {}", p, DRIVERS_EDITION) } else { format!("install {}", p) },
                 command: "sudo kwick-hwcheck install".into(),
             }
         })
@@ -611,6 +650,8 @@ pub fn to_json(r: &Report) -> String {
         .bool("ok", warnings == 0)
         .num("warnings", warnings as i64)
         .raw("packages", str_arr(&r.packages))
+        .bool("headless", r.headless)
+        .raw("wireless_packages", str_arr(&wireless_packages(r)))
         .raw("firmware", Obj::new().str("log", r.log_source).raw("missing", missing).build())
         .raw("devices", Obj::new().raw("unbound", arr(r.unbound.iter().map(device_json).collect())).build())
         .raw(

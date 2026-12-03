@@ -251,6 +251,7 @@ jobs:
             echo "KwickOS $VERSION on Linux $k. Built, boot-tested and CVE-scanned by CI."
             echo
             echo "Headless: \`kwickos-<arch>.iso | .qcow2 | .img.zst | .efi | -initramfs.cpio.zst | -rootfs.tar.gz\`"
+            echo "Headless with Wi-Fi and Bluetooth firmware: \`kwickos-<arch>-headless-drivers.iso\`"
             echo "Desktop (KDE Plasma 6): \`kwickos-<arch>-desktop.iso\`"
             echo "Raspberry Pi 4, 400, 5 and 500: \`kwickos-arm64-rpi.img.zst\` (write it to an SD card or USB drive)"
             echo "Container: \`docker run -it ghcr.io/metaspartan/kwickos:$VERSION\`"

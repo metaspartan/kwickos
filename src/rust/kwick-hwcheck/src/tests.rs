@@ -384,8 +384,20 @@ fn full_report_on_a_fixture_laptop() {
     assert_eq!(nv.fix, "NVIDIA GPU: install the driver with kwick-gpu");
     assert!(nv.text.contains("AD102 [GeForce RTX 4090]"));
     let fw = r.issues.iter().find(|i| i.id == "firmware:firmware-realtek").unwrap();
+    assert!(r.headless);
+    assert_eq!(fw.fix, "install firmware-realtek once a network is up, or use the headless drivers edition (kwickos-<arch>-headless-drivers.iso)");
+    assert_eq!(report::wireless_packages(&r), vec!["firmware-realtek"]);
+    let hint = report::hint(&r);
+    assert!(hint.starts_with("Wi-Fi or Bluetooth hardware here needs firmware that is not installed (firmware-realtek)."), "{}", hint);
+    assert!(hint.contains("sudo kwick-hwcheck install --from <folder>"));
+    assert!(hint.contains("headless-drivers.iso"));
+    t.file("etc/kwick-edition", b"KwickOS Desktop\n");
+    let d = report::build(&t.env());
+    assert!(!d.headless);
+    let fw = d.issues.iter().find(|i| i.id == "firmware:firmware-realtek").unwrap();
     assert_eq!(fw.fix, "install firmware-realtek");
     let json = report::to_json(&r);
+    assert!(json.contains("\"headless\":true,\"wireless_packages\":[\"firmware-realtek\"]"), "{}", json);
     assert!(json.contains("\"packages\":[\"firmware-nvidia-graphics\",\"firmware-realtek\"]"), "{}", json);
     assert!(json.contains("\"secure_boot\":{\"state\":\"off\""));
     assert!(json.contains("\"status\":\"not-loaded\""));
@@ -426,4 +438,33 @@ fn unreadable_log_and_empty_tree() {
     let r = report::build(&env);
     assert_eq!(r.log_source, "saved");
     assert_eq!(r.packages, vec!["firmware-realtek"]);
+}
+
+#[test]
+fn wired_ethernet_firmware_is_not_wireless() {
+    assert!(!report::wireless("firmware-realtek", "rtl_nic/rtl8168h-2.fw"));
+    assert!(report::wireless("firmware-realtek", "rtw89/rtw8852b_fw-1.bin"));
+    assert!(report::wireless("firmware-realtek", "rtl_bt/rtl8852bu_fw.bin"));
+    assert!(report::wireless("firmware-iwlwifi", "iwlwifi-so-a0-gf-a0-89.ucode"));
+    assert!(!report::wireless("firmware-bnx2x", "bnx2x/bnx2x-e2-7.13.21.0.fw"));
+    let t = Tree::new("eth");
+    t.file("dmesg.log", b"[ 2.0] r8169 0000:03:00.0 eth0: unable to load firmware patch rtl_nic/rtl8168h-2.fw (-2)\n");
+    let r = report::build(&t.env());
+    assert_eq!(r.packages, vec!["firmware-realtek"]);
+    assert!(report::hint(&r).is_empty());
+    let fw = r.issues.iter().find(|i| i.id == "firmware:firmware-realtek").unwrap();
+    assert_eq!(fw.fix, "install firmware-realtek");
+}
+
+#[test]
+fn finds_local_debs_in_a_pool_or_folder() {
+    let t = Tree::new("debs");
+    t.file("usb/firmware-iwlwifi_20250410-2_all.deb", b"x");
+    t.file("usb/pool/non-free-firmware/f/firmware-nonfree/firmware-realtek_20250410-2_all.deb", b"x");
+    t.file("usb/pool/main/f/firmware-free/firmware-linux-free_20241210-2_all.deb", b"x");
+    t.file("usb/notes.txt", b"x");
+    let wanted = vec!["firmware-iwlwifi".to_string(), "firmware-realtek".to_string(), "firmware-atheros".to_string()];
+    let found: Vec<String> = crate::local_debs(&t.path("usb"), &wanted).iter().map(|p| p.file_name().unwrap().to_string_lossy().to_string()).collect();
+    assert_eq!(found, vec!["firmware-iwlwifi_20250410-2_all.deb", "firmware-realtek_20250410-2_all.deb"]);
+    assert!(crate::local_debs(&t.path("missing"), &wanted).is_empty());
 }

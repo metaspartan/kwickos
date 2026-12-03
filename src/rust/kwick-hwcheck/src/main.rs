@@ -24,7 +24,7 @@ fn is_root() -> bool {
 }
 
 fn usage() -> &'static str {
-    "usage: kwick-hwcheck [--json]          check firmware, drivers, graphics, microcode and Secure Boot\n       kwick-hwcheck packages          the Debian packages that would fix what is missing\n       kwick-hwcheck install           install them (root)\n       kwick-hwcheck save [--wait SEC] keep this boot's firmware messages for unprivileged checks (root)\n       kwick-hwcheck secure-boot       on, off, setup-mode, legacy-bios or unknown, then how to turn it off\n"
+    "usage: kwick-hwcheck [--json]          check firmware, drivers, graphics, microcode and Secure Boot\n       kwick-hwcheck packages          the Debian packages that would fix what is missing\n       kwick-hwcheck install [--from DIR] install them from the network, or from .deb files under DIR (root)\n       kwick-hwcheck hint              one notice when Wi-Fi or Bluetooth firmware is missing, for the login banner\n       kwick-hwcheck save [--wait SEC] keep this boot's firmware messages for unprivileged checks (root)\n       kwick-hwcheck secure-boot       on, off, setup-mode, legacy-bios or unknown, then how to turn it off\n"
 }
 
 pub fn enable_nonfree_firmware(text: &str) -> Option<String> {
@@ -60,7 +60,36 @@ fn run(cmd: &str, args: &[&str]) -> i32 {
     }
 }
 
-fn install(env: &Env) -> ExitCode {
+pub fn local_debs(dir: &Path, wanted: &[String]) -> Vec<std::path::PathBuf> {
+    let mut found: Vec<(String, std::path::PathBuf)> = Vec::new();
+    let mut stack = vec![(dir.to_path_buf(), 0)];
+    while let Some((d, depth)) = stack.pop() {
+        let Ok(rd) = fs::read_dir(&d) else { continue };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                if depth < 5 {
+                    stack.push((p, depth + 1));
+                }
+                continue;
+            }
+            let name = e.file_name().to_string_lossy().to_string();
+            let Some(stem) = name.strip_suffix(".deb") else { continue };
+            let pkg = stem.split('_').next().unwrap_or("").to_string();
+            if wanted.contains(&pkg) && !found.iter().any(|(k, _)| *k == pkg) {
+                found.push((pkg, p));
+            }
+        }
+    }
+    found.sort();
+    found.into_iter().map(|(_, p)| p).collect()
+}
+
+fn offline_help() {
+    eprintln!("kwick-hwcheck: no network. Connect Ethernet and run sudo kwick-hwcheck install again, or copy the .deb files to a USB stick and run sudo kwick-hwcheck install --from <folder>, or use {}.", report::DRIVERS_EDITION);
+}
+
+fn install(env: &Env, from: Option<&str>) -> ExitCode {
     if !is_root() {
         eprintln!("kwick-hwcheck: install needs root: sudo kwick-hwcheck install");
         return ExitCode::from(1);
@@ -70,30 +99,56 @@ fn install(env: &Env) -> ExitCode {
         println!("Nothing to install: no missing firmware or microcode package was found.");
         return ExitCode::SUCCESS;
     }
-    let src = env.root.join("etc/apt/sources.list.d/debian.sources");
-    if let Ok(text) = fs::read_to_string(&src) {
-        if let Some(new) = enable_nonfree_firmware(&text) {
-            let tmp = src.with_extension("sources.kwick-new");
-            if fs::write(&tmp, new).and_then(|_| fs::rename(&tmp, &src)).is_ok() {
-                println!("kwick-hwcheck: enabled the non-free-firmware component in {}", src.display());
+    let mut done: Vec<String> = Vec::new();
+    if let Some(dir) = from {
+        let debs = local_debs(Path::new(dir), &r.packages);
+        if debs.is_empty() {
+            eprintln!("kwick-hwcheck: {} holds none of {}", dir, r.packages.join(", "));
+            return ExitCode::from(1);
+        }
+        let mut args: Vec<&str> = vec!["-i"];
+        args.extend(debs.iter().filter_map(|p| p.to_str()));
+        let code = run("dpkg", &args);
+        if code != 0 {
+            eprintln!("kwick-hwcheck: dpkg -i failed ({})", code);
+            return ExitCode::from(code.clamp(1, 255) as u8);
+        }
+        for d in &debs {
+            if let Some(n) = d.file_name().and_then(|n| n.to_str()) {
+                done.push(n.split('_').next().unwrap_or(n).to_string());
             }
         }
+        let rest: Vec<&String> = r.packages.iter().filter(|p| !done.contains(p)).collect();
+        if !rest.is_empty() {
+            println!("Still missing (not in {}): {}", dir, rest.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "));
+        }
+    } else {
+        let src = env.root.join("etc/apt/sources.list.d/debian.sources");
+        if let Ok(text) = fs::read_to_string(&src) {
+            if let Some(new) = enable_nonfree_firmware(&text) {
+                let tmp = src.with_extension("sources.kwick-new");
+                if fs::write(&tmp, new).and_then(|_| fs::rename(&tmp, &src)).is_ok() {
+                    println!("kwick-hwcheck: enabled the non-free-firmware component in {}", src.display());
+                }
+            }
+        }
+        let updated = run("apt-get", &["update"]);
+        let mut args: Vec<&str> = vec!["install", "-y"];
+        args.extend(r.packages.iter().map(String::as_str));
+        let code = run("apt-get", &args);
+        if code != 0 {
+            eprintln!("kwick-hwcheck: the install failed ({})", code);
+            if updated != 0 {
+                offline_help();
+            }
+            return ExitCode::from(code.clamp(1, 255) as u8);
+        }
+        done = r.packages.clone();
     }
-    let code = run("apt-get", &["update"]);
-    if code != 0 {
-        eprintln!("kwick-hwcheck: apt-get update failed ({}), trying the install anyway", code);
-    }
-    let mut args: Vec<&str> = vec!["install", "-y"];
-    args.extend(r.packages.iter().map(String::as_str));
-    let code = run("apt-get", &args);
-    if code != 0 {
-        eprintln!("kwick-hwcheck: the install failed ({})", code);
-        return ExitCode::from(code.clamp(1, 255) as u8);
-    }
-    if r.packages.iter().any(|p| p.ends_with("-microcode")) && Path::new("/usr/sbin/kwick-kernel").exists() {
+    if done.iter().any(|p| p.ends_with("-microcode")) && Path::new("/usr/sbin/kwick-kernel").exists() {
         run("/usr/sbin/kwick-kernel", &["sync"]);
     }
-    println!("Installed {}. Restart the computer to load the new firmware.", r.packages.join(", "));
+    println!("Installed {}. Restart the computer to load the new firmware.", done.join(", "));
     ExitCode::SUCCESS
 }
 
@@ -138,7 +193,11 @@ fn main() -> ExitCode {
                 println!("{}", p);
             }
         }
-        Some("install") => return install(&env),
+        Some("install") => {
+            let from = args.iter().position(|a| a == "--from").and_then(|i| args.get(i + 1)).map(String::as_str);
+            return install(&env, from);
+        }
+        Some("hint") => print!("{}", report::hint(&report::build(&env))),
         Some("save") => {
             let wait = args.iter().position(|a| a == "--wait").and_then(|i| args.get(i + 1)).and_then(|v| v.parse().ok()).unwrap_or(0);
             return save(&env, wait);
