@@ -123,6 +123,7 @@ reload() {
       q org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect "$id" >/dev/null
     fi
   done
+  if isplug kwick_cubeslide false; then rcfg kwick_cubeslide; fi
 }
 
 gl() {
@@ -344,6 +345,7 @@ preset_kde() {
             kw kwinrc Effect-diminactive Strength 22 ;;
   esac
   [ "$1" != full ] && { kw kwinrc Effect-blur BlurStrength 7; kw kwinrc Effect-blur NoiseStrength 2; }
+  if [ "$1" = efficient ] || [ "$(render)" = software ]; then kw kwinrc Effect-kwick_cubeslide Lite true; else kw kwinrc Effect-kwick_cubeslide Lite false; fi
   reduced_motion && { a=$(a11yconf); { grep -v '^motion_factor=' "$a"; echo "motion_factor=$factor"; } > "$a.new" && mv -f "$a.new" "$a"; factor=0; }
   kw kdeglobals KDE AnimationDurationFactor "$factor"
   return 0

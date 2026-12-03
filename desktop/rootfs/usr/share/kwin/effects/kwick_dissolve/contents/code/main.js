@@ -48,12 +48,18 @@ class KwickDissolveEffect {
         w.setData(Effect.WindowForceBlurRole, null);
     }
 
-    run(w, opening) {
+    run(w, opening, from, clock) {
         this.loadConfig();
         if (this.duration <= 1) {
             return null;
         }
         this.hold(w);
+        const resume = !opening && from > 0 && w.KwickDissolveSeed !== undefined;
+        if (!resume) {
+            w.KwickDissolveSeed = Math.random() * 64.0;
+        }
+        w.KwickDissolveStart = Date.now();
+        const t0 = resume ? Math.max(clock || 0, 0) : 0.0;
         const mx = Math.min(Math.max(0.15 * w.width, 60), 180);
         const my = Math.min(Math.max(0.3 * w.height, 90), 240);
         const sx = 1 + 2 * mx / Math.max(1, w.width);
@@ -63,7 +69,7 @@ class KwickDissolveEffect {
         const ew = Math.max(1, eg.width);
         const eh = Math.max(1, eg.height);
         const fixed = {
-            uSeed: Math.random() * 64.0,
+            uSeed: w.KwickDissolveSeed,
             uScaleX: sx,
             uScaleY: sy,
             uCenterX: (fg.x + fg.width / 2 - eg.x) / ew,
@@ -80,21 +86,21 @@ class KwickDissolveEffect {
         }));
         return animate({
             window: w,
-            curve: opening ? QEasingCurve.Linear : QEasingCurve.InQuad,
+            curve: opening ? QEasingCurve.OutQuad : QEasingCurve.InQuad,
             duration: this.duration,
             animations: [{
                 type: Effect.ShaderUniform,
                 fragmentShader: this.shader,
                 uniform: "uProgress",
-                from: opening ? 1.0 : 0.0,
+                from: opening ? 1.0 : (resume ? Math.min(from, 1.0) : 0.0),
                 to: opening ? 0.0 : 1.0
             }, {
                 type: Effect.ShaderUniform,
                 fragmentShader: this.shader,
                 uniform: "uClock",
                 curve: QEasingCurve.Linear,
-                from: 0.0,
-                to: this.duration * 0.001
+                from: t0,
+                to: t0 + this.duration * 0.001
             }, {
                 type: Effect.Scale,
                 curve: QEasingCurve.Linear,
@@ -121,11 +127,17 @@ class KwickDissolveEffect {
         if (effect.isGrabbed(w, Effect.WindowClosedGrabRole)) {
             return;
         }
+        let from = 0.0;
+        let clock = 0.0;
         if (w.KwickDissolveIn) {
+            const elapsed = Math.max(Date.now() - w.KwickDissolveStart, 0);
+            const s = 1 - Math.min(elapsed / Math.max(this.duration, 1), 1);
+            from = s * s;
+            clock = elapsed * 0.001;
             cancel(w.KwickDissolveIn);
             delete w.KwickDissolveIn;
         }
-        w.KwickDissolveOut = this.run(w, false);
+        w.KwickDissolveOut = this.run(w, false, from, clock);
     }
 
     onWindowDataChanged(w, role) {

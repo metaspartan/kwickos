@@ -161,9 +161,39 @@ Item {
             pager.currentIndex = 0
         if (content.opacity < 0.01)
             content.scale = reduce || lean ? 1 : (windowed ? 0.94 : 1.08)
-        opening.restart()
+        if (root.Window.width > 1) {
+            opening.restart()
+        } else {
+            pendingOpen = true
+            openFallback.restart()
+        }
         input.forceActiveFocus()
         syncPanel()
+    }
+
+    property bool pendingOpen: false
+
+    function startPendingOpen() {
+        if (!pendingOpen)
+            return
+        pendingOpen = false
+        openFallback.stop()
+        if (apps.shown)
+            opening.restart()
+    }
+
+    Timer {
+        id: openFallback
+        interval: 150
+        onTriggered: root.startPendingOpen()
+    }
+
+    Connections {
+        target: root.Window.window
+        function onWidthChanged() {
+            if (root.Window.width > 1)
+                root.startPendingOpen()
+        }
     }
 
     function syncPanel() {
@@ -178,6 +208,8 @@ Item {
     onWindowedChanged: syncPanel()
 
     function closed() {
+        pendingOpen = false
+        openFallback.stop()
         opening.stop()
         menu.close()
         closing.restart()

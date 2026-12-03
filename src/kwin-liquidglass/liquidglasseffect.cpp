@@ -458,12 +458,13 @@ void LiquidGlassEffect::prePaintScreen(ScreenPrePaintData &data, std::chrono::mi
     m_currentGlass = QRegion();
     m_currentScreen = effects->waylandDisplay() ? data.screen : nullptr;
 
-    const auto delta = m_lastPresent < 0ms ? 16ms : std::clamp(presentTime - m_lastPresent, 0ms, 100ms);
+    const auto delta = (m_lastPresent < 0ms || !m_animating) ? 16ms : std::clamp(presentTime - m_lastPresent, 0ms, 50ms);
     m_lastPresent = presentTime;
     m_animating = false;
+    const double factor = effects->animationTimeFactor();
     for (auto &[w, glass] : m_windows) {
         if (glass.hover != glass.hoverTarget) {
-            const double step = delta.count() / 180.0;
+            const double step = factor > 0.0 ? delta.count() / (180.0 * factor) : 1.0;
             if (glass.hover < glass.hoverTarget) {
                 glass.hover = std::min(glass.hoverTarget, glass.hover + step);
             } else {
@@ -785,12 +786,13 @@ bool LiquidGlassEffect::paintGlass(const RenderTarget &renderTarget, const Rende
     const QPointF shapeCenter = shapeDevice.center() - origin;
     const QPointF pointer = glass.pointer * scale - origin;
 
+    const double hover = glass.hover * glass.hover * (3.0 - 2.0 * glass.hover);
     QVector2D light(-0.62f, -0.78f);
-    if (m_interactive && glass.hover > 0.0) {
+    if (m_interactive && hover > 0.0) {
         QVector2D toPointer(float(pointer.x() - shapeCenter.x()), float(pointer.y() - shapeCenter.y()));
         if (toPointer.length() > 1.0f) {
             toPointer.normalize();
-            const float k = float(0.6 * glass.hover);
+            const float k = float(0.6 * hover);
             light = (light * (1.0f - k) + toPointer * k);
             if (light.length() < 0.05f) {
                 light = toPointer;
@@ -838,7 +840,7 @@ bool LiquidGlassEffect::paintGlass(const RenderTarget &renderTarget, const Rende
     shader->setUniform("uShadow", kind == Kind::Bar || kind == Kind::Frame || kind == Kind::Window ? 0.0f : 0.24f * shadowRoom * shadowRoom);
     shader->setUniform("uVeil", look.veil);
     shader->setUniform("uAdapt", kind == Kind::Notification ? 1.0f : 0.0f);
-    shader->setUniform("uPointer",QVector3D(float(pointer.x()), float(pointer.y()), float(m_interactive && kind != Kind::Window ? glass.hover : 0.0)));
+    shader->setUniform("uPointer",QVector3D(float(pointer.x()), float(pointer.y()), float(m_interactive && kind != Kind::Window ? hover : 0.0)));
 
     glActiveTexture(GL_TEXTURE2);
     render.passes[last].texture->bind();

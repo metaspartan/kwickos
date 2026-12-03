@@ -51,19 +51,23 @@ class KwickFlameEffect {
         w.setData(Effect.WindowForceBlurRole, null);
     }
 
-    run(w, opening, elapsed) {
+    run(w, opening, elapsed, from, clock) {
         this.loadConfig();
         if (this.duration <= 1) {
             return null;
         }
         this.hold(w);
         const done = Math.min(Math.max(elapsed || 0, 0), this.duration - 1);
+        const resume = !opening && from > 0 && w.KwickFlameSeed !== undefined;
         if (!done) {
             w.KwickFlameStart = Date.now();
-            w.KwickFlameSeed = Math.random() * 64.0;
+            if (!resume) {
+                w.KwickFlameSeed = Math.random() * 64.0;
+            }
         }
         const u = 1 - done / this.duration;
-        const start = opening ? u * u * u : 0.0;
+        const start = opening ? u * u * u : (resume ? Math.min(from, 1.0) : 0.0);
+        const t0 = resume ? Math.max(clock || 0, 0) : 0.0;
         const hs = Math.max(0.3, this.heightScale);
         const eg = w.expandedGeometry;
         const fg = w.frameGeometry || w.geometry;
@@ -99,15 +103,15 @@ class KwickFlameEffect {
                 type: Effect.ShaderUniform,
                 fragmentShader: this.shader,
                 uniform: "uProgress",
-                from: opening ? start : 0.0,
+                from: start,
                 to: opening ? 0.0 : 1.0
             }, {
                 type: Effect.ShaderUniform,
                 fragmentShader: this.shader,
                 uniform: "uClock",
                 curve: QEasingCurve.Linear,
-                from: done * 0.001,
-                to: this.duration * 0.001
+                from: t0 + done * 0.001,
+                to: t0 + this.duration * 0.001
             }].concat(held)
         });
     }
@@ -145,11 +149,17 @@ class KwickFlameEffect {
         if (effect.isGrabbed(w, Effect.WindowClosedGrabRole)) {
             return;
         }
+        let from = 0.0;
+        let clock = 0.0;
         if (w.KwickFlameIn) {
+            const elapsed = Math.max(Date.now() - w.KwickFlameStart, 0);
+            const u = 1 - Math.min(elapsed / Math.max(this.duration, 1), 1);
+            from = u * u * u;
+            clock = elapsed * 0.001;
             cancel(w.KwickFlameIn);
             delete w.KwickFlameIn;
         }
-        w.KwickFlameOut = this.run(w, false);
+        w.KwickFlameOut = this.run(w, false, 0, from, clock);
     }
 
     onWindowDataChanged(w, role) {

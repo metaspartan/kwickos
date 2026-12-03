@@ -79,7 +79,7 @@ on the Effects page of KwickOS Settings.
 | `liquidglass` | Clear Glass: the dock, menu bar, menus, popups, notifications and OSDs refract and frost what is behind them (see below) |
 
 All Kwick effects follow the global animation speed (`AnimationDurationFactor`, the slider in System Settings). At
-"Instant" the flip, flame and dissolve effects are skipped. The desktop cube does not follow the slider yet.
+"Instant" the flip, flame and dissolve effects are skipped and the desktop cube switches without turning.
 
 ## Options
 
@@ -106,8 +106,39 @@ All Kwick effects follow the global animation speed (`AnimationDurationFactor`, 
   mipmapped with anisotropic filtering so text does not shimmer at steep angles. While it turns, the decoration's own
   shadow fades out and a soft shadow computed from the projected window outline (a Gaussian falloff of its signed distance,
   in logical pixels, so it is the same size on HiDPI) takes over below it.
-* `kwick-effects param depth 0-10` sets how far windows float off the cube faces while it turns (the "Window depth" slider; default 5).
+* `kwick-effects param depth 0-10` sets how far windows rise off the cube faces while it turns: they grow slightly and their shadows deepen (the "Window depth" slider; default 5).
 * `kwick-effects switch slide|fade|cube|none` sets the desktop switch animation.
+
+## Desktop cube
+
+`kwick-effects switch cube` turns desktop switching into a cube (`kwick_cubeslide`, a QML scene effect in
+`/usr/share/kwin/effects/kwick_cubeslide`). Each face is one desktop drawn the way it looks on screen: the wallpaper, the
+windows with rounded corners and soft shadows, the menu bar and the dock. The faces are opaque and clean, with only a
+light shade on the faces that turn away; there are no highlights, rims or overlay planes.
+
+* Motion: the turn is a pair of chained critically damped springs, so it eases in and settles without overshoot. The
+  zoom-out is a third spring that follows how far the cube still has to turn, so the camera backs away while the cube
+  turns and comes back as it lands. The first and last frames are the desktop itself. Pressing the shortcut again
+  while it turns retargets the same springs, so the cube keeps its speed. It runs on the compositor's frame clock and
+  follows the global animation speed.
+* Keyboard: Meta+Ctrl+Left/Right and the other desktop shortcuts.
+* Gestures: a 3- or 4-finger horizontal swipe on a touchpad or touchscreen turns the cube under your fingers. On release
+  KWin's own desktop gesture decides whether to switch; the cube lands on that desktop or springs back, starting from
+  the speed of your fingers. With fewer than four desktops the cube still has four faces and the empty ones show the wallpaper; at
+  the first and last desktop it gives a little and springs back.
+* Look: a perspective camera with a 34 degree field of view, the blurred, dimmed wallpaper behind the cube, a matte
+  top cap and a faint reflection that fades out right under the cube. Edges are multisampled.
+* Options in `[Effect-kwick_cubeslide]` of `kwinrc`: `Duration` (900 ms, the settle time at normal speed), `PullBack`
+  (0.72, how far the camera backs away), `WindowLift` (100, the "Window depth" slider times 20), `Reflection` (0.14,
+  0 turns it off), `FaceOpacity` (1; below 1 the faces turn see-through and the cap is hidden), `Caps` (true), `CapColor`,
+  `CornerRadius` (12) and `Lite`. Apply them with
+  `qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.reconfigureEffect kwick_cubeslide`.
+* Efficient: the Efficient preset switches to the plain slide. If you pick the cube anyway, `Lite` is set (also on a
+  software renderer): no reflection, no window shadows or rounded-corner masks, no blurred wallpaper and 2x instead of
+  4x multisampling.
+* `Scrub`, `ScrubFrom` and `ScrubTo` are for recordings only: with `Scrub` at 0 or more the cube holds the frame that
+  many seconds into a turn from `ScrubFrom` to `ScrubTo` degrees, computed with the same springs at 240 steps a second.
+  `tools/vmlab/fx-capture.sh cube` uses them to record every frame.
 * `kwick-effects tabbox windows|cover|flip|grid` sets the Alt+Tab style.
 
 ## Clear Glass
@@ -216,9 +247,13 @@ no inactive opacity, so windows are opaque unless transparency is on (0.97 activ
 ## Gallery
 
 All GIFs were captured in a KVM guest with a virgl GPU (KWin on OpenGL) on the Cupertino layout, see [VERIFICATION.md](VERIFICATION.md).
-The window effects were slowed down so every frame is a real render, the cube is sampled at fixed points of its animation
-(`Scrub`, `ScrubFrom` and `ScrubTo` in `[Effect-kwick_cubeslide]` hold it at one point, for capture only), and the frames are
-played back at a steady rate, so the real effects run faster and smoother. Frame sheets are next to them in `docs/img`
+The cube clip is made with `tools/vmlab/fx-capture.sh cube`: the effect is stepped through its own spring simulation
+120 times a second (`Scrub`, `ScrubFrom` and `ScrubTo` in `[Effect-kwick_cubeslide]`, for capture only) and every
+step is grabbed, so the clip shows every frame at its real time. It is a 40 frames a second GIF, 800 pixels wide, with
+an MP4 and a WebM at 60 frames a second next to it (the site plays the video and falls back to the GIF). The window
+effect clips are older recordings: they were slowed down so every frame is a real render and are played back at a
+steady rate, so the real effects run faster and smoother. `fx-capture.sh` has live scenes for them too, but in the lab
+guest they only reach a few frames a second, so they were not replaced. Frame sheets are next to them in `docs/img`
 (`effects-*-frames.png`, and `effects-cube-before-frames.png`, `effects-3dopen*-before-frames.png` and
 `effects-dissolve-before-frames.png` for the previous look).
 

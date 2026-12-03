@@ -50,6 +50,18 @@ static QByteArray readShader(const QString &path)
     return source;
 }
 
+static qreal springOpen(qreal t)
+{
+    constexpr qreal zeta = 0.72;
+    constexpr qreal omega = 8.6;
+    const qreal decay = zeta * omega;
+    const qreal damped = omega * std::sqrt(1.0 - zeta * zeta);
+    auto x = [&](qreal s) {
+        return std::exp(-decay * s) * (std::cos(damped * s) + decay / damped * std::sin(damped * s));
+    };
+    return x(t) - x(1.0) * t;
+}
+
 FlipEffect::FlipEffect()
 {
     reconfigure(ReconfigureAll);
@@ -145,14 +157,20 @@ void FlipEffect::slotWindowClosed(EffectWindow *w)
         dropAnimation(w);
         return;
     }
-    qreal resume = 0.0;
+    qreal fromEased = 0.0;
+    qreal fromProgress = 0.0;
     auto it = m_animations.find(w);
     if (it != m_animations.end() && !it->second.closing) {
         if (!it->second.started) {
             dropAnimation(w);
             return;
         }
-        resume = 1.0 - it->second.timeLine.value();
+        const qreal t = std::clamp(it->second.timeLine.value(), 0.0, 1.0);
+        const qreal r = 1.0 - t;
+        const qreal openAngle = m_style == 1 ? 1.35 : (m_style == 2 ? 1.38 : 1.45);
+        const qreal closeAngle = m_style == 1 ? 1.15 : (m_style == 2 ? 1.25 : 1.36);
+        fromEased = std::clamp(springOpen(t) * openAngle / closeAngle, -0.1, 1.0);
+        fromProgress = r * r * r;
     }
     w->setData(WindowClosedGrabRole, QVariant::fromValue(static_cast<void *>(this)));
 
@@ -163,12 +181,12 @@ void FlipEffect::slotWindowClosed(EffectWindow *w)
     animation.textureGeometry = QRectF();
     animation.deletedRef = EffectWindowDeletedRef(w);
     animation.itemEffect = ItemEffect(w->windowItem());
+    animation.fromEased = fromEased;
+    animation.fromProgress = fromProgress;
     animation.timeLine.reset();
-    animation.timeLine.setDuration(m_duration);
+    const qreal remaining = std::clamp(1.0 - std::max(fromEased, fromProgress), 0.3, 1.0);
+    animation.timeLine.setDuration(std::chrono::milliseconds(std::max(1, static_cast<int>(remaining * m_duration.count()))));
     animation.timeLine.setEasingCurve(QEasingCurve::Linear);
-    if (resume > 0.0) {
-        animation.timeLine.setElapsed(std::chrono::milliseconds(static_cast<int>(resume * m_duration.count())));
-    }
     effects->addRepaintFull();
 }
 
@@ -320,25 +338,13 @@ bool FlipEffect::renderOffscreen(Animation &animation, EffectWindow *w, double s
     return true;
 }
 
-static qreal springOpen(qreal t)
-{
-    constexpr qreal zeta = 0.72;
-    constexpr qreal omega = 8.6;
-    const qreal decay = zeta * omega;
-    const qreal damped = omega * std::sqrt(1.0 - zeta * zeta);
-    auto x = [&](qreal s) {
-        return std::exp(-decay * s) * (std::cos(damped * s) + decay / damped * std::sin(damped * s));
-    };
-    return x(t) - x(1.0) * t;
-}
-
 FlipEffect::Pose FlipEffect::pose(EffectWindow *w, const Animation &animation, double scale) const
 {
     Pose result;
     const qreal t = animation.started ? std::clamp(animation.timeLine.value(), 0.0, 1.0) : 0.0;
     if (animation.closing) {
-        result.progress = t * t;
-        result.eased = t * t * (3.0 - 2.0 * t);
+        result.progress = animation.fromProgress + (1.0 - animation.fromProgress) * t * t;
+        result.eased = animation.fromEased + (1.0 - animation.fromEased) * t * t * (3.0 - 2.0 * t);
     } else {
         const qreal r = 1.0 - t;
         result.progress = r * r * r;
