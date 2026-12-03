@@ -42,6 +42,7 @@ class AppsView : public QObject
     Q_PROPERTY(bool shown READ shown NOTIFY shownChanged)
     Q_PROPERTY(bool dark READ dark NOTIFY lookChanged)
     Q_PROPERTY(bool reduceMotion READ reduceMotion NOTIFY lookChanged)
+    Q_PROPERTY(bool efficient READ efficient NOTIFY lookChanged)
     Q_PROPERTY(QString layout READ layout NOTIFY lookChanged)
     Q_PROPERTY(QString style READ style NOTIFY lookChanged)
     Q_PROPERTY(QColor accent READ accent NOTIFY lookChanged)
@@ -60,6 +61,7 @@ public:
     bool shown() const;
     bool dark() const;
     bool reduceMotion() const;
+    bool efficient() const;
     QString layout() const;
     QString style() const;
     QColor accent() const;
@@ -147,6 +149,7 @@ private:
     bool m_shown = false;
     bool m_dark = true;
     bool m_reduceMotion = false;
+    bool m_efficient = false;
     bool m_loaded = false;
     bool m_wasActive = false;
     bool m_tracing = false;

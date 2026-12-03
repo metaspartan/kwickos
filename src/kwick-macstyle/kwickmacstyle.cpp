@@ -485,6 +485,10 @@ public:
         if (kwickSetting(QStringLiteral("WallpaperTint"), QStringLiteral("false")) != QLatin1String("true")) {
             return false;
         }
+        const QSettings performance(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/kwick/performance"), QSettings::IniFormat);
+        if (performance.value(QStringLiteral("efficient")).toString() == QLatin1String("true")) {
+            return false;
+        }
         const QStringList apps = kwickSetting(QStringLiteral("TintApps"), QStringLiteral("dolphin")).split(QLatin1Char(','), Qt::SkipEmptyParts);
         return apps.contains(QCoreApplication::applicationName());
     }

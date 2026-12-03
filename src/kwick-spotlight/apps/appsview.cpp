@@ -389,6 +389,11 @@ bool AppsView::reduceMotion() const
     return m_reduceMotion;
 }
 
+bool AppsView::efficient() const
+{
+    return m_efficient;
+}
+
 QString AppsView::layout() const
 {
     return m_layout;
@@ -403,7 +408,7 @@ void AppsView::watchConfig()
 {
     const QString dir = configDir() + QStringLiteral("/kwick");
     QDir().mkpath(dir);
-    const QStringList paths = {dir, dir + QStringLiteral("/layout"), dir + QStringLiteral("/apps-style"), dir + QStringLiteral("/appearance")};
+    const QStringList paths = {dir, dir + QStringLiteral("/layout"), dir + QStringLiteral("/apps-style"), dir + QStringLiteral("/appearance"), dir + QStringLiteral("/performance")};
     for (const QString &path : paths) {
         if (QFileInfo::exists(path) && !m_watcher->files().contains(path) && !m_watcher->directories().contains(path)) {
             m_watcher->addPath(path);
@@ -568,8 +573,10 @@ void AppsView::refreshLook()
     if (style != QLatin1String("window") && style != QLatin1String("fullscreen")) {
         style = layout == QLatin1String("macos") ? QStringLiteral("window") : QStringLiteral("fullscreen");
     }
+    const bool efficient = keyValue(readKwick(QStringLiteral("performance")), QStringLiteral("efficient")) == QLatin1String("true");
     const QColor accent = parseAccent(KConfigGroup(globals, QStringLiteral("General")).readEntry("AccentColor", QString()).trimmed());
-    if (layout != m_layout || style != m_style || dark != m_dark || reduce != m_reduceMotion || accent != m_accent) {
+    if (layout != m_layout || style != m_style || dark != m_dark || reduce != m_reduceMotion || accent != m_accent || efficient != m_efficient) {
+        m_efficient = efficient;
         m_layout = layout;
         m_style = style;
         m_dark = dark;
@@ -761,7 +768,7 @@ void AppsView::setPanel(qreal x, qreal y, qreal width, qreal height, qreal radiu
     if (!m_view || !m_shown || !m_kde) {
         return;
     }
-    if (m_style != QLatin1String("window") || width < 2 || height < 2) {
+    if (m_style != QLatin1String("window") || width < 2 || height < 2 || m_efficient) {
         KWindowEffects::enableBlurBehind(m_view, false);
         return;
     }

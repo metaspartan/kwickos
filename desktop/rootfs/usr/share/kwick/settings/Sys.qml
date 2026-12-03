@@ -11,7 +11,8 @@ QtObject {
     property var callbacks: ({})
 
     property string layout: "macos"
-    property string preset: "subtle"
+    property string preset: "automatic"
+    property string tier: "standard"
     property string backend: "kde"
     property string switchMode: "slide"
     property string tabboxMode: "windows"
@@ -99,6 +100,7 @@ QtObject {
         var s = sections(text)
         if (s.layout && s.layout.length) sys.layout = s.layout[0].trim()
         if (s.preset && s.preset.length) sys.preset = s.preset[0].trim()
+        if (s.tier && s.tier.length) sys.tier = s.tier[0].trim()
         if (!cached && s.appearance && s.appearance.length) Theme.light = s.appearance[0].trim() === "light"
         var f = {}
         ;(s.status || []).forEach(function (l) {
