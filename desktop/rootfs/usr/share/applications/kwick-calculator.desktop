@@ -9,3 +9,9 @@ Keywords=calculator;math;
 StartupNotify=true
 StartupWMClass=org.kde.kcalc
 Terminal=false
+Actions=math;
+
+[Desktop Action math]
+Name=Open in Math
+Exec=kwick-math
+Icon=kwick-math

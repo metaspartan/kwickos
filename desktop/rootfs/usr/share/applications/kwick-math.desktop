@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Math
+GenericName=Math Notebook
+Comment=Solve, simplify, convert units, plot and check Lean proofs as you type
+Icon=kwick-math
+Exec=kwick-math
+Categories=Education;Science;Math;Utility;Qt;
+Keywords=math;calculator;algebra;calculus;equation;solve;integral;derivative;latex;plot;graph;units;convert;matrix;lean;proof;cas;sympy;
+StartupNotify=true
+StartupWMClass=kwick-math
+Terminal=false

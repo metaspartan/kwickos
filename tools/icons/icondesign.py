@@ -265,6 +265,27 @@ def o_calc(tone, c1, c2, d):
     return defs, body, '<rect x="18" y="8" width="64" height="84" rx="11" fill="S"/>'
 
 
+def o_math(tone, c1, c2, d):
+    defs = (
+        lg("o1", [(0, mix(c1, "#ffffff", 0.14)), (1, c2)], d)
+        + lg("o2", [(0, "#ffffff"), (1, "#dbe3f4")])
+        + lg("o3", [(0, "#ffc25a"), (1, "#f77f1b")])
+        + lg("o4", [(0, "#fff", 0.34), (0.5, "#fff", 0)])
+    )
+    grid = "".join(f'<path d="M{v} 15V85M15 {v}H85" stroke="#fff" stroke-opacity="0.08" stroke-width="1"/>' for v in (31, 50, 69))
+    body = (
+        '<rect x="12" y="12" width="76" height="76" rx="18" fill="url(#o1)"/>'
+        + grid
+        + '<rect x="12" y="12" width="76" height="76" rx="18" fill="url(#o4)"/>'
+        '<rect x="12.5" y="12.5" width="75" height="75" rx="17.5" fill="none" stroke="#fff" stroke-opacity="0.3"/>'
+        '<path d="M27 70c2 5 9 5 10.5-1l7.5-34c1.5-6 8.5-6 10.5-1" fill="none" stroke="#000" stroke-opacity="0.18" stroke-width="6" stroke-linecap="round" transform="translate(0 1.5)"/>'
+        '<path d="M27 70c2 5 9 5 10.5-1l7.5-34c1.5-6 8.5-6 10.5-1" fill="none" stroke="url(#o2)" stroke-width="6" stroke-linecap="round"/>'
+        '<rect x="58" y="44" width="21" height="6" rx="3" fill="url(#o3)"/>'
+        '<rect x="58" y="55" width="21" height="6" rx="3" fill="url(#o3)"/>'
+    )
+    return defs, body, '<rect x="12" y="12" width="76" height="76" rx="18" fill="S"/>'
+
+
 def o_monitor(tone, c1, c2, d, pulse=True):
     defs = (
         lg("o1", [(0, "#eef1f7"), (1, "#a3abbb")], d)
@@ -371,7 +392,7 @@ def o_globe(tone, c1, c2, d):
 OBJECTS = {
     "folder": o_folder, "folderfill": o_folder, "terminal": o_terminal, "gear": o_gear, "pencilpage": o_editor, "notes": o_notes,
     "bag": o_bag, "image": o_photo, "book": o_book, "archive": o_archive, "screenshot": o_camera, "camera": o_camera,
-    "calc": o_calc, "pulse": o_monitor, "display": o_display, "mail": o_mail, "calendar": o_calendar,
+    "calc": o_calc, "math": o_math, "pulse": o_monitor, "display": o_display, "mail": o_mail, "calendar": o_calendar,
     "music": o_music, "video": o_video, "search": o_search, "globe": o_globe, "sliders": o_sliders,
 }
 

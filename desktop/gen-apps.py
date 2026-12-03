@@ -43,6 +43,10 @@ APPS = [
      [("org.kde.plasma-systemmonitor", "plasma-systemmonitor"), ("org.gnome.SystemMonitor", "gnome-system-monitor")]),
 ]
 
+ACTIONS = {
+    "calculator": [("math", "Open in Math", "kwick-math", "kwick-math")],
+}
+
 for aid, name, comment, arg, mime, wmclass, cats, kw, vendors in APPS:
     ex = f"kwick-app {aid} {arg}".strip()
     lines = ["[Desktop Entry]", "Type=Application", f"Name={name}", f"Comment={comment}", f"Icon=kwick-{aid}",
@@ -50,6 +54,11 @@ for aid, name, comment, arg, mime, wmclass, cats, kw, vendors in APPS:
     if mime:
         lines.append(f"MimeType={mime}")
     lines += ["StartupNotify=true", f"StartupWMClass={wmclass}", "Terminal=false"]
+    acts = ACTIONS.get(aid, [])
+    if acts:
+        lines.append("Actions=" + "".join(a[0] + ";" for a in acts))
+        for key, label, cmd, icon in acts:
+            lines += ["", f"[Desktop Action {key}]", f"Name={label}", f"Exec={cmd}", f"Icon={icon}"]
     w(f"usr/share/applications/kwick-{aid}.desktop", "\n".join(lines) + "\n")
     for vid, vex, *extra in vendors:
         w(f"usr/local/share/applications/{vid}.desktop",
