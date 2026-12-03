@@ -188,7 +188,7 @@ advisories() {
 	[ "$alp" != - ] || return 0
 	[ -f "$WORK/secdb.json" ] || return 0
 	local have
-	have=" $(patched_cves | tr '\n' ' ')"
+	have=" $(patched_cves | tr '\n' ' ') $(awk -F'\t' -v n="$name" '$1 == n { print $2 }' "$CFG/not-affected.tsv" 2> /dev/null | tr '\n' ' ')"
 	while IFS=$'\t' read -r fixed cves; do
 		[ -n "$fixed" ] || continue
 		up=$(printf '%s' "${fixed%-r*}" | sed 's/_//g')
@@ -692,6 +692,10 @@ cmd_catalog() {
 			n=$(curl -fsS --max-time 60 -H 'content-type: application/json' -d "$body" https://api.osv.dev/v1/query 2> /dev/null | jq -r '[.vulns[]?.id] | join(" ")' 2> /dev/null)
 			[ -z "$n" ] || { hits=$n; break; }
 		done
+		if [ -n "$hits" ] && [ -f "$CFG/osv-accepted.tsv" ]; then
+			hits=$(for id in $hits; do awk -F'	' -v l="$name" -v i="$id" -v d="$(date -u +%F)" '$1 == l && $3 == i && $4 >= d { f = 1 } END { exit !f }' "$CFG/osv-accepted.tsv" || printf '%s ' "$id"; done)
+			hits=${hits% }
+		fi
 		latest=$(git ls-remote --tags --refs "https://github.com/$repo.git" 2> /dev/null | awk '{ sub("refs/tags/", "", $2); print $2 }' | grep -E '^v?[0-9]+(\.[0-9]+)+$' | sed 's/^v//' | sort -V | tail -n 1)
 		summary "- $name $ver (upstream tag latest: ${latest:-unknown})${hits:+ OSV: $hits}"
 		[ -z "$hits" ] || finding "osv:agent:$name" high "$name $ver has OSV advisories" "OSV lists $hits for $repo at $ver; the catalog pin is vendor-verified by hand: check the vendor's fixed release, verify its published checksum and re-pin config in desktop/agents/rootfs/usr/lib/kwick/agents/catalog.json"

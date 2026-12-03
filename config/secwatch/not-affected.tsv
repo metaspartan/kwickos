@@ -1,0 +1,1 @@
+busybox	CVE-2026-140044	Alpine's OpenRC httpd service started busybox httpd as root serving /; KwickOS builds busybox without the httpd applet (CONFIG_HTTPD is not set) and ships no httpd service

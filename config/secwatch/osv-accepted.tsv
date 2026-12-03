@@ -4,3 +4,25 @@ aider	diskcache	GHSA-w8v5-vhqr-4h9v	2026-12-30	no fixed diskcache release exists
 openclaw	glob	GHSA-3g3m-2fjr-6pw4	2026-12-30	bundled inside npm 12.2.3 (the newest npm), cannot be overridden; used by the npm CLI only
 openclaw	minimatch	GHSA-g3hv-75wg-m249	2026-12-30	bundled inside npm 12.2.3 (the newest npm), cannot be overridden; used by the npm CLI only
 openclaw	glob	GHSA-qxr8-q827-836c	2026-12-30	bundled inside npm 12.2.3 (the newest npm), cannot be overridden; used by the npm CLI only
+openclaw	minimatch	GHSA-c859-jr93-m5j4	2026-12-30	bundled inside npm 12.2.3 (the newest npm), cannot be overridden; used by the npm CLI only
+openclaw	tar	GHSA-25mm-r35j-6hgm	2026-12-30	bundled inside npm 12.2.3 (the newest npm), cannot be overridden; used by the npm CLI only
+openclaw	tar	GHSA-mhqm-9wj8-w7r4	2026-12-30	bundled inside npm 12.2.3 (the newest npm), cannot be overridden; used by the npm CLI only
+openclaw	tar	GHSA-jmj2-9c5q-vw73	2026-12-30	bundled inside npm 12.2.3 (the newest npm), cannot be overridden; used by the npm CLI only
+openclaw	tar	GHSA-hqgx-p3r3-2cfg	2026-12-30	bundled inside npm 12.2.3 (the newest npm), cannot be overridden; used by the npm CLI only
+openclaw	tar	GHSA-gvrf-jx37-rjv5	2026-12-30	bundled inside npm 12.2.3 (the newest npm), cannot be overridden; used by the npm CLI only
+openclaw	tar	GHSA-6wwr-g865-f46r	2026-12-30	bundled inside npm 12.2.3 (the newest npm), cannot be overridden; used by the npm CLI only
+openclaw	tar	GHSA-4pf9-5fpx-xmr6	2026-12-30	bundled inside npm 12.2.3 (the newest npm), cannot be overridden; used by the npm CLI only
+openclaw	tar	GHSA-3wwj-8j6r-q339	2026-12-30	bundled inside npm 12.2.3 (the newest npm), cannot be overridden; used by the npm CLI only
+openclaw	tar	GHSA-98v3-7xjr-fg83	2026-12-30	bundled inside npm 12.2.3 (the newest npm), cannot be overridden; used by the npm CLI only
+openclaw	tar	GHSA-wpwg-r92p-fjjh	2026-12-30	bundled inside npm 12.2.3 (the newest npm), cannot be overridden; used by the npm CLI only
+openclaw	tar	GHSA-rgjp-p5j7-w36x	2026-12-30	bundled inside npm 12.2.3 (the newest npm), cannot be overridden; used by the npm CLI only
+openclaw	tar	GHSA-qv2w-fc3h-pm27	2026-12-30	bundled inside npm 12.2.3 (the newest npm), cannot be overridden; used by the npm CLI only
+openclaw	tar	GHSA-p96f-8xj2-g85p	2026-12-30	bundled inside npm 12.2.3 (the newest npm), cannot be overridden; used by the npm CLI only
+openclaw	tar	GHSA-mpg7-vg3p-wc3m	2026-12-30	bundled inside npm 12.2.3 (the newest npm), cannot be overridden; used by the npm CLI only
+openclaw	tar	GHSA-ffhw-4r4q-5cwv	2026-12-30	bundled inside npm 12.2.3 (the newest npm), cannot be overridden; used by the npm CLI only
+openclaw	tar	GHSA-7c32-79xj-j3jp	2026-12-30	bundled inside npm 12.2.3 (the newest npm), cannot be overridden; used by the npm CLI only
+openclaw	tar	GHSA-72fp-85cc-g945	2026-12-30	bundled inside npm 12.2.3 (the newest npm), cannot be overridden; used by the npm CLI only
+openclaw	tar	GHSA-ph3c-p786-j4rp	2026-12-30	bundled inside npm 12.2.3 (the newest npm), cannot be overridden; used by the npm CLI only
+openclaw	tar	GHSA-xm6h-2993-3ch9	2026-12-30	bundled inside npm 12.2.3 (the newest npm), cannot be overridden; used by the npm CLI only
+openclaw	tar	GHSA-9hmx-4f52-v64x	2026-12-30	bundled inside npm 12.2.3 (the newest npm), cannot be overridden; used by the npm CLI only
+inference-vllm	vllm	CVE-2026-139818	2026-12-30	fixed only in the 0.34.1rc0 pre-release; KwickOS serves vLLM on 127.0.0.1 behind an API key, re-pin to 0.34.1 once it is released
