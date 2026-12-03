@@ -54,6 +54,10 @@ ensure() {
   printf 'position=bottom\niconSize=48\nautohide=off\nfloating=on\nmagnify=on\npinned=%s\nappsPinned=1\n' "$default_pinned" > "$conf"
 }
 
+short_screen() { [ "$(cat "${XDG_STATE_HOME:-$HOME/.local/state}/kwick/screen-class" 2>/dev/null)" = short ]; }
+eff_size() { v=$(val iconSize 48); [ "$(get sizeChosen)" != 1 ] && [ "$v" = 48 ] && short_screen && v=36; printf '%s' "$v"; }
+eff_autohide() { v=$(val autohide off); [ "$(get autohideChosen)" != 1 ] && [ "$v" = off ] && short_screen && v=on; printf '%s' "$v"; }
+
 preamble() {
   sz=$(val iconSize 48); ah=$(val autohide off)
   [ "$(get sizeChosen)" = 1 ] || [ "$sz" != 48 ] || sz='"auto"'
@@ -81,12 +85,12 @@ case "$cmd" in
     case "$2" in bottom|left|right) ;; *) echo "position must be bottom, left or right" >&2; exit 1;; esac
     set_key position "$2"; apply ;;
   size)
-    if [ $# -lt 2 ]; then val iconSize 48; echo; exit 0; fi
+    if [ $# -lt 2 ]; then eff_size; echo; exit 0; fi
     case "$2" in ''|*[!0-9]*) echo "size must be a number of pixels" >&2; exit 1;; esac
     [ "$2" -ge 32 ] && [ "$2" -le 96 ] || { echo "size must be between 32 and 96" >&2; exit 1; }
     set_key iconSize "$2"; set_key sizeChosen 1; apply ;;
   autohide)
-    if [ $# -lt 2 ]; then val autohide off; echo; exit 0; fi
+    if [ $# -lt 2 ]; then eff_autohide; echo; exit 0; fi
     case "$2" in on|off) ;; *) echo "usage: kwick-dock autohide on|off" >&2; exit 1;; esac
     set_key autohide "$2"; set_key autohideChosen 1; apply ;;
   magnify)
@@ -114,7 +118,7 @@ case "$cmd" in
     new=$(printf '%s' ",$cur," | sed "s|,$id,|,|g; s|^,||; s|,\$||")
     set_key pinned "$new"; apply ;;
   list)
-    printf 'position=%s\niconSize=%s\nautohide=%s\nfloating=%s\nmagnify=%s\n' "$(val position bottom)" "$(val iconSize 48)" "$(val autohide off)" "$(val floating on)" "$(val magnify on)"
+    printf 'position=%s\niconSize=%s\nautohide=%s\nfloating=%s\nmagnify=%s\n' "$(val position bottom)" "$(eff_size)" "$(eff_autohide)" "$(val floating on)" "$(val magnify on)"
     printf '%s\n' "$(val pinned "$default_pinned")" | tr ',' '\n' | sed 's/^/pinned=/' ;;
   apply) apply ;;
   preamble) preamble ;;
