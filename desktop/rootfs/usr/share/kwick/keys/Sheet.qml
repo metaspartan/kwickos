@@ -29,7 +29,7 @@ Item {
     readonly property real panelRadius: layout === "windows" ? 8 : layout === "linux" ? 12 : 16
     readonly property string font: keymap.font || Qt.application.font.family
     readonly property string sessionName: ({ kde: "Plasma", gnome: "GNOME", hyprland: "Hyprland", sway: "sway" })[keymap.session] || keymap.session
-    readonly property string layoutName: ({ macos: "macOS", windows: "Windows", linux: "Linux" })[layout] || layout
+    readonly property string layoutName: ({ macos: "Cupertino", windows: "Redmond", linux: "Helsinki" })[layout] || layout
     readonly property var shown: filter()
     readonly property var flat: {
         var out = []

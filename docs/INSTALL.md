@@ -56,7 +56,7 @@ decision per screen:
 1. language
 2. keyboard (with a test field)
 3. time zone
-4. look (macOS, Windows or Linux layout)
+4. look (Cupertino, Redmond or Helsinki layout)
 5. disk: each disk shows what is on it (Windows 11, another Linux), then the installation type: **Install alongside**, **Erase
    disk** or **Use existing partitions**, with file system, encryption, swap and the boot loaders this machine supports under
    Advanced Options

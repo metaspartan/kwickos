@@ -37,7 +37,7 @@ class Pure(unittest.TestCase):
     def test_chord_text_follows_the_layout(self):
         self.assertEqual(self.fq.chord_text("Meta+Alt+Esc", "macos"), "Command-Option-Escape")
         self.assertEqual(self.fq.chord_text("Ctrl+Alt+Esc", "macos"), "Control-Option-Escape")
-        self.assertEqual(self.fq.chord_text("Meta+Alt+Esc", "windows"), "Windows+Alt+Esc")
+        self.assertEqual(self.fq.chord_text("Meta+Alt+Esc", "windows"), "Win+Alt+Esc")
         self.assertEqual(self.fq.chord_text("Meta+Shift+Q", "linux"), "Super+Shift+Q")
         self.assertEqual(self.fq.chord_text("", "macos"), "")
 
@@ -206,7 +206,7 @@ class Sandbox(unittest.TestCase):
         self.assertEqual(json.loads(self.fq("config")[1])["hotkey"], "")
         with open(os.path.join(cfg, "keys.json"), "w") as f:
             json.dump({"bindings": {"forcequit": ["Meta+Alt+Esc"]}}, f)
-        self.assertEqual(json.loads(self.fq("config")[1])["hotkey"], "Windows+Alt+Esc")
+        self.assertEqual(json.loads(self.fq("config")[1])["hotkey"], "Win+Alt+Esc")
 
     def test_quit_terminates_an_own_process(self):
         p = self.spawn()

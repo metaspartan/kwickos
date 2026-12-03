@@ -861,7 +861,7 @@ class PackagingTests(unittest.TestCase):
         with open(LAUNCHER, encoding="utf-8") as f:
             text = f.read()
         self.assertIn("Name=Machine Monitor\n", text)
-        self.assertIn("GenericName=Task Manager\n", text)
+        self.assertIn("GenericName=System Monitor\n", text)
         keywords = text.lower().split("keywords=")[1].split("\n")[0].split(";")
         self.assertIn("task manager", keywords)
         self.assertIn("activity monitor", keywords)

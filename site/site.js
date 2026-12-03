@@ -28,10 +28,10 @@
     hypr: { macos: "vm-tiling-macos.png", windows: "vm-tiling-windows.png", linux: "vm-tiling-linux.png" }
   };
   var deNames = { kde: "KDE Plasma", gnome: "GNOME", hypr: "Hyprland" };
-  var layoutNames = { macos: "macOS", windows: "Windows", linux: "Linux" };
+  var layoutNames = { macos: "Cupertino", windows: "Redmond", linux: "Helsinki" };
   var lines = {
     macos: "A menu bar on top, a floating dock and traffic lights on every window.",
-    windows: "A centered taskbar, a Start menu and Fluent window buttons.",
+    windows: "A centered taskbar, a Start button and crisp window buttons.",
     linux: "A slim top bar and a dock down the side, out of your way."
   };
   var order = ["macos", "windows", "linux"];
@@ -249,7 +249,7 @@
     var nbsp = " ";
     var picks = {
       amd64: { t: "KwickOS Desktop for amd64", n: "KDE Plasma" + nbsp + "6 live and installer ISO. Boots in UEFI and BIOS, from a USB stick or in a VM.", f: "kwickos-amd64-desktop.iso", w: "For 64-bit PCs and VMs" },
-      arm64: { t: "KwickOS Desktop for arm64", n: "KDE Plasma" + nbsp + "6 live and installer ISO for UEFI. On a Mac, run it in UTM, Parallels or any Virtualization.framework VM.", f: "kwickos-arm64-desktop.iso", w: "For Apple Silicon VMs and arm64 machines" },
+      arm64: { t: "KwickOS Desktop for arm64", n: "KDE Plasma" + nbsp + "6 live and installer ISO for UEFI. On Apple Silicon, run it in UTM, Parallels or any Virtualization.framework VM.", f: "kwickos-arm64-desktop.iso", w: "For Apple Silicon VMs and arm64 machines" },
       riscv64: { t: "KwickOS for riscv64", n: "The headless live ISO for UEFI, such as QEMU virt. Runs from RAM; kwick-installer puts it on a disk.", f: "kwickos-riscv64.iso", w: "For riscv64 boards and VMs" }
     };
     var q = function (s) { return dl.querySelector(s); };
@@ -271,7 +271,7 @@
     var arch = /riscv/i.test(ua) ? "riscv64" : /aarch64|arm64|armv8/i.test(ua) ? "arm64" : mac ? "arm64" : "amd64";
     var label = function () {
       if (mobile) return "For a PC or a VM";
-      if (mac) return arch === "arm64" ? "Recommended for your Mac" : "Recommended for your Intel Mac";
+      if (mac) return arch === "arm64" ? "Recommended for an arm64 VM" : "Recommended for this computer";
       if (win) return "Recommended for your PC";
       return "Recommended for this computer";
     };

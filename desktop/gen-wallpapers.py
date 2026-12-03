@@ -105,7 +105,7 @@ def main():
             if os.path.exists(os.path.join(d, "1920x1080.png")):
                 os.remove(os.path.join(d, "1920x1080.png"))
             with open(os.path.join(ROOT, "usr/share/wallpapers", name, "metadata.json"), "w", newline="\n") as f:
-                f.write(json.dumps({"KPlugin": {"Authors": [{"Name": "KwickOS"}], "Id": name, "License": "CC-BY-SA-4.0", "Name": name}}, indent=4) + "\n")
+                f.write(json.dumps({"KPlugin": {"Authors": [{"Name": "KwickOS"}], "Id": name, "License": "CC-BY-SA-4.0", "Name": {"KwickFluent": "Kwick Redmond"}.get(name, name)}}, indent=4) + "\n")
         else:
             img.save(os.path.join(d, "preview.png"))
         print(name)

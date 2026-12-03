@@ -3587,10 +3587,10 @@ class KwickMacStylePlugin : public QStylePlugin
 public:
     QStyle *create(const QString &key) override
     {
-        if (key.compare(QStringLiteral("KwickMac"), Qt::CaseInsensitive) == 0) {
+        if (key.compare(QStringLiteral("KwickCupertino"), Qt::CaseInsensitive) == 0 || key.compare(QStringLiteral("KwickMac"), Qt::CaseInsensitive) == 0) {
             return new KwickMacStyle(MacLook);
         }
-        if (key.compare(QStringLiteral("KwickFluent"), Qt::CaseInsensitive) == 0) {
+        if (key.compare(QStringLiteral("KwickRedmond"), Qt::CaseInsensitive) == 0 || key.compare(QStringLiteral("KwickFluent"), Qt::CaseInsensitive) == 0) {
             return new KwickMacStyle(FluentLook);
         }
         return nullptr;

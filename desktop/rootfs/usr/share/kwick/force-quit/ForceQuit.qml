@@ -155,7 +155,7 @@ Window {
         const one = chosen.length === 1 ? chosen[0] : null
         const ids = chosen.map(a => a.id)
         if (one && one.kind === "desktop") {
-            const what = mac ? "The menu bar, Dock and desktop widgets restart." : windows ? "The taskbar, Start menu and desktop widgets restart." : "The panels and desktop widgets restart."
+            const what = mac ? "The menu bar, Dock and desktop widgets restart." : windows ? "The taskbar, Start button and desktop widgets restart." : "The panels and desktop widgets restart."
             ask = { ids: ids, icon: one.icon, name: one.name, button: "Relaunch", destructive: false,
                     title: "Do you want to relaunch the desktop?", body: what + " Your apps keep running." }
         } else if (one && one.relaunch) {

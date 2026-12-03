@@ -62,12 +62,12 @@ meta() {
 	case $1 in
 	ash) S_PATH=/bin/sh S_SRC=builtin S_PKG= S_TITLE="BusyBox ash" S_LIC=GPL-2.0-only S_DESC="The tiny POSIX shell of the KwickOS base, always present" ;;
 	bash) S_PATH=/bin/bash S_SRC=debian S_PKG=bash S_TITLE="GNU Bash" S_LIC=GPL-3.0-or-later S_DESC="The common Linux shell, what most scripts and tutorials assume" ;;
-	zsh) S_PATH=/bin/zsh S_SRC=debian S_PKG="zsh zsh-autosuggestions zsh-syntax-highlighting" S_TITLE="Z shell" S_LIC=MIT-like S_DESC="The KwickOS default, like macOS: suggestions, highlighting and a completion menu" ;;
+	zsh) S_PATH=/bin/zsh S_SRC=debian S_PKG="zsh zsh-autosuggestions zsh-syntax-highlighting" S_TITLE="Z shell" S_LIC=MIT-like S_DESC="The KwickOS default: suggestions, highlighting and a completion menu" ;;
 	fish) S_PATH=/usr/bin/fish S_SRC=debian S_PKG=fish S_TITLE="fish" S_LIC=GPL-2.0-only S_DESC="Friendly interactive shell with suggestions out of the box, not POSIX" ;;
 	elvish) S_PATH=/usr/bin/elvish S_SRC=debian S_PKG=elvish S_TITLE="Elvish" S_LIC=BSD-2-Clause S_DESC="Expressive shell with structured pipelines and a built-in file manager" ;;
 	xonsh) S_PATH=/usr/bin/xonsh S_SRC=debian S_PKG=xonsh S_TITLE="xonsh" S_LIC=BSD-2-Clause S_DESC="Python-powered shell: Python and shell commands on the same line" ;;
 	nushell) S_PATH=/usr/local/bin/nu S_SRC=upstream S_PKG= S_TITLE="Nushell" S_LIC=MIT S_DESC="Modern shell where pipelines carry tables and records instead of text" ;;
-	powershell) S_PATH=/usr/local/bin/pwsh S_SRC=upstream S_PKG=libicu76 S_TITLE="PowerShell" S_LIC=MIT S_DESC="Microsoft's object-based shell, the same as on Windows" ;;
+	powershell) S_PATH=/usr/local/bin/pwsh S_SRC=upstream S_PKG=libicu76 S_TITLE="PowerShell" S_LIC=MIT S_DESC="Microsoft's cross-platform, object-based shell" ;;
 	*) return 1 ;;
 	esac
 }
@@ -428,7 +428,7 @@ privileged() {
 
 preset_desc() {
 	case $1 in
-	kwick) echo "user@host and the folder in the layout colour, like Terminal on macOS" ;;
+	kwick) echo "user@host and the folder in the layout colour" ;;
 	minimal) echo "Just the folder and an arrow that turns red after an error" ;;
 	powerline) echo "Powerlevel-style segments for user, folder and git branch" ;;
 	starship) echo "The cross-shell Starship prompt with a KwickOS theme" ;;

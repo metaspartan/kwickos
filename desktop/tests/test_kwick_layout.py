@@ -89,6 +89,16 @@ class Accent(unittest.TestCase):
             if line.startswith("kwriteconfig6 ") and ("AccentColor" in line or "DecorationFocus" in line) and not line.endswith("--delete"):
                 self.assertRegex(line.split(" ")[-1], r"^\d{1,3},\d{1,3},\d{1,3}$", line)
 
+    def test_layout_names(self):
+        self.assertEqual(self.run_layout("name")[1], "Cupertino\n")
+        for arg, shown in (("cupertino", "Cupertino"), ("redmond", "Redmond"), ("helsinki", "Helsinki"), ("windows", "Redmond"), ("linux", "Helsinki")):
+            self.assertEqual(self.run_layout("name", arg)[1], shown + "\n", arg)
+        self.assertNotEqual(self.run_layout("name", "bogus")[0], 0)
+        self.put("layout", "windows\n")
+        self.assertEqual(self.run_layout()[1], "windows\n")
+        self.assertEqual(json.loads(self.run_layout("status", "--json")[1])["name"], "Redmond")
+        self.assertIn("usage: kwick-layout [cupertino|redmond|helsinki]", self.run_layout("bogus")[2])
+
     def test_cli_rejects_crafted_values(self):
         self.put("accent", "green")
         for kind in ("accent", "highlight"):

@@ -29,7 +29,7 @@ de=$(session)
 label() {
   case $1 in
     none) echo "-" ;;
-    mission-control) [ "$de" = gnome ] && echo "Activities" || echo "Mission Control" ;;
+    mission-control) [ "$de" = gnome ] && echo "Activities" || echo "Overview" ;;
     app-windows) echo "Application Windows" ;;
     all-windows) echo "All Windows" ;;
     desktop) echo "Desktop" ;;

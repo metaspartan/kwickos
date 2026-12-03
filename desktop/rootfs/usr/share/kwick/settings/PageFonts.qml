@@ -14,7 +14,7 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: 8
 
-            SectionTitle { text: ({ macos: "MACOS", windows: "WINDOWS 11", linux: "LINUX" })[fs.modelData.layout] + (fs.current ? "  •  ACTIVE LAYOUT" : "") }
+            SectionTitle { text: ({ macos: "CUPERTINO", windows: "REDMOND", linux: "HELSINKI" })[fs.modelData.layout] + (fs.current ? "  •  ACTIVE LAYOUT" : "") }
             Card {
                 Cell {
                     title: "Interface font"

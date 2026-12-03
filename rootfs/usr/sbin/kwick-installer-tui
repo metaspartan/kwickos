@@ -549,9 +549,9 @@ s_user() {
 
 s_layout() {
 	cat >"$WORK/layouts" <<EOF
-macos|macOS style: top bar and dock
-windows|Windows style: bottom taskbar
-linux|Linux style: classic panel
+macos|Cupertino: a top menu bar and a dock
+windows|Redmond: a taskbar with an app menu
+linux|Helsinki: a classic panel
 EOF
 	menu_pick "Desktop layout" "Choose how the desktop looks. You can change it later in Settings." "$WORK/layouts" "$S_LAYOUT" || return $?
 	S_LAYOUT=$REPLY
@@ -617,7 +617,7 @@ s_summary() {
 	row "User" "$S_USER ($S_FULL)"
 	row "Language" "$S_LOCALE, keyboard $S_KEYMAP"
 	row "Time zone" "$S_TZ"
-	[ "$EDITION" = desktop ] && row "Layout" "$S_LAYOUT"
+	[ "$EDITION" = desktop ] && row "Layout" "$(case $S_LAYOUT in windows) echo Redmond ;; linux) echo Helsinki ;; *) echo Cupertino ;; esac)"
 	r=$((r + 1))
 	printf 'back|Go back and change something\ngo|Erase and install now\n' >"$WORK/confirm"
 	[ "$S_MODE" = manual ] && printf 'back|Go back and change something\ngo|Format and install now\n' >"$WORK/confirm"

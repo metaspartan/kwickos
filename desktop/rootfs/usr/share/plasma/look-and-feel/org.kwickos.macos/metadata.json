@@ -7,10 +7,10 @@
             }
         ],
         "Category": "",
-        "Description": "Liquid glass: floating menu bar and dock, traffic lights, Inter",
+        "Description": "A top menu bar and a dock: floating glass menu bar and dock, colored window buttons, Inter",
         "Id": "org.kwickos.macos",
         "License": "MIT",
-        "Name": "KwickOS macOS",
+        "Name": "KwickOS Cupertino",
         "Version": "1.0",
         "Website": "https://github.com/metaspartan/kwickos"
     },

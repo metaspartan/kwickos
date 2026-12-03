@@ -376,7 +376,7 @@ class Mac(Glass):
     accent = "#ff9f0a"
     side_default = "#ffffff"
     name = "KwickOS"
-    comment = "KwickOS macOS-style icon set: Liquid Glass squircle apps, blue folders, neutral or accent sidebar glyphs"
+    comment = "KwickOS Cupertino icon set: glass squircle apps, blue folders, neutral or accent sidebar glyphs"
     inherits = "Papirus-Dark,breeze-dark,hicolor"
 
     def app(self, names, glyph, pal, sub, dark):
@@ -391,7 +391,8 @@ class Mac(Glass):
 
 class Linux(Glass):
     name = "KwickOS-Linux"
-    comment = "KwickOS Linux variant: Tokyo Night glass squircles and folders"
+    shown = "KwickOS Helsinki"
+    comment = "KwickOS Helsinki variant: Tokyo Night glass squircles and folders"
     inherits = "KwickOS,Papirus-Dark,breeze-dark,hicolor"
     colors = TOKYO_DEEP
     text = "#c0caf5"
@@ -404,7 +405,8 @@ class Linux(Glass):
 
 class Fluent(Style):
     name = "KwickOS-Fluent"
-    comment = "KwickOS Windows layout icons: Fluent shapes for apps and folders, white line glyphs for the interface"
+    shown = "KwickOS Redmond"
+    comment = "KwickOS Redmond icons: flat shapes for apps and folders, white line glyphs for the interface"
     inherits = "KwickOS,breeze-dark,hicolor"
     sw = 1.6
     vpn = "vpnshield"
@@ -849,7 +851,7 @@ def build():
     dirs = ["scalable/%s" % s for s in names if names[s]]
     ctx = {"apps": "Applications", "preferences": "Applications", "categories": "Categories", "places": "Places",
            "devices": "Devices", "actions": "Actions", "status": "Status", "mimetypes": "MimeTypes"}
-    idx = ["[Icon Theme]", f"Name={STYLE.name}", f"Comment={STYLE.comment}",
+    idx = ["[Icon Theme]", f"Name={getattr(STYLE, 'shown', STYLE.name)}", f"Comment={STYLE.comment}",
            f"Inherits={STYLE.inherits}", "Example=folder", "FollowsColorScheme=true",
            "DesktopDefault=48", "DesktopSizes=16,22,32,48,64,128,256", "ToolbarDefault=22", "ToolbarSizes=16,22,24,32",
            "MainToolbarDefault=22", "MainToolbarSizes=16,22,24,32", "SmallDefault=16", "SmallSizes=16,22",

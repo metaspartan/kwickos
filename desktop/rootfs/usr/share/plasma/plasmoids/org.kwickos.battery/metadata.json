@@ -8,7 +8,7 @@
             }
         ],
         "Category": "System Information",
-        "Description": "A macOS style menu bar battery: percentage, charge level, charging bolt or adapter plug, Low Power Mode, hidden when there is no battery",
+        "Description": "A menu bar battery: percentage, charge level, charging bolt or adapter plug, Low Power Mode, hidden when there is no battery",
         "Icon": "battery",
         "Id": "org.kwickos.battery",
         "License": "GPL-2.0-or-later",

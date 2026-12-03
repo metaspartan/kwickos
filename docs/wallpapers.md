@@ -4,7 +4,7 @@ KwickOS ships animated wallpapers that are drawn by the GPU: Aurora, Liquid, Bok
 
 ## Using them
 
-**Plasma (macOS, Windows and Linux layouts).** Right-click the desktop, choose **Desktop and Wallpaper**, and pick **Live (KwickOS)** as the wallpaper type. The page shows every wallpaper as a thumbnail, with the selected one playing. You can also set:
+**Plasma (Cupertino, Redmond and Helsinki layouts).** Right-click the desktop, choose **Desktop and Wallpaper**, and pick **Live (KwickOS)** as the wallpaper type. The page shows every wallpaper as a thumbnail, with the selected one playing. You can also set:
 
 | Setting | What it does |
 |---|---|

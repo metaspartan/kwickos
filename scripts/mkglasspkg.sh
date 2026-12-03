@@ -6,7 +6,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/kwin-plugin.sh"
 kwin_plugin_build "${GLASS_SRC:-$HERE/../src/kwin-liquidglass}" "$DEST"
 kwin_plugin_copyright "$DEST" kwick-liquidglass <<'EOF'
-kwick_liquidglass KWin effect plugin (Liquid Glass: refracting, frosted glass
+kwick_liquidglass KWin effect plugin (Clear Glass: refracting, frosted glass
 for the dock, menu bar, menus, popups, notifications and OSDs)
 
 Source: src/kwin-liquidglass in the KwickOS repository.
