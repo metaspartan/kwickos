@@ -747,6 +747,13 @@ void AppsView::show()
     }
     Q_EMIT shownChanged();
     m_view->update();
+    for (const int ms : {120, 360}) {
+        QTimer::singleShot(ms, m_view, [this]() {
+            if (m_shown && m_view) {
+                m_view->update();
+            }
+        });
+    }
     trace("shown");
     QTimer::singleShot(600, this, &AppsView::checkSources);
 }
