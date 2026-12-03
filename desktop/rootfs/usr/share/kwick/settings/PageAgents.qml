@@ -18,6 +18,10 @@ ColumnLayout {
     property var pending: []
     property var control: []
     property var checks: ({})
+    property var checkList: []
+    property var starting: ({})
+    property bool polling: false
+    property string fixing: ""
     property string selected: ""
     property string keyAgent: ""
     property var keySuggest: []
@@ -28,6 +32,11 @@ ColumnLayout {
     readonly property var tint: ({ "claude-code": "#c96442", "codex": "#1a7f64", "gemini-cli": "#3d74e0", "opencode": "#4a4a52", "omp": "#7c4ddb", "openclaw": "#d9483b", "hermes": "#9b51e0", "aider": "#139c8c", "goose": "#d98a0b", "cybara": "#1690c9", "ollama": "#5b5b63", "llama-cpp": "#6aa121", "inference": "#8e8e93" })
     readonly property var capTitles: ({ "system.read": "Read system information", "files.read": "Read files", "files.write": "Change files", "notify": "Notifications", "settings.write": "Change settings", "apps.launch": "Open apps", "screen.capture": "Screenshots", "computer.control": "Use the mouse, keyboard and windows", "packages.manage": "Install software", "snapshots.manage": "Create snapshots" })
     readonly property var levels: [{ id: "allow", label: "Allow" }, { id: "ask", label: "Ask" }, { id: "deny", label: "Deny" }]
+    readonly property var nameRe: /^[a-z0-9][a-z0-9._-]{0,63}$/
+    readonly property var sessionRe: /^[0-9]{8}T[0-9]{6}Z-[a-z0-9][a-z0-9._-]{0,40}-[0-9a-f]{6}$/
+    readonly property var checkTitles: ({ "bubblewrap": "Sandbox", "settings files": "Settings files", "installs": "Installs", "disk space": "Disk space", "activity log": "Activity log", "recent sessions": "Recent sessions", "network": "Network", "local model server": "Local model server", "mcp server": "KwickOS tools", "catalog": "Agent catalog" })
+    readonly property var problems: checkList.filter(function (c) { return (!c.ok || c.level === "warn") && c.name !== "bubblewrap" && c.name !== "recent sessions" })
+    readonly property bool anyInstalling: agents.some(function (a) { return page.isInstalling(a) }) || Object.keys(starting).length > 0
 
     function q(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'" }
 
@@ -47,13 +56,80 @@ ColumnLayout {
             page.pending = (d.consent && d.consent.pending) || []
             page.control = (d.control && d.control.sessions) || []
             var c = {}
-            ;((d.doctor && d.doctor.checks) || []).forEach(function (x) { c[x.name] = x })
+            page.checkList = (d.doctor && d.doctor.checks) || []
+            page.checkList.forEach(function (x) { c[x.name] = x })
             page.checks = c
         })
     }
 
     function act(cmd) {
         Sys.run(cmd + " 2>&1", function () { page.load() })
+    }
+
+    function cap(s) {
+        s = String(s || "")
+        return /^[a-z][a-z0-9-]*[.\/]/.test(s) ? s : s.charAt(0).toUpperCase() + s.slice(1)
+    }
+
+    function isInstalling(a) {
+        return !!a.installing && a.installing.state !== "failed"
+    }
+
+    function pollList() {
+        if (page.polling) return
+        page.polling = true
+        Sys.run("kwick-agents list --json 2>/dev/null", function (out) {
+            page.polling = false
+            var d
+            try { d = JSON.parse(out) } catch (e) { return }
+            if (d.agents) page.agents = d.agents
+        })
+    }
+
+    function setStarting(name, on) {
+        var s = Object.assign({}, page.starting)
+        if (on) s[name] = true
+        else delete s[name]
+        page.starting = s
+    }
+
+    function install(a, verb) {
+        if (!nameRe.test(String(a.name)) || page.starting[a.name]) return
+        setStarting(a.name, true)
+        Sys.run("kwick-agents " + (verb || "install") + " " + a.name + " >/dev/null 2>&1", function () { page.setStarting(a.name, false); page.load() })
+        startPoll.restart()
+    }
+
+    function showLog(arg) {
+        win.subArg = arg
+        win.sub = "PageAgentActivity.qml"
+    }
+
+    function progressText(p) {
+        if (!p) return "Starting…"
+        if (p.state === "waiting") return "Waiting for another install to finish…"
+        if (p.state === "unpacking") return "Unpacking and checking…"
+        if (p.state === "downloading" && p.total > 0) return Math.floor(100 * p.done / p.total) + "%  •  " + Math.round(p.done / 1048576) + " of " + Math.round(p.total / 1048576) + " MB"
+        if (p.state === "downloading") return Math.round(p.done / 1048576) + " MB downloaded"
+        return "Preparing…"
+    }
+
+    function runText(r) {
+        if (!r) return ""
+        if (r.state === "running") return "Running now"
+        var t = (r.state === "ok" ? "Last run " : r.state === "interrupted" ? "Last run was interrupted " : "Last run failed ") + page.ago(r.started)
+        if (r.state !== "ok" && r.last_error) t += ": " + r.last_error
+        return t
+    }
+
+    function fix(c) {
+        var cmd = String(c.fix || "")
+        if (cmd.indexOf("kwick-agents sessions") === 0) { showLog("problems"); return }
+        var m = /^kwick-agents install ([a-z0-9][a-z0-9._-]{0,63})$/.exec(cmd)
+        if (m) { install({ name: m[1] }); return }
+        if (!/^kwick-agents( inference)? [a-z0-9 .-]+$/.test(cmd) || page.fixing !== "") return
+        page.fixing = c.name
+        Sys.run(cmd + " 2>&1", function () { page.fixing = ""; page.load() })
     }
 
     function keysFor(name) {
@@ -82,6 +158,14 @@ ColumnLayout {
         running: page.visible
         repeat: true
         onTriggered: page.load()
+    }
+
+    Timer {
+        id: startPoll
+        interval: 800
+        running: page.visible && page.anyInstalling
+        repeat: true
+        onTriggered: page.pollList()
     }
 
     Card {
@@ -128,11 +212,35 @@ ColumnLayout {
         }
     }
 
+    SectionTitle { text: "NEEDS ATTENTION"; visible: page.available && page.loaded && page.problems.length > 0 }
+    Card {
+        visible: page.available && page.loaded && page.problems.length > 0
+        Repeater {
+            model: page.problems
+            delegate: Cell {
+                required property var modelData
+                required property int index
+                last: index === page.problems.length - 1
+                title: page.checkTitles[modelData.name] || modelData.name
+                titleColor: modelData.ok ? Theme.warn : Theme.bad
+                subtitle: page.cap(modelData.detail) + (modelData.hint ? ". " + page.cap(modelData.hint) : "")
+                Spinner { visible: page.fixing === modelData.name; Layout.preferredWidth: 16; Layout.preferredHeight: 16 }
+                Btn {
+                    visible: !!modelData.fix
+                    enabled: page.fixing === ""
+                    text: modelData.fix_label || "Fix"
+                    primary: !modelData.ok
+                    onClicked: page.fix(modelData)
+                }
+            }
+        }
+    }
+
     Card {
         visible: page.available && page.loaded
         Cell {
             title: "Sandbox"
-            subtitle: page.checks.bubblewrap ? (page.checks.bubblewrap.ok ? "Agents run in bubblewrap: they see their own folders and the project you start them in, nothing else of your home." : page.checks.bubblewrap.detail) : ""
+            subtitle: page.checks.bubblewrap ? (page.checks.bubblewrap.ok ? "Agents run in bubblewrap: they see their own folders and the project you start them in, nothing else of your home." : page.checks.bubblewrap.detail + (page.checks.bubblewrap.hint ? ". To fix it: " + page.checks.bubblewrap.hint : "")) : ""
             Rectangle { width: 8; height: 8; radius: 4; color: page.checks.bubblewrap && page.checks.bubblewrap.ok ? Theme.good : Theme.bad }
             Text { text: page.checks.bubblewrap && page.checks.bubblewrap.ok ? "Working" : "Not working"; color: Theme.sub; font.family: Theme.sans; font.pixelSize: 12 }
         }
@@ -152,10 +260,17 @@ ColumnLayout {
     Card {
         visible: page.available && page.loaded
         Cell {
-            last: true
             title: "Local models"
-            subtitle: "Run open models on this computer's GPU and connect your agents to them."
+            subtitle: page.checks["local model server"] && !page.checks["local model server"].ok ? page.checks["local model server"].detail : "Run open models on this computer's GPU and connect your agents to them."
+            titleColor: page.checks["local model server"] && !page.checks["local model server"].ok ? Theme.bad : Theme.text
             Btn { text: "Open"; primary: true; onClicked: win.sub = "PageLocalModels.qml" }
+        }
+        Cell {
+            last: true
+            title: "Activity"
+            subtitle: page.checks["recent sessions"] ? page.checks["recent sessions"].detail : "Sessions, tool calls, installs and server events, with secrets removed."
+            titleColor: page.checks["recent sessions"] && page.checks["recent sessions"].level === "warn" ? Theme.warn : Theme.text
+            Btn { text: "Open"; onClicked: page.showLog("") }
         }
     }
 
@@ -176,12 +291,14 @@ ColumnLayout {
                 required property int index
                 readonly property bool open: page.selected === modelData.name
                 readonly property var g: page.grants[modelData.name] || ({ caps: {}, folders: [] })
+                readonly property bool broken: modelData.health === "broken"
+                readonly property bool busy: page.isInstalling(modelData) || !!page.starting[modelData.name]
                 Layout.fillWidth: true
                 spacing: 0
 
                 Item {
                     Layout.fillWidth: true
-                    implicitHeight: 64
+                    implicitHeight: Math.max(Touch.hit(64), 70)
                     Rectangle { anchors.fill: parent; anchors.margins: 4; radius: 8; color: rowHover.containsMouse && !ar.open ? Theme.hover : "transparent" }
                     RowLayout {
                         anchors.fill: parent
@@ -207,14 +324,26 @@ ColumnLayout {
                                 font.pixelSize: 12
                                 elide: Text.ElideRight
                             }
+                            Text {
+                                readonly property var run: ar.modelData.last_run || null
+                                visible: text !== ""
+                                Layout.fillWidth: true
+                                text: ar.broken ? "Damaged: " + (ar.modelData.health_detail || "install it again") : ar.busy ? page.progressText(ar.modelData.installing) : page.runText(run)
+                                color: ar.broken || (run && run.state === "failed") ? Theme.bad : run && run.state === "interrupted" ? Theme.warn : Theme.sub
+                                font.family: Theme.sans
+                                font.pixelSize: 12
+                                elide: Text.ElideRight
+                            }
                         }
-                        Btn { text: "Open"; onClicked: Sys.run("kwick-terminal -e kwick-agents run " + ar.modelData.name) }
+                        Meter { visible: ar.busy; Layout.preferredWidth: 90; value: ar.modelData.installing && ar.modelData.installing.total > 0 ? 100 * ar.modelData.installing.done / ar.modelData.installing.total : -1 }
+                        Btn { visible: ar.broken && !ar.busy; text: "Reinstall"; primary: true; onClicked: page.install(ar.modelData) }
+                        Btn { visible: !ar.broken && !ar.busy; text: "Open"; onClicked: Sys.run("kwick-terminal -e kwick-agents run " + ar.modelData.name) }
                         Text { text: ar.open ? "⌃" : "⌄"; color: Theme.sub; font.pixelSize: 16; Layout.preferredWidth: 14 }
                     }
                     MouseArea {
                         id: rowHover
                         anchors.fill: parent
-                        anchors.rightMargin: 90
+                        anchors.rightMargin: Touch.hit(110)
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: page.selected = ar.open ? "" : ar.modelData.name
@@ -230,6 +359,25 @@ ColumnLayout {
                     spacing: 0
 
                     Text { Layout.topMargin: 2; Layout.bottomMargin: 4; text: ar.modelData.description; color: Theme.sub; font.family: Theme.sans; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+
+                    Banner {
+                        readonly property var run: ar.modelData.last_run || null
+                        visible: !!run && (run.state === "failed" || run.state === "interrupted")
+                        Layout.topMargin: 6
+                        tone: run && run.state === "failed" ? "bad" : "warn"
+                        title: run && run.state === "failed" ? "The last session failed" : "The last session was interrupted"
+                        text: run ? String(run.last_error || "") : ""
+                        Btn { text: "Show Log"; onClicked: page.showLog("session:" + ar.modelData.last_run.id) }
+                    }
+
+                    Banner {
+                        visible: !!ar.modelData.installing && ar.modelData.installing.state === "failed"
+                        Layout.topMargin: 6
+                        title: "The last install or update failed"
+                        text: ar.modelData.installing ? String(ar.modelData.installing.error || "") : ""
+                        Btn { visible: !!ar.modelData.installing && page.sessionRe.test(String(ar.modelData.installing.session)); text: "Show Log"; onClicked: page.showLog("session:" + ar.modelData.installing.session) }
+                        Btn { text: "Try Again"; primary: true; onClicked: page.install(ar.modelData, ar.modelData.update_available ? "update" : "install") }
+                    }
 
                     Rectangle {
                         Layout.fillWidth: true
@@ -358,7 +506,8 @@ ColumnLayout {
                         Layout.topMargin: 14
                         spacing: 8
                         Text { Layout.fillWidth: true; text: ar.modelData.license + "  •  " + ar.modelData.source; color: Theme.faint; font.family: Theme.sans; font.pixelSize: 11; elide: Text.ElideMiddle }
-                        Btn { visible: ar.modelData.update_available; text: "Update"; primary: true; onClicked: Sys.terminal("kwick-agents update " + ar.modelData.name) }
+                        Btn { text: "Activity"; onClicked: page.showLog("agent:" + ar.modelData.name) }
+                        Btn { visible: !!ar.modelData.update_available; enabled: !ar.busy; text: ar.busy ? "Updating…" : "Update"; primary: true; onClicked: page.install(ar.modelData, "update") }
                         Btn { text: "Remove…"; danger: true; onClicked: { removeSheet.agent = ar.modelData.name; removeSheet.title = "Remove " + ar.modelData.title + "?"; removeSheet.open() } }
                     }
                 }
@@ -383,8 +532,10 @@ ColumnLayout {
                 id: ir
                 required property var modelData
                 required property int index
+                readonly property bool busy: page.isInstalling(modelData) || !!page.starting[modelData.name]
+                readonly property bool failed: !busy && !!modelData.installing && modelData.installing.state === "failed"
                 Layout.fillWidth: true
-                implicitHeight: 60
+                implicitHeight: Math.max(Touch.hit(60), irCol.implicitHeight + 22)
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 14
@@ -398,13 +549,25 @@ ColumnLayout {
                         Text { anchors.centerIn: parent; text: ir.modelData.title.charAt(0).toUpperCase(); color: "#ffffff"; font.family: Theme.sans; font.pixelSize: 16; font.weight: Font.DemiBold }
                     }
                     ColumnLayout {
+                        id: irCol
                         Layout.fillWidth: true
                         spacing: 2
                         Text { Layout.fillWidth: true; text: ir.modelData.title + "  " + ir.modelData.version; color: Theme.text; font.family: Theme.sans; font.pixelSize: 13; elide: Text.ElideRight }
-                        Text { Layout.fillWidth: true; text: ir.modelData.vendor + "  •  " + ir.modelData.description; color: Theme.sub; font.family: Theme.sans; font.pixelSize: 12; elide: Text.ElideRight }
+                        Text {
+                            Layout.fillWidth: true
+                            text: ir.busy ? page.progressText(ir.modelData.installing) : ir.failed ? "The install failed: " + (ir.modelData.installing.error || "") : ir.modelData.vendor + "  •  " + ir.modelData.description
+                            color: ir.failed ? Theme.bad : Theme.sub
+                            font.family: Theme.sans
+                            font.pixelSize: 12
+                            elide: ir.failed ? Text.ElideNone : Text.ElideRight
+                            wrapMode: ir.failed ? Text.WordWrap : Text.NoWrap
+                            maximumLineCount: 3
+                        }
                     }
-                    Text { visible: ir.modelData.download_size > 0; text: Math.round(ir.modelData.download_size / 1048576) + " MB"; color: Theme.sub; font.family: Theme.sans; font.pixelSize: 12 }
-                    Btn { text: "Install"; primary: true; onClicked: Sys.terminal("kwick-agents install " + ir.modelData.name) }
+                    Meter { visible: ir.busy; Layout.preferredWidth: 90; value: ir.modelData.installing && ir.modelData.installing.total > 0 ? 100 * ir.modelData.installing.done / ir.modelData.installing.total : -1 }
+                    Text { visible: !ir.busy && ir.modelData.download_size > 0; text: Math.round(ir.modelData.download_size / 1048576) + " MB"; color: Theme.sub; font.family: Theme.sans; font.pixelSize: 12 }
+                    Btn { visible: ir.failed && page.sessionRe.test(String(ir.modelData.installing && ir.modelData.installing.session)); text: "Show Log"; onClicked: page.showLog("session:" + ir.modelData.installing.session) }
+                    Btn { enabled: !ir.busy; text: ir.busy ? "Installing…" : ir.failed ? "Try Again" : "Install"; primary: true; onClicked: page.install(ir.modelData) }
                 }
                 Rectangle {
                     visible: ir.index < page.installable.length - 1
@@ -483,7 +646,13 @@ ColumnLayout {
             }
         }
     }
-    Btn { Layout.alignment: Qt.AlignRight; visible: page.available && page.loaded; text: "Open Audit Log"; onClicked: Sys.run("xdg-open \"$HOME/.local/state/kwick-agents/audit.jsonl\"") }
+    RowLayout {
+        Layout.alignment: Qt.AlignRight
+        visible: page.available && page.loaded
+        spacing: 8
+        Btn { text: "Open Audit Log"; onClicked: Sys.run("xdg-open \"$HOME/.local/state/kwick-agents/audit.jsonl\"") }
+        Btn { text: "All Activity…"; primary: true; onClicked: page.showLog(page.selected !== "" ? "agent:" + page.selected : "") }
+    }
 
     Sheet {
         id: keySheet

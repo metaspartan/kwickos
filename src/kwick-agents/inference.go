@@ -311,7 +311,12 @@ type inferConfig struct {
 
 func loadInferConfig() *inferConfig {
 	c := &inferConfig{Schema: 1}
-	readJSONFile(filepath.Join(inferConfigDir(), "config.json"), c)
+	p := filepath.Join(inferConfigDir(), "config.json")
+	if !inferSystem || isRoot() {
+		loadConfigJSON(p, c)
+	} else {
+		readJSONFile(p, c)
+	}
 	if c.Connected == nil {
 		c.Connected = map[string]*connRecord{}
 	}
@@ -320,7 +325,7 @@ func loadInferConfig() *inferConfig {
 
 func saveInferConfig(c *inferConfig) error {
 	c.Schema = 1
-	return writeJSONFile(filepath.Join(inferConfigDir(), "config.json"), c, 0o644)
+	return writeConfigJSON(filepath.Join(inferConfigDir(), "config.json"), c, 0o644)
 }
 
 func (c *inferConfig) port() int {
@@ -916,8 +921,28 @@ func buildStatus() inferStatus {
 	if s.Service.Running && !inferSystem {
 		s.Memory = measureMemory(s.Service.PID, len(s.Service.Loaded) > 0, hw, s.Engine.Backend)
 	}
-	if s.Service.Enabled && !s.Service.Running {
+	if h := s.Service.Health; h != nil && h.Reason != "" && h.State != "stopped" && h.State != "running" {
+		msg := h.Reason
+		if h.Hint != "" {
+			msg += ". " + h.Hint
+		}
+		code := "service-crashed"
+		switch {
+		case h.OOM:
+			code = "service-oom"
+		case strings.Contains(h.Reason, "could not listen") || strings.Contains(h.Reason, "port "):
+			code = "port-conflict"
+		case h.State == "restarting":
+			code = "service-restarting"
+		}
+		s.Issues = append(s.Issues, issue{code, msg})
+	} else if s.Service.Enabled && !s.Service.Running {
 		s.Issues = append(s.Issues, issue{"service-down", "the service is enabled but not running (kwick-agents inference service logs)"})
+	}
+	if !s.Service.Running && !inferSystem {
+		if err := portConflict(cfg.port()); err != nil {
+			s.Issues = append(s.Issues, issue{"port-conflict", err.Error()})
+		}
 	}
 	return s
 }
@@ -982,7 +1007,9 @@ func cmdInferStatus(o iopts) error {
 
 func cmdInferDoctor(o iopts) error {
 	var cs []check
-	add := func(n string, ok bool, d string) { cs = append(cs, check{n, ok, d}) }
+	add := func(n string, ok bool, d string) {
+		cs = append(cs, check{Name: n, OK: ok, Detail: d, Level: map[bool]string{true: "ok", false: "fail"}[ok]})
+	}
 	arch := hostArch()
 	cfg := loadInferConfig()
 	d := activeEngine(cfg)
@@ -1102,11 +1129,42 @@ func cmdInferDoctor(o iopts) error {
 	ss := getServiceStatus(cfg)
 	if ss.Running {
 		add("service", ss.Healthy, fmt.Sprintf("pid %d on %s", ss.PID, ss.URL))
-	} else if portBusy(cfg.port()) {
-		add("service", false, fmt.Sprintf("port %d is used by another program", cfg.port()))
+	} else if err := portConflict(cfg.port()); err != nil {
+		add("service", false, err.Error())
 	} else {
 		add("service", true, "stopped (kwick-agents inference service start)")
 	}
+	if h := readHealth(); h != nil && h.Reason != "" && h.State != "running" && h.State != "stopped" {
+		det := h.Reason
+		if h.Hint != "" {
+			det += "; " + h.Hint
+		}
+		add("last crash", false, det)
+	}
+	crashes, ooms, reqs := 0, 0, 0
+	var tps []float64
+	for _, ev := range readEvents(logFilter{Agent: "inference", Since: time.Now().Add(-24 * time.Hour)}, true) {
+		switch ev.Event {
+		case "crash":
+			crashes++
+		case "oom":
+			ooms++
+		case "request":
+			reqs++
+			if v, ok := ev.Data["gen_tps"].(float64); ok && v > 0 {
+				tps = append(tps, v)
+			}
+		}
+	}
+	logDet := fmt.Sprintf("%s: %d requests, %d crashes, %d out of memory in 24 hours", shortPath(engineLogsDir()), reqs, crashes, ooms)
+	if len(tps) > 0 {
+		sum := 0.0
+		for _, v := range tps {
+			sum += v
+		}
+		logDet += fmt.Sprintf(", %.1f tokens/s on average", sum/float64(len(tps)))
+	}
+	add("event log", crashes < 3 && ooms == 0, logDet)
 	failed := false
 	for _, x := range cs {
 		if !x.OK {

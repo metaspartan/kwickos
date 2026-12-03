@@ -5,6 +5,7 @@ import (
 	"archive/zip"
 	"compress/bzip2"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/klauspost/compress/zstd"
@@ -25,12 +27,17 @@ var httpClient = &http.Client{Timeout: 0, Transport: &http.Transport{Proxy: http
 type progress struct {
 	total, done int64
 	last        time.Time
+	lastFile    time.Time
 	label       string
 	tty         bool
 }
 
 func (p *progress) Write(b []byte) (int, error) {
 	p.done += int64(len(b))
+	if time.Since(p.lastFile) > 500*time.Millisecond {
+		p.lastFile = time.Now()
+		setInstallProgress("downloading", p.label, p.done, p.total, "")
+	}
 	if p.tty && time.Since(p.last) > 200*time.Millisecond {
 		p.last = time.Now()
 		if p.total > 0 {
@@ -73,22 +80,44 @@ func download(url, want string, size int64, dest string) error {
 		}
 		os.Remove(dest)
 	}
+	if offlineMode() {
+		return netError{"offline", fmt.Sprintf("offline mode (%s=1): %s is not in the download cache; turn offline mode off to download it", offlineEnv, path.Base(url)), nil}
+	}
+	have := int64(0)
+	if st, err := os.Stat(dest + ".part"); err == nil {
+		have = st.Size()
+	}
+	if size > 0 {
+		if err := ensureSpace(filepath.Dir(dest), size-have, path.Base(url)); err != nil {
+			return err
+		}
+	}
 	var lastErr error
-	for attempt := 0; attempt < 3; attempt++ {
+	for attempt := 0; attempt < downloadAttempts; attempt++ {
 		if attempt > 0 {
-			time.Sleep(time.Duration(attempt*2) * time.Second)
+			d := backoff(attempt-1, time.Second, 30*time.Second)
+			say("  %v; retrying in %s (attempt %d of %d)", lastErr, d.Round(time.Second), attempt+1, downloadAttempts)
+			backoffSleep(d)
 		}
 		lastErr = downloadOnce(url, want, size, dest)
 		if lastErr == nil {
 			return nil
 		}
 		var hm hashMismatch
-		if errors.As(lastErr, &hm) {
+		if errors.As(lastErr, &hm) || !retryable(lastErr) {
 			return lastErr
 		}
 	}
+	if exists(dest + ".part") {
+		return fmt.Errorf("%v; the partial download is kept and continues next time", lastErr)
+	}
 	return lastErr
 }
+
+var (
+	downloadAttempts = 5
+	stallTimeout     = 90 * time.Second
+)
 
 type hashMismatch struct{ url, got, want string }
 
@@ -96,43 +125,108 @@ func (h hashMismatch) Error() string {
 	return fmt.Sprintf("sha256 mismatch for %s: got %s, want %s; nothing was installed", h.url, h.got, h.want)
 }
 
+type stallReader struct {
+	r     io.Reader
+	timer *time.Timer
+	d     time.Duration
+}
+
+func (s *stallReader) Read(b []byte) (int, error) {
+	n, err := s.r.Read(b)
+	if n > 0 {
+		s.timer.Reset(s.d)
+	}
+	return n, err
+}
+
 func downloadOnce(url, want string, size int64, dest string) error {
-	req, err := http.NewRequest("GET", url, nil)
+	part := dest + ".part"
+	var off int64
+	if st, err := os.Lstat(part); err == nil {
+		if st.Mode().IsRegular() && (size <= 0 || st.Size() < size) {
+			off = st.Size()
+		} else {
+			os.Remove(part)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("User-Agent", "kwick-agents/"+version)
+	if off > 0 {
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", off))
+	}
+	var stalled atomic.Bool
+	timer := time.AfterFunc(stallTimeout, func() { stalled.Store(true); cancel() })
+	defer timer.Stop()
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("download failed: %v", err)
+		if stalled.Load() {
+			return netError{"timeout", fmt.Sprintf("the download from %s stalled", req.URL.Host), err}
+		}
+		return classifyNetErr(url, err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return fmt.Errorf("download failed: %s returned %s", url, resp.Status)
-	}
-	part := dest + ".part"
-	f, err := os.OpenFile(part, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
-	if err != nil {
-		return err
+	flags := os.O_CREATE | os.O_WRONLY
+	switch resp.StatusCode {
+	case 206:
+		flags |= os.O_APPEND
+	case 200:
+		flags |= os.O_TRUNC
+		off = 0
+	case 416:
+		os.Remove(part)
+		return netError{"reset", "the server rejected the resume request; starting over", nil}
+	default:
+		return httpStatusErr{resp.StatusCode, fmt.Sprintf("download failed: %s returned %s", url, resp.Status)}
 	}
 	h := sha256.New()
+	if off > 0 {
+		pf, err := os.Open(part)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(h, pf)
+		pf.Close()
+		if err != nil {
+			return err
+		}
+		say("  resuming %s at %s", path.Base(url), humanBytes(off))
+	}
+	f, err := os.OpenFile(part, flags, 0o644)
+	if err != nil {
+		return friendlyWriteErr(part, err)
+	}
 	total := resp.ContentLength
-	if total <= 0 {
+	if total > 0 {
+		total += off
+	} else {
 		total = size
 	}
-	p := &progress{total: total, label: path.Base(url), tty: isTerminal(2)}
-	_, err = io.Copy(io.MultiWriter(f, h, p), resp.Body)
+	p := &progress{total: total, done: off, label: path.Base(url), tty: isTerminal(2)}
+	_, err = io.Copy(io.MultiWriter(f, h, p), &stallReader{r: resp.Body, timer: timer, d: stallTimeout})
 	if p.tty {
 		fmt.Fprint(os.Stderr, "\r\033[K")
 	}
+	if err == nil {
+		err = f.Sync()
+	}
 	cerr := f.Close()
 	if err != nil {
-		os.Remove(part)
-		return fmt.Errorf("download failed: %v", err)
+		if isNoSpace(err) {
+			os.Remove(part)
+			return friendlyWriteErr(part, err)
+		}
+		if stalled.Load() {
+			return netError{"timeout", fmt.Sprintf("the download from %s stalled for %s", req.URL.Host, stallTimeout), err}
+		}
+		return classifyNetErr(url, err)
 	}
 	if cerr != nil {
-		os.Remove(part)
-		return cerr
+		return friendlyWriteErr(part, cerr)
 	}
 	got := hex.EncodeToString(h.Sum(nil))
 	if got != want {
@@ -142,7 +236,30 @@ func downloadOnce(url, want string, size int64, dest string) error {
 	return os.Rename(part, dest)
 }
 
+var fetchAttempts = 3
+
 func fetchText(url string, limit int64) (string, error) {
+	if offlineMode() {
+		return "", netError{"offline", fmt.Sprintf("offline mode (%s=1): not fetching %s", offlineEnv, url), nil}
+	}
+	var lastErr error
+	for attempt := 0; attempt < fetchAttempts; attempt++ {
+		if attempt > 0 {
+			backoffSleep(backoff(attempt-1, time.Second, 10*time.Second))
+		}
+		var s string
+		s, lastErr = fetchTextOnce(url, limit)
+		if lastErr == nil {
+			return s, nil
+		}
+		if !retryable(lastErr) {
+			break
+		}
+	}
+	return "", lastErr
+}
+
+func fetchTextOnce(url string, limit int64) (string, error) {
 	req, err := http.NewRequest("GET", url, nil)
 	if err != nil {
 		return "", err
@@ -152,14 +269,17 @@ func fetchText(url string, limit int64) (string, error) {
 	c := &http.Client{Timeout: 60 * time.Second}
 	resp, err := c.Do(req)
 	if err != nil {
-		return "", err
+		return "", classifyNetErr(url, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return "", fmt.Errorf("%s returned %s", url, resp.Status)
+		return "", httpStatusErr{resp.StatusCode, fmt.Sprintf("%s returned %s", url, resp.Status)}
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, limit))
-	return string(b), err
+	if err != nil {
+		return "", classifyNetErr(url, err)
+	}
+	return string(b), nil
 }
 
 func safeJoin(root, rel string) (string, error) {

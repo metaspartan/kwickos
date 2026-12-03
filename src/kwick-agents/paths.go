@@ -123,15 +123,29 @@ func writeFileAtomic(path string, data []byte, mode fs.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	tmp := fmt.Sprintf("%s.tmp-%d", path, os.Getpid())
-	if err := os.WriteFile(tmp, data, mode); err != nil {
-		return err
+	tmp := fmt.Sprintf("%s.tmp-%d-%d", path, os.Getpid(), tmpSeq.Add(1))
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+	if err != nil {
+		return friendlyWriteErr(path, err)
 	}
-	if err := os.Chmod(tmp, mode); err != nil {
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(tmp, mode)
+	}
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
 		os.Remove(tmp)
-		return err
+		return friendlyWriteErr(path, err)
 	}
-	return os.Rename(tmp, path)
+	return nil
 }
 
 func writeJSONFile(path string, v any, mode fs.FileMode) error {
@@ -159,16 +173,26 @@ func lockScope(s Scope) (func(), error) {
 		return nil, err
 	}
 	deadline := time.Now().Add(10 * time.Minute)
+	waited := false
 	for {
 		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		if err == nil {
 			break
+		}
+		if !waited && errors.Is(err, syscall.EWOULDBLOCK) {
+			waited = true
+			say("Waiting for another kwick-agents install, update or remove (%s) to finish…", s.Name())
+			setInstallProgress("waiting", "", 0, 0, "")
 		}
 		if !errors.Is(err, syscall.EWOULDBLOCK) || time.Now().After(deadline) {
 			f.Close()
 			return nil, fmt.Errorf("another kwick-agents install or remove is running")
 		}
 		time.Sleep(300 * time.Millisecond)
+	}
+	lastRecovered = recoverInstalls(s)
+	for _, n := range lastRecovered {
+		say("%s", n)
 	}
 	return func() {
 		syscall.Flock(int(f.Fd()), syscall.LOCK_UN)

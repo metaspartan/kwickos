@@ -28,6 +28,15 @@ type opts struct {
 	installed bool
 	dialog    bool
 	yes       bool
+	follow    bool
+	prune     bool
+	errors    bool
+	fix       bool
+	since     string
+	session   string
+	search    string
+	export    string
+	kind      string
 	cmd       string
 	agent     string
 	n         int
@@ -78,6 +87,24 @@ func parseOpts(a []string) (opts, error) {
 			o.installed = true
 		case "-y", "--yes":
 			o.yes = true
+		case "-f", "--follow":
+			o.follow = true
+		case "--prune":
+			o.prune = true
+		case "--errors", "--failed":
+			o.errors = true
+		case "--fix":
+			o.fix = true
+		case "--since":
+			o.since, err = next()
+		case "--session":
+			o.session, err = next()
+		case "--search", "--grep":
+			o.search, err = next()
+		case "--export":
+			o.export, err = next()
+		case "--kind":
+			o.kind, err = next()
 		case "--cmd":
 			o.cmd, err = next()
 		case "--agent":
@@ -89,7 +116,9 @@ func parseOpts(a []string) (opts, error) {
 				o.n, err = strconv.Atoi(v)
 			}
 		default:
-			if strings.HasPrefix(s, "--cmd=") {
+			if k, v, ok := strings.Cut(s, "="); ok && valueOpt(&o, k) != nil {
+				*valueOpt(&o, k) = v
+			} else if strings.HasPrefix(s, "--cmd=") {
 				o.cmd = strings.TrimPrefix(s, "--cmd=")
 			} else if strings.HasPrefix(s, "--agent=") {
 				o.agent = strings.TrimPrefix(s, "--agent=")
@@ -138,6 +167,22 @@ func parseOpts(a []string) (opts, error) {
 	return o, nil
 }
 
+func valueOpt(o *opts, k string) *string {
+	switch k {
+	case "--since":
+		return &o.since
+	case "--session":
+		return &o.session
+	case "--search", "--grep":
+		return &o.search
+	case "--export":
+		return &o.export
+	case "--kind":
+		return &o.kind
+	}
+	return nil
+}
+
 func usage() {
 	fmt.Print(`usage: kwick-agents <command> [options]
 
@@ -172,6 +217,15 @@ Permissions, sandbox and audit:
   control [list|stop [ID|NAME]] [--json]
                                     agents controlling the pointer and keyboard; stop them
 
+Activity (JSON lines in ~/.local/state/kwick/agents/logs, secrets redacted, kept 30 days):
+  logs [--agent NAME|inference] [--session ID] [--since 2h|today|DATE] [--search TEXT]
+       [--errors] [-n N] [--follow] [--json]
+                                    agent sessions, tool calls and local model server events
+  logs --export FILE                write the matching events to FILE, secrets redacted again
+  logs --prune                      apply the retention now
+  sessions [--agent NAME] [--since T] [--errors] [-n N] [--json]
+                                    one line per agent session with status, duration and errors
+
 MCP:
   mcp serve [--agent NAME]          the KwickOS MCP server on stdio (also: kwick-mcp)
   mcp enable NAME | disable NAME    register kwick-mcp in an agent's own config
@@ -185,7 +239,8 @@ Local models (also: kwick-inference):
                                     llama.cpp, RAD, vLLM or SGLang on http://127.0.0.1:11435/v1 (see: kwick-agents inference help)
   run --local NAME                  start Aider or Claude Code against the local endpoint
 
-  doctor [--json]                   check bubblewrap, user namespaces, keystore and dialogs
+  doctor [--json] [--fix]           check bubblewrap, user namespaces, keystore, dialogs, settings
+                                    files, interrupted installs, disk space and logs; --fix repairs
   catalog                           the raw catalog as JSON
   version
 `)
@@ -303,6 +358,10 @@ func cli(a []string) int {
 		err = cmdConsent(o, pos)
 	case "audit":
 		err = cmdAudit(o)
+	case "logs", "log":
+		err = cmdLogs(o)
+	case "sessions":
+		err = cmdSessions(o)
 	case "control":
 		err = cmdControl(o, pos)
 	case "cua-driver":

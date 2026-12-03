@@ -64,7 +64,11 @@ var grantsMu sync.Mutex
 
 func loadGrantsFrom(sc Scope) *Grants {
 	g := &Grants{Schema: 1, Agents: map[string]*AgentGrants{}}
-	readJSONFile(grantsPath(sc), g)
+	if !sc.System {
+		loadConfigJSON(grantsPath(sc), g)
+	} else {
+		readJSONFile(grantsPath(sc), g)
+	}
 	if g.Agents == nil {
 		g.Agents = map[string]*AgentGrants{}
 	}
@@ -75,7 +79,7 @@ func loadGrants() *Grants { return loadGrantsFrom(userScope()) }
 
 func saveGrants(g *Grants) error {
 	os.MkdirAll(userScope().Config, 0o700)
-	return writeJSONFile(grantsPath(userScope()), g, 0o600)
+	return writeConfigJSON(grantsPath(userScope()), g, 0o600)
 }
 
 func (g *Grants) agent(n string) *AgentGrants {
@@ -140,14 +144,16 @@ func effectiveGrants(g *Grants, agent string) map[string]string {
 func setGrant(agent, cap, v string) error {
 	grantsMu.Lock()
 	defer grantsMu.Unlock()
-	g := loadGrants()
-	a := g.agent(agent)
-	if v == "default" {
-		delete(a.Caps, cap)
-	} else {
-		a.Caps[cap] = v
-	}
-	return saveGrants(g)
+	return withFileLock(grantsPath(userScope())+".lock", 10*time.Second, func() error {
+		g := loadGrants()
+		a := g.agent(agent)
+		if v == "default" {
+			delete(a.Caps, cap)
+		} else {
+			a.Caps[cap] = v
+		}
+		return saveGrants(g)
+	})
 }
 
 func guiEnv() bool {
@@ -606,9 +612,10 @@ func cmdFolders(o opts, pos []string) error {
 	if r, err := filepath.EvalSymlinks(p); err == nil {
 		p = r
 	}
-	a := g.agent(agent)
-	switch pos[1] {
-	case "add":
+	if pos[1] != "add" && pos[1] != "rm" && pos[1] != "remove" {
+		return fmt.Errorf("usage: kwick-agents folders NAME [add|rm PATH]")
+	}
+	if pos[1] == "add" {
 		st, err := os.Stat(p)
 		if err != nil || !st.IsDir() {
 			return fmt.Errorf("%s is not a folder", p)
@@ -616,24 +623,29 @@ func cmdFolders(o opts, pos []string) error {
 		if p == "/" || p == homeDir() {
 			say("Warning: %s gives %s file access to everything below it.", p, agent)
 		}
-		for _, f := range a.Folders {
-			if f == p {
-				return nil
-			}
-		}
-		a.Folders = append(a.Folders, p)
-	case "rm", "remove":
-		var keep []string
-		for _, f := range a.Folders {
-			if f != p {
-				keep = append(keep, f)
-			}
-		}
-		a.Folders = keep
-	default:
-		return fmt.Errorf("usage: kwick-agents folders NAME [add|rm PATH]")
 	}
-	if err := saveGrants(g); err != nil {
+	err = withFileLock(grantsPath(userScope())+".lock", 10*time.Second, func() error {
+		g := loadGrants()
+		a := g.agent(agent)
+		if pos[1] == "add" {
+			for _, f := range a.Folders {
+				if f == p {
+					return nil
+				}
+			}
+			a.Folders = append(a.Folders, p)
+		} else {
+			var keep []string
+			for _, f := range a.Folders {
+				if f != p {
+					keep = append(keep, f)
+				}
+			}
+			a.Folders = keep
+		}
+		return saveGrants(g)
+	})
+	if err != nil {
 		return err
 	}
 	auditLog(auditEntry{Agent: agent, Tool: "cli", Capability: "folders", Decision: pos[1], OK: true, Summary: p})
