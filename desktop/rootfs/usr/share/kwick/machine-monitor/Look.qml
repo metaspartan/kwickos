@@ -6,6 +6,9 @@ QtObject {
     id: look
 
     property string layout: "macos"
+    property string systemLayout: "macos"
+    property string style: ""
+    onStyleChanged: apply(systemLayout, light ? "light" : "dark", null)
     property bool light: false
     property var colors: ({})
     property string seenColors: ""
@@ -98,7 +101,9 @@ QtObject {
     }
 
     function apply(l, appearance, c) {
-        const nl = ["macos", "windows", "linux"].indexOf(l) >= 0 ? l : "macos"
+        const known = ["macos", "windows", "linux"]
+        systemLayout = known.indexOf(l) >= 0 ? l : "macos"
+        const nl = known.indexOf(style) >= 0 ? style : systemLayout
         if (nl !== layout)
             layout = nl
         const lt = appearance === "light"

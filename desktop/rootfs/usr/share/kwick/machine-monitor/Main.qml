@@ -50,6 +50,10 @@ ApplicationWindow {
                 items.push({ id: "f:" + f.id, label: f.label, checked: filter === f.id })
             items.push({ separator: true })
         }
+        items.push({ header: true, label: "Style" })
+        for (const st of [{ id: "", label: "Automatic" }, { id: "macos", label: "Cupertino" }, { id: "windows", label: "Redmond" }, { id: "linux", label: "Helsinki" }])
+            items.push({ id: "s:" + st.id, label: st.label, checked: (Mon.prefs.style || "") === st.id })
+        items.push({ separator: true })
         items.push({ header: true, label: "Update Frequency" })
         for (const v of [0.5, 1, 2, 5])
             items.push({ id: "i:" + v, label: v === 0.5 ? "Very often (0.5 s)" : v === 1 ? "Often (1 s)" : v === 2 ? "Normally (2 s)" : "Less often (5 s)", checked: Math.abs(Mon.interval - v) < 0.01 })
@@ -61,6 +65,10 @@ ApplicationWindow {
             setFilter(id.slice(2))
         else if (id.indexOf("i:") === 0)
             Mon.prefs.interval = Number(id.slice(2))
+        else if (id.indexOf("s:") === 0) {
+            Mon.prefs.style = id.slice(2)
+            Look.style = Mon.prefs.style
+        }
     }
 
     function syncView() {
@@ -88,7 +96,10 @@ ApplicationWindow {
         target: Look
         function onLayoutChanged() { win.syncView() }
     }
-    Component.onCompleted: syncView()
+    Component.onCompleted: {
+        Look.style = Mon.prefs.style || ""
+        syncView()
+    }
 
     Connections {
         target: typeof Platform !== "undefined" ? Platform : null
