@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/img/desktop.png" width="860" alt="KwickOS desktop in the macOS layout">
+  <img src="docs/img/desktop.png" width="860" alt="KwickOS desktop in the Cupertino layout">
 </p>
 
 ## Contents
@@ -41,7 +41,7 @@
   glibc arrives only when something needs it. `apk add` works alongside it.
 * **Every architecture.** The same base boots as a container, a microVM, a VM or cloud disk, or a live ISO on amd64, arm64 and
   riscv64.
-* **An optional desktop.** `apt install kwick-desktop` adds KDE Plasma 6 with macOS, Windows 11 and Linux layouts. The same
+* **An optional desktop.** `apt install kwick-desktop` adds KDE Plasma 6 with the Cupertino, Redmond and Helsinki layouts. The same
   layouts work on GNOME and Hyprland.
 * **Real installers.** A graphical installer, a text installer and a scriptable `kwick-install`, with GRUB, systemd-boot or
   the EFI stub, LUKS and ZFS root.
@@ -141,12 +141,12 @@ How it gets this small: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## The desktop
 
-`kwick-layout macos|windows|linux` switches the whole look at once: window buttons, panel or dock, fonts, icons, wallpaper and the
-Files sidebar.
+`kwick-layout cupertino|redmond|helsinki` switches the whole look at once: window buttons, panel or dock, fonts, icons, wallpaper and the
+Files sidebar. Cupertino has a top menu bar and a dock, Redmond a taskbar with a Start button, Helsinki a classic panel.
 
-| macOS | Windows 11 | Linux |
+| Cupertino | Redmond | Helsinki |
 |---|---|---|
-| <img src="docs/img/layout-macos.png" width="280" alt="macOS layout"> | <img src="docs/img/layout-windows.png" width="280" alt="Windows layout"> | <img src="docs/img/layout-linux.png" width="280" alt="Linux layout"> |
+| <img src="docs/img/layout-macos.png" width="280" alt="Cupertino layout"> | <img src="docs/img/layout-windows.png" width="280" alt="Redmond layout"> | <img src="docs/img/layout-linux.png" width="280" alt="Helsinki layout"> |
 
 * **KDE Plasma 6** is the default, with the KwickOS Settings app, a dock, an icon theme and fonts per layout.
 * **GNOME** gets the same three layouts.
@@ -196,7 +196,7 @@ The everyday tools are part of the desktop. They follow the layout, the accent c
   Linux. It is in Files, Glance, Capture, Settings and Quick Settings.
 * **Clipboard history** opens with Meta+V. **Quick Settings** in the menu bar has Bluetooth, Send Nearby, network, Focus,
   Night Light, display, sound and media.
-* **Keyboard Shortcuts** opens with Meta+K (Cmd+/ in the macOS layout): every shortcut on one searchable sheet that can also
+* **Keyboard Shortcuts** opens with Meta+K (Cmd+/ in the Cupertino layout): every shortcut on one searchable sheet that can also
   run them. Settings > Keyboard records new shortcuts with a click and warns about conflicts, and `kwick-keys` sets, resets,
   checks, imports and exports them, the same on Plasma, GNOME, Hyprland and sway. [docs/KEYS.md](docs/KEYS.md)
 * **Settings** has new pages for Agents (sandboxed coding agents, a keystore and the kwick-mcp server), Shells (the desktop shell,

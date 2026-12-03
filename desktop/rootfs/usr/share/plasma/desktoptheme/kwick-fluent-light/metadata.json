@@ -5,10 +5,10 @@
                 "Name": "KwickOS"
             }
         ],
-        "Description": "KwickFluent Light panels for KwickOS",
+        "Description": "Kwick Redmond Light panels for KwickOS",
         "Id": "kwick-fluent-light",
         "License": "MIT",
-        "Name": "KwickFluent Light",
+        "Name": "Kwick Redmond Light",
         "Version": "1.0"
     },
     "X-Plasma-API": "5.0"

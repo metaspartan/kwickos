@@ -13,7 +13,7 @@ and Settings has a **Touch & Tablet** page. Light and dark both work: the keyboa
 | Installer | the same keyboard (the installer runs in the live Plasma session) | n/a | n/a |
 | Tablet mode | KWin `TabletMode` = auto, on or off | automatic | n/a |
 | Rotation | KWin auto-rotation through `iio-sensor-proxy` (in tablet mode), lock in Settings | GNOME auto-rotation, lock in Settings | `kwick-touch` follows the accelerometer, lock in Settings |
-| Gestures | per layout, below | GNOME's own | workspace swipe, 3 fingers (4 in the Windows layout), touchscreen edge swipe |
+| Gestures | per layout, below | GNOME's own | workspace swipe, 3 fingers (4 in the Redmond layout), touchscreen edge swipe |
 
 ## On-screen keyboard
 
@@ -53,8 +53,8 @@ switches live, without restarting apps. With touch targets off every surface sta
 | Reader | How it follows the setting | What grows |
 | --- | --- | --- |
 | KwickOS QML apps and panels | the `Touch` singleton in `/usr/share/kwick/qml/touch` (`import "file:///usr/share/kwick/qml/touch"`): `Kirigami.Settings.tabletMode` for Automatic, the file through `QtCore.Settings` and a `FolderListModel` watch (no polling) | rows, buttons, fields, switches, sliders, segmented controls, sidebar items, menu rows and popups reach 44 px (52 px); small glyph buttons keep their look and get a 44 px tap area; anything that only appeared on hover is shown |
-| Qt Widgets apps with the KwickMac and KwickFluent styles (macOS and Windows layouts) | `QFileSystemWatcher` on the file and the KWin D-Bus signal inside the style plugin | menu and context menu rows 44 px, push buttons, combo boxes, fields, spin boxes (wider steppers), check boxes, radio buttons, tabs, tool buttons and item view rows at least 44 px, switches 46x26, slider knobs 28 px (32 px), scroll bars 20 px (24 px) with a wider thumb and a 48 px minimum, wider splitter handles |
-| Window title bars | `kwick-touch` (and a `dbus-monitor` watcher on touchscreen devices in Automatic) | the macOS traffic lights (`auroraerc` `ButtonSize`) and Breeze title bar buttons (`breezerc` `[Windeco] ButtonSize`) get larger |
+| Qt Widgets apps with the `KwickCupertino` and `KwickRedmond` styles (Cupertino and Redmond layouts) | `QFileSystemWatcher` on the file and the KWin D-Bus signal inside the style plugin | menu and context menu rows 44 px, push buttons, combo boxes, fields, spin boxes (wider steppers), check boxes, radio buttons, tabs, tool buttons and item view rows at least 44 px, switches 46x26, slider knobs 28 px (32 px), scroll bars 20 px (24 px) with a wider thumb and a 48 px minimum, wider splitter handles |
+| Window title bars | `kwick-touch` (and a `dbus-monitor` watcher on touchscreen devices in Automatic) | the Cupertino traffic lights (`auroraerc` `ButtonSize`) and Breeze title bar buttons (`breezerc` `[Windeco] ButtonSize`) get larger |
 
 `Touch` API for QML: `Touch.active`, `Touch.target` (0, 44 or 52), `Touch.hit(n)` (at least the target when active),
 `Touch.pick(pointer, touch)`, `Touch.grow(n, extra)`, `Touch.gap`, `Touch.knob`, `Touch.hold`. `Hold { }` is a `TapHandler` for
@@ -72,9 +72,9 @@ and on the touchscreen 3-finger up/down and left/right. KwickOS adds the rest pe
 
 | Layout | Touchpad (added by `kwick-touch`) | Touchscreen edge swipes (KWin `TouchEdges`) |
 | --- | --- | --- |
-| macOS | 3 fingers up: Mission Control (Overview); 3 down: App windows; 4-finger pinch: Search; 4-finger spread: show desktop | up from the bottom: Mission Control; down from the top: Search |
-| Windows | 3 fingers up: Task view; 3 down: show desktop | in from the left: Task view; up from the bottom: Start |
-| Linux | KWin defaults only | down from the top: Overview; in from the left: launcher |
+| Cupertino | 3 fingers up: Overview; 3 down: App windows; 4-finger pinch: Search; 4-finger spread: show desktop | up from the bottom: Overview; down from the top: Search |
+| Redmond | 3 fingers up: Overview; 3 down: show desktop | in from the left: Overview; up from the bottom: Start |
+| Helsinki | KWin defaults only | down from the top: Overview; in from the left: launcher |
 
 The extra touchpad gestures come from a small watcher, `kwick-touch gestured`: `libinput debug-events` filtered by `grep` and read by
 one `awk`, started at login by `/etc/xdg/autostart/kwick-touch.desktop` when the layout needs it and `/dev/input` is readable (the
@@ -84,13 +84,13 @@ Search, 0.3 s after the gesture ends (KWin's own 3-finger release would otherwis
 4-finger gestures these do not follow the fingers.
 
 GNOME keeps its own gestures (3 fingers up for Activities, left/right for workspaces, swipe up from the bottom edge of a
-touchscreen). Hyprland gets `gestures:workspace_swipe_fingers` 3 (4 in the Windows layout) and `workspace_swipe_touch` for edge
+touchscreen). Hyprland gets `gestures:workspace_swipe_fingers` 3 (4 in the Redmond layout) and `workspace_swipe_touch` for edge
 swipes in `~/.config/hypr/kwick-touch.conf`, sourced by the Hyprland config. The bar's keyboard button (shown when a
 touchscreen is present or tablet mode is on) toggles `wvkbd`, which starts hidden with the same key colors as the Plasma keyboard
 and picks light or dark from `org.gnome.desktop.interface color-scheme`.
 
 Touch and hold opens context menus in Qt Quick, Kirigami and GTK apps; a pen's lower barrel button right-clicks. In Qt Widgets
-apps with the KwickMac or KwickFluent style (and in the KwickOS dock and Start menu) a finger held for
+apps with the `KwickCupertino` or `KwickRedmond` style (and in the KwickOS dock and app menu) a finger held for
 half a second opens the context menu; the lift that follows does not click. Mouse presses are never affected. Turn it off with
 `kwick-touch hold off` (Settings > Touch & Tablet > Touch and hold to right-click).
 

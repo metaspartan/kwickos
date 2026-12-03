@@ -18,6 +18,13 @@ ESP_MIB=512
 BOOT_MIB=1024
 ROOT_SV=@
 BTRFS_OPTS=noatime,compress=zstd:1
+PROBE=/run/kwick-probe
+KEEP_MIB=10240
+GUID_ESP=C12A7328-F81F-11D2-BA4B-00A0C93EC93B
+GUID_BIOS=21686148-6449-6E6F-744E-656564454649
+GUID_LINUX=0FC63DAF-8483-4772-8E79-3D69D8477DE4
+TEST_DISKS=${KWICK_INSTALL_TEST_DISKS:-}
+SRC_OVERRIDE=${KWICK_INSTALL_SOURCE:-}
 
 CMD=""
 DISK=""
@@ -49,6 +56,11 @@ SHELL_CHOICE=""
 ROOT_SUBVOL=""
 ROOT_FLAGS=""
 BGPID=""
+KWICK_MIB=""
+SHRINK_PART=""
+KERNEL_ON=""
+OTHER_LIST=""
+WIN_ESP=0
 KWICK_SNAPSHOT_SKIP=1
 export KWICK_SNAPSHOT_SKIP
 
@@ -85,7 +97,10 @@ need() {
 
 have() { command -v "$1" >/dev/null 2>&1; }
 
-fwmode() { if [ -d /sys/firmware/efi ]; then echo uefi; else echo bios; fi; }
+fwmode() {
+	case ${KWICK_INSTALL_FIRMWARE:-} in uefi | bios) echo "$KWICK_INSTALL_FIRMWARE"; return ;; esac
+	if [ -d /sys/firmware/efi ]; then echo uefi; else echo bios; fi
+}
 
 archname() {
 	case $(uname -m) in
@@ -163,16 +178,42 @@ sectors_of() {
 }
 
 list_disk_names() {
+	if [ -n "$TEST_DISKS" ]; then
+		for n in $TEST_DISKS; do
+			[ -r "/sys/block/$n/size" ] && echo "$n"
+		done
+		return 0
+	fi
 	for s in /sys/block/*; do
 		n=${s##*/}
 		case $n in
-		loop* | ram* | zram* | dm-* | md* | nbd* | sr* | fd* | mtd* | *boot[0-9] | *rpmb) continue ;;
+		loop* | ram* | zram* | dm-* | md* | nbd* | sr* | fd* | mtd* | *boot[0-9] | *rpmb | mmcblk*gp[0-9]) continue ;;
 		esac
 		[ -r "$s/size" ] || continue
 		sz=$(cat "$s/size")
 		[ "$sz" -gt 0 ] 2>/dev/null || continue
 		echo "$n"
 	done
+}
+
+is_test_disk() {
+	case " $TEST_DISKS " in *" $1 "*) return 0 ;; esac
+	return 1
+}
+
+disk_media() {
+	case $1 in
+	mmcblk*)
+		case $(cat "/sys/block/$1/device/type" 2>/dev/null) in
+		SD | SDIO) echo sd ;;
+		*) echo emmc ;;
+		esac
+		;;
+	nvme*) echo nvme ;;
+	*)
+		if [ "$(cat "/sys/block/$1/queue/rotational" 2>/dev/null)" = 1 ]; then echo hdd; else echo ssd; fi
+		;;
+	esac
 }
 
 live_disk_names() {
@@ -238,6 +279,9 @@ disk_busy() {
 
 cmd_disks() {
 	live=$(live_disk_names | sort -u)
+	FW=$(fwmode)
+	ARCHN=$(archname)
+	[ -n "$EDITION" ] || EDITION=$(detect_edition)
 	first=1
 	printf '[\n'
 	for n in $(list_disk_names); do
@@ -251,10 +295,405 @@ cmd_disks() {
 		echo "$live" | grep -qx "$n" && isl=1
 		[ $first = 1 ] || printf ',\n'
 		first=0
-		printf '  {"path":"/dev/%s","size_bytes":%s,"size_human":"%s","model":"%s","transport":"%s","removable":%s,"is_live_medium":%s}' \
-			"$n" "$bytes" "$(human "$bytes")" "$(jstr "$model")" "$tr_" "$(jbool $rem)" "$(jbool $isl)"
+		printf '  {"path":"/dev/%s","size_bytes":%s,"size_human":"%s","model":"%s","transport":"%s","media":"%s","removable":%s,"is_live_medium":%s' \
+			"$n" "$bytes" "$(human "$bytes")" "$(jstr "$model")" "$tr_" "$(disk_media "$n")" "$(jbool $rem)" "$(jbool $isl)"
+		if [ $isl = 1 ]; then
+			printf ',"table":"","partitions":[],"systems":[],"free_bytes":0,"alongside":{"possible":false,"reason":"This is the KwickOS installer."}}'
+			continue
+		fi
+		disk_info "$n" 1
+		alongside_eval
+		printf ',%s}' "$(disk_json)"
 	done
 	printf '\n]\n'
+}
+
+bk() { blkid -p -s "$2" -o value "$1" 2>/dev/null | head -n 1; }
+
+ci() {
+	ci_p=$1
+	shift
+	for ci_c in "$@"; do
+		[ -d "$ci_p" ] || return 1
+		ci_m=$(ls -1a "$ci_p" 2>/dev/null | grep -ixF -- "$ci_c" | head -n 1)
+		[ -n "$ci_m" ] || return 1
+		ci_p=$ci_p/$ci_m
+	done
+	echo "$ci_p"
+}
+
+mounted_at() { awk -v d="$1" '$1 == d { print $2; exit }' /proc/mounts; }
+
+probe_mount() {
+	mkdir -p "$3"
+	case $2 in
+	ntfs) mount -t ntfs3 -o ro "$1" "$3" 2>/dev/null || mount -t ntfs-3g -o ro "$1" "$3" 2>/dev/null || { have ntfs-3g && ntfs-3g -o ro "$1" "$3" 2>/dev/null; } || mount -t ntfs -o ro "$1" "$3" 2>/dev/null ;;
+	ext2 | ext3 | ext4) mount -t "$2" -o ro,noload "$1" "$3" 2>/dev/null ;;
+	btrfs) mount -t btrfs -o ro,rescue=nologreplay "$1" "$3" 2>/dev/null || mount -t btrfs -o ro,nologreplay "$1" "$3" 2>/dev/null ;;
+	xfs) mount -t xfs -o ro,norecovery "$1" "$3" 2>/dev/null ;;
+	vfat) mount -t vfat -o ro "$1" "$3" 2>/dev/null ;;
+	*) return 1 ;;
+	esac
+}
+
+win_name() {
+	v=""
+	d=$(ci "$1" Windows servicing Version) && v=$(ls -1 "$d" 2>/dev/null | grep -E '^[0-9]+\.[0-9]+\.[0-9]+' | sort -t. -k3,3n | tail -n 1)
+	case $v in
+	10.0.*)
+		b=$(echo "$v" | cut -d. -f3)
+		if [ "${b:-0}" -ge 22000 ] 2>/dev/null; then echo "Windows 11"; else echo "Windows 10"; fi
+		;;
+	6.3.*) echo "Windows 8.1" ;;
+	6.2.*) echo "Windows 8" ;;
+	6.1.*) echo "Windows 7" ;;
+	*) echo "Windows" ;;
+	esac
+}
+
+linux_name() {
+	for r in "" @ @rootfs root; do
+		for f in etc/os-release usr/lib/os-release; do
+			p="$1${r:+/$r}/$f"
+			[ -f "$p" ] || continue
+			nm=$(sed -n 's/^PRETTY_NAME=//p' "$p" | head -n 1 | tr -d '"' | tr -d "'")
+			[ -n "$nm" ] || nm=$(sed -n 's/^NAME=//p' "$p" | head -n 1 | tr -d '"' | tr -d "'")
+			[ -n "$nm" ] && { echo "$nm"; return 0; }
+		done
+	done
+	return 1
+}
+
+ntfs_dirty() {
+	have ntfsinfo || return 1
+	f=$(ntfsinfo -m "$1" 2>/dev/null | sed -n 's/.*Volume Flags: *0x\([0-9a-fA-F]*\).*/\1/p' | head -n 1)
+	[ -n "$f" ] || return 1
+	[ $((0x$f & 1)) = 1 ]
+}
+
+probe_part() {
+	PR_OS=""; PR_KIND=""; PR_USED=-1; PR_FREE=-1; PR_FLAGS=""; PR_LOADERS=""
+	dev=$1
+	fs=$2
+	[ "$fs" = BitLocker ] && { PR_FLAGS="bitlocker"; return 0; }
+	case $fs in ntfs | vfat | ext2 | ext3 | ext4 | btrfs | xfs) ;; *) return 0 ;; esac
+	[ "$(id -u)" = 0 ] || return 0
+	m=$(mounted_at "$dev")
+	own=0
+	if [ -n "$m" ]; then
+		PR_FLAGS="mounted"
+	else
+		m=$PROBE/${dev##*/}
+		probe_mount "$dev" "$fs" "$m" || { rmdir "$m" 2>/dev/null; return 0; }
+		own=1
+	fi
+	set -- $(df -kP "$m" 2>/dev/null | awk 'NR == 2 { print $3, $4 }')
+	[ -n "${1:-}" ] && PR_USED=$(($1 * 1024)) && PR_FREE=$(($2 * 1024))
+	case $fs in
+	ntfs)
+		if ci "$m" Windows System32 >/dev/null; then
+			PR_OS=$(win_name "$m")
+			PR_KIND=windows
+		fi
+		if hf=$(ci "$m" hiberfil.sys); then
+			case $(head -c 4 "$hf" 2>/dev/null | tr 'A-Z' 'a-z') in hibr) PR_FLAGS="$PR_FLAGS hibernated" ;; esac
+		fi
+		ci "$m" bootmgr >/dev/null && PR_FLAGS="$PR_FLAGS biosboot"
+		;;
+	vfat)
+		if wl=$(ci "$m" EFI Microsoft Boot bootmgfw.efi); then
+			PR_FLAGS="$PR_FLAGS winefi"
+			PR_LOADERS="windows:${wl#"$m"}"
+		fi
+		ed=$(ci "$m" EFI) || ed=$m/EFI
+		for d in "$ed"/*; do
+			[ -d "$d" ] || continue
+			b=$(basename "$d" | tr 'A-Z' 'a-z')
+			case $b in microsoft | boot | kwick) continue ;; esac
+			for l in shimx64.efi grubx64.efi shimaa64.efi grubaa64.efi; do
+				if f=$(ci "$d" "$l"); then
+					PR_LOADERS="$PR_LOADERS linux:${f#"$m"}"
+					break
+				fi
+			done
+		done
+		;;
+	*)
+		if nm=$(linux_name "$m"); then
+			PR_OS=$nm
+			PR_KIND=linux
+		fi
+		;;
+	esac
+	if [ $own = 1 ]; then
+		umount "$m" 2>/dev/null || umount -l "$m" 2>/dev/null
+		rmdir "$m" 2>/dev/null
+	fi
+	[ "$fs" = ntfs ] && ntfs_dirty "$dev" && PR_FLAGS="$PR_FLAGS dirty"
+	return 0
+}
+
+scan_table() {
+	sfdisk -d "/dev/$1" 2>/dev/null | awk -v total="$(sectors_of "$1")" '
+		function field(k,   r) {
+			if (match(line, k "= *[^,]+")) { r = substr(line, RSTART, RLENGTH); sub(/^[^=]*= */, "", r); return r }
+			return ""
+		}
+		function gap(a, b,   s, e) {
+			s = int((a + al - 1) / al) * al
+			e = int((b + 1) / al) * al - 1
+			if (e - s + 1 >= al) printf "F %.0f %.0f\n", s, e - s + 1
+		}
+		/^label:/ { lab = $2 }
+		/^sector-size:/ { ss = $2 }
+		/^first-lba:/ { fl = $2 }
+		/^last-lba:/ { ll = $2 }
+		/^\/dev\// {
+			line = $0
+			num = $1
+			sub(/.*[^0-9]/, "", num)
+			nm = ""
+			if (match(line, /name="[^"]*"/)) nm = substr(line, RSTART + 6, RLENGTH - 7)
+			gsub(/\|/, " ", nm)
+			n++
+			D[n] = $1; N[n] = num + 0; S[n] = field("start") + 0; Z[n] = field("size") + 0; T[n] = toupper(field("type")); M[n] = nm
+		}
+		END {
+			if (lab == "") { print "L none 512 0 0"; exit }
+			if (ss == "") ss = 512
+			al = int(1048576 / ss)
+			if (fl == "") fl = al
+			if (ll == "") ll = int(total * 512 / ss) - 1
+			printf "L %s %s %.0f %.0f\n", lab, ss, fl, ll
+			for (i = 1; i <= n; i++) printf "P %d|%s|%.0f|%.0f|%s|%s\n", N[i], D[i], S[i], Z[i], T[i], M[i]
+			k = 0
+			for (i = 1; i <= n; i++) if (lab != "dos" || N[i] < 5) { k++; O[k] = i }
+			for (i = 2; i <= k; i++) { v = O[i]; j = i - 1; while (j > 0 && S[O[j]] > S[v]) { O[j + 1] = O[j]; j-- } O[j + 1] = v }
+			cur = fl
+			for (i = 1; i <= k; i++) {
+				v = O[i]
+				if (S[v] > cur) gap(cur, S[v] - 1)
+				if (S[v] + Z[v] > cur) cur = S[v] + Z[v]
+			}
+			if (ll >= cur) gap(cur, ll)
+		}'
+}
+
+disk_info() {
+	DI_NAME=$1
+	DI_LABEL=none; DI_SS=512; DI_FL=0; DI_LL=0
+	DI_PARTS=""; DI_FREE=""
+	t=$(scan_table "$1")
+	set -- $(printf '%s\n' "$t" | sed -n 's/^L //p')
+	[ $# -ge 4 ] && { DI_LABEL=$1; DI_SS=$2; DI_FL=$3; DI_LL=$4; }
+	DI_FREE=$(printf '%s\n' "$t" | sed -n 's/^F //p')
+	pl=$(printf '%s\n' "$t" | sed -n 's/^P //p')
+	[ -n "$pl" ] || return 0
+	DI_PARTS=$(printf '%s\n' "$pl" | while IFS='|' read -r num dev st sz ty nm; do
+		fs=$(bk "$dev" TYPE)
+		[ -n "$fs" ] || case $ty in
+			EBD0A0A2-B9E5-4433-87C0-68B6B72699C7 | 7) [ "$(dd if="$dev" bs=1 skip=3 count=8 2>/dev/null)" = "-FVE-FS-" ] && fs=BitLocker ;;
+			esac
+		lb=$(bk "$dev" LABEL | tr '|' ' ')
+		uu=$(bk "$dev" UUID)
+		probe_part "$dev" "$fs"
+		esp=0
+		case $ty in "$GUID_ESP" | EF) esp=1 ;; esac
+		printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$num" "$dev" "$st" "$sz" "$ty" "$fs" "$uu" "$lb" "$nm" "$PR_USED" "$PR_FREE" "$PR_OS" "$PR_KIND" "$esp" "$(echo $PR_FLAGS)" "$(echo $PR_LOADERS)"
+	done)
+}
+
+parts_each() { printf '%s\n' "$DI_PARTS" | grep -v '^$'; }
+
+has_flag() { case " $1 " in *" $2 "*) return 0 ;; esac; return 1; }
+
+mib_of_sectors() { echo $(($1 * DI_SS / 1048576)); }
+
+largest_free() {
+	printf '%s\n' "$DI_FREE" | awk 'NF == 2 && $2 > b { b = $2; s = $1 } END { if (b > 0) printf "%.0f %.0f\n", s, b }'
+}
+
+edition_min_mib() {
+	if [ "${EDITION:-$(detect_edition)}" = desktop ]; then echo 20480; else echo 4096; fi
+}
+
+alongside_eval() {
+	AL_OK=0; AL_REASON=""; AL_OS=""; AL_METHOD=""; AL_PART=""; AL_PNUM=""; AL_PFS=""; AL_PSTART=0; AL_PSIZE=0
+	AL_USED=0; AL_KEEP=0; AL_MIN=0; AL_MAX=0; AL_DEF=0; AL_RSTART=0; AL_ESP=""; AL_ESP_UUID=""; AL_ESP_FREE=-1; AL_WARN=""
+	AL_OTHER=""; AL_WIN_UUID=""
+	SYS_JSON=""
+	min=$(edition_min_mib)
+	AL_MIN=$min
+	winefi=""; winbios=""; winpart=""; winfs=""; bitlocker=""; linuxname=""
+	while IFS='|' read -r num dev st sz ty fs uu lb nm used free os kind esp flags loaders; do
+		[ -n "$dev" ] || continue
+		if [ "$esp" = 1 ] && [ "$fs" = vfat ] && [ -z "$AL_ESP" ]; then
+			AL_ESP=$dev; AL_ESP_UUID=$uu
+			[ "$free" -ge 0 ] 2>/dev/null && AL_ESP_FREE=$((free / 1048576))
+		fi
+		if [ "$esp" = 1 ] && has_flag "$flags" winefi; then
+			winefi=$dev
+			AL_OTHER="$AL_OTHER windows-efi|$uu|${loaders#windows:}"
+			AL_OTHER=$(echo $AL_OTHER)
+		fi
+		if [ "$esp" = 1 ] && [ -n "$loaders" ]; then
+			for l in $loaders; do
+				case $l in linux:*) AL_OTHER=$(echo "$AL_OTHER linux-efi|$uu|${l#linux:}") ;; esac
+			done
+		fi
+		has_flag "$flags" bitlocker && bitlocker=$dev
+		if has_flag "$flags" biosboot; then
+			winbios=$dev
+			AL_WIN_UUID=$uu
+		fi
+		if [ "$kind" = windows ]; then
+			[ -n "$winpart" ] || { winpart=$dev; AL_OS=$os; }
+			SYS_JSON="$SYS_JSON${SYS_JSON:+,}{\"name\":\"$(jstr "$os")\",\"kind\":\"windows\",\"partition\":\"$dev\"}"
+		fi
+		if [ "$kind" = linux ]; then
+			[ -n "$linuxname" ] || linuxname=$os
+			SYS_JSON="$SYS_JSON${SYS_JSON:+,}{\"name\":\"$(jstr "$os")\",\"kind\":\"linux\",\"partition\":\"$dev\"}"
+		fi
+	done <<EOF
+$(parts_each)
+EOF
+	if [ -z "$winpart" ] && { [ -n "$winefi" ] || [ -n "$bitlocker" ]; }; then
+		AL_OS=Windows
+		SYS_JSON="$SYS_JSON${SYS_JSON:+,}{\"name\":\"Windows\",\"kind\":\"windows\",\"partition\":\"${bitlocker:-$winefi}\"}"
+	fi
+	[ -n "$AL_OS" ] || AL_OS=$linuxname
+	if [ -z "$AL_OS" ]; then
+		AL_REASON="No other operating system was found on this disk."
+		return 0
+	fi
+	if [ "$DI_LABEL" = none ]; then
+		AL_REASON="This disk has no partition table."
+		return 0
+	fi
+	if [ -n "$bitlocker" ]; then
+		AL_REASON="BitLocker (Device Encryption) is turned on for ${bitlocker#/dev/}. KwickOS can’t resize an encrypted drive, and Windows would ask for its recovery key when started from the new boot menu. In Windows, open Settings › Privacy & security › Device encryption (or Control Panel › BitLocker Drive Encryption), turn it off and wait until decryption finishes, then restart into this installer."
+		return 0
+	fi
+	if [ "$FW" = uefi ]; then
+		if [ -z "$AL_ESP" ]; then
+			if [ -n "$winbios" ]; then
+				AL_REASON="$AL_OS on this disk starts in legacy BIOS mode, but this installer was started in UEFI mode. Restart, open the boot menu and pick the USB stick’s legacy or BIOS entry."
+			else
+				AL_REASON="This disk has no EFI system partition, which this UEFI computer needs to start KwickOS next to $AL_OS."
+			fi
+			return 0
+		fi
+	else
+		if [ -n "$winefi" ] && [ -z "$winbios" ] && [ -n "$winpart" ]; then
+			AL_REASON="$AL_OS on this disk starts in UEFI mode, but this installer was started in legacy BIOS mode. Restart, open the boot menu and pick the USB stick’s UEFI entry."
+			return 0
+		fi
+		[ -n "$winbios" ] && AL_OTHER="windows-bios|$AL_WIN_UUID|"
+	fi
+	nprim=$(parts_each | awk -F'|' '$1 < 5' | grep -c .)
+	if set -- $(largest_free) && [ $# = 2 ] && [ "$(mib_of_sectors "$2")" -ge "$min" ]; then
+		AL_METHOD=free
+		AL_RSTART=$1
+		AL_MAX=$(mib_of_sectors "$2")
+		AL_DEF=$AL_MAX
+	else
+		best=""; bestavail=0
+		while IFS='|' read -r num dev st sz ty fs uu lb nm used free os kind esp flags loaders; do
+			[ -n "$dev" ] || continue
+			case $fs in ntfs | ext4) ;; *) continue ;; esac
+			[ "$esp" = 1 ] && continue
+			[ "$used" -ge 0 ] 2>/dev/null || continue
+			[ "$DI_LABEL" = dos ] && [ "$num" -ge 5 ] && continue
+			pm=$(mib_of_sectors "$sz")
+			um=$((used / 1048576 + 1))
+			avail=$((pm - um - KEEP_MIB))
+			if [ "$avail" -gt "$bestavail" ]; then
+				best="$num|$dev|$st|$sz|$fs|$um|$flags"
+				bestavail=$avail
+			fi
+		done <<EOF
+$(parts_each)
+EOF
+		if [ -z "$best" ] || [ "$bestavail" -lt "$min" ]; then
+			if [ -n "$winpart" ]; then
+				AL_REASON="There isn’t enough free space next to $AL_OS. KwickOS needs at least $((min / 1024)) GB, and $AL_OS keeps at least $((KEEP_MIB / 1024)) GB free beyond what it already uses. Free up space in $AL_OS, or choose Erase Disk."
+			else
+				AL_REASON="There isn’t enough free space next to $AL_OS. KwickOS needs at least $((min / 1024)) GB."
+			fi
+			return 0
+		fi
+		IFS='|' read -r AL_PNUM AL_PART AL_PSTART AL_PSIZE AL_PFS um flags <<EOF
+$best
+EOF
+		if has_flag "$flags" mounted; then
+			AL_REASON="${AL_PART#/dev/} is in use. Close any window showing its files and try again."
+			return 0
+		fi
+		if has_flag "$flags" hibernated; then
+			AL_REASON="$AL_OS is hibernated or was shut down with Fast Startup, so its drive can’t be resized safely. Start $AL_OS, open Control Panel › Power Options › Choose what the power buttons do, click “Change settings that are currently unavailable”, turn off “Turn on fast startup”, then hold Shift while you click Shut down."
+			return 0
+		fi
+		if has_flag "$flags" dirty; then
+			AL_REASON="The $AL_OS drive ${AL_PART#/dev/} has file system errors waiting to be fixed. Start $AL_OS, run “chkdsk C: /f” from an administrator Command Prompt, restart once so it finishes, then shut down fully."
+			return 0
+		fi
+		AL_METHOD=shrink
+		AL_USED=$((um * 1048576))
+		AL_KEEP=$((um + KEEP_MIB))
+		AL_MAX=$bestavail
+		pfree=$(($(mib_of_sectors "$AL_PSIZE") - um))
+		AL_DEF=$((pfree * 2 / 5))
+		[ "$AL_DEF" -lt "$min" ] && AL_DEF=$min
+		[ "$AL_DEF" -gt "$AL_MAX" ] && AL_DEF=$AL_MAX
+	fi
+	if [ "$DI_LABEL" = dos ]; then
+		add=1
+		[ "$FW" = bios ] && [ "${FS:-ext4}" != ext4 ] && add=2
+		if [ $((nprim + add)) -gt 4 ]; then
+			AL_REASON="This disk uses the older MBR layout and already has $nprim primary partitions, so there is no room for KwickOS. Use Manual partitioning instead."
+			return 0
+		fi
+	fi
+	if [ -n "$winpart" ] && parts_each | awk -F'|' -v e="$winpart" '$2 == e { print $15 }' | grep -qw hibernated; then
+		AL_WARN="$AL_OS is hibernated or uses Fast Startup. Shut it down fully before you use its files from KwickOS."
+	fi
+	AL_OK=1
+}
+
+disk_json() {
+	pj=""
+	while IFS='|' read -r num dev st sz ty fs uu lb nm used free os kind esp flags loaders; do
+		[ -n "$dev" ] || continue
+		fj=""
+		for f in $flags; do fj="$fj${fj:+,}\"$f\""; done
+		pj="$pj${pj:+,}{\"path\":\"$dev\",\"number\":$num,\"start_bytes\":$((st * DI_SS)),\"size_bytes\":$((sz * DI_SS)),\"fs\":\"$(jstr "$fs")\",\"label\":\"$(jstr "$lb")\",\"name\":\"$(jstr "$nm")\",\"type\":\"$ty\",\"esp\":$(jbool "$esp"),\"used_bytes\":$used,\"os\":\"$(jstr "$os")\",\"flags\":[$fj]}"
+	done <<EOF
+$(parts_each)
+EOF
+	fb=0
+	set -- $(largest_free)
+	[ $# = 2 ] && fb=$(($2 * DI_SS))
+	bp=false
+	[ "$AL_OK" = 1 ] && [ "$FW" = uefi ] && [ "$AL_ESP_FREE" -ge 0 ] && [ "$AL_ESP_FREE" -lt "$(esp_need_mib)" ] && bp=true
+	printf '"table":"%s","partitions":[%s],"systems":[%s],"free_bytes":%s,' "$( [ "$DI_LABEL" = none ] && echo "" || echo "$DI_LABEL")" "$pj" "$SYS_JSON" "$fb"
+	printf '"alongside":{"possible":%s,"reason":"%s","os":"%s","method":"%s","partition":"%s","partition_bytes":%s,"used_bytes":%s,"keep_min_bytes":%s,"min_bytes":%s,"max_bytes":%s,"default_bytes":%s,"esp":"%s","esp_free_bytes":%s,"boot_partition":%s,"warning":"%s"}' \
+		"$(jbool "$AL_OK")" "$(jstr "$AL_REASON")" "$(jstr "$AL_OS")" "$AL_METHOD" "$AL_PART" "$((AL_PSIZE * DI_SS))" "$AL_USED" "$((AL_KEEP * 1048576))" \
+		"$((AL_MIN * 1048576))" "$((AL_MAX * 1048576))" "$((AL_DEF * 1048576))" "$AL_ESP" "$( [ "$AL_ESP_FREE" -ge 0 ] && echo $((AL_ESP_FREE * 1048576)) || echo -1)" "$bp" "$(jstr "$AL_WARN")"
+}
+
+kernel_mib() {
+	k=""
+	for c in "$MEDIA/kwick/vmlinuz" "$MEDIA/isolinux/vmlinuz" "$MEDIA/boot/vmlinuz" "$KDIR"/*/vmlinuz.efi "$KDIR"/*/vmlinuz /boot/vmlinuz; do
+		[ -f "$c" ] && { k=$c; break; }
+	done
+	if [ -n "$k" ]; then echo $(($(wc -c <"$k") / 1048576 + 1)); else echo 24; fi
+}
+
+esp_need_mib() {
+	km=$(kernel_mib)
+	im=0
+	{ [ "${FS:-$(default_fs)}" != ext4 ] || [ "$ENCRYPT" = 1 ]; } && im=12
+	echo $(((km + im) * 3 + 16))
 }
 
 bl_name() {
@@ -574,8 +1013,10 @@ commands
   initrd <release> <output>    build the boot initramfs for a kernel (exit 3 when this install needs none)
 
 options
-  --disk /dev/X                target disk (erase mode)
+  --disk /dev/X                target disk (erase and alongside modes)
   --mode erase|alongside|manual
+  --kwick-size N[M|G]          alongside: space for KwickOS (MiB without a suffix), default 40% of the free space
+  --shrink-part P              alongside: the partition to shrink (picked automatically)
   --root-part P --efi-part P [--boot-part P] [--home-part P] [--keep-home]   (manual mode)
   --fs btrfs|ext4|xfs|zfs        btrfs (with snapshots) is the default when the running kernel has it
   --encrypt --passphrase-file F
@@ -585,7 +1026,7 @@ options
   --autologin yes|no
   --timezone Area/City --locale xx_YY.UTF-8 --keymap K
   --edition desktop|headless
-  --layout macos|windows|linux
+  --layout cupertino|redmond|helsinki   (macos, windows and linux also work)
   --swap none|zram|file:<size>
   --shell zsh|bash|ash|fish    login shell of the new user (default: zsh on desktop, bash or ash otherwise)
   --dry-run --yes
@@ -623,13 +1064,15 @@ parse_opts() {
 		--locale) LOCALE=$2 ;;
 		--keymap) KEYMAP=$2 ;;
 		--edition) EDITION=$2 ;;
-		--layout) LAYOUT=$2 ;;
+		--layout) case $2 in cupertino) LAYOUT=macos ;; redmond) LAYOUT=windows ;; helsinki) LAYOUT=linux ;; *) LAYOUT=$2 ;; esac ;;
 		--swap) SWAP=$2 ;;
 		--shell) SHELL_CHOICE=$2 ;;
 		--root-part) ROOT_PART=$2 ;;
 		--efi-part) EFI_PART=$2 ;;
 		--boot-part) BOOT_PART=$2 ;;
 		--home-part) HOME_PART=$2 ;;
+		--kwick-size) KWICK_MIB=$2 ;;
+		--shrink-part) SHRINK_PART=$2 ;;
 		*) bad "unknown option: $1" ;;
 		esac
 		shift 2
@@ -637,6 +1080,7 @@ parse_opts() {
 }
 
 src_root() {
+	if [ -n "$SRC_OVERRIDE" ]; then echo "$SRC_OVERRIDE"; return; fi
 	if awk -v m="$LOWER" '$2 == m { f = 1 } END { exit !f }' /proc/mounts; then echo "$LOWER"; else echo /; fi
 }
 
@@ -648,17 +1092,16 @@ add_part() {
 
 validate_common() {
 	case $MODE in
-	erase | manual) ;;
-	alongside)
-		if [ "$CMD" = run ]; then
-			printf 'ERROR alongside installation is not supported yet, use erase or manual\n'
-			exit 2
-		fi
-		printf '{"ok":false,"supported":false,"error":"alongside installation is not supported yet, use erase or manual"}\n'
-		exit 2
-		;;
+	erase | manual | alongside) ;;
 	*) bad "unknown mode: $MODE" ;;
 	esac
+	if [ -n "$KWICK_MIB" ]; then
+		case $KWICK_MIB in
+		*[0-9][Gg] | *[0-9][Gg][Bb] | *[0-9][Gg][Ii][Bb]) KWICK_MIB=$((${KWICK_MIB%%[!0-9]*} * 1024)) ;;
+		*[0-9][Mm] | *[0-9][Mm][Bb] | *[0-9][Mm][Ii][Bb]) KWICK_MIB=${KWICK_MIB%%[!0-9]*} ;;
+		*[!0-9]* | '') bad "--kwick-size takes a size such as 40G or 40960M" ;;
+		esac
+	fi
 	[ -n "$FS" ] || FS=$(default_fs)
 	case $FS in ext4 | btrfs | xfs | zfs) ;; *) bad "unsupported filesystem: $FS" ;; esac
 	if [ "$FS" = btrfs ] && ! btrfs_ok; then
@@ -703,6 +1146,10 @@ validate_common() {
 resolve_bootloader() {
 	FW=$(fwmode)
 	ARCHN=$(archname)
+	if [ "$MODE" = alongside ]; then
+		[ -z "$BL" ] || [ "$BL" = grub ] || bad "installing next to another operating system needs GRUB, which shows a menu to choose the system at startup"
+		BL=grub
+	fi
 	if [ -z "$BL" ]; then
 		BL=$(bl_default "$FW" "$FS" "$ENCRYPT")
 	fi
@@ -799,20 +1246,134 @@ layout_manual() {
 	fi
 }
 
+esp_others() {
+	[ "$FW" = uefi ] && [ -n "$P_ESP" ] || return 0
+	probe_part "$P_ESP" vfat
+	has_flag "$PR_FLAGS" winefi && WIN_ESP=1
+	u=$(bk "$P_ESP" UUID)
+	for l in $PR_LOADERS; do
+		case $l in
+		windows:*) OTHER_LIST="$OTHER_LIST windows-efi|$u|${l#windows:}" ;;
+		linux:*) OTHER_LIST="$OTHER_LIST linux-efi|$u|${l#linux:}" ;;
+		esac
+	done
+	OTHER_LIST=$(echo $OTHER_LIST)
+	[ -n "$OTHER_NAME" ] || OTHER_NAME=Windows
+}
+
+NN=""
+TAKEN=""
+next_num() {
+	inuse=" $(parts_each | cut -d'|' -f1 | tr '\n' ' ') $TAKEN "
+	NN=1
+	while case $inuse in *" $NN "*) true ;; *) false ;; esac; do NN=$((NN + 1)); done
+	TAKEN="$TAKEN $NN"
+}
+
+new_part() {
+	next_num
+	dev=$(part_dev "$DISK" "$NN")
+	NEWPARTS="$NEWPARTS$1|$2|$3|$4|$5|$dev
+"
+	case $1 in
+	bios) P_BIOS=$dev; S_BIOS=$(($3 * DI_SS / 1048576)) ;;
+	boot) P_BOOT=$dev; S_BOOT=$(($3 * DI_SS / 1048576)) ;;
+	root) P_ROOT=$dev; S_ROOT=$(($3 * DI_SS / 1048576)) ;;
+	esac
+}
+
+layout_alongside() {
+	[ -n "$DISK" ] || bad "--disk is required for alongside mode"
+	DN=${DISK#/dev/}
+	[ -d "/sys/block/$DN" ] || bad "not a whole disk: $DISK"
+	case $DN in loop* | ram* | zram* | dm-* | md* | sr*) is_test_disk "$DN" || bad "not an installable disk: $DISK" ;; esac
+	disk_is_live "$DN" && bad "$DISK holds the live medium or the running system"
+	disk_busy "$DN" && bad "$DISK has mounted partitions or active swap, close any window showing its files and try again"
+	disk_info "$DN" 1
+	alongside_eval
+	[ "$AL_OK" = 1 ] || bad "$AL_REASON"
+	if [ -n "$SHRINK_PART" ] && [ "$SHRINK_PART" != "$AL_PART" ]; then
+		bad "$SHRINK_PART is not the partition the installer can make room on${AL_PART:+, it would use $AL_PART}"
+	fi
+	KW=${KWICK_MIB:-$AL_DEF}
+	[ "$KW" -ge "$AL_MIN" ] || bad "KwickOS needs at least $AL_MIN MiB next to $AL_OS, $KW MiB was asked for"
+	[ "$KW" -le "$AL_MAX" ] || bad "at most $AL_MAX MiB can be given to KwickOS next to $AL_OS, $KW MiB was asked for"
+	al=$((1048576 / DI_SS))
+	NEWSZ=0
+	if [ "$AL_METHOD" = shrink ]; then
+		pend=$((AL_PSTART + AL_PSIZE))
+		RS=$(((pend - KW * al) / al * al))
+		NEWSZ=$((RS - AL_PSTART))
+		nxt=$(parts_each | awk -F'|' -v e="$pend" '$3 + 0 >= e + 0 { print $3 }' | sort -n | head -n 1)
+		[ -n "$nxt" ] || nxt=$((DI_LL + 1))
+		RE=$((nxt / al * al))
+	else
+		RS=$AL_RSTART
+		RE=$((RS + KW * al))
+	fi
+	P_ESP=""; P_BIOS=""; P_BOOT=""; P_ROOT=""; P_HOME=""
+	S_ESP=0; S_BIOS=0; S_BOOT=0; S_ROOT=0
+	NEWPARTS=""
+	TAKEN=""
+	KERNEL_ON=""
+	OTHER_LIST=$AL_OTHER
+	OTHER_NAME=$AL_OS
+	case " $OTHER_LIST" in *" windows-efi|"*) WIN_ESP=1 ;; esac
+	if [ "$DI_LABEL" = gpt ]; then tl=$GUID_LINUX; tb=$GUID_BIOS; else tl=83; tb=""; fi
+	if [ "$ENCRYPT" = 1 ] || [ "$FS" = zfs ] || [ "$DI_LABEL" != gpt ]; then tr_=$tl; else tr_=$(root_type_guid); fi
+	cur=$RS
+	if [ "$FW" = uefi ]; then
+		P_ESP=$AL_ESP
+		S_ESP=$(($(sectors_of "$P_ESP") / 2048))
+		[ "$AL_ESP_FREE" -ge 0 ] && [ "$AL_ESP_FREE" -lt "$(esp_need_mib)" ] && KERNEL_ON=boot
+	else
+		if [ "$DI_LABEL" = gpt ] && ! parts_each | awk -F'|' -v g="$GUID_BIOS" '$5 == g { f = 1 } END { exit !f }'; then
+			new_part bios "$cur" "$al" "$tb" "BIOS boot"
+			cur=$((cur + al))
+		fi
+	fi
+	if [ "$KERNEL_ON" = boot ] || { [ "$FW" = bios ] && { [ "$ENCRYPT" = 1 ] || [ "$FS" = zfs ] || [ "$FS" = btrfs ]; }; }; then
+		new_part boot "$cur" $((BOOT_MIB * al)) "$tl" kwick-boot
+		cur=$((cur + BOOT_MIB * al))
+	fi
+	[ "$RE" -gt "$cur" ] || bad "there is no room left for the KwickOS system partition"
+	new_part root "$cur" $((RE - cur)) "$tr_" kwick-root
+	if [ "$EDITION" = desktop ]; then MINROOT=10240; else MINROOT=1536; fi
+	[ "$S_ROOT" -ge "$MINROOT" ] || bad "the KwickOS system partition would be $S_ROOT MiB, at least $MINROOT MiB is needed"
+	ERASES=""
+	PJ=""
+	[ "$AL_METHOD" = shrink ] && add_part shrink "$AL_PART" $((NEWSZ * DI_SS / 1048576)) "$AL_PFS" "" false ""
+	[ -n "$P_ESP" ] && add_part esp "$P_ESP" "$S_ESP" vfat /boot/efi false ""
+	[ -n "$P_BIOS" ] && add_part bios_boot "$P_BIOS" "$S_BIOS" none none true ""
+	[ -n "$P_BOOT" ] && add_part boot "$P_BOOT" "$S_BOOT" ext4 /boot true kwick-boot
+	if [ "$ENCRYPT" = 1 ]; then
+		add_part root "$P_ROOT" "$S_ROOT" "luks2+$FS" / true kwick-root
+	else
+		add_part root "$P_ROOT" "$S_ROOT" "$FS" / true kwick-root
+	fi
+	AL_JSON="{\"os\":\"$(jstr "$AL_OS")\",\"method\":\"$AL_METHOD\",\"partition\":\"$AL_PART\",\"other_bytes\":$((NEWSZ * DI_SS)),\"kwick_bytes\":$(((RE - RS) * DI_SS)),\"boot_partition\":$( [ -n "$P_BOOT" ] && echo true || echo false),\"menu\":\"$(jstr "$OTHER_NAME")\",\"warning\":\"$(jstr "$AL_WARN")\"}"
+}
+
 compute_layout() {
 	validate_common
 	FW=$(fwmode)
 	ARCHN=$(archname)
 	resolve_bootloader
+	OTHER_NAME=""
 	case $MODE in
 	erase) layout_erase ;;
-	manual) layout_manual ;;
+	manual) layout_manual; [ "$BL" = grub ] && esp_others ;;
+	alongside) layout_alongside ;;
 	esac
 }
 
 steps_list() {
 	printf 'prepare|Checking the system and tools\n'
-	printf 'partition|Partitioning the disk\n'
+	if [ "$MODE" = alongside ] && [ "$AL_METHOD" = shrink ]; then
+		printf 'partition|Making room next to %s\n' "$AL_OS"
+	else
+		printf 'partition|Partitioning the disk\n'
+	fi
 	[ "$ENCRYPT" = 1 ] && printf 'encrypt|Setting up disk encryption\n'
 	printf 'format|Creating filesystems\n'
 	printf 'mount|Mounting the target\n'
@@ -846,6 +1407,13 @@ EOF
 		"$MODE" "$DISK" "$FW" "$ARCHN" "$EDITION" "$FS" "$(jbool "$ENCRYPT")" "$BL"
 	printf '"swap":"%s","hostname":"%s","user":"%s","fullname":"%s","timezone":"%s","locale":"%s","keymap":"%s","layout":"%s","autologin":%s,' \
 		"$SWAP" "$HNAME" "$(jstr "$USERN")" "$(jstr "$FULLNAME")" "$TZONE" "$LOCALE" "$KEYMAP" "$LAYOUT" "$([ "$AUTOLOGIN" = yes ] && echo true || echo false)"
+	if [ "$MODE" = alongside ]; then
+		if [ -n "$AL_WARN" ]; then
+			[ -n "$warn" ] && warn="$warn,"
+			warn="$warn\"$(jstr "$AL_WARN")\""
+		fi
+		printf '"alongside":%s,' "$AL_JSON"
+	fi
 	printf '"partitions":[%s],"steps":[%s],"erases":[%s],"warnings":[%s]}\n' "$PJ" "$sj" "$ERASES" "$warn"
 }
 
@@ -959,6 +1527,8 @@ tools_needed() {
 	have sfdisk || addpk fdisk
 	have mkfs.ext4 || addpk e2fsprogs
 	[ -n "$P_ESP" ] && { have mkfs.vfat || have mkfs.fat || addpk dosfstools; }
+	[ "$MODE" = alongside ] && [ "$AL_METHOD" = shrink ] && [ "$AL_PFS" = ntfs ] && ! have ntfsresize && addpk ntfs-3g
+	[ "$MODE" = alongside ] && [ "$AL_METHOD" = shrink ] && [ "$AL_PFS" = ext4 ] && ! have resize2fs && addpk e2fsprogs
 	[ "$FS" = btrfs ] && ! have mkfs.btrfs && addpk btrfs-progs
 	[ "$FS" = xfs ] && ! have mkfs.xfs && addpk xfsprogs
 	[ "$ENCRYPT" = 1 ] && ! have cryptsetup && addpk cryptsetup-bin
@@ -1064,6 +1634,94 @@ do_partition() {
 	done
 }
 
+table_by_start() {
+	sfdisk -d "$DISK" 2>/dev/null | awk -v s="$1" -v w="$2" '
+		function f(k,   r) { if (match($0, k "= *[0-9]+")) { r = substr($0, RSTART, RLENGTH); sub(/^[a-z]*= */, "", r); return r + 0 } return -1 }
+		/^\/dev\// && f("start") == s + 0 { if (w == "size") printf "%.0f\n", f("size"); else print $1; exit }'
+}
+
+part_by_start() { table_by_start "$1" dev; }
+
+size_by_start() { table_by_start "$1" size; }
+
+fail_log() {
+	tail -n 6 "$LOGF" 2>/dev/null | while IFS= read -r l; do printf 'LOG %s\n' "$l"; done
+	printf 'ERROR %s\n' "$*"
+	exit 1
+}
+
+shrink_ntfs() {
+	have ntfsresize || fail_log "ntfsresize is missing (package ntfs-3g)"
+	probe_part "$AL_PART" ntfs
+	has_flag "$PR_FLAGS" hibernated && fail_log "$AL_OS is hibernated or uses Fast Startup. Turn off Fast Startup in Windows, shut it down fully, then try again"
+	has_flag "$PR_FLAGS" dirty && fail_log "the $AL_OS drive has file system errors. Run chkdsk C: /f in Windows, restart once, shut down fully, then try again"
+	log "checking the $AL_OS file system on $AL_PART"
+	xrun ntfsresize --check --no-progress-bar "$AL_PART" || fail_log "the $AL_OS drive has file system errors. Run chkdsk C: /f in Windows, restart once, shut down fully, then try again"
+	mn=$(ntfsresize --info --no-progress-bar "$AL_PART" 2>>"$LOGF" | sed -n 's/.*You might resize at \([0-9]*\) bytes.*/\1/p' | head -n 1)
+	[ -n "$mn" ] || fail_log "ntfsresize could not tell how far $AL_PART can shrink"
+	log "$AL_PART can shrink to $((mn / 1048576)) MiB, it will be $((NEW_BYTES / 1048576)) MiB"
+	[ "$NEW_BYTES" -ge $((mn + 1073741824)) ] || fail_log "$AL_OS needs at least $(((mn + 1073741824) / 1048576)) MiB, give KwickOS less space"
+	progress 7 "Testing the resize of $AL_OS"
+	xrun ntfsresize --no-action --no-progress-bar --size "$NEW_BYTES" "$AL_PART" || fail_log "the test run of ntfsresize failed, $AL_OS was not changed"
+	progress 8 "Resizing $AL_OS"
+	log "shrinking $AL_PART to $NEW_BYTES bytes"
+	printf 'y\n' | ntfsresize --no-progress-bar --size "$NEW_BYTES" "$AL_PART" >>"$LOGF" 2>&1 || fail_log "ntfsresize failed while shrinking $AL_PART"
+	vs=$(ntfsresize --info --force --no-progress-bar "$AL_PART" 2>>"$LOGF" | sed -n 's/^Current volume size: *\([0-9]*\) bytes.*/\1/p' | head -n 1)
+	[ -n "$vs" ] && [ "$vs" -le "$NEW_BYTES" ] || fail_log "$AL_PART reports ${vs:-no} bytes after the resize, the partition table was not changed"
+}
+
+shrink_ext4() {
+	have resize2fs || fail_log "resize2fs is missing (package e2fsprogs)"
+	log "checking the file system on $AL_PART"
+	xrun e2fsck -f -n "$AL_PART" || fail_log "$AL_PART has file system errors. Check it with fsck from $AL_OS first"
+	xrun e2fsck -f -p "$AL_PART"
+	[ $? -le 1 ] || fail_log "e2fsck could not prepare $AL_PART for resizing"
+	progress 8 "Resizing $AL_OS"
+	xrun resize2fs "$AL_PART" "$((NEW_BYTES / 1024))K" || fail_log "resize2fs failed while shrinking $AL_PART"
+}
+
+reread_parts() {
+	xrun partx -u "$DISK" || xrun partx -a "$DISK"
+	have partprobe && xrun partprobe "$DISK"
+	have udevadm && xrun udevadm settle
+	return 0
+}
+
+do_alongside_partition() {
+	sfdisk -d "$DISK" >"$W/table-before.sfdisk" 2>>"$LOGF" || fail_log "cannot read the partition table of $DISK"
+	cp "$W/table-before.sfdisk" "/var/log/kwick-install-table-$DN.sfdisk" 2>/dev/null
+	log "the partition table before any change is saved in /var/log/kwick-install-table-$DN.sfdisk"
+	if [ "$AL_METHOD" = shrink ]; then
+		[ "$(part_by_start "$AL_PSTART")" = "$AL_PART" ] && [ "$(size_by_start "$AL_PSTART")" = "$AL_PSIZE" ] || fail_log "the partitions on $DISK changed since the plan was made, start again"
+		NEW_BYTES=$((NEWSZ * DI_SS))
+		progress 6 "Checking $AL_OS"
+		case $AL_PFS in
+		ntfs) shrink_ntfs ;;
+		ext4) shrink_ext4 ;;
+		esac
+		progress 9 "Updating the partition table"
+		printf 'size=%s\n' "$NEWSZ" | sfdisk -N "$AL_PNUM" --no-reread --no-tell-kernel "$DISK" >>"$LOGF" 2>&1 ||
+			fail_log "the partition table could not be updated. $AL_PART was shrunk but its partition is unchanged, which is safe"
+		[ "$(size_by_start "$AL_PSTART")" = "$NEWSZ" ] || fail_log "$AL_PART has the wrong size after the change"
+		log "$AL_PART is now $((NEW_BYTES / 1048576)) MiB"
+	fi
+	printf '%s' "$NEWPARTS" | awk -F'|' -v lab="$DI_LABEL" 'NF >= 4 { printf "start=%s, size=%s, type=%s%s\n", $2, $3, $4, ($5 != "" && lab == "gpt" ? ", name=\"" $5 "\"" : "") }' >"$W/append.sfdisk"
+	cat "$W/append.sfdisk" >>"$LOGF"
+	sfdisk --append --no-reread --no-tell-kernel "$DISK" <"$W/append.sfdisk" >>"$LOGF" 2>&1 || fail_log "the KwickOS partitions could not be added to $DISK"
+	reread_parts
+	for r in $(printf '%s' "$NEWPARTS" | awk -F'|' 'NF >= 4 { print $1 ":" $2 }'); do
+		dev=$(part_by_start "${r#*:}")
+		[ -n "$dev" ] || fail_log "the new ${r%%:*} partition is missing from the partition table"
+		case ${r%%:*} in
+		bios) P_BIOS=$dev ;;
+		boot) P_BOOT=$dev ;;
+		root) P_ROOT=$dev ;;
+		esac
+		wait_node "$dev" || fail_log "partition node $dev did not appear"
+	done
+	log "KwickOS partitions: ${P_BIOS:+bios $P_BIOS }${P_BOOT:+boot $P_BOOT }root $P_ROOT"
+}
+
 do_encrypt() {
 	pick_cipher
 	log "encrypting $P_ROOT with $CIPHER"
@@ -1119,7 +1777,9 @@ make_subvols() {
 
 do_format() {
 	if [ -n "$P_ESP" ]; then
-		if [ "$MODE" = erase ] || ! blkid "$P_ESP" 2>/dev/null | grep -q 'TYPE="vfat"'; then
+		if [ "$MODE" = alongside ]; then
+			wait_node "$P_ESP" || { printf 'ERROR the EFI system partition %s is missing\n' "$P_ESP"; exit 1; }
+		elif [ "$MODE" = erase ] || ! blkid "$P_ESP" 2>/dev/null | grep -q 'TYPE="vfat"'; then
 			zero_start "$P_ESP"
 			if have mkfs.fat; then need mkfs.fat -F 32 -n KWICKESP "$P_ESP"; else need mkfs.vfat -F 32 -n KWICKESP "$P_ESP"; fi
 		fi
@@ -1130,7 +1790,7 @@ do_format() {
 		mkfs_on ext4 "$P_BOOT" kwick-boot
 		BOOT_UUID=$(blkid_uuid "$P_BOOT") || { printf 'ERROR cannot read the /boot UUID\n'; exit 1; }
 	fi
-	[ "$MODE" = manual ] && zero_start "$P_ROOT"
+	[ "$MODE" != erase ] && zero_start "$P_ROOT"
 	ROOTDEV=$P_ROOT
 	if [ "$ENCRYPT" = 1 ]; then
 		step encrypt "Setting up disk encryption"
@@ -1580,7 +2240,13 @@ cfg_conf() {
 		printf 'BOOT_UUID=%s\n' "${BOOT_UUID:-}"
 		printf 'DISK=%s\n' "$DISK"
 		printf 'EDITION=%s\n' "$EDITION"
+		[ -n "$KERNEL_ON" ] && printf 'KERNEL_ON=%s\n' "$KERNEL_ON"
+		[ "$MODE" = alongside ] && printf 'MODE=alongside\n'
 	} >"$T/etc/kwick/install.conf"
+	if [ -f "$W/table-before.sfdisk" ]; then
+		mkdir -p "$T/var/log"
+		cp "$W/table-before.sfdisk" "$T/var/log/kwick-install-table-before.sfdisk"
+	fi
 }
 
 cfg_snapshots() {
@@ -1923,7 +2589,11 @@ need_initrd() {
 }
 
 setup_boot_paths() {
-	if [ "$FW" = uefi ]; then
+	if [ "$FW" = uefi ] && [ "${KERNEL_ON:-}" = boot ]; then
+		BOOTDIR=$T/boot
+		BREL=""
+		ESPDIR=$T/boot/efi
+	elif [ "$FW" = uefi ]; then
 		BOOTDIR=$T/boot/efi/EFI/kwick
 		BREL=/EFI/kwick
 		ESPDIR=$T/boot/efi
@@ -1962,7 +2632,7 @@ write_grub_cfg() {
 	cfgfile=$1
 	mkdir -p "$(dirname "$cfgfile")"
 	cl="$(boot_cmdline) quiet panic=10"
-	if [ "$FW" = uefi ]; then fsu=$ESP_UUID; else fsu=${BOOT_UUID:-$ROOT_UUID}; fi
+	if [ "$FW" = uefi ] && [ "${KERNEL_ON:-}" != boot ]; then fsu=$ESP_UUID; else fsu=${BOOT_UUID:-$ROOT_UUID}; fi
 	ini=""
 	[ "$(need_initrd)" = 1 ] && ini="	initrd $BREL/initrd.img"
 	{
@@ -1975,7 +2645,85 @@ write_grub_cfg() {
 		printf 'menuentry "KwickOS" {\n\tlinux %s/vmlinuz %s\n%s\n}\n' "$BREL" "$cl" "$ini"
 		printf 'menuentry "KwickOS (safe graphics)" {\n\tlinux %s/vmlinuz %s nomodeset\n%s\n}\n' "$BREL" "$cl" "$ini"
 		[ "$FS" = btrfs ] && printf 'if [ -f "${prefix}/kwick-snapshots.cfg" ]; then source "${prefix}/kwick-snapshots.cfg"; fi\n'
+		printf 'if [ -f "${prefix}/kwick-other.cfg" ]; then source "${prefix}/kwick-other.cfg"; fi\n'
 	} >"$cfgfile"
+}
+
+other_title() {
+	case $1 in
+	windows-*) echo "${OTHER_NAME:-Windows}" ;;
+	*)
+		d=$(basename "$(dirname "$2")")
+		case $(echo "$d" | tr 'A-Z' 'a-z') in
+		debian) echo Debian ;;
+		ubuntu) echo Ubuntu ;;
+		fedora) echo Fedora ;;
+		opensuse) echo openSUSE ;;
+		*) echo "$d" ;;
+		esac
+		;;
+	esac
+}
+
+write_other_cfg() {
+	f=$1
+	rm -f "$f"
+	[ -n "$OTHER_LIST" ] || return 0
+	{
+		printf 'if [ "${timeout}" != "-1" ]; then set timeout=5; fi\nset timeout_style=menu\n'
+		i=0
+		for e in $OTHER_LIST; do
+			i=$((i + 1))
+			k=${e%%|*}
+			r=${e#*|}
+			u=${r%%|*}
+			p=${r#*|}
+			t=$(other_title "$k" "$p" | tr -d '"$\\')
+			case $k in
+			windows-efi | linux-efi)
+				printf 'menuentry "%s" --class %s --id kwick-other-%s {\n\tinsmod part_gpt\n\tinsmod part_msdos\n\tinsmod fat\n\tinsmod chain\n\tsearch --no-floppy --fs-uuid --set=root %s\n\tchainloader %s\n}\n' "$t" "${k%-efi}" "$i" "$u" "$p"
+				;;
+			windows-bios)
+				printf 'menuentry "%s" --class windows --id kwick-other-%s {\n\tinsmod part_msdos\n\tinsmod ntfs\n\tinsmod chain\n\tsearch --no-floppy --fs-uuid --set=root %s\n\tchainloader +1\n}\n' "$t" "$i" "$u"
+				;;
+			esac
+		done
+		[ "$FW" = uefi ] && printf 'menuentry "UEFI Firmware Settings" --id kwick-fwsetup {\n\tfwsetup\n}\n'
+	} >"$f"
+	log "boot menu: KwickOS, then $(echo "$OTHER_LIST" | wc -w) other system(s), 5 seconds to choose"
+}
+
+efi_fallback() {
+	esp=$T/boot/efi
+	nm=$(efi_boot_name)
+	if f=$(ci "$esp" EFI BOOT "$nm"); then
+		log "kept the existing fallback loader ${f#"$esp"}"
+		return 0
+	fi
+	bd=$(ci "$esp" EFI BOOT) || { mkdir -p "$esp/EFI/BOOT"; bd=$esp/EFI/BOOT; }
+	cp "$esp/EFI/kwick/grub$(efi_suffix).efi" "$bd/$nm" || { printf 'ERROR cannot write the fallback loader\n'; exit 1; }
+	log "GRUB is also the firmware fallback loader ${bd#"$esp"}/$nm"
+}
+
+nvram_register() {
+	if [ -n "${KWICK_INSTALL_FIRMWARE:-}" ] || [ ! -d /sys/firmware/efi/efivars ]; then
+		log "no EFI variables here, the firmware finds KwickOS through its fallback loader"
+		return 0
+	fi
+	if ! have efibootmgr; then
+		log "efibootmgr is missing: if Windows starts instead of the menu, pick KwickOS in the firmware boot menu"
+		return 0
+	fi
+	pn=$(cat "/sys/class/block/${P_ESP##*/}/partition" 2>/dev/null)
+	ed=/dev/$(parent_disk "$P_ESP")
+	for n in $(efibootmgr 2>/dev/null | awk '/^Boot[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]\*? KwickOS([ \t]|$)/ { print substr($1, 5, 4) }'); do
+		xrun efibootmgr -q -B -b "$n"
+	done
+	if xrun efibootmgr -q -c -d "$ed" -p "$pn" -L KwickOS -l "\\EFI\\kwick\\grub$(efi_suffix).efi"; then
+		log "the firmware starts KwickOS first, $OTHER_NAME stays in its boot list"
+	else
+		log "the firmware boot entry could not be created: if Windows starts instead of the menu, pick KwickOS in the firmware boot menu"
+	fi
 }
 
 write_sdboot_entries() {
@@ -2003,11 +2751,21 @@ install_bootloader() {
 	grub)
 		gt=$(grub_target "$FW")
 		if [ "$FW" = uefi ]; then
-			need grub-install --target="$gt" --efi-directory="$T/boot/efi" --boot-directory="$T/boot/efi/EFI/kwick" --removable --no-nvram
-			write_grub_cfg "$T/boot/efi/EFI/kwick/grub/grub.cfg"
+			if [ "$KERNEL_ON" = boot ]; then gd=$T/boot; else gd=$T/boot/efi/EFI/kwick; fi
+			if [ "$WIN_ESP" = 1 ] || [ "$MODE" = alongside ]; then
+				need grub-install --target="$gt" --efi-directory="$T/boot/efi" --boot-directory="$gd" --bootloader-id=kwick --no-nvram
+				[ -f "$T/boot/efi/EFI/kwick/grub$(efi_suffix).efi" ] || { printf 'ERROR grub-install did not write EFI/kwick/grub%s.efi\n' "$(efi_suffix)"; exit 1; }
+				efi_fallback
+				nvram_register
+			else
+				need grub-install --target="$gt" --efi-directory="$T/boot/efi" --boot-directory="$gd" --removable --no-nvram
+			fi
+			write_grub_cfg "$gd/grub/grub.cfg"
+			write_other_cfg "$gd/grub/kwick-other.cfg"
 		else
 			need grub-install --target="$gt" --boot-directory="$T/boot" --modules="part_gpt part_msdos ext2 btrfs xfs" "$DISK"
 			write_grub_cfg "$T/boot/grub/grub.cfg"
+			write_other_cfg "$T/boot/grub/kwick-other.cfg"
 		fi
 		;;
 	systemd-boot)
@@ -2087,10 +2845,12 @@ cmd_run() {
 	ensure_tools
 	ensure_zfs
 	progress 5 "Tools ready"
-	step partition "Partitioning the disk"
+	step partition "$(steps_list | sed -n 's/^partition|//p')"
 	if [ "$MODE" = erase ]; then
 		progress 6 "Partitioning $DISK"
 		do_partition
+	elif [ "$MODE" = alongside ]; then
+		do_alongside_partition
 	else
 		log "manual mode: using the existing partitions"
 	fi
@@ -2146,16 +2906,18 @@ cmd_refresh() {
 	KIMG=$KDIR/$REL/vmlinuz.efi
 	[ -f "$KIMG" ] || KIMG=$KDIR/$REL/vmlinuz
 	[ -f "$KIMG" ] || { echo "kwick-install: no kernel image for $REL" >&2; exit 1; }
+	KERNEL_ON=${KERNEL_ON:-}
 	if [ "$FW" = uefi ]; then
 		awk '$2 == "/boot/efi"' /proc/mounts | grep -q . || mount /boot/efi || { echo "kwick-install: cannot mount /boot/efi" >&2; exit 1; }
-	elif [ -n "$BOOT_UUID" ]; then
+	fi
+	if [ "$KERNEL_ON" = boot ] || { [ "$FW" != uefi ] && [ -n "$BOOT_UUID" ]; }; then
 		awk '$2 == "/boot"' /proc/mounts | grep -q . || mount /boot || { echo "kwick-install: cannot mount /boot" >&2; exit 1; }
 	fi
 	[ "$ENCRYPT" = 1 ] && pick_cipher
 	install_boot_files
 	case $BL in
 	grub)
-		if [ "$FW" = uefi ]; then write_grub_cfg /boot/efi/EFI/kwick/grub/grub.cfg; else write_grub_cfg /boot/grub/grub.cfg; fi
+		if [ "$FW" = uefi ] && [ "$KERNEL_ON" != boot ]; then write_grub_cfg /boot/efi/EFI/kwick/grub/grub.cfg; else write_grub_cfg /boot/grub/grub.cfg; fi
 		;;
 	systemd-boot) write_sdboot_entries ;;
 	esac

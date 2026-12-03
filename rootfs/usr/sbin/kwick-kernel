@@ -374,6 +374,10 @@ repo_versions() {
 }
 
 find_esp() {
+	eu=$(sed -n 's/^ESP_UUID=//p' "$ICONF" 2>/dev/null | head -n 1)
+	if [ -n "$eu" ] && command -v findfs >/dev/null 2>&1; then
+		findfs "UUID=$eu" 2>/dev/null && return 0
+	fi
 	for u in /sys/class/block/*/uevent; do
 		grep -q '^PARTNAME=EFI System$' "$u" 2>/dev/null || continue
 		echo "/dev/$(sed -n 's/^DEVNAME=//p' "$u")"
@@ -553,7 +557,17 @@ es_try() {
 gr_setup() {
 	FW=$(iconf FIRMWARE)
 	[ -n "$FW" ] || { [ -d /sys/firmware/efi ] && FW=uefi || FW=bios; }
-	if [ "$FW" = uefi ]; then
+	if [ "$FW" = uefi ] && [ "$(iconf KERNEL_ON)" = boot ]; then
+		mount_esp || die "no EFI System Partition found"
+		BOOT_UUID=$(iconf BOOT_UUID)
+		grep -q ' /boot ' /proc/mounts || mount /boot 2>/dev/null
+		BOOTDIR=/boot
+		BREL=""
+		FSU=$BOOT_UUID
+		ESPDIR=$ESP
+		GCFG=/boot/grub/grub.cfg
+		GENV=/boot/grub/grubenv
+	elif [ "$FW" = uefi ]; then
 		mount_esp || die "no EFI System Partition found"
 		BOOTDIR=$ESP/EFI/kwick
 		BREL=/EFI/kwick
@@ -670,6 +684,7 @@ gr_write_cfg() {
 			fi
 		done
 		printf 'if [ -f "${prefix}/kwick-snapshots.cfg" ]; then source "${prefix}/kwick-snapshots.cfg"; fi\n'
+		printf 'if [ -f "${prefix}/kwick-other.cfg" ]; then source "${prefix}/kwick-other.cfg"; fi\n'
 	} >"$GCFG.new"
 	mv "$GCFG.new" "$GCFG"
 	snap_sync

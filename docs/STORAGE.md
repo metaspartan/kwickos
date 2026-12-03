@@ -154,13 +154,13 @@ freely, and every data disk stays a plain filesystem that can be read on its own
 ```
 kwick-storage share add /mnt/storage/media --smb --nfs              # SMB share "media" and an NFS export for the local subnets
 kwick-storage share add /srv/public --smb --guest                   # guest access, no password
-kwick-storage share add /srv/tm --name TimeMachine --timemachine --user alice
+kwick-storage share add /srv/tm --name Backups --timemachine --user alice
 kwick-storage share user alice                                      # set a Samba password
 kwick-storage share remove media
 ```
 
-Samba gets the macOS `fruit` settings, wsdd2 makes the server show up in Windows' Network view, and Avahi advertises it to
-Finder. Shares live in `/etc/samba/kwick-shares.conf` and `/etc/exports.d/kwick.exports`; `testparm` validates every change.
+Samba gets the `fruit` settings for macOS clients, wsdd2 makes the server show up in Windows' Network view, and Avahi advertises it
+on the local network. Shares live in `/etc/samba/kwick-shares.conf` and `/etc/exports.d/kwick.exports`; `testparm` validates every change.
 NFS exports default to the machine's directly connected networks (`--clients` to override) with `root_squash`.
 
 ## Web console
@@ -191,7 +191,7 @@ LSI/Broadcom `mpt3sas` and `megaraid_sas` and Microchip `smartpqi` HBAs; `drivet
 | Btrfs with snapshots | pools only | no | yes, snapper |
 | Snapshot schedules | plugin | yes | yes, sanoid for ZFS, snapper for btrfs |
 | Scrub schedules | yes | yes | yes, ZFS monthly, SnapRAID weekly, btrfs via btrfsmaintenance |
-| SMB with Windows and macOS discovery | yes | yes | yes, Samba + wsdd2 + Avahi, Time Machine shares |
+| SMB with Windows and macOS discovery | yes | yes | yes, Samba + wsdd2 + Avahi, network backup shares |
 | NFS | yes | yes | yes |
 | iSCSI target | plugin | yes | yes, targetcli; no guided setup yet |
 | SMART monitoring and spindown | yes | yes | yes, smartd (journal or email), hd-idle |

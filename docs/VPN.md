@@ -33,9 +33,9 @@ Notes:
 ## In each session
 
 * Plasma: the `org.kwickos.vpn` plasmoid
-  (`desktop/rootfs/usr/share/plasma/plasmoids/org.kwickos.vpn`) is the VPN menu bar item, like macOS's VPN status menu. It is a
+  (`desktop/rootfs/usr/share/plasma/plasmoids/org.kwickos.vpn`) is the VPN menu bar item. It is a
   system tray item (`X-Plasma-NotificationArea`, category Hardware, enabled by default), so every layout picks it up without
-  layout script changes: in the macOS menu bar it sits right next to the network icon, in the Windows and Linux layouts it is in
+  layout script changes: in the Cupertino menu bar it sits right next to the network icon, in the Redmond and Helsinki layouts it is in
   the system tray. It is hidden while no VPN profile exists and appears as soon as one is imported.
   * Glyph: white, 22 px, from the icon theme, in three states: `network-vpn-symbolic` (connected), `network-vpn-acquiring-symbolic`
     (connecting, and the glyph pulses) and `network-vpn-disconnected-symbolic`. See [Icons](#icons).
@@ -81,7 +81,7 @@ needs a `remote` line or a `<connection>` block, and the name must not exist yet
 example `noaddr.conf is not a valid WireGuard profile: the [Interface] section has no Address`.
 
 With NetworkManager running, `import` calls `nmcli connection import type wireguard|openvpn` (WireGuard profile names are
-shortened to the 15 character interface limit), turns autoconnect off and leaves the profile disconnected, like macOS does with
+shortened to the 15 character interface limit), turns autoconnect off and leaves the profile disconnected, as is usual for
 an imported configuration. It refuses OpenVPN files when `network-manager-openvpn` is missing and says to run `kwick-vpn install
 plugins`. `up` and `down` use `nmcli connection` (by name or UUID) and report NetworkManager's activation failure reason, shortened
 to Timed out, Secrets were required, Login failed, The VPN service did not start, The VPN server sent an invalid configuration,
@@ -128,9 +128,9 @@ The VPN glyphs are generated with the other tray glyphs and filled for GTK by `t
 
 | layout | theme | connected | connecting | disconnected |
 |---|---|---|---|---|
-| macOS | `KwickOS` (`gen-tray.py`) | solid VPN badge with the letters cut out | the same badge at 55% | outlined badge |
-| Windows | `KwickOS-Fluent` (`gen-icons.py`) | solid shield with the key cut out | outlined shield, faded key | outlined shield with key |
-| Linux | `KwickOS-Linux` (`gen-icons.py`) | solid padlock with the keyhole cut out | padlock with three dots | open padlock |
+| Cupertino | `KwickOS` (`gen-tray.py`) | solid VPN badge with the letters cut out | the same badge at 55% | outlined badge |
+| Redmond | `KwickOS-Fluent` (`gen-icons.py`) | solid shield with the key cut out | outlined shield, faded key | outlined shield with key |
+| Helsinki | `KwickOS-Linux` (`gen-icons.py`) | solid padlock with the keyhole cut out | padlock with three dots | open padlock |
 
 Names: `network-vpn`, `network-vpn-acquiring`, `network-vpn-disconnected` (also `-disabled` and `-offline`), each with
 `-symbolic`. `fill-symbolic.py` subtracts every shape painted with its `CUT` colour (`#ff00ff`) from the rest, which is how the

@@ -236,7 +236,7 @@ class Sandbox(unittest.TestCase):
         self.assertEqual(json.loads(self.fq("config")[1])["hotkey"], "")
         with open(os.path.join(cfg, "keys.json"), "w") as f:
             json.dump({"bindings": {"forcequit": ["Meta+Alt+Esc"]}}, f)
-        self.assertEqual(json.loads(self.fq("config")[1])["hotkey"], "Windows+Alt+Esc")
+        self.assertEqual(json.loads(self.fq("config")[1])["hotkey"], "Win+Alt+Esc")
         with open(os.path.join(cfg, "colors.json"), "w") as f:
             f.write('{"dark": {"x": 1.0, "y": "—"}, "light": {"z": 1e20}}')
         self.assertIn('"colors": {"dark": {"x": 1.0, "y": "—"}, "light": {"z": 1e+20}}', self.fq("config")[1])

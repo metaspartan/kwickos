@@ -17,8 +17,7 @@ kwick-effects off|subtle|fluid|full
 | fluid | plus curvy wobbly windows, sheets and the 3D flip open/close |
 | full | plus flame open/close, translucency, dimmed inactive windows, the lit 3D desktop cube and Cover Flow Alt+Tab |
 
-Every layout starts with the subtle look: magic lamp minimize into the dock and the quick scale open/close of macOS and
-Windows. On GNOME, fluid keeps GNOME's own scale and full uses Fire, since Flip and Flame are KWin effects.
+Every layout starts with the subtle look: magic lamp minimize into the dock and a quick scale open/close. On GNOME, fluid keeps GNOME's own scale and full uses Fire, since Flip and Flame are KWin effects.
 
 ## Open and close
 
@@ -31,7 +30,7 @@ built-in KWin effects such as Scale and Glide follow the global speed instead an
 | style | KDE | GNOME | what it does |
 |---|---|---|---|
 | `none` | yes | no | windows appear and disappear at once |
-| `scale` | yes | yes (GNOME's own) | windows zoom in and out, like macOS and Windows |
+| `scale` | yes | yes (GNOME's own) | windows zoom in and out |
 | `fade` | yes | no | windows fade in and out |
 | `glide` | yes (KWin) | yes | windows tilt in and out in 3D |
 | `flip` | yes | no | windows swing in and out in perspective with lighting (styles flip, door, tilt) |
@@ -77,7 +76,7 @@ on the Effects page of KwickOS Settings.
 | `lamp` | magic lamp minimize into the dock |
 | `cube` | Meta+C shows the desktops as a cube; the desktop switch animation can be a cube too (`kwick-effects switch cube`, Meta+Ctrl+Left/Right) |
 | `blur`, `transparency`, `sheet`, `dim`, `overview` | frosted glass, translucency, dropping dialogs, dimmed inactive windows, overview |
-| `liquidglass` | Liquid Glass: the dock, menu bar, menus, popups, notifications and OSDs refract and frost what is behind them (see below) |
+| `liquidglass` | Clear Glass: the dock, menu bar, menus, popups, notifications and OSDs refract and frost what is behind them (see below) |
 
 All Kwick effects follow the global animation speed (`AnimationDurationFactor`, the slider in System Settings). At
 "Instant" the flip, flame and dissolve effects are skipped. The desktop cube does not follow the slider yet.
@@ -111,15 +110,14 @@ All Kwick effects follow the global animation speed (`AnimationDurationFactor`, 
 * `kwick-effects switch slide|fade|cube|none` sets the desktop switch animation.
 * `kwick-effects tabbox windows|cover|flip|grid` sets the Alt+Tab style.
 
-## Liquid Glass
+## Clear Glass
 
-Liquid Glass is a native KWin effect (`kwick_liquidglass`, source in `src/kwin-liquidglass`) modelled on the material Apple
-introduced with macOS 26 and iOS 26. It is drawn under the dock, the menu bar, menus and popups, applet popups, notifications,
+Clear Glass is a native KWin effect (`kwick_liquidglass`, source in `src/kwin-liquidglass`), a refractive glass material. It is drawn under the dock, the menu bar, menus and popups, applet popups, notifications,
 tooltips and OSDs, and optionally under window title bars.
 
-<img src="img/liquidglass.png" width="860" alt="Liquid Glass dock and menu bar">
+<img src="img/liquidglass.png" width="860" alt="Clear Glass dock and menu bar">
 
-<img src="img/effects-liquidglass.gif" width="560" alt="a window moving behind the Liquid Glass dock">
+<img src="img/effects-liquidglass.gif" width="560" alt="a window moving behind the Clear Glass dock">
 
 How it is drawn, per glass surface:
 
@@ -140,8 +138,8 @@ How it is drawn, per glass surface:
 * Floating surfaces get a soft shadow drawn by the same pass (a Gaussian about 5 px wide, offset 2 px down, at 24% plus a short
   contact term, and a one-pixel darker edge when the backdrop is light so the glass still reads over white), faded out when the
   window has no margin around the glass for it, so it is never cut off square at the window edge.
-* Ordinary windows are rounded by the same offscreen pass (it replaces the rounded-corners effect while Liquid Glass is on): the
-  window is cut to the corner radius from Settings (10 px by default in the macOS layout) with an analytic one-pixel coverage
+* Ordinary windows are rounded by the same offscreen pass (it replaces the rounded-corners effect while Clear Glass is on): the
+  window is cut to the corner radius from Settings (10 px by default in the Cupertino layout) with an analytic one-pixel coverage
   edge, gets exactly one device pixel of white hairline inside the shape (9% on the active window, 5% on others) and one pixel of
   dark contact line outside it, and a soft drop shadow computed from the same rounded-rectangle distance field (offset 14 px with
   a 17 px falloff on the active window, 8 and 12 px on others, plus a short ambient falloff), so it stays concentric with the
@@ -152,7 +150,7 @@ How it is drawn, per glass surface:
   the cut follows the transform; while another effect deforms it (wobbly windows, the flame), KWin draws it normally with the
   decoration's own shadow, whose corners are concentric with the same radius. Maximized and full-screen windows are left square.
 * The screen behind the surface is copied once and blurred with a dual-Kawase pyramid (3 or 4 levels at half resolution and below).
-* A fragment shader treats the rim as a convex glass bevel, as on macOS 26: the lensing stays in a narrow band at the edge and the
+* A fragment shader treats the rim as a convex glass bevel: the lensing stays in a narrow band at the edge and the
   middle is flat, clear glass. The SDF gives the edge normal and a height profile whose slope rises steeply only near the edge
   (capped at 3) gives the surface slope; `refract()` with an index of 1.5 bends the view inward, so the content behind is pulled
   and magnified along the edges. The band is 14 px on the dock (about a fifth of its height), 7 px on menus, 9 px on popups and
@@ -168,11 +166,11 @@ How it is drawn, per glass surface:
 
 Performance: the blurred backdrop is cached per surface and output and is only recomputed when something under the glass changes;
 a repaint of the panel itself (a clock tick, hovering an icon) only re-runs the final pass inside the damaged region. In the virgl
-lab VM, dragging a window behind the dock ran at 35 to 36 fps with Liquid Glass against 33 to 35 fps with the plain blur effect
+lab VM, dragging a window behind the dock ran at 35 to 36 fps with Clear Glass against 33 to 35 fps with the plain blur effect
 (the VM tops out there), so the glass costs no measurable frame time over KWin's own blur. GPU timer queries are not usable under
 virgl, so there is no per-pass GPU time from real hardware yet.
 
-It needs GPU rendering. `kwick-effects auto` runs at login: it turns Liquid Glass on when KWin renders on a GPU (unless you
+It needs GPU rendering. `kwick-effects auto` runs at login: it turns Clear Glass on when KWin renders on a GPU (unless you
 switched it off), and always off on llvmpipe or other software OpenGL. The plugin also refuses to load on a software renderer. The
 fluid and full presets switch it on, off and subtle switch it off, and `kwick-effects set liquidglass on|off` or the Settings
 toggle switch it by hand.
@@ -181,19 +179,19 @@ While it is on, `kwick-effects` switches Plasma to a small generated desktop the
 `~/.local/share/plasma/desktoptheme`, that makes the panel, dialog and tooltip backgrounds nearly clear, falls back to your
 previous Plasma theme for everything else and turns the background contrast filter off. It also draws the menu bar item
 highlight as a translucent white rounded pill. Breeze menus get `MenuOpacity=25` so the glass shows through them, and the
-translucency effect keeps menus opaque. Switching Liquid Glass off restores the previous theme and menu opacity.
+translucency effect keeps menus opaque. Switching Clear Glass off restores the previous theme and menu opacity.
 
-Menus are drawn by `KwickMac`, a small Qt widget style (`src/kwick-macstyle`, built by `scripts/mkmacstylepkg.sh`) that the macOS
+Menus are drawn by `KwickCupertino`, a small Qt widget style (`src/kwick-macstyle`, built by `scripts/mkmacstylepkg.sh`) that the Cupertino
 layout selects. It is a proxy over Breeze, so everything else keeps the Breeze look and the dark palette; it only replaces menu
 items: 22 px rows, a 5 px rounded accent highlight inset 5 px from the menu edge with white text and icons, 1 px separators
 inset 10 px at 12% white, right-aligned shortcuts in the secondary label colour, disabled items at 25%, 5 px top and bottom
-padding, checkmarks and submenu chevrons drawn as thin strokes. The same plugin also provides `KwickFluent`, which the Windows
+padding, checkmarks and submenu chevrons drawn as thin strokes. The same plugin also provides `KwickRedmond`, which the Redmond
 layout selects: 8 px panels at #2c2c2c (#f9f9f9 in light) with a 1 px border and a softer shadow, 32 px rows with a 4 px rounded
-hover fill inset 4 px, text that stays in the normal colour, an icon column whenever any item has an icon, and shortcuts in Windows
+hover fill inset 4 px, text that stays in the normal colour, an icon column whenever any item has an icon, and shortcuts in Ctrl+Shift
 notation. Kvantum was considered; a full Kvantum theme would restyle every
 widget and fight the palette, while the proxy changes menus only.
 
-Notification popups use a Tahoe-style card from `/usr/local/share/plasma/plasmoids/org.kde.plasma.notifications` (Plasma 6.3.6's
+Notification popups use a card from `/usr/local/share/plasma/plasmoids/org.kde.plasma.notifications` (Plasma 6.3.6's
 notifications applet with a new popup delegate): 344 px wide with a 20 px radius, a 32 px app icon on the left, the title in
 semibold, the body at 80% (black at 50% on the light material) clamped to two lines, a "now" / "5m ago" timestamp at the top right, and a round
 close button that appears over the icon's corner on hover.
@@ -217,7 +215,7 @@ no inactive opacity, so windows are opaque unless transparency is on (0.97 activ
 
 ## Gallery
 
-All GIFs were captured in a KVM guest with a virgl GPU (KWin on OpenGL) on the macOS layout, see [VERIFICATION.md](VERIFICATION.md).
+All GIFs were captured in a KVM guest with a virgl GPU (KWin on OpenGL) on the Cupertino layout, see [VERIFICATION.md](VERIFICATION.md).
 The window effects were slowed down so every frame is a real render, the cube is sampled at fixed points of its animation
 (`Scrub`, `ScrubFrom` and `ScrubTo` in `[Effect-kwick_cubeslide]` hold it at one point, for capture only), and the frames are
 played back at a steady rate, so the real effects run faster and smoother. Frame sheets are next to them in `docs/img`

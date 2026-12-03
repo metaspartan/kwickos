@@ -15,8 +15,8 @@
   --violet: #9a6cf5;
   --purple: #a25cf8;
   --brand: linear-gradient(100deg, #2ae8d6 0%, #45c8ec 30%, #7c8af0 62%, #a465f7 100%);
-  --font: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  --font: "Inter", system-ui, "Noto Sans", Roboto, sans-serif;
+  --mono: ui-monospace, "JetBrains Mono", "Cascadia Code", "Noto Sans Mono", monospace;
   --r-xs: 8px;
   --r-s: 12px;
   --r-m: 18px;

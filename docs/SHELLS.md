@@ -89,7 +89,7 @@ kwick-shell prompt kwick --default   default for every user (/etc/kwick/prompt, 
 
 | Preset | Look |
 | --- | --- |
-| `kwick` (default) | `user@host folder %` in zsh and `$` elsewhere, like Terminal on macOS: grey `user@host`, the folder in bold in the layout colour (blue for macOS, Fluent blue for Windows, indigo for Linux), the prompt character red after a failed command, red `user@host` for root |
+| `kwick` (default) | `user@host folder %` in zsh and `$` elsewhere: grey `user@host`, the folder in bold in the layout colour (blue for Cupertino, a deeper blue for Redmond, indigo for Helsinki), the prompt character red after a failed command, red `user@host` for root |
 | `minimal` | the folder and a `❯` arrow in the layout colour, red after an error |
 | `powerline` | powerlevel-style segments: `user@host`, the folder on the layout colour and the git branch, joined by powerline arrows; the last arrow turns red after an error |
 | `starship` | [Starship](https://starship.rs) 1.22.1 from Debian 13 (ISC) with the KwickOS theme `/usr/share/kwick/shell/starship.toml` (used when you have no `~/.config/starship.toml`); picking it installs Starship |

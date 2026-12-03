@@ -8,7 +8,7 @@
             }
         ],
         "Category": "Windows and Tasks",
-        "Description": "The bold name of the active app next to the KwickOS menu, as in the macOS menu bar, with Hide and Quit",
+        "Description": "The bold name of the active app next to the KwickOS menu in the Cupertino menu bar, with Hide and Quit",
         "Icon": "preferences-system-windows",
         "Id": "org.kwickos.appname",
         "License": "GPL-2.0-or-later",

@@ -41,6 +41,8 @@ S_FS=btrfs
 S_SWAP=zram
 S_ENC=0
 S_BL=""
+S_KWICK=""
+AL_LINE=""
 S_FULL=""
 S_USER=""
 S_HOST=kwick
@@ -343,17 +345,55 @@ s_disk() {
 	return 0
 }
 
+al_get() { printf '%s\n' "$AL_LINE" | sed -n "s/.*\"alongside\":{[^}]*\"$1\":\"\{0,1\}\([^\",}]*\)\"\{0,1\}[,}].*/\1/p" | head -n 1; }
+
+gib() { awk -v m="$1" 'BEGIN { printf "%.0f GiB", m / 1024 }'; }
+
+s_alongside_size() {
+	mn=$(($(al_get min_bytes) / 1048576))
+	mx=$(($(al_get max_bytes) / 1048576))
+	df=$(($(al_get default_bytes) / 1048576))
+	pb=$(($(al_get partition_bytes) / 1048576))
+	os=$(al_get os)
+	{
+		for v in "$df" "$mn" $((mn + (mx - mn) / 4)) $((mn + (mx - mn) / 2)) $((mn + (mx - mn) * 3 / 4)) "$mx"; do
+			v=$((v / 1024 * 1024))
+			[ "$v" -lt "$mn" ] && v=$mn
+			[ "$v" -gt "$mx" ] && v=$mx
+			if [ "$(al_get method)" = shrink ]; then
+				printf '%s|KwickOS %s, %s keeps %s\n' "$v" "$(gib "$v")" "$os" "$(gib $((pb - v)))"
+			else
+				printf '%s|KwickOS %s of free space\n' "$v" "$(gib "$v")"
+			fi
+		done
+	} | awk -F'|' '!seen[$1]++' >"$WORK/sizes"
+	[ -n "$S_KWICK" ] || S_KWICK=$((df / 1024 * 1024))
+	menu_pick "Space for KwickOS" "Choose how much of the disk KwickOS gets. $os keeps its files." "$WORK/sizes" "$S_KWICK" || return $?
+	S_KWICK=$REPLY
+	return 0
+}
+
 s_mode() {
-	cat >"$WORK/modes" <<EOF
-erase|Erase the whole disk and install KwickOS
-manual|Use existing partitions (advanced)
-alongside|Install alongside another system (not available yet)
-EOF
-	menu_pick "How to install" "Choose how KwickOS is placed on $S_DISK." "$WORK/modes" "$S_MODE" || return $?
+	AL_LINE=$(grep "\"path\":\"$S_DISK\"" "$WORK/disks.json" | head -n 1)
+	al_os=$(al_get os)
+	: >"$WORK/modes"
+	if [ "$(al_get possible)" = true ]; then
+		printf 'alongside|Install alongside %s (keeps it, adds a boot menu)\n' "$al_os" >>"$WORK/modes"
+		[ "$S_MODE" = erase ] && [ -z "$S_KWICK" ] && S_MODE=alongside
+	fi
+	printf 'erase|Erase the whole disk and install KwickOS\nmanual|Use existing partitions (advanced)\n' >>"$WORK/modes"
+	d="Choose how KwickOS is placed on $S_DISK."
+	if [ -n "$al_os" ] && [ "$(al_get possible)" != true ]; then
+		d="$d $al_os was found but KwickOS can't go next to it: $(printf '%s\n' "$AL_LINE" | sed -n 's/.*"alongside":{[^}]*"reason":"\([^"]*\)".*/\1/p')"
+	fi
+	menu_pick "How to install" "$d" "$WORK/modes" "$S_MODE" || return $?
 	case $REPLY in
 	alongside)
-		message "Not available yet" "Installing next to another system is not supported yet. Choose to erase the disk, or pick existing partitions."
-		return 3
+		S_MODE=alongside
+		S_ROOT_PART=""; S_EFI_PART=""; S_BOOT_PART=""
+		S_BL=grub
+		s_alongside_size
+		return $?
 		;;
 	erase) S_MODE=erase; return 0 ;;
 	manual) S_MODE=manual ;;
@@ -443,6 +483,10 @@ s_encrypt() {
 }
 
 s_bootloader() {
+	if [ "$S_MODE" = alongside ]; then
+		S_BL=grub
+		return 0
+	fi
 	args="--fs $S_FS"
 	[ "$S_ENC" = 1 ] && args="$args --encrypt"
 	$KI_BIN bootloaders --json $args >"$WORK/bl.json"
@@ -505,9 +549,9 @@ s_user() {
 
 s_layout() {
 	cat >"$WORK/layouts" <<EOF
-macos|macOS style: top bar and dock
-windows|Windows style: bottom taskbar
-linux|Linux style: classic panel
+macos|Cupertino: a top menu bar and a dock
+windows|Redmond: a taskbar with an app menu
+linux|Helsinki: a classic panel
 EOF
 	menu_pick "Desktop layout" "Choose how the desktop looks. You can change it later in Settings." "$WORK/layouts" "$S_LAYOUT" || return $?
 	S_LAYOUT=$REPLY
@@ -521,6 +565,7 @@ ki() {
 		--autologin "$S_AUTO" --timezone "$S_TZ" --locale "$S_LOCALE" --keymap "$S_KEYMAP" --edition "$EDITION" --layout "$S_LAYOUT" --swap "$S_SWAP" "$@"
 	[ -n "$S_DISK" ] && set -- "$@" --disk "$S_DISK"
 	[ "$S_MODE" = manual ] && set -- "$@" --root-part "$S_ROOT_PART"
+	[ "$S_MODE" = alongside ] && [ -n "$S_KWICK" ] && set -- "$@" --kwick-size "${S_KWICK}M"
 	[ -n "$S_EFI_PART" ] && set -- "$@" --efi-part "$S_EFI_PART"
 	[ -n "$S_BOOT_PART" ] && set -- "$@" --boot-part "$S_BOOT_PART"
 	[ "$S_ENC" = 1 ] && set -- "$@" --encrypt --passphrase-file "$WORK/luks"
@@ -546,6 +591,17 @@ s_summary() {
 		at "$r" "$IC"
 		printf '%s(%s)%s' "$DIM" "$S_DISKDESC" "$R"
 		r=$((r + 2))
+	elif [ "$S_MODE" = alongside ]; then
+		at "$r" "$IC"
+		if [ "$(al_get method)" = shrink ]; then
+			printf '%s%s on %s shrinks to make %s for KwickOS%s' "$ACC" "$(al_get os)" "$(al_get partition)" "$(gib "$S_KWICK")" "$R"
+			r=$((r + 1))
+			at "$r" "$IC"
+			printf '%sBack up important files first. A boot menu lets you pick either system.%s' "$DIM" "$R"
+		else
+			printf '%sKwickOS goes into %s of free space next to %s%s' "$ACC" "$(gib "$S_KWICK")" "$(al_get os)" "$R"
+		fi
+		r=$((r + 2))
 	else
 		at "$r" "$IC"
 		printf '%sThis will format %s and install KwickOS there%s' "$RED" "$S_ROOT_PART" "$R"
@@ -561,10 +617,11 @@ s_summary() {
 	row "User" "$S_USER ($S_FULL)"
 	row "Language" "$S_LOCALE, keyboard $S_KEYMAP"
 	row "Time zone" "$S_TZ"
-	[ "$EDITION" = desktop ] && row "Layout" "$S_LAYOUT"
+	[ "$EDITION" = desktop ] && row "Layout" "$(case $S_LAYOUT in windows) echo Redmond ;; linux) echo Helsinki ;; *) echo Cupertino ;; esac)"
 	r=$((r + 1))
 	printf 'back|Go back and change something\ngo|Erase and install now\n' >"$WORK/confirm"
 	[ "$S_MODE" = manual ] && printf 'back|Go back and change something\ngo|Format and install now\n' >"$WORK/confirm"
+	[ "$S_MODE" = alongside ] && printf 'back|Go back and change something\ngo|Resize and install now\n' >"$WORK/confirm"
 	CUR=$r
 	vis=2
 	sel=1

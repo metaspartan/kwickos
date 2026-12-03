@@ -108,8 +108,8 @@ polkit-kde-agent-1 $VER (KDE PolicyKit authentication agent), built for KwickOS
 
 Source: https://download.kde.org/stable/plasma/$VER/polkit-kde-agent-1-$VER.tar.xz
 sha256: $SUM
-KwickOS changes: only the buttons of the password dialog. In the macOS
-layout Cancel comes before the default OK button; in the macOS and Windows
+KwickOS changes: only the buttons of the password dialog. In the Cupertino
+layout Cancel comes before the default OK button; in the Cupertino and Redmond
 layouts the buttons carry no icons. The layout is read from
 ~/.config/kwick/layout. Authentication is untouched: the PAM conversation
 still runs in polkit-agent-helper-1 through PolkitQt6-1, and translations

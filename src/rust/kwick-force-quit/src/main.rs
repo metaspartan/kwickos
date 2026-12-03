@@ -682,7 +682,7 @@ fn chord_text(chord: &str, layout: &str) -> String {
     let mac = layout == "macos";
     let name = |p: &str| -> Option<&'static str> {
         Some(match p {
-            "Meta" => if mac { "Command" } else if layout == "windows" { "Windows" } else { "Super" },
+            "Meta" => if mac { "Command" } else if layout == "windows" { "Win" } else { "Super" },
             "Alt" => if mac { "Option" } else { "Alt" },
             "Ctrl" => if mac { "Control" } else { "Ctrl" },
             "Shift" => "Shift",
@@ -882,7 +882,7 @@ mod tests {
     fn chord_text_follows_the_layout() {
         assert_eq!(chord_text("Meta+Alt+Esc", "macos"), "Command-Option-Escape");
         assert_eq!(chord_text("Ctrl+Alt+Esc", "macos"), "Control-Option-Escape");
-        assert_eq!(chord_text("Meta+Alt+Esc", "windows"), "Windows+Alt+Esc");
+        assert_eq!(chord_text("Meta+Alt+Esc", "windows"), "Win+Alt+Esc");
         assert_eq!(chord_text("Meta+Shift+Q", "linux"), "Super+Shift+Q");
         assert_eq!(chord_text("Shift+Ctrl+Meta+Alt+Meta+K", "macos"), "Command-Option-Control-Shift-K");
         assert_eq!(chord_text("Foo+Shift+Ctrl+X", "linux"), "Ctrl+Shift+X");

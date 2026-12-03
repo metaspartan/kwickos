@@ -1,7 +1,7 @@
 #!/bin/sh
 usage() {
   cat <<'USAGE'
-usage: kwick-night [status] [--json]          Night Shift settings, today's sunset and sunrise, active now
+usage: kwick-night [status] [--json]          Night Light settings, today's sunset and sunrise, active now
        kwick-night schedule off|sunset|custom|always
                                                off; sunset to sunrise at this time zone's location;
                                                custom hours; or on all the time

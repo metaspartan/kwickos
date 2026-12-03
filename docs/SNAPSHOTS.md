@@ -249,7 +249,7 @@ KwickOS Settings, **Snapshots** (`kwick-settings snapshots`; the **Snapshots** l
   Snapshot**. **Options…** has the switches for software-change, hourly system and hourly home snapshots, how many hourly, daily,
   weekly, monthly and software-change snapshots to keep, and how much of the disk to leave free.
 * **System** and **Home Folders**, each a timeline grouped by day (Today, Yesterday, weekday, date) with a time ruler on the right
-  that jumps to a day, like Time Machine's. A software change is one row ("Installed vim", "Updated software", "System update
+  that jumps to a day. A software change is one row ("Installed vim", "Updated software", "System update
   (3 updates)") with the time before and after.
 * Opening a row shows the snapshot: **Changes** lists the software that was updated, installed or removed and the changed files
   (for a single snapshot, compared with now; comparing files with now asks for a password), **Files** browses the snapshot with
@@ -286,7 +286,6 @@ restoring, rolling back, deleting and changing settings always ask.
 | snapper's apt hook (`DPkg::Pre-Invoke`/`Post-Invoke`) | the apt hook point, which kpkg now implements |
 | grub-btrfs | snapshot entries in a GRUB submenu sourced from a separate file, the overlayfs initramfs hook for read-only snapshot boot |
 | Timeshift (btrfs mode) | the `@`/`@home` layout and rollback by renaming `@` and creating a new one from the snapshot |
-| macOS Time Machine | the timeline with a date ruler, browse-and-restore with Keep Both or Replace, "Restore from Time Machine" from the recovery system |
 | Fedora/openSUSE defaults | `compress=zstd:1`, separate `/var/log` so logs survive a rollback, free-space based cleanup instead of quotas |
 
 ## Testing

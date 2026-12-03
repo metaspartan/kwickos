@@ -5,17 +5,17 @@ use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 
 pub const ALERTS: [(&str, &str, &str); 14] = [
-    ("boop", "Boop", "ocean/stereo/bell.oga"),
+    ("boop", "Soft Bell", "ocean/stereo/bell.oga"),
     ("chime", "Chime", "ocean/stereo/dialog-information.oga"),
     ("click", "Click", "gnome/default/alerts/click.ogg"),
-    ("glass", "Glass", "ocean/stereo/completion-success.oga"),
+    ("glass", "Success", "ocean/stereo/completion-success.oga"),
     ("hum", "Hum", "gnome/default/alerts/hum.ogg"),
-    ("ping", "Ping", "ocean/stereo/message-new-instant.oga"),
-    ("pop", "Pop", "ocean/stereo/message-attention.oga"),
+    ("ping", "Incoming", "ocean/stereo/message-new-instant.oga"),
+    ("pop", "Attention", "ocean/stereo/message-attention.oga"),
     ("question", "Question", "ocean/stereo/dialog-question.oga"),
     ("string", "String", "gnome/default/alerts/string.ogg"),
     ("swing", "Swing", "gnome/default/alerts/swing.ogg"),
-    ("tink", "Tink", "ocean/stereo/button-pressed.oga"),
+    ("tink", "Tap", "ocean/stereo/button-pressed.oga"),
     ("warning", "Warning", "ocean/stereo/dialog-warning.oga"),
     ("bell", "Classic Bell", "freedesktop/stereo/bell.oga"),
     ("message", "Message", "freedesktop/stereo/message.oga"),

@@ -1,9 +1,13 @@
 #!/bin/sh
 usage() {
   cat <<'USAGE'
-usage: kwick-layout [macos|windows|linux]
+usage: kwick-layout [cupertino|redmond|helsinki]
   with a name: apply that layout to the running session and remember it for new logins
-  without:     print the current layout
+               Cupertino: a top menu bar and a dock; Redmond: a taskbar with an app menu; Helsinki: a classic panel
+               the older ids macos, windows and linux still work
+  without:     print the current layout id (macos, windows or linux)
+usage: kwick-layout name [LAYOUT]
+  print the display name of the current or given layout
 usage: kwick-layout radius [0-24|default]
   set the window corner radius for the current layout, or print "current default"
 usage: kwick-layout appearance [dark|light]
@@ -21,11 +25,18 @@ usage: kwick-layout tint [on|off|default]
 usage: kwick-layout colors [--json]
   the accent, highlight and sidebar colours derived for the current appearance
 usage: kwick-layout status [--json]
-  layout, appearance, corner radius, colours and desktop session
+  layout id and name, appearance, corner radius, colours and desktop session
 USAGE
 }
 set -u
 cfg=${XDG_CONFIG_HOME:-$HOME/.config}/kwick; mkdir -p "$cfg"
+layoutid() { case $1 in cupertino|Cupertino) echo macos ;; redmond|Redmond) echo windows ;; helsinki|Helsinki) echo linux ;; *) printf '%s\n' "$1" ;; esac; }
+layoutname() { case $1 in macos) echo Cupertino ;; windows) echo Redmond ;; linux) echo Helsinki ;; *) printf '%s\n' "$1" ;; esac; }
+if [ "${1:-}" = name ]; then
+  n=$(layoutid "${2:-$(cat "$cfg/layout" 2>/dev/null || echo macos)}")
+  case $n in macos|windows|linux) layoutname "$n" ;; *) usage >&2; exit 1 ;; esac
+  exit 0
+fi
 if [ "${1:-}" = status ]; then
   sl=$(cat "$cfg/layout" 2>/dev/null || echo macos)
   sa=$(cat "$cfg/appearance" 2>/dev/null)
@@ -38,13 +49,13 @@ if [ "${1:-}" = status ]; then
   sb=$(cat "$cfg/sidebar" 2>/dev/null | tr -cd 'a-z'); sb=${sb:-default}
   st=$(cat "$cfg/tint" 2>/dev/null | tr -cd 'a-z'); st=${st:-default}
   if [ "${2:-}" = --json ]; then
-    printf '{"layout":"%s","appearance":"%s","radius":%s,"accent":"%s","highlight":"%s","sidebar":"%s","tint":"%s","desktop":"%s"}\n' "$sl" "$sa" "${sr:-null}" "$sc" "$sh" "$sb" "$st" "$sd"
+    printf '{"layout":"%s","name":"%s","appearance":"%s","radius":%s,"accent":"%s","highlight":"%s","sidebar":"%s","tint":"%s","desktop":"%s"}\n' "$sl" "$(layoutname "$sl")" "$sa" "${sr:-null}" "$sc" "$sh" "$sb" "$st" "$sd"
   else
-    printf 'layout %s\nappearance %s\nradius %s\naccent %s\nhighlight %s\nsidebar %s\ntint %s\ndesktop %s\n' "$sl" "$sa" "${sr:-default}" "$sc" "$sh" "$sb" "$st" "${sd:-none}"
+    printf 'layout %s\nname %s\nappearance %s\nradius %s\naccent %s\nhighlight %s\nsidebar %s\ntint %s\ndesktop %s\n' "$sl" "$(layoutname "$sl")" "$sa" "${sr:-default}" "$sc" "$sh" "$sb" "$st" "${sd:-none}"
   fi
   exit 0
 fi
-want=${1:-}
+want=$(layoutid "${1:-}")
 if [ -z "$want" ]; then cat "$cfg/layout" 2>/dev/null || echo macos; exit 0; fi
 MODE=$(cat "$cfg/appearance" 2>/dev/null)
 [ "$MODE" = light ] || MODE=dark
@@ -348,7 +359,7 @@ gtk3themes() {
     mkdir -p "$gt"
     rm -f "$gt/gtk.css.new"
     atomic "$gt/gtk.css" gtk3css "$gm" "$gd"
-    printf '[Desktop Entry]\nType=X-GNOME-Metatheme\nName=KwickOS %s %s\n\n[X-GNOME-Metatheme]\nGtkTheme=KwickOS-%s-%s\n' "$want" "$gm" "$want" "$gm" > "${gt%/gtk-3.0}/index.theme"
+    printf '[Desktop Entry]\nType=X-GNOME-Metatheme\nName=KwickOS %s %s\n\n[X-GNOME-Metatheme]\nGtkTheme=KwickOS-%s-%s\n' "$(layoutname "$want")" "$gm" "$want" "$gm" > "${gt%/gtk-3.0}/index.theme"
   done
 }
 
@@ -692,7 +703,7 @@ kde() {
   kdescheme
   kw kdeglobals Icons Theme "$ICO"
   kw kdeglobals KDE LookAndFeelPackage "org.kwickos.$want"
-  kwriteconfig6 --notify --file kdeglobals --group KDE --key widgetStyle "$(if ls /usr/lib/*/qt6/plugins/styles/kwickmac.so >/dev/null 2>&1; then case $want in macos) echo KwickMac ;; windows) echo KwickFluent ;; *) echo Breeze ;; esac; else echo Breeze; fi)"
+  kwriteconfig6 --notify --file kdeglobals --group KDE --key widgetStyle "$(if ls /usr/lib/*/qt6/plugins/styles/kwickmac.so >/dev/null 2>&1; then case $want in macos) echo KwickCupertino ;; windows) echo KwickRedmond ;; *) echo Breeze ;; esac; else echo Breeze; fi)"
   dbus-send --session --type=signal /KGlobalSettings org.kde.KGlobalSettings.notifyChange int32:2 int32:0 >/dev/null 2>&1 || true
   kw kdeglobals KDE DefaultDarkLookAndFeel "org.kwickos.$want"
   kw kdeglobals KDE DefaultLightLookAndFeel "org.kwickos.$( [ "$want" = macos ] && echo windows || echo macos )"
@@ -754,12 +765,12 @@ snaplayouts() {
     fi
     gaccel "Kwick Snap Up" "Maximize or snap to the top quarter" 285212691
     gaccel "Kwick Snap Down" "Restore or minimize or snap to the bottom quarter" 285212693
-    gaccel "Kwick Snap Layouts" "Open snap layouts" 268435546
+    gaccel "Kwick Snap Layouts" "Open tile layouts" 268435546
   else
     kw kwinrc Plugins ${S}Enabled false
     gaccel "Kwick Snap Up" "Maximize or snap to the top quarter" 0
     gaccel "Kwick Snap Down" "Restore or minimize or snap to the bottom quarter" 0
-    gaccel "Kwick Snap Layouts" "Open snap layouts" 0
+    gaccel "Kwick Snap Layouts" "Open tile layouts" 0
     qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript $S >/dev/null 2>&1
     gaccel "Window Quick Tile Top" "Quick Tile Window to the Top" 285212691
     gaccel "Window Quick Tile Bottom" "Quick Tile Window to the Bottom" 285212693

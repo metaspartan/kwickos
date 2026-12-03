@@ -2,7 +2,7 @@
 set -u
 usage() {
   cat <<'USAGE'
-usage: kwick-apps [toggle|show|hide]   open or close Apps, the app grid (the Windows layout opens Start)
+usage: kwick-apps [toggle|show|hide]   open or close Apps, the app grid (the Redmond layout opens Start)
        kwick-apps style [window|fullscreen|default]   show or set how Apps opens: a glass window or full screen
        kwick-apps pin DESKTOP-ID       keep an app in the Dock
        kwick-apps unpin DESKTOP-ID     take it out of the Dock

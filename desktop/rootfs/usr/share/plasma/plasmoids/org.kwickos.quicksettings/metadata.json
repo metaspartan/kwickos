@@ -8,11 +8,11 @@
             }
         ],
         "Category": "System Information",
-        "Description": "Windows 11 style Quick Settings: Wi-Fi, Bluetooth, VPN, airplane mode, energy saver, night light, brightness, volume, media and battery in one taskbar flyout",
+        "Description": "Taskbar Quick Settings: Wi-Fi, Bluetooth, VPN, airplane mode, energy saver, night light, brightness, volume, media and battery in one taskbar flyout",
         "Icon": "systemsettings-quick-settings",
         "Id": "org.kwickos.quicksettings",
         "License": "GPL-2.0-or-later",
-        "Name": "Quick Settings (Windows)",
+        "Name": "Quick Settings (taskbar)",
         "Version": "1.0"
     },
     "X-Plasma-API-Minimum-Version": "6.0"

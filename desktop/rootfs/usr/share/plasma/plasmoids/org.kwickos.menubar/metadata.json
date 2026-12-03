@@ -12,7 +12,7 @@
             }
         ],
         "Category": "",
-        "Description": "The Plasma panel with the contents drawn for the wallpaper behind it, used for the macOS menu bar",
+        "Description": "The Plasma panel with the contents drawn for the wallpaper behind it, used for the Cupertino menu bar",
         "Id": "org.kwickos.menubar",
         "License": "GPL-2.0+",
         "Name": "Kwick Menu Bar",

@@ -8,9 +8,9 @@ ApplicationWindow {
     visible: false
     title: "Install KwickOS"
     width: Math.round(Math.min(1060, Screen.desktopAvailableWidth * 0.9))
-    height: Math.round(Math.min(740, Screen.desktopAvailableHeight * 0.78))
-    minimumWidth: 720
-    minimumHeight: 560
+    height: Math.round(Math.min(740, Math.max(Screen.desktopAvailableHeight * 0.78, Math.min(560, Screen.desktopAvailableHeight))))
+    minimumWidth: Math.min(720, Screen.desktopAvailableWidth)
+    minimumHeight: Math.min(480, Screen.desktopAvailableHeight)
     color: Theme.bg
 
     property int page: 0
@@ -188,16 +188,26 @@ ApplicationWindow {
     Sheet {
         id: confirm
         readonly property var d: Inst.diskByPath(Inst.disk)
+        readonly property string os: Inst.alongsideOs(d)
         title: Inst.mode === "erase"
                ? "Erase “" + Inst.diskTitle(d) + "” and install KwickOS?"
-               : "Install KwickOS on the selected partitions?"
+               : Inst.mode === "alongside"
+                 ? "Install KwickOS alongside " + os + "?"
+                 : "Install KwickOS on the selected partitions?"
         message: Inst.dryRun
                  ? "This is a dry run. The installer will walk through every step without writing to the disk."
                  : Inst.mode === "erase"
-                   ? "Everything on this " + Inst.bytes(d ? d.size : 0) + " disk will be permanently erased. You can’t undo this action."
-                   : "The partitions you chose will be formatted, and the data on them will be lost. You can’t undo this action."
+                   ? "This deletes " + Inst.lossText(d) + ". You can’t undo this action."
+                   : Inst.mode === "alongside"
+                     ? (d && d.along.method === "shrink"
+                        ? os + " shrinks to " + Inst.bytes(d.along.partBytes - Inst.kwickBytes) + " and keeps its files. KwickOS gets " + Inst.bytes(Inst.kwickBytes) + ". Make sure your important files are backed up before a drive is resized."
+                        : "KwickOS gets " + Inst.bytes(Inst.kwickBytes) + " of free space. " + os + " isn’t changed.")
+                     : "The partitions you chose will be formatted, and the data on them will be lost. You can’t undo this action."
+        ackText: !Inst.dryRun && Inst.mode === "erase" && Inst.hasData(d)
+                 ? "I understand that " + (Inst.systemsText(d) !== "" ? Inst.systemsText(d) + " and all files" : "all files") + " on this disk will be deleted."
+                 : ""
         confirmText: Inst.mode === "erase" ? "Erase and Install" : "Install"
-        destructive: true
+        destructive: Inst.mode !== "alongside"
         onConfirmed: {
             Inst.start()
             win.go(7)

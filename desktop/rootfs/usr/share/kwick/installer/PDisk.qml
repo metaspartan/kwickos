@@ -37,6 +37,48 @@ PageFrame {
         return o
     }
 
+    readonly property string osName: Inst.alongsideOs(sel)
+    readonly property bool showAlongside: !!sel && (sel.along.possible || Inst.hasData(sel))
+    readonly property var otherPart: {
+        if (!sel) return null
+        var want = sel.systems.length ? String(sel.systems[0].partition) : ""
+        for (var i = 0; i < sel.parts.length; i++)
+            if (sel.parts[i].path === want) return sel.parts[i]
+        return null
+    }
+    readonly property real otherBytes: otherPart ? Number(otherPart.size_bytes || 0) : 0
+    readonly property real otherUsed: otherPart ? Math.max(0, Number(otherPart.used_bytes || 0)) : 0
+
+    function typeIds() {
+        var l = []
+        if (showAlongside && sel.along.possible) l.push("alongside")
+        l.push("erase", "manual")
+        return l
+    }
+
+    function moveType(d) {
+        var l = typeIds()
+        var i = l.indexOf(Inst.mode)
+        var j = Math.max(0, Math.min(l.length - 1, i + d))
+        if (j !== i) Inst.pickMode(l[j])
+    }
+
+    function partName(x) {
+        var n = String(x.os || "")
+        if (n === "") n = String(x.label || "")
+        if (n === "") n = String(x.name || "")
+        if (n === "") n = String(x.path || "").replace("/dev/", "")
+        var fs = String(x.fs || "")
+        if (fs === "BitLocker") return n + " (BitLocker encrypted)"
+        return fs !== "" ? n + " · " + fs.toUpperCase() : n
+    }
+
+    function partSize(x) {
+        var s = Inst.bytes(Number(x.size_bytes || 0))
+        var u = Number(x.used_bytes || -1)
+        return u > 0 ? Inst.bytes(u) + " used of " + s : s
+    }
+
     function moveSel(d) {
         var list = Inst.disks
         var i = -1
@@ -65,7 +107,9 @@ PageFrame {
         Text {
             Layout.fillWidth: true
             Layout.topMargin: 20
-            text: Inst.disksError !== "" ? Inst.disksError : "No disk large enough for KwickOS was found. Connect a disk of at least " + Inst.bytes(Inst.minDiskBytes) + ", then check again."
+            text: Inst.disksError !== "" ? Inst.disksError
+                  : Inst.disks.length === 0 && Inst.liveHidden ? "The only disk found is the KwickOS installer itself. If this computer has an internal disk, it may need a driver the installer doesn’t have yet."
+                  : "No disk large enough for KwickOS was found. Connect a disk of at least " + Inst.bytes(Inst.minDiskBytes) + ", then check again."
             color: Inst.disksError !== "" ? Theme.bad : Theme.sub
             font.family: Theme.sans
             font.pixelSize: 14
@@ -102,7 +146,7 @@ PageFrame {
                     readonly property bool ok: Inst.usable(modelData)
                     readonly property bool on: Inst.disk === modelData.path
                     width: 160
-                    height: 176
+                    height: 190
 
                     Rectangle {
                         anchors.fill: parent
@@ -162,6 +206,18 @@ PageFrame {
                         }
                         Text {
                             width: parent.width
+                            visible: text !== ""
+                            text: Inst.systemsText(tile.modelData)
+                            color: Theme.text
+                            opacity: 0.8
+                            font.family: Theme.sans
+                            font.pixelSize: 11
+                            font.weight: Font.Medium
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            width: parent.width
                             visible: !tile.ok
                             text: tile.modelData.live ? "KwickOS installer" : "Too small"
                             color: Theme.sub
@@ -193,27 +249,169 @@ PageFrame {
         opacity: p.sel ? 1 : 0.5
         enabled: !!p.sel
 
-        KSeg {
-            Layout.alignment: Qt.AlignHCenter
-            implicitWidth: 320
-            fill: true
-            options: [{ id: "erase", label: "Erase Disk" }, { id: "manual", label: "Use Partitions" }]
-            current: Inst.mode
-            onPicked: (id) => Inst.mode = id
+        Text {
+            Layout.leftMargin: 4
+            text: "INSTALLATION TYPE"
+            color: Theme.sub
+            font.family: Theme.sans
+            font.pixelSize: 11
+            font.weight: Font.DemiBold
+            font.letterSpacing: 0.4
+        }
+
+        KCard {
+            id: types
+            activeFocusOnTab: true
+            Keys.onUpPressed: p.moveType(-1)
+            Keys.onDownPressed: p.moveType(1)
+
+            TypeRow {
+                visible: p.showAlongside
+                title: "Install alongside " + (p.osName !== "" ? p.osName : "the other system")
+                subtitle: p.sel && p.sel.along.possible
+                          ? (p.sel.along.method === "shrink"
+                             ? "Keep " + p.osName + " and its files. Its drive shrinks to make room, and you choose a system each time the computer starts."
+                             : "Keep " + p.osName + " and use the free space on this disk. You choose a system each time the computer starts.")
+                          : ""
+                note: p.sel && !p.sel.along.possible ? p.sel.along.reason : ""
+                noteColor: Theme.warn
+                available: !!p.sel && p.sel.along.possible
+                selected: Inst.mode === "alongside"
+                focused: types.activeFocus && Inst.mode === "alongside"
+                onPicked: { Inst.pickMode("alongside"); types.forceActiveFocus() }
+            }
+            TypeRow {
+                title: "Erase disk and install KwickOS"
+                subtitle: !p.sel ? "" : Inst.hasData(p.sel) ? "Deletes " + Inst.lossText(p.sel) + "." : "KwickOS uses the whole disk."
+                selected: Inst.mode === "erase"
+                focused: types.activeFocus && Inst.mode === "erase"
+                onPicked: { Inst.pickMode("erase"); types.forceActiveFocus() }
+            }
+            TypeRow {
+                title: "Use existing partitions"
+                subtitle: "Choose the partitions for KwickOS yourself. The ones you pick are formatted."
+                selected: Inst.mode === "manual"
+                focused: types.activeFocus && Inst.mode === "manual"
+                last: true
+                onPicked: { Inst.pickMode("manual"); types.forceActiveFocus() }
+            }
+        }
+
+        KCard {
+            visible: Inst.mode === "alongside" && !!p.sel && p.sel.along.possible
+            padding: 18
+            spacing: 14
+
+            SplitBar {
+                id: split
+                otherName: p.osName
+                shrink: p.sel ? p.sel.along.method === "shrink" : true
+                other: !p.sel ? 0 : p.sel.along.method === "shrink" ? p.sel.along.partBytes : p.otherBytes
+                otherUsed: p.sel ? (p.sel.along.method === "shrink" ? p.sel.along.used : p.otherUsed) : 0
+                value: Inst.kwickBytes
+                minValue: p.sel ? p.sel.along.min : 0
+                maxValue: p.sel ? p.sel.along.max : 0
+                onMoved: (v) => Inst.kwickBytes = v
+            }
+
+            Text {
+                Layout.fillWidth: true
+                text: !p.sel ? "" : p.sel.along.method === "shrink"
+                      ? "Drag to share the space. " + p.osName + " keeps all of its files, and the darker part of its bar is what it already uses."
+                      : "KwickOS goes into the free space on this disk. " + p.osName + " isn’t changed."
+                color: Theme.sub
+                font.family: Theme.sans
+                font.pixelSize: 12
+                lineHeight: 1.15
+                wrapMode: Text.WordWrap
+            }
+
+            Text {
+                Layout.fillWidth: true
+                visible: !!p.sel && p.sel.along.method === "shrink"
+                text: "Back up important files first. Resizing a drive is safe when " + p.osName + " was shut down properly, but a power cut during the resize can damage it. " + p.osName + " checks its drive once the next time it starts."
+                color: Theme.sub
+                font.family: Theme.sans
+                font.pixelSize: 12
+                lineHeight: 1.15
+                wrapMode: Text.WordWrap
+            }
+
+            Text {
+                Layout.fillWidth: true
+                visible: !!p.sel && p.sel.along.warning !== ""
+                text: p.sel ? p.sel.along.warning : ""
+                color: Theme.warn
+                font.family: Theme.sans
+                font.pixelSize: 12
+                lineHeight: 1.15
+                wrapMode: Text.WordWrap
+            }
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            visible: Inst.mode === "erase" && Inst.hasData(p.sel)
+            implicitHeight: lossCol.implicitHeight + 28
+            radius: Theme.radius
+            color: Qt.rgba(Theme.bad.r, Theme.bad.g, Theme.bad.b, Theme.dark ? 0.12 : 0.07)
+            border.width: 1
+            border.color: Qt.rgba(Theme.bad.r, Theme.bad.g, Theme.bad.b, 0.32)
+
+            ColumnLayout {
+                id: lossCol
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 14
+                anchors.leftMargin: 16
+                anchors.rightMargin: 16
+                spacing: 6
+                Text {
+                    Layout.fillWidth: true
+                    text: "Erasing deletes everything on " + Inst.diskTitle(p.sel) + ":"
+                    color: Theme.text
+                    font.family: Theme.sans
+                    font.pixelSize: 13
+                    font.weight: Font.DemiBold
+                    wrapMode: Text.WordWrap
+                }
+                Repeater {
+                    model: Inst.dataParts(p.sel)
+                    delegate: RowLayout {
+                        id: lr
+                        required property var modelData
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Rectangle { implicitWidth: 6; implicitHeight: 6; radius: 3; color: Theme.bad; Layout.alignment: Qt.AlignVCenter }
+                        Text {
+                            Layout.fillWidth: true
+                            text: p.partName(lr.modelData)
+                            color: Theme.text
+                            font.family: Theme.sans
+                            font.pixelSize: 12
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            text: p.partSize(lr.modelData)
+                            color: Theme.sub
+                            font.family: Theme.sans
+                            font.pixelSize: 12
+                        }
+                    }
+                }
+            }
         }
 
         Text {
             Layout.fillWidth: true
             Layout.leftMargin: 20
             Layout.rightMargin: 20
-            text: !p.sel ? "Select a disk to continue."
-                  : Inst.mode === "erase"
-                    ? "KwickOS will use the whole of “" + Inst.diskTitle(p.sel) + "”. Everything on it will be erased."
-                    : "Install into partitions that already exist on “" + Inst.diskTitle(p.sel) + "”. The partitions you choose will be formatted."
+            visible: !p.sel
+            text: "Select a disk to continue."
             color: Theme.sub
             font.family: Theme.sans
             font.pixelSize: 13
-            lineHeight: 1.15
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
         }
@@ -348,7 +546,7 @@ PageFrame {
             Text {
                 Layout.leftMargin: 4
                 Layout.topMargin: 4
-                visible: Inst.bootloaders.length > 0
+                visible: Inst.bootloaders.length > 0 || Inst.mode === "alongside"
                 text: "BOOT LOADER" + (Inst.firmware ? "  ·  " + Inst.firmware.toUpperCase() + " FIRMWARE" : "")
                 color: Theme.sub
                 font.family: Theme.sans
@@ -358,7 +556,16 @@ PageFrame {
             }
 
             KCard {
-                visible: Inst.bootloaders.length > 0
+                visible: Inst.mode === "alongside"
+                KRow {
+                    title: "GRUB"
+                    subtitle: "Needed next to " + p.osName + ". Shows a menu for 5 seconds each time the computer starts, with KwickOS first."
+                    last: true
+                }
+            }
+
+            KCard {
+                visible: Inst.bootloaders.length > 0 && Inst.mode !== "alongside"
                 Repeater {
                     model: Inst.bootloaders
                     delegate: KRow {

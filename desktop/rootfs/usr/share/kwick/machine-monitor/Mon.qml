@@ -45,6 +45,7 @@ QtObject {
         property string perfItem: "cpu"
         property string gnuPage: "processes"
         property string filter: ""
+        property string style: ""
         property bool logical: false
         property real panel: 214
     }

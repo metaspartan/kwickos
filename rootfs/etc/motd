@@ -12,7 +12,7 @@
   [36mapt install <pkg>             [0m [2mDebian 13 packages (glibc)[0m
   [36mapk add <pkg>                 [0m [2mAlpine packages (musl)[0m
   [36mapt install kwick-essentials  [0m [2mcurl, jq, sudo, git, ssh, editors and more[0m
-  [36mapt install kwick-desktop     [0m [2mKDE Plasma: macOS, Windows or Linux layouts[0m
+  [36mapt install kwick-desktop     [0m [2mKDE Plasma: Cupertino, Redmond or Helsinki layouts[0m
   [36msystemctl, journalctl         [0m [2mservices and logs (kinit)[0m
   [36mkwick-update                  [0m [2mupdates and security fixes (automatic)[0m
 

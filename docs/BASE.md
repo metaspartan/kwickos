@@ -123,8 +123,7 @@ How they live next to Debian's packages:
 ## Shells
 
 The headless base keeps BusyBox `ash` as the login shell, so it carries no shell package. Debian's `zsh` and `zsh-common` need about
-19 MB installed, three times the base, which would end the size lead over Alpine. The desktop edition ships zsh as the default, like
-macOS, and either edition can switch with `kwick-shell`.
+19 MB installed, three times the base, which would end the size lead over Alpine. The desktop edition ships zsh as the default, and either edition can switch with `kwick-shell`.
 
 ```
 kwick-shell                       current shell, the default for new users, the prompt preset and what is installed
@@ -146,8 +145,8 @@ versions, the prompt presets and the desktop shells.
 * The desktop picks zsh for the live user, for `useradd` and `adduser` defaults and for the account `kwick-install` creates.
   `kwick-install --shell zsh|bash|ash|fish` overrides that. The Settings app has the same choice under Shells.
 * The zsh setup is one file, `/usr/share/kwick/zsh/kwick.zsh`, loaded from `/etc/zsh/zshrc` and from `~/.zshrc` in `/etc/skel`. It
-  gives a Terminal-style `user@host dir %` prompt whose directory colour follows the layout (blue for macOS, Fluent blue for
-  Windows, indigo for Linux), history shared between sessions, `compinit` with a cached dump and a selectable completion menu,
+  gives a Terminal-style `user@host dir %` prompt whose directory colour follows the layout (blue for Cupertino, a deeper blue for
+  Redmond, indigo for Helsinki), history shared between sessions, `compinit` with a cached dump and a selectable completion menu,
   Home, End, Delete, Ctrl and Alt arrow keys, `ls` colours, and Debian's `zsh-autosuggestions` and `zsh-syntax-highlighting`. There is
   no framework, and `zsh -i -c exit` takes about 30 ms.
 * `ash` reads `/etc/profile` as a login shell and `/etc/ashrc` (set as `ENV`) in nested shells, so the prompt and aliases (`ls`, `ll`,

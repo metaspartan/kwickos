@@ -83,14 +83,14 @@ ColumnLayout {
 
     function nightLine() {
         if (!night.supported)
-            return page.tiling ? "Night Shift needs wlsunset in this session (sudo apt install wlsunset)." : "Night Shift is not available in this session."
+            return page.tiling ? "Night Light needs wlsunset in this session (sudo apt install wlsunset)." : "Night Light is not available in this session."
         var loc = night.zone ? " Uses the location of your time zone (" + night.zone.replace(/_/g, " ") + "); no location service is used." : ""
         switch (schedule) {
         case "sunset":
             if (night.sunrise === "never")
-                return "The sun does not rise today here, so Night Shift stays on." + loc
+                return "The sun does not rise today here, so Night Light stays on." + loc
             if (night.sunrise === "always")
-                return "The sun does not set today here, so Night Shift stays off." + loc
+                return "The sun does not set today here, so Night Light stays off." + loc
             if (night.sunset)
                 return "Turns on at sunset (" + clock(night.sunset) + ") and off at sunrise (" + clock(night.sunrise) + ")." + loc
             return "Turns on at sunset and off at sunrise."
@@ -120,7 +120,7 @@ ColumnLayout {
         onTriggered: page.load()
     }
 
-    SectionTitle { text: "NIGHT SHIFT" }
+    SectionTitle { text: "NIGHT LIGHT" }
     Card {
         Cell {
             title: "Schedule"

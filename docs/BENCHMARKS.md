@@ -76,7 +76,7 @@ Docker on this machine and is not claimed. Boot times on real hardware are not c
 
 ## Setup
 
-One machine: Windows 11 host, Docker Desktop 29.9 on WSL2 (kernel 6.6), 32 threads, QEMU 10.0.13 with KVM inside the
+One machine: Windows host, Docker Desktop 29.9 on WSL2 (kernel 6.6), 32 threads, QEMU 10.0.13 with KVM inside the
 `kwick-builder` container. Containers were limited to 6 CPUs, the QEMU processes ran under `nice -n 19`, and only one VM ran at a
 time. Other work was running on the host at the same time, which shows in the spread of the boot times (one Alpine run took
 6.4 s); the medians and ranges below include every run.

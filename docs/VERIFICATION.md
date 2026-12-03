@@ -1,6 +1,6 @@
 # Verification log
 
-Everything here was run on a real machine (AMD Radeon 8060S, Windows 11, Docker Desktop on WSL2), inside KVM virtual machines with a
+Everything here was run on a real machine (AMD Radeon 8060S, a Windows host, Docker Desktop on WSL2), inside KVM virtual machines with a
 virgl GPU that renders on the host GPU. Every claim below has a screenshot, a log line or a command output behind it. What was not
 verified is listed at the end.
 
@@ -30,7 +30,7 @@ Fixes made in the tree (each one re-verified in a VM unless marked):
 | Item | Change | Verified by |
 | --- | --- | --- |
 | Base rootfs lacked `/usr/lib/lsb/init-functions` | real Debian `sysvinit-utils` 3.14-4 files shipped in `rootfs/usr/lib/lsb/init-functions`, `init-functions.d/00-verbose`, `rootfs/usr/lib/init/vars.sh` (13,345 bytes raw); base `Provides: sysvinit-utils, lsb-base` unchanged and now consistent | fresh image has `/lib/lsb`; `apt install kwick-desktop` finished with `APT_EXIT=0`, twice, no workaround |
-| Windows tiling bar | `text-align` removed from `desktop/rootfs/usr/share/kwick/tiling/windows/style.css`; no other waybar CSS property is unsupported | `waybar` with each layout's config and CSS ran until killed (exit 124), no CSS error; Hyprland itself was not re-run |
+| Redmond tiling bar | `text-align` removed from `desktop/rootfs/usr/share/kwick/tiling/windows/style.css`; no other waybar CSS property is unsupported | `waybar` with each layout's config and CSS ran until killed (exit 124), no CSS error; Hyprland itself was not re-run |
 | Steam launcher | `flatpak ... --user` for non-root (`--system` only as root); native first; GNU-tar shim `desktop/rootfs/usr/lib/kwick/steam-compat/tar` (busybox tar has no `--checkpoint`, Steam's runtime unpack failed with "Couldn't set up the Steam Runtime"); the desktop package adds `/etc/sudoers.d/kwick-steam` (NOPASSWD for `kwick-gpu steam` only) so the unprivileged launcher can set up native Steam | Steam login window, `docs/img/steam.png` |
 | Console login after the desktop postinst | `/etc/kinit/no-getty` now contains `tty1` (SDDM keeps VT 1, the serial getty stays); root autologin on the serial console is kept while root has no password and removed once a root password exists; a message says so | clean install reboots to the desktop, serial shows `root@kwick` |
 | GNOME dock listed Text Editor twice | favorites use `org.gnome.TextEditor.desktop` (visible, name "Text Editor"); `kwick-editor.desktop` is hidden in GNOME | `docs/img/vm-gnome-macos.png`: one editor entry |
@@ -59,7 +59,7 @@ Results of the second round:
   Ctrl+Alt+Right is not bound in Plasma 6, nothing happened with it.
 * **Desktop ISO**: built from the current tree (1,442,445,312 bytes, hybrid). UEFI: `KWICK-DESKTOP-UP uptime=15.01s` (`iso-uefi-desktop.png`).
   BIOS (SeaBIOS): `KWICK-DESKTOP-UP uptime=7.84s` (`iso-bios-desktop.png`). The ISO's rootfs came from a docker build on the pre-multiarch kpkg base, so its kpkg is older.
-* **GNOME**: all three layouts re-run, macOS dock shows one editor entry. The `/usr/local` override of `org.gnome.TextEditor.desktop` now carries the `kwick-editor` icon (not re-captured).
+* **GNOME**: all three layouts re-run, Cupertino dock shows one editor entry. The `/usr/local` override of `org.gnome.TextEditor.desktop` now carries the `kwick-editor` icon (not re-captured).
 * Not re-run in round two: Hyprland screenshots, sway, wobbly/lamp/flame captures.
 
 ## 0.7.1 update delivery
@@ -76,7 +76,7 @@ were the starting points.
 | GPT growth | both images grown with `qemu-img resize +3G`: `kwick-growroot /` moved the backup header, grew partition 2 and ext4 online (1024 to 4096 MiB), a second run changes nothing, the disk boots again and `sfdisk --verify` reports no errors; `tests/growroot-gpt.sh` covers GPT, MBR and a damaged GPT on loop devices |
 | Desktop installed from the 0.7.0 desktop ISO (only `kwick-base` registered), with a line added to `/etc/xdg/kwinrc` and `/etc/xdg/kdeglobals` set to an older shipped version | `apt upgrade` takes `zsh-autosuggestions 0.7.1-1+kwick1`, `kwick-core`, `kwick-update`; right after apt, `kwick-update adopt-desktop` installs `kwick-desktop 0.7.1`, `linux-image-kwick-generic`, `kwick-gpu`, `kwick-gaming`, `kwick-essentials` (logged task "Desktop registered"); `kwinrc` kept with `kwinrc.dpkg-dist` next to it, `kdeglobals` replaced by the new version, no `kwick` user and no autologin created, `dpkg -S /usr/bin/kwick-layout` names `kwick-desktop`; Plasma starts after the restart |
 | Desktop ISO built by `mkdesktop-iso.sh` from the CI desktop root plus the essentials' Debian packages | the live system has all seven packages registered and `apt-get check` clean, `kpkg` hard-linked; installed with `kwick-install run` (btrfs, GRUB), then a `kwick-desktop 0.7.2` in the repository is a normal upgrade (the new `kwick-layout` lands, a user edit in `kwinrc` stays) |
-| Layout switch with windows open | macOS, Windows, Linux and back: every open window has the new buttons; before the fix the Dolphin windows that `kwick-layout` reopens kept the previous plugin's decoration |
+| Layout switch with windows open | Cupertino, Redmond, Helsinki and back: every open window has the new buttons; before the fix the Dolphin windows that `kwick-layout` reopens kept the previous plugin's decoration |
 
 Not verified: the CI desktop workflow itself (the Docker build with the essentials' packages and the package step), arm64 and
 riscv64, the Raspberry Pi image, the adoption through the Updates page (the CLI `apt upgrade` path was run), a desktop
@@ -105,11 +105,11 @@ Windows checkout are stripped in a copy first (`buildrepo`). The kernel .debs ar
 | Flame close | visible: fire burns the window away from the top edge | `effects-flame.gif`, `effects-flame-frames.png` |
 | Blur / glass | glass theme on menu bar and dock; the static shot does not show the blur itself | `glass-blur.png` |
 | Cube | loads; no rotation was driven or captured | `isEffectLoaded cube` true only |
-| Burn My Windows 49 on KWin 6.3.6 | all 18 installed effects load and animate open and close; corners stay rounded under Liquid Glass; no blur box under a translucent Konsole | `effects-bmw-*.gif` |
+| Burn My Windows 49 on KWin 6.3.6 | all 18 installed effects load and animate open and close; corners stay rounded under Clear Glass; no blur box under a translucent Konsole | `effects-bmw-*.gif` |
 | Open/close frame rate (virgl, in KWin, `Profile=1`) | Burn My Windows 44 to 51 fps, Dissolve 49, Flip 44, Flame 39, KWin's Scale 41; the VM tops out there | `kwick_liquidglass` profile log |
 | GNOME 48 with Burn My Windows 49 | extension active; `kwick-effects open-close portal` writes the `kwickos.conf` profile and the portal plays; durations and presets apply | `gnome-extensions info`, `kwick-effects status`, frames of a closing Text Editor |
-| GNOME, macOS / Windows / Linux layouts | runs, each layout visibly different | `vm-gnome-macos.png`, `vm-gnome-windows.png`, `vm-gnome-linux.png` |
-| Hyprland 0.49.0 (`kwick-hyprland`), 3 layouts | runs, tiles three foot windows, bar and dock per layout; Windows layout has no bar (bug 3) | `vm-tiling-macos.png`, `vm-tiling-linux.png`, `vm-tiling-windows-nobar.png`, `vm-tiling-windows.png` |
+| GNOME, Cupertino / Redmond / Helsinki layouts | runs, each layout visibly different | `vm-gnome-macos.png`, `vm-gnome-windows.png`, `vm-gnome-linux.png` |
+| Hyprland 0.49.0 (`kwick-hyprland`), 3 layouts | runs, tiles three foot windows, bar and dock per layout; Redmond layout has no bar (bug 3) | `vm-tiling-macos.png`, `vm-tiling-linux.png`, `vm-tiling-windows-nobar.png`, `vm-tiling-windows.png` |
 | Desktop ISO, UEFI | boots to the desktop, `KWICK-DESKTOP-UP uptime=26.80s` | `iso-uefi-desktop.png` |
 | Desktop ISO, BIOS | does not boot ("No bootable device"), the ISO has only an EFI image | `iso-bios-nobootable.png` |
 | Steam first launch | Flatpak installs and starts, then stops on a missing 32-bit libc (bugs 4, 5) | `steam-ia32-error.png` |
@@ -119,7 +119,7 @@ between two frames), so each GIF shows one to three animation frames per transit
 rate of the capture path is the limit. Capturing with `AnimationDurationFactor` 3 did not raise it.
 
 `vm-tiling-windows.png` was taken after deleting the `text-align` line from the generated `~/.config/waybar/style.css` by hand (bug 3).
-`vm-tiling-windows-nobar.png` is the state the tree produces. The blue glow in the Windows layouts is the wallpaper.
+`vm-tiling-windows-nobar.png` is the state the tree produces. The blue glow in the Redmond layouts is the wallpaper.
 
 ## Bugs found (first round; items 1 to 6 are fixed, see the second-round section above; the Not verified list below is from round one)
 
@@ -136,7 +136,7 @@ rate of the capture path is the limit. Capturing with `AnimationDurationFactor` 
    `/etc/kinit/no-getty` containing `tty1`, but the old `kwick-desktop` postinst did `rm -f /etc/kinit/no-getty`. Writing `tty1` into the file and
    rebooting brought up Plasma. The rebuilt package from HEAD `6525b4f` no longer removes the file, and a `--reinstall` left `tty1` in place;
    a fresh install of the new package on a fresh image was not repeated.
-3. Windows layout under Hyprland (and sway, same CSS): `waybar` exits with status 1, so there is no taskbar.
+3. Redmond layout under Hyprland (and sway, same CSS): `waybar` exits with status 1, so there is no taskbar.
    Log: `[error] style.css:91:12 'text-align' is not a valid property name`. File: `desktop/rootfs/usr/share/kwick/tiling/windows/style.css`,
    rule `#clock`, line `text-align: right;`. Proposed fix: delete that line (GTK CSS has no `text-align`). Deleting it made the taskbar appear.
 4. Steam cannot run: the kernel is built without `CONFIG_IA32_EMULATION` (`# CONFIG_IA32_EMULATION is not set` in `out/amd64/kernel-generic/config`
@@ -150,7 +150,7 @@ rate of the capture path is the limit. Capturing with `AnimationDurationFactor` 
 6. Smaller: after the desktop postinst no login is possible on the serial console (`login: bad salt`, root is `*`, `kwick` is `!`) because
    `/etc/kinit/autologin` is removed; I set passwords from a loop mount to get a shell. KDE locks the screen after a few minutes idle
    (QEMU then shows "Display output is not active"); I disabled autolock for the captures.
-   The Windows-layout GNOME shot shows a "Dash to Panel has been updated" toast on first start, and the GNOME macOS dock lists gedit twice
+   The Redmond-layout GNOME shot shows a "Dash to Panel has been updated" toast on first start, and the GNOME Cupertino dock lists gedit twice
    (a pinned and a running entry).
 
 ## kwick-kernel (kernel switching)
@@ -252,7 +252,7 @@ installed systems got the same files copied in, because the installer copies the
 | Broken system (systemd-boot) | same breakage, panic loop; Space shows the menu with the snapshots after the kernels, newest first (`snapshots-systemd-boot.png`); snapshot 4 started, `rollback 4` saved snapshot 5, the next boot was healthy |
 | `kwick-kernel sync` on a Btrfs install | rewrote `grub.cfg` with per-kernel entries carrying `rootflags=subvol=@,noatime,compress=zstd:1`, the snapshot include line and initramfs images with the snapshot marker; `kwick-snapshot boot-sync` then pointed the snapshot entries at `/EFI/kwick/k/generic-7.3.4/` |
 | ext4 install (`--fs ext4`, EFI stub) | `status` explains that snapshots need Btrfs (exit 0); `list --json` returns `{"ok":false,...}` (exit 1); `create`, `rollback`, `setup` refuse with the same message; `timeline` exits 0 silently; `apt-get install sl` works with no snapshot; no `/.snapshots`, no crontab line; nothing changed on disk |
-| Settings, Snapshots page (KDE, virgl) | dark and light, macOS, Windows and Linux layouts; timeline grouped by day with the date ruler; a pair opens on **Changes** with the package versions and 66 changed files; **Files** browses `/` and home snapshots with "Changed since"; a home file restored with **Replace** got its old content back and the current one went to the Trash; **Options…** sheet; the rollback confirmation; the "Running from a snapshot" banner during a snapshot boot |
+| Settings, Snapshots page (KDE, virgl) | dark and light, Cupertino, Redmond and Helsinki layouts; timeline grouped by day with the date ruler; a pair opens on **Changes** with the package versions and 66 changed files; **Files** browses `/` and home snapshots with "Changed since"; a home file restored with **Replace** got its old content back and the current one went to the Trash; **Options…** sheet; the rollback confirmation; the "Running from a snapshot" banner during a snapshot boot |
 
 Screenshots: `D:\KwickOS-lab\snap\shots\` (`settings-dark-*.png`, `settings-light-*.png`, `settings-windows-dark.png`,
 `settings-linux-light.png`, `settings-booted-snapshot.png`, `set-dark-docs.png`, `set-dark-restore-sheet.png`,
@@ -289,7 +289,7 @@ qt6-virtualkeyboard-plugin qml6-module-org-kde-layershell` came from Debian with
 | SDDM: tap the password field, type "kwick" on the keyboard, return | dark keyboard, greeter slides up, login succeeded (new session in `loginctl`) | `touch-sddm.png` |
 | Installer (`kwick-installer-gui --dry-run`): language search | keyboard appears with the sheet, typed text lands in the field at once | `touch-installer.png` |
 | `kwick-touch tablet on` / `auto` | `tabletMode` true then false over D-Bus; Plasma enlarges dock and menu bar, Settings badge says Tablet | `touch-tablet-mode.png` |
-| Touchpad, macOS layout: 3 up, 3 down, 4 spread | Overview, App windows (ExposeClass), show desktop | `touch-gesture-overview.png` |
+| Touchpad, Cupertino layout: 3 up, 3 down, 4 spread | Overview, App windows (ExposeClass), show desktop | `touch-gesture-overview.png` |
 | Touchscreen: swipe up from the bottom edge, down from the top edge, 3 fingers up | Overview, Search, Overview | `touch-edge-overview.png` |
 | Rotation lock on KDE | `autoRotation` in `kwinoutputconfig.json` flips between `InTabletMode` and `Never` | file contents |
 | Gesture watcher | starts from autostart at login, survives touchpad hotplug | `ps` |

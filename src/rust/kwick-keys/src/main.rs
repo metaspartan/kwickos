@@ -31,8 +31,8 @@ const USAGE: &str = "usage: kwick-keys [show]                   the shortcut che
        kwick-keys import FILE [--merge]        load an export (replaces your changes unless --merge)
        kwick-keys run ACTION[:VALUE]           do what a shortcut does
        kwick-keys check ACTION CHORD           validate without saving
-options: --session kde|gnome|hyprland|sway  --layout macos|windows|linux
-chords: Meta+Space, Ctrl+Alt+T, Meta+Shift+S, Meta+#  (Meta = Super, Win or Cmd; Alt = Option; # = 1-9 or arrows)";
+options: --session kde|gnome|hyprland|sway  --layout cupertino|redmond|helsinki
+chords: Meta+Space, Ctrl+Alt+T, Meta+Shift+S, Meta+#  (Meta = Super or Cmd; Alt = Option; # = 1-9 or arrows)";
 
 fn out(s: &str) {
     let mut o = std::io::stdout().lock();
@@ -108,7 +108,12 @@ fn ctx(paths: &Paths, args: &[String]) -> (String, String, Vec<String>) {
             session = Some(args[i + 1].clone());
             i += 2;
         } else if args[i] == "--layout" && i + 1 < args.len() {
-            layout = Some(args[i + 1].clone());
+            layout = Some(match args[i + 1].as_str() {
+                "cupertino" => "macos".to_string(),
+                "redmond" => "windows".to_string(),
+                "helsinki" => "linux".to_string(),
+                v => v.to_string(),
+            });
             i += 2;
         } else {
             rest.push(args[i].clone());
@@ -121,7 +126,7 @@ fn ctx(paths: &Paths, args: &[String]) -> (String, String, Vec<String>) {
         die(&format!("unknown session '{session}' (kde, gnome, hyprland or sway)"), 2);
     }
     if !LAYOUTS.contains(&layout.as_str()) {
-        die(&format!("unknown layout '{layout}' (macos, windows or linux)"), 2);
+        die(&format!("unknown layout '{layout}' (cupertino, redmond or helsinki)"), 2);
     }
     (session, layout, rest)
 }

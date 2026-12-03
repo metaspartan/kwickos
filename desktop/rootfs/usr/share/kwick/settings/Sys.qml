@@ -200,9 +200,7 @@ QtObject {
 
     function hotLabel(a) {
         if (a === "launcher")
-            return sys.layout === "windows" ? "Start Menu" : sys.layout === "macos" ? "Apps" : "Application Launcher"
-        if (a === "mission-control" && sys.layout === "windows" && sys.hotLabels[a] === "Mission Control")
-            return "Task View"
+            return sys.layout === "windows" ? "Start" : sys.layout === "macos" ? "Apps" : "Application Launcher"
         return sys.hotLabels[a] || a
     }
 

@@ -295,7 +295,7 @@ class Parse(Base):
         self.assertIn("input\talsa_input.usb-Blue_Yeti.mono\tYeti Stereo Microphone\tdefault", lines)
         d = json.loads(self.ok("devices", "--json"))
         self.assertEqual(list(d), ["outputs", "inputs"])
-        self.assertEqual(self.ok("alerts").splitlines()[:2], ["default\tDefault", "boop\tBoop"])
+        self.assertEqual(self.ok("alerts").splitlines()[:2], ["default\tDefault", "boop\tSoft Bell"])
 
     def test_json_uses_python_layout(self):
         out = self.ok("status", "--json")

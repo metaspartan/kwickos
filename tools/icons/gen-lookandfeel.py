@@ -5,13 +5,13 @@ ROOT = sys.argv[1]
 LNF = os.path.join(ROOT, "desktop/rootfs/usr/share/plasma/look-and-feel")
 
 THEMES = {
-    "macos": dict(name="KwickOS macOS", desc="Liquid glass: floating menu bar and dock, traffic lights, Inter",
+    "macos": dict(name="KwickOS Cupertino", desc="A top menu bar and a dock: floating glass menu bar and dock, colored window buttons, Inter",
                   scheme="KwickGlass", accent="255,159,10", lib="org.kde.kwin.aurorae", deco="__aurorae__svg__KwickGlass",
                   left="XIA", right="", wall="KwickGlass", ui="Inter", mono="JetBrains Mono", icons="KwickOS"),
-    "windows": dict(name="KwickOS Windows", desc="Windows 11 style: centered taskbar, Fluent caption buttons, Selawik",
+    "windows": dict(name="KwickOS Redmond", desc="A taskbar with an app menu: centered taskbar, flat caption buttons, Selawik",
                     scheme="KwickFluent", accent="0,120,212", lib="org.kde.kwin.aurorae", deco="__aurorae__svg__KwickFluent",
                     left="M", right="IAX", wall="KwickFluent", ui="Selawik", mono="Cascadia Code", icons="KwickOS-Fluent"),
-    "linux": dict(name="KwickOS Linux", desc="Classic Linux desktop: top panel, Breeze buttons, Ubuntu Sans",
+    "linux": dict(name="KwickOS Helsinki", desc="A classic panel: top panel, Breeze buttons, Ubuntu Sans",
                   scheme="KwickDark", accent="94,129,244", lib="org.kde.breeze", deco="Breeze",
                   left="M", right="IAX", wall="KwickOS", ui="Ubuntu Sans", mono="Ubuntu Sans Mono", icons="KwickOS-Linux"),
 }

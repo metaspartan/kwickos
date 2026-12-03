@@ -66,12 +66,12 @@ press Get on a page that says the licence is unfree), which sets `NIXPKGS_ALLOW_
 Each user has their own profile (`~/.nix-profile`, which points into `~/.local/state/nix/profiles`). Installing needs no
 administrator: the daemon builds or downloads into the shared store, and a package one user installed is reused for the next.
 
-## Menus, Spotlight and icons
+## Menus, Search and icons
 
 `/etc/profile.d/40-kwick-nix.sh` puts `~/.nix-profile/bin` first on `PATH` (packages you chose win over the system's), the default
 profile's `bin` last, adds `~/.nix-profile/share` and the default profile's `share` to `XDG_DATA_DIRS`, and sets `NIX_PROFILES` and
 `NIX_SSL_CERT_FILE`. Plasma sources `/etc/xdg/plasma-workspace/env/30-kwick-nix.sh`, which adds the same folders even before Nix
-is turned on, so apps installed later in the same session appear in the launcher, Spotlight and the dock with their icons:
+is turned on, so apps installed later in the same session appear in the launcher, Search and the dock with their icons:
 `kwick-nix install` refreshes the KDE menu cache (`kbuildsycoca6`) after every change. The Store's Open button looks in the Nix
 profile first for Nix apps.
 
