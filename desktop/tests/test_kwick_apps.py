@@ -7,12 +7,14 @@ import sys
 import tempfile
 import unittest
 
+import rustbin
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "rootfs"))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 SCRIPT = os.path.join(ROOT, "usr", "bin", "kwick-apps")
 DOCK = os.path.join(ROOT, "usr", "bin", "kwick-dock")
-KEYS = os.path.join(ROOT, "usr", "bin", "kwick-keys")
+KEYS = rustbin.find("kwick-keys")
 SRC = os.path.join(REPO, "src", "kwick-spotlight")
 QML = os.path.join(ROOT, "usr", "share", "kwick", "apps", "Apps.qml")
 
@@ -271,11 +273,12 @@ class Wiring(unittest.TestCase):
                    KWICK_KEYS_DATA=os.path.join(ROOT, "usr", "share", "kwick", "keys"), PATH=os.path.dirname(sys.executable))
         env["XDG_CONFIG_HOME"] = os.path.join(env["HOME"], "config")
         env["XDG_DATA_HOME"] = os.path.join(env["HOME"], "data")
-        p = subprocess.run([sys.executable, "-I", KEYS, "list", "--json", "--no-conflicts", "--session", "kde", "--layout", layout],
+        p = subprocess.run([KEYS, "list", "--json", "--no-conflicts", "--session", "kde", "--layout", layout],
                            env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(p.returncode, 0, p.stderr)
         return {a["id"]: a for a in json.loads(p.stdout)["actions"]}
 
+    @unittest.skipUnless(KEYS, rustbin.missing("kwick-keys"))
     def test_shortcuts(self):
         self.assertEqual(self.keys("macos")["apps"]["chords"], ["F4"])
         self.assertEqual(self.keys("linux")["apps"]["chords"], ["Meta+A"])

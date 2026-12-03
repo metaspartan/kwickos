@@ -6,22 +6,25 @@ import sys
 import tempfile
 import unittest
 
+import rustbin
+
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "rootfs")
-SCRIPT = os.path.join(ROOT, "usr", "bin", "kwick-keys")
+BIN = rustbin.find("kwick-keys")
 DATA = os.path.join(ROOT, "usr", "share", "kwick", "keys")
 
 
+@unittest.skipUnless(BIN, rustbin.missing("kwick-keys"))
 class Sandbox(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.mkdtemp(prefix="kwick-keys-test-")
         self.env = dict(os.environ, HOME=self.home, XDG_CONFIG_HOME=os.path.join(self.home, "config"),
                         XDG_STATE_HOME=os.path.join(self.home, "state"), XDG_DATA_HOME=os.path.join(self.home, "data"),
                         XDG_RUNTIME_DIR=self.home, KWICK_KEYS_DATA=DATA, PATH=os.path.dirname(sys.executable))
-        for k in ("HYPRLAND_INSTANCE_SIGNATURE", "SWAYSOCK"):
+        for k in ("HYPRLAND_INSTANCE_SIGNATURE", "SWAYSOCK", "DBUS_SESSION_BUS_ADDRESS"):
             self.env.pop(k, None)
 
     def keys(self, *args, stdin=None):
-        p = subprocess.run([sys.executable, "-I", SCRIPT] + list(args) + ["--session", self.session, "--layout", "macos"],
+        p = subprocess.run([BIN] + list(args) + ["--session", self.session, "--layout", "macos"],
                            input=stdin, capture_output=True, text=True, env=self.env, timeout=60)
         return p.returncode, p.stdout, p.stderr
 
@@ -170,6 +173,57 @@ class Kde(Sandbox):
             for line in text.splitlines():
                 if line.startswith("Exec="):
                     self.assertRegex(line, r"^Exec=kwick-keys run [a-z.]+(:[A-Za-z0-9]+)?$")
+
+
+GSETTINGS = """#!/bin/sh
+printf '%s\\n' "$*" >> "$KK_LOG"
+if [ "$1" = get ]; then
+  if [ "$2 $3" = "org.gnome.settings-daemon.plugins.media-keys screensaver" ]; then echo "['<Super>l']"; else echo "@as []"; fi
+fi
+exit 0
+"""
+
+
+class Gnome(Sandbox):
+    session = "gnome"
+
+    def setUp(self):
+        super().setUp()
+        stubs = os.path.join(self.home, "stubs")
+        os.makedirs(stubs)
+        with open(os.path.join(stubs, "gsettings"), "w") as f:
+            f.write(GSETTINGS)
+        os.chmod(os.path.join(stubs, "gsettings"), 0o755)
+        self.log = os.path.join(self.home, "gsettings.log")
+        self.env["PATH"] = stubs
+        self.env["KK_LOG"] = self.log
+
+    def calls(self):
+        try:
+            with open(self.log, encoding="utf-8") as f:
+                return f.read().splitlines()
+        except OSError:
+            return []
+
+    def test_lock_written_earlier_is_reset(self):
+        state = os.path.join(self.env["XDG_STATE_HOME"], "kwick", "keys-applied.json")
+        os.makedirs(os.path.dirname(state))
+        key = "gnome:org.gnome.settings-daemon.plugins.media-keys:screensaver"
+        with open(state, "w", encoding="utf-8") as f:
+            json.dump({"written": {key: ["Meta+L"]}, "stolen": []}, f)
+        self.assertEqual(self.keys("apply")[0], 0)
+        self.assertIn("reset org.gnome.settings-daemon.plugins.media-keys screensaver", self.calls())
+        with open(state, encoding="utf-8") as f:
+            self.assertNotIn(key, json.load(f)["written"])
+
+    def test_commands_become_custom_bindings(self):
+        self.assertEqual(self.keys("apply")[0], 0)
+        calls = self.calls()
+        path = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/kwick-keys-keys/"
+        rel = "org.gnome.settings-daemon.plugins.media-keys.custom-keybinding:" + path
+        self.assertIn("set %s command 'kwick-keys run keys'" % rel, calls)
+        self.assertIn("set %s binding '<Super>slash'" % rel, calls)
+        self.assertTrue(any(c.startswith("set org.gnome.settings-daemon.plugins.media-keys custom-keybindings [") and path in c for c in calls), calls)
 
 
 if __name__ == "__main__":
