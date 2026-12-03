@@ -19,12 +19,131 @@ Item {
 
     Palette { id: pal }
 
+    readonly property bool hovering: area.containsMouse || closeArea.containsMouse || shareArea.containsMouse || uploadArea.containsMouse || stripHover.hovered
+    readonly property bool showStrip: hovering && Capture.recentShots.length > 0 && !area.dragging
+
     function syncMask() {
-        Capture.setMask(root.Window.window, [Qt.rect(root.width - card.width - root.pad - root.edge - 12, card.y - 12, card.width + 24, card.height + 24)])
+        const rects = [Qt.rect(root.width - card.width - root.pad - root.edge - 12, card.y - 12, card.width + 24, card.height + 24)]
+        if (showStrip)
+            rects.push(Qt.rect(strip.x - 6, strip.y - 6, strip.width + 12, strip.height + 14))
+        Capture.setMask(root.Window.window, rects)
     }
     onWidthChanged: syncMask()
     onHeightChanged: syncMask()
+    onShowStripChanged: syncMask()
+    onHoveringChanged: Capture.thumbHold(hovering)
     Component.onCompleted: syncMask()
+
+    Item {
+        id: strip
+        visible: root.showStrip
+        height: 46
+        width: stripRow.width
+        x: Math.round(root.width - width - root.pad - root.edge)
+        y: card.y - height - 12
+        onXChanged: root.syncMask()
+        onYChanged: root.syncMask()
+        onWidthChanged: root.syncMask()
+
+        HoverHandler {
+            id: stripHover
+        }
+
+        Row {
+            id: stripRow
+            spacing: 6
+            Repeater {
+                model: Capture.recentShots
+                Item {
+                    id: mini
+                    required property var modelData
+                    width: Math.round(46 * Math.max(0.75, Math.min(1.8, (modelData.imageWidth || 16) / Math.max(1, modelData.imageHeight || 10))))
+                    height: 46
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.margins: -2
+                        radius: 8
+                        color: "transparent"
+                        border.width: 2
+                        border.color: Qt.rgba(0, 0, 0, 0.12)
+                    }
+                    Image {
+                        anchors.fill: parent
+                        source: mini.modelData.thumb
+                        fillMode: Image.PreserveAspectCrop
+                        sourceSize: Qt.size(160, 100)
+                        smooth: true
+                        asynchronous: true
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 6
+                        color: miniArea.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : "transparent"
+                        border.width: 1
+                        border.color: miniArea.containsMouse ? pal.accent : Qt.rgba(1, 1, 1, 0.3)
+                    }
+                    MouseArea {
+                        id: miniArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            Capture.copyEntry(mini.modelData.entryId)
+                            root.copied = mini.modelData.entryId
+                            copiedTimer.restart()
+                        }
+                        onDoubleClicked: Capture.openEntry(mini.modelData.entryId)
+                    }
+                    Rectangle {
+                        visible: root.copied === mini.modelData.entryId
+                        anchors.centerIn: parent
+                        width: 22
+                        height: 22
+                        radius: 11
+                        color: pal.accent
+                        Glyph {
+                            anchors.centerIn: parent
+                            name: "check"
+                            width: 13
+                            height: 13
+                            tint: "#ffffff"
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                width: 46
+                height: 46
+                radius: 8
+                color: historyArea.pressed ? pal.pressed : pal.dark ? "#3a3a3c" : "#ffffff"
+                border.width: 1
+                border.color: pal.border
+                Glyph {
+                    anchors.centerIn: parent
+                    name: "history"
+                    width: 20
+                    height: 20
+                    tint: pal.label
+                }
+                MouseArea {
+                    id: historyArea
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        Capture.thumbDismiss()
+                        Capture.openHistory()
+                    }
+                }
+            }
+        }
+    }
+
+    property string copied: ""
+    Timer {
+        id: copiedTimer
+        interval: 1200
+        onTriggered: root.copied = ""
+    }
 
     Item {
         id: card
@@ -149,14 +268,41 @@ Item {
                 anchors.fill: parent
                 anchors.margins: -4
                 hoverEnabled: true
-                onContainsMouseChanged: Capture.thumbHold(containsMouse || area.containsMouse)
                 onClicked: Capture.thumbDismiss()
             }
         }
 
         Rectangle {
+            id: uploader
+            visible: area.containsMouse || closeArea.containsMouse || shareArea.containsMouse || uploadArea.containsMouse
+            x: card.width - width - 38
+            y: card.height - height - 6
+            width: 26
+            height: 26
+            radius: 13
+            color: uploadArea.pressed ? pal.pressed : pal.dark ? "#3a3a3c" : "#ffffff"
+            border.width: 1
+            border.color: pal.border
+            Glyph {
+                anchors.centerIn: parent
+                name: "upload"
+                width: 15
+                height: 15
+                tint: pal.label
+            }
+            MouseArea {
+                id: uploadArea
+                anchors.fill: parent
+                anchors.margins: -3
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: Capture.thumbUpload()
+            }
+        }
+
+        Rectangle {
             id: sharer
-            visible: area.containsMouse || closeArea.containsMouse || shareArea.containsMouse
+            visible: area.containsMouse || closeArea.containsMouse || shareArea.containsMouse || uploadArea.containsMouse
             x: card.width - width - 6
             y: card.height - height - 6
             width: 26
@@ -179,7 +325,6 @@ Item {
                 anchors.margins: -3
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onContainsMouseChanged: Capture.thumbHold(containsMouse || area.containsMouse)
                 onClicked: Capture.thumbShare()
             }
         }
@@ -198,7 +343,6 @@ Item {
         z: -1
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onContainsMouseChanged: Capture.thumbHold(containsMouse || closeArea.containsMouse || shareArea.containsMouse)
         onPressed: mouse => {
             start = Qt.point(mouse.x, mouse.y)
             swiping = false

@@ -1,24 +1,41 @@
 #include "app.h"
 
 #include "canvas.h"
+#include "destinations.h"
+#include "history.h"
 #include "images.h"
+#include "keyring.h"
+#include "naming.h"
 #include "portal.h"
 #include "recorder.h"
+#include "store.h"
+#include "tray.h"
+#include "uploads.h"
 
 #include <KConfigGroup>
 #include <LayerShellQt/Window>
 
+#include <QApplication>
 #include <QBuffer>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLocale>
 #include <QClipboard>
 #include <QDBusArgument>
 #include <QDBusConnection>
 #include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QCursor>
 #include <QIcon>
+#include <QImageReader>
+#include <QPainter>
 #include <QMimeData>
 #include <QProcess>
 #include <QQmlContext>
@@ -84,6 +101,38 @@ QString cacheDir()
     QDir().mkpath(dir);
     return dir;
 }
+
+QString dataDir()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/kwick/capture");
+}
+
+QString normalLayout(const QString &raw)
+{
+    const QString value = raw.toLower();
+    if (value == QLatin1String("windows") || value == QLatin1String("redmond")) {
+        return QStringLiteral("windows");
+    }
+    if (value == QLatin1String("linux") || value == QLatin1String("helsinki")) {
+        return QStringLiteral("linux");
+    }
+    return QStringLiteral("macos");
+}
+
+QString shellQuote(const QString &text)
+{
+    QString out = text;
+    out.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
+    return QLatin1Char('\'') + out + QLatin1Char('\'');
+}
+
+QString kindOfMode(const QString &mode)
+{
+    if (mode == QLatin1String("recordScreen") || mode == QLatin1String("recordSelection")) {
+        return QStringLiteral("video");
+    }
+    return mode == QLatin1String("text") ? QStringLiteral("text") : QStringLiteral("image");
+}
 }
 
 App::App(const QString &desktop, QObject *parent)
@@ -97,6 +146,24 @@ App::App(const QString &desktop, QObject *parent)
     m_config = KSharedConfig::openConfig(configDir() + QStringLiteral("/kwick/capturerc"), KConfig::SimpleConfig);
     readOptions();
     refreshTheme();
+
+    m_keyring = new Keyring(this);
+    m_history = new History(dataDir(), this);
+    m_history->setVideoThumbnailer([this](const QString &path) {
+        return videoFrame(path);
+    });
+    m_destinations = new Destinations(configDir() + QStringLiteral("/kwick/capture-destinations.json"), m_keyring, this);
+    m_destinations->load();
+    m_uploads = new Uploads(m_destinations, this);
+    m_store = new Store(m_config, configDir() + QStringLiteral("/kwick/capture-workflows.json"), this);
+    connect(m_history, &History::changed, this, &App::recentChanged);
+    connect(m_destinations, &Destinations::message, this, &App::message);
+    connect(m_uploads, &Uploads::jobsChanged, this, &App::updateIdle);
+    connectUploads();
+    const QList<qreal> region = KConfigGroup(m_config, QStringLiteral("Capture")).readEntry("LastRegion", QList<qreal>());
+    if (region.size() == 4) {
+        m_lastRegion = QRectF(region.at(0), region.at(1), region.at(2), region.at(3));
+    }
 
     m_grabber = new Grabber(m_desktop, this);
     m_recorder = new Recorder(m_desktop, this);
@@ -116,11 +183,7 @@ App::App(const QString &desktop, QObject *parent)
         Q_EMIT recordingChanged();
         dismiss(m_pill);
         if (!path.isEmpty()) {
-            m_lastPath = path;
-            m_lastVideo = true;
-            m_lastTemporary = false;
-            m_last = QImage();
-            showThumb();
+            afterRecording(path);
         }
         updateIdle();
     });
@@ -172,7 +235,94 @@ App::App(const QString &desktop, QObject *parent)
 
 App::~App()
 {
+    delete m_tray;
     s_instance = nullptr;
+}
+
+QString App::layout() const
+{
+    return m_layout;
+}
+
+QString App::thumbId() const
+{
+    return m_lastId;
+}
+
+QVariantList App::recentShots() const
+{
+    if (!m_historyLoaded) {
+        return {};
+    }
+    QVariantList out;
+    for (const QVariant &value : m_history->recentList(8, m_lastId)) {
+        const QVariantMap map = value.toMap();
+        if (map.value(QStringLiteral("kind")).toString() != QLatin1String("text") && !map.value(QStringLiteral("thumb")).toString().isEmpty()) {
+            out.append(map);
+        }
+        if (out.size() >= 4) {
+            break;
+        }
+    }
+    return out;
+}
+
+History *App::history()
+{
+    if (!m_historyLoaded) {
+        m_historyLoaded = true;
+        m_history->load();
+        if (m_store->historyEnabled()) {
+            pruneHistory();
+        }
+    }
+    return m_history;
+}
+
+QObject *App::historyObject()
+{
+    return history();
+}
+
+QObject *App::uploadsObject() const
+{
+    return m_uploads;
+}
+
+QObject *App::destinationsObject() const
+{
+    return m_destinations;
+}
+
+QObject *App::prefsObject() const
+{
+    return m_store;
+}
+
+Store *App::prefs() const
+{
+    return m_store;
+}
+
+bool App::keyringMemory() const
+{
+    return m_keyring->memoryOnly();
+}
+
+bool App::photoAvailable() const
+{
+    return Grabber::hasTool(QStringLiteral("kwick-photo"));
+}
+
+QString App::formatBytes(qreal bytes) const
+{
+    return QLocale().formattedDataSize(qint64(bytes), 1, QLocale::DataSizeTraditionalFormat);
+}
+
+void App::pruneHistory()
+{
+    const qint64 limit = qint64(m_store->keepGB() * 1024.0 * 1024.0 * 1024.0);
+    m_history->prune(m_store->keepDays(), limit, m_store->deleteFiles());
 }
 
 App *App::create(QQmlEngine *, QJSEngine *)
@@ -364,7 +514,10 @@ void App::readOptions()
     if (!modes.contains(m_mode)) {
         m_mode = QStringLiteral("selection");
     }
-    m_saveTo = group.readEntry("SaveTo", QStringLiteral("desktop"));
+    m_saveTo = group.readEntry("SaveTo", QStringLiteral("pictures"));
+    if (m_saveTo != QLatin1String("desktop") && m_saveTo != QLatin1String("clipboard")) {
+        m_saveTo = QStringLiteral("pictures");
+    }
     m_timer = group.readEntry("Timer", 0);
     m_microphone = group.readEntry("Microphone", false);
     m_pointer = group.readEntry("ShowPointer", false);
@@ -397,10 +550,13 @@ void App::refreshTheme()
     } else if (QColor::isValidColorName(raw)) {
         accent = QColor::fromString(raw);
     }
-    if (dark != m_dark || radius != m_radius || accent != m_accent) {
+    const QString forced = qEnvironmentVariable("KWICK_CAPTURE_LAYOUT");
+    const QString layout = normalLayout(forced.isEmpty() ? readKwick(QStringLiteral("layout")) : forced);
+    if (dark != m_dark || radius != m_radius || accent != m_accent || layout != m_layout) {
         m_dark = dark;
         m_radius = radius;
         m_accent = accent;
+        m_layout = layout;
         Q_EMIT themeChanged();
     }
 }
@@ -410,6 +566,9 @@ QImage App::provide(const QString &id) const
     const QStringList parts = id.split(QLatin1Char('/'));
     if (parts.value(0) == QLatin1String("last") || parts.value(0) == QLatin1String("thumb")) {
         return m_last;
+    }
+    if (parts.value(0) == QLatin1String("pin")) {
+        return m_pinImages.value(parts.value(1).toInt());
     }
     if (parts.value(0) == QLatin1String("frozen")) {
         const QList<QScreen *> screens = QGuiApplication::screens();
@@ -510,12 +669,15 @@ void App::setMask(QWindow *window, const QVariantList &rects)
 
 void App::updateIdle()
 {
-    const bool visible = m_bar || m_thumb || m_toast || m_pill || m_color || !m_overlays.isEmpty();
+    const bool visible = m_bar || m_thumb || m_toast || m_pill || m_color || m_historyWindow || m_settingsWindow || !m_overlays.isEmpty();
     bool markups = false;
     for (const auto &view : std::as_const(m_markups)) {
         markups = markups || view;
     }
-    if (visible || markups || recording() || m_countdown > 0 || m_installer || m_busy) {
+    for (const auto &view : std::as_const(m_pins)) {
+        markups = markups || view;
+    }
+    if (visible || markups || recording() || m_countdown > 0 || m_installer || m_busy || m_tray || (m_uploads && m_uploads->active() > 0)) {
         m_idleTimer.stop();
     } else {
         m_idleTimer.start();
@@ -530,8 +692,35 @@ void App::handle(const QStringList &arguments, const QString &workingDirectory)
         return i >= 0 && i + 1 < args.size() && !args.at(i + 1).startsWith(QLatin1String("--")) ? args.at(i + 1) : QString();
     };
     refreshTheme();
+    auto absolute = [&workingDirectory](QString file) {
+        if (file.startsWith(QLatin1String("file:"))) {
+            file = QUrl(file).toLocalFile();
+        }
+        if (!file.isEmpty() && QFileInfo(file).isRelative()) {
+            file = QDir(workingDirectory).absoluteFilePath(file);
+        }
+        return file;
+    };
+    if (args.contains(QStringLiteral("--tray")) || m_store->tray()) {
+        ensureTray();
+    }
     if (args.contains(QStringLiteral("--stop"))) {
         stopRecording();
+    } else if (args.contains(QStringLiteral("--history"))) {
+        openHistory();
+    } else if (args.contains(QStringLiteral("--settings"))) {
+        openSettings(value(QStringLiteral("--settings")));
+    } else if (args.contains(QStringLiteral("--last-region"))) {
+        captureLastRegion();
+    } else if (args.contains(QStringLiteral("--workflow"))) {
+        runWorkflow(value(QStringLiteral("--workflow")));
+    } else if (args.contains(QStringLiteral("--upload-last"))) {
+        uploadLast();
+    } else if (args.contains(QStringLiteral("--upload"))) {
+        uploadFile(absolute(value(QStringLiteral("--upload"))), value(QStringLiteral("--to")));
+    } else if (args.contains(QStringLiteral("--pin"))) {
+        pinFile(absolute(value(QStringLiteral("--pin"))));
+    } else if (args.contains(QStringLiteral("--tray"))) {
     } else if (args.contains(QStringLiteral("--markup"))) {
         QString file = value(QStringLiteral("--markup"));
         if (!file.isEmpty() && QFileInfo(file).isRelative()) {
@@ -588,7 +777,7 @@ void App::showBar()
     surface.scope = QStringLiteral("kwick-capture-bar");
     surface.anchors = LayerShellQt::Window::AnchorBottom;
     surface.margins = QMargins(0, 0, 0, 84);
-    surface.size = QSize(980, 440);
+    surface.size = QSize(980, 540);
     surface.keyboard = true;
     surface.exclusive = true;
     if (qEnvironmentVariableIsSet("KWICK_CAPTURE_TRACE")) {
@@ -670,6 +859,12 @@ void App::withDesktop(std::function<void(const Shot &)> next)
 void App::run(const QString &mode)
 {
     m_idleTimer.stop();
+    if (mode != QLatin1String("color")) {
+        m_source = Source();
+        m_grabber->activeWindow([this](const Source &source) {
+            m_source = source;
+        });
+    }
     if (mode == QLatin1String("screen")) {
         withDesktop([this](const Shot &shot) {
             finishShot(shot.image);
@@ -814,6 +1009,11 @@ void App::overlayDone(int screenIndex, qreal x, qreal y, qreal w, qreal h)
     const QRect pixels = pixelRect(global);
     const QString purpose = m_purpose;
     const QImage image = pixels.isEmpty() ? QImage() : m_frozen.image.copy(pixels);
+    if (purpose == QLatin1String("select") && !pixels.isEmpty()) {
+        m_lastRegion = global;
+        KConfigGroup(m_config, QStringLiteral("Capture")).writeEntry("LastRegion", QList<qreal>{global.x(), global.y(), global.width(), global.height()});
+        m_config->sync();
+    }
     closeOverlays();
     releaseFrozen();
     if (purpose == QLatin1String("record")) {
@@ -858,12 +1058,39 @@ QString App::folder(bool video) const
     if (m_saveTo == QLatin1String("desktop")) {
         path = QStandardPaths::writableLocation(QStandardPaths::DesktopLocation);
     } else if (video) {
-        path = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
+        path = m_store->videoFolder();
     } else {
-        path = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation) + QStringLiteral("/Screenshots");
+        path = m_store->imageFolder();
     }
     QDir().mkpath(path);
     return path;
+}
+
+bool App::isTemporary(const QString &path) const
+{
+    return path.startsWith(cacheDir()) || path.startsWith(dataDir() + QStringLiteral("/files/"));
+}
+
+QStringList App::actionsFor(const QString &type, const QVariantMap &flow) const
+{
+    if (!flow.isEmpty()) {
+        return flow.value(QStringLiteral("actions")).toStringList();
+    }
+    return m_store->actions(type);
+}
+
+QString App::recordHistory(HistoryEntry entry, const QImage &preview)
+{
+    if (!m_store->historyEnabled() && !entry.temporary) {
+        return {};
+    }
+    if (entry.app.isEmpty() && entry.title.isEmpty()) {
+        entry.app = m_source.app;
+        entry.title = m_source.title;
+    }
+    const QString id = history()->add(entry, preview);
+    pruneHistory();
+    return id;
 }
 
 QString App::stamp(const QString &kind) const
@@ -886,33 +1113,153 @@ void App::finishShot(const QImage &image)
     if (image.isNull()) {
         return;
     }
+    const QVariantMap flow = std::exchange(m_workflow, {});
+    const QStringList actions = actionsFor(QStringLiteral("image"), flow);
     m_last = image;
     m_lastVideo = false;
     m_lastTemporary = m_saveTo == QLatin1String("clipboard");
-    const QString path = m_lastTemporary ? uniquePath(cacheDir(), stamp(QStringLiteral("Screenshot")), QStringLiteral("png")) : uniquePath(folder(false), stamp(QStringLiteral("Screenshot")), QStringLiteral("png"));
+    const bool copy = actions.contains(QStringLiteral("copy")) || m_lastTemporary;
+    NameContext context;
+    context.time = QDateTime::currentDateTime();
+    context.kind = QStringLiteral("Screenshot");
+    context.app = m_source.app;
+    context.title = m_source.title;
+    context.size = image.size();
+    const QString pattern = m_store->imagePattern();
+    if (pattern.contains(QLatin1String("{counter"))) {
+        context.counter = m_store->nextCounter();
+    }
+    const QString relative = Naming::expand(pattern, context);
+    const QString base = m_lastTemporary ? history()->filesDir() : folder(false);
+    const QFileInfo target(base + QLatin1Char('/') + relative);
+    QDir().mkpath(target.absolutePath());
+    const QString path = Naming::unique(target.absolutePath(), target.fileName(), QStringLiteral("png"));
     m_lastPath = path;
+    m_lastId.clear();
     QFile placeholder(path);
     placeholder.open(QIODevice::WriteOnly);
     placeholder.close();
     m_busy = true;
+    const int serial = m_serial + 1;
     QPointer<App> self(this);
-    QThreadPool::globalInstance()->start([self, image, path]() {
+    QThreadPool::globalInstance()->start([self, image, path, copy, actions, flow, serial]() {
         const QByteArray png = encodePng(image);
         QSaveFile file(path);
         if (file.open(QIODevice::WriteOnly)) {
             file.write(png);
             file.commit();
         }
-        QMetaObject::invokeMethod(qApp, [self, png, image]() {
+        QMetaObject::invokeMethod(qApp, [self, png, image, path, copy, actions, flow, serial]() {
             if (!self) {
                 return;
             }
             self->m_busy = false;
-            self->copyImage(png, image);
+            if (copy) {
+                self->copyImage(png, image);
+            }
+            HistoryEntry entry;
+            entry.kind = QStringLiteral("image");
+            entry.path = path;
+            entry.size = image.size();
+            entry.bytes = png.size();
+            entry.temporary = self->isTemporary(path);
+            const QString id = self->recordHistory(entry, image);
+            if (self->m_serial == serial && path == self->m_lastPath) {
+                self->m_lastId = id;
+                Q_EMIT self->thumbChanged();
+            }
+            self->afterShot(actions, flow, path, image, id);
             self->updateIdle();
         }, Qt::QueuedConnection);
     });
-    showThumb();
+    if (actions.contains(QStringLiteral("thumbnail"))) {
+        showThumb();
+    } else {
+        ++m_serial;
+        Q_EMIT thumbChanged();
+    }
+}
+
+void App::afterShot(const QStringList &actions, const QVariantMap &flow, const QString &path, const QImage &image, const QString &id)
+{
+    if (actions.contains(QStringLiteral("copyPath"))) {
+        copyText(path);
+    }
+    if (actions.contains(QStringLiteral("markup"))) {
+        openMarkup(path, image);
+    }
+    if (actions.contains(QStringLiteral("photo"))) {
+        openPhoto(path);
+    }
+    if (actions.contains(QStringLiteral("pin"))) {
+        pinImage(image, path);
+    }
+    if (actions.contains(QStringLiteral("ocr"))) {
+        recognize(image);
+    }
+    if (actions.contains(QStringLiteral("command"))) {
+        const QString command = flow.isEmpty() ? m_store->command(QStringLiteral("image")) : flow.value(QStringLiteral("command")).toString();
+        runCommand(command, path, QString(), QString());
+    }
+    if (actions.contains(QStringLiteral("upload"))) {
+        startUpload(id, path, QString(), QStringLiteral("image"), flow.value(QStringLiteral("destination")).toString());
+    }
+}
+
+void App::afterRecording(const QString &path)
+{
+    const QVariantMap flow = std::exchange(m_recordFlow, {});
+    const QStringList actions = actionsFor(QStringLiteral("video"), flow);
+    m_lastPath = path;
+    m_lastVideo = true;
+    m_lastTemporary = false;
+    m_last = QImage();
+    HistoryEntry entry;
+    entry.kind = QStringLiteral("video");
+    entry.path = path;
+    m_lastId = recordHistory(entry, QImage());
+    if (actions.contains(QStringLiteral("thumbnail"))) {
+        showThumb();
+    }
+    if (actions.contains(QStringLiteral("copyPath"))) {
+        copyText(path);
+    }
+    if (actions.contains(QStringLiteral("open"))) {
+        openFile(path);
+    }
+    if (actions.contains(QStringLiteral("command"))) {
+        runCommand(flow.isEmpty() ? m_store->command(QStringLiteral("video")) : flow.value(QStringLiteral("command")).toString(), path, QString(), QString());
+    }
+    if (actions.contains(QStringLiteral("upload"))) {
+        startUpload(m_lastId, path, QString(), QStringLiteral("video"), flow.value(QStringLiteral("destination")).toString());
+    }
+}
+
+void App::afterText(const QString &text, const QImage &source, int lines)
+{
+    const QVariantMap flow = std::exchange(m_textFlow, {});
+    const QStringList actions = actionsFor(QStringLiteral("text"), flow);
+    HistoryEntry entry;
+    entry.kind = QStringLiteral("text");
+    entry.text = text;
+    const QString id = recordHistory(entry, source);
+    const bool copy = actions.contains(QStringLiteral("copy"));
+    if (copy) {
+        copyText(text);
+    }
+    if (actions.contains(QStringLiteral("command"))) {
+        runCommand(flow.isEmpty() ? m_store->command(QStringLiteral("text")) : flow.value(QStringLiteral("command")).toString(), QString(), text, QString());
+    }
+    if (actions.contains(QStringLiteral("upload"))) {
+        startUpload(id, QString(), text, QStringLiteral("text"), flow.value(QStringLiteral("destination")).toString());
+        return;
+    }
+    const QString first = text.section(QLatin1Char('\n'), 0, 0);
+    if (copy) {
+        showToast(lines == 1 ? QStringLiteral("Copied 1 line of text") : QStringLiteral("Copied %1 lines of text").arg(lines), first, QStringLiteral("text"));
+    } else {
+        showToast(lines == 1 ? QStringLiteral("Found 1 line of text") : QStringLiteral("Found %1 lines of text").arg(lines), first, QStringLiteral("text"));
+    }
 }
 
 void App::copyImage(const QByteArray &png, const QImage &image)
@@ -963,7 +1310,7 @@ void App::showThumb()
         surface.scope = QStringLiteral("kwick-capture-thumbnail");
         surface.anchors = LayerShellQt::Window::AnchorBottom | LayerShellQt::Window::AnchorRight;
         surface.margins = QMargins(0, 0, 4, 4);
-        surface.size = QSize(300, 240);
+        surface.size = QSize(340, 320);
         surface.overlay = true;
         present(m_thumb, surface);
     }
@@ -1129,7 +1476,8 @@ void App::recognize(const QImage &image)
             showToast(QStringLiteral("Copy Text"), QStringLiteral("Tesseract could not be started."), QStringLiteral("close"));
         }
     });
-    connect(process, &QProcess::finished, this, [this, process](int code) {
+    const QImage source = image;
+    connect(process, &QProcess::finished, this, [this, process, source](int code) {
         process->deleteLater();
         m_busy = false;
         const QString raw = QString::fromUtf8(process->readAllStandardOutput());
@@ -1149,12 +1497,11 @@ void App::recognize(const QImage &image)
         } else if (text.isEmpty()) {
             showToast(QStringLiteral("No text found"), QStringLiteral("Try selecting a larger area around the text."), QStringLiteral("text"));
         } else {
-            copyText(text);
             int count = 0;
             for (const QString &line : std::as_const(lines)) {
                 count += line.isEmpty() ? 0 : 1;
             }
-            showToast(count == 1 ? QStringLiteral("Copied 1 line of text") : QStringLiteral("Copied %1 lines of text").arg(count), lines.first(), QStringLiteral("text"));
+            afterText(text, source, count);
         }
         updateIdle();
     });
@@ -1323,8 +1670,20 @@ void App::startRecording(bool region, const QRect &area)
     request.scale = screen ? screen->devicePixelRatio() : 1;
     request.microphone = m_microphone;
     request.pointer = true;
-    request.folder = folder(true);
-    request.stem = stamp(QStringLiteral("Screen Recording"));
+    NameContext context;
+    context.time = QDateTime::currentDateTime();
+    context.kind = QStringLiteral("Screen Recording");
+    context.app = m_source.app;
+    context.title = m_source.title;
+    context.size = area.size();
+    const QString pattern = m_store->videoPattern();
+    if (pattern.contains(QLatin1String("{counter"))) {
+        context.counter = m_store->nextCounter();
+    }
+    const QFileInfo target(folder(true) + QLatin1Char('/') + Naming::expand(pattern, context));
+    QDir().mkpath(target.absolutePath());
+    request.folder = target.absolutePath();
+    request.stem = target.fileName();
     m_recorder->start(request);
 }
 
@@ -1340,7 +1699,7 @@ void App::openMarkup(const QString &path, const QImage &image)
         showToast(QStringLiteral("Markup"), QStringLiteral("The image could not be opened."), QStringLiteral("close"));
         return;
     }
-    const bool temporary = path.startsWith(cacheDir());
+    const bool temporary = isTemporary(path);
     const qint64 begin = QDateTime::currentMSecsSinceEpoch();
     const bool trace = qEnvironmentVariableIsSet("KWICK_CAPTURE_TRACE");
     QPointer<QQuickView> view = makeView(QStringLiteral("Markup"), {{QStringLiteral("path"), path}, {QStringLiteral("temporary"), temporary}});
@@ -1405,7 +1764,7 @@ void App::markupSave(QQuickItem *item, const QString &path)
     if (!canvas) {
         return;
     }
-    if (path.isEmpty() || path.startsWith(cacheDir())) {
+    if (path.isEmpty() || isTemporary(path)) {
         markupSaveAs(item, path);
         return;
     }
@@ -1464,15 +1823,842 @@ void App::markupSaveAs(QQuickItem *item, const QString &path)
 void App::markupShare(QQuickItem *item, const QString &path)
 {
     auto *canvas = qobject_cast<MarkupCanvas *>(item);
-    if (canvas && canvas->modified() && !path.isEmpty() && !path.startsWith(cacheDir())) {
+    if (canvas && canvas->modified() && !path.isEmpty() && !isTemporary(path)) {
         canvas->saveTo(path);
-    } else if (canvas && path.startsWith(cacheDir())) {
+    } else if (canvas && isTemporary(path)) {
         canvas->saveTo(path);
     }
+    revealFile(path);
+}
+
+void App::revealFile(const QString &path)
+{
     QDBusMessage message = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.FileManager1"), QStringLiteral("/org/freedesktop/FileManager1"), QStringLiteral("org.freedesktop.FileManager1"), QStringLiteral("ShowItems"));
     message << QStringList{QUrl::fromLocalFile(path).toString()} << QString();
     const QDBusMessage reply = QDBusConnection::sessionBus().call(message, QDBus::Block, 3000);
     if (reply.type() != QDBusMessage::ReplyMessage) {
         openFile(QFileInfo(path).absolutePath());
+    }
+}
+
+void App::openUrl(const QString &url)
+{
+    if (url.isEmpty()) {
+        return;
+    }
+    openFile(url);
+}
+
+QImage App::videoFrame(const QString &path) const
+{
+    QProcess process;
+    if (Grabber::hasTool(QStringLiteral("ffmpeg"))) {
+        process.start(QStringLiteral("ffmpeg"), {QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-ss"), QStringLiteral("0.4"), QStringLiteral("-i"), path, QStringLiteral("-frames:v"), QStringLiteral("1"),
+                                                 QStringLiteral("-vf"), QStringLiteral("scale=480:-2"), QStringLiteral("-f"), QStringLiteral("image2pipe"), QStringLiteral("-vcodec"), QStringLiteral("png"), QStringLiteral("-")});
+    } else if (Grabber::hasTool(QStringLiteral("ffmpegthumbnailer"))) {
+        process.start(QStringLiteral("ffmpegthumbnailer"), {QStringLiteral("-i"), path, QStringLiteral("-o"), QStringLiteral("-"), QStringLiteral("-c"), QStringLiteral("png"), QStringLiteral("-s"), QStringLiteral("480")});
+    } else if (Grabber::hasTool(QStringLiteral("gst-launch-1.0"))) {
+        process.start(QStringLiteral("gst-launch-1.0"), {QStringLiteral("-q"), QStringLiteral("filesrc"), QStringLiteral("location=") + path, QStringLiteral("!"), QStringLiteral("decodebin"), QStringLiteral("!"), QStringLiteral("videoconvert"), QStringLiteral("!"),
+                                                       QStringLiteral("videoscale"), QStringLiteral("!"), QStringLiteral("video/x-raw,width=480,pixel-aspect-ratio=1/1"), QStringLiteral("!"), QStringLiteral("pngenc"), QStringLiteral("snapshot=true"), QStringLiteral("!"), QStringLiteral("fdsink"), QStringLiteral("fd=1")});
+    } else {
+        return {};
+    }
+    if (!process.waitForFinished(15000)) {
+        process.kill();
+        process.waitForFinished(1000);
+        return {};
+    }
+    return QImage::fromData(process.readAllStandardOutput());
+}
+
+QQuickView *App::openWindow(QPointer<QQuickView> &slot, const QString &type, const QString &title, const QSize &size, const QSize &minimum, const QVariantMap &properties)
+{
+    if (slot) {
+        for (auto it = properties.begin(); it != properties.end(); ++it) {
+            if (slot->rootObject()) {
+                slot->rootObject()->setProperty(it.key().toUtf8().constData(), it.value());
+            }
+        }
+        slot->show();
+        slot->raise();
+        slot->requestActivate();
+        return slot;
+    }
+    QQuickView *view = makeView(type, properties);
+    view->setTitle(title);
+    view->setColor(m_dark ? QColor(0x1e, 0x1e, 0x1e) : QColor(0xf5, 0xf5, 0xf5));
+    QScreen *screen = QGuiApplication::primaryScreen();
+    QSize fitted = size;
+    if (screen) {
+        fitted = fitted.boundedTo(screen->availableGeometry().size() * 0.94);
+    }
+    view->resize(fitted.expandedTo(minimum.boundedTo(fitted)));
+    view->setMinimumSize(minimum.boundedTo(fitted));
+    slot = view;
+    QPointer<QQuickView> guard(view);
+    connect(view, &QWindow::visibleChanged, this, [this, guard](bool visible) {
+        if (!visible && guard) {
+            guard->deleteLater();
+            QTimer::singleShot(0, this, [this]() {
+                updateIdle();
+            });
+        }
+    });
+    view->show();
+    view->requestActivate();
+    m_idleTimer.stop();
+    const QString snapshot = qEnvironmentVariable("KWICK_SNAPSHOT");
+    if (!snapshot.isEmpty()) {
+        QTimer::singleShot(qEnvironmentVariableIntValue("KWICK_SNAPSHOT_DELAY") + 600, view, [view, snapshot]() {
+            view->grabWindow().save(snapshot);
+            QCoreApplication::exit(0);
+        });
+    }
+    return view;
+}
+
+void App::openHistory()
+{
+    history();
+    openWindow(m_historyWindow, QStringLiteral("History"), QStringLiteral("Capture History"), QSize(1060, 700), QSize(560, 420), {});
+}
+
+void App::openSettings(const QString &page)
+{
+    QVariantMap properties;
+    if (!page.isEmpty()) {
+        properties.insert(QStringLiteral("page"), page);
+    }
+    if (qEnvironmentVariableIsSet("KWICK_CAPTURE_DEMO") && !m_settingsWindow) {
+        properties.insert(QStringLiteral("demo"), qEnvironmentVariable("KWICK_CAPTURE_DEMO"));
+    }
+    openWindow(m_settingsWindow, QStringLiteral("Settings"), QStringLiteral("Capture Settings"), QSize(900, 680), QSize(520, 440), properties);
+}
+
+void App::closeWindow(QWindow *window)
+{
+    if (window) {
+        window->close();
+    }
+}
+
+void App::copyEntry(const QString &id)
+{
+    const HistoryEntry entry = history()->entry(id);
+    if (entry.id.isEmpty()) {
+        return;
+    }
+    if (entry.kind == QLatin1String("text")) {
+        copyText(entry.text);
+        Q_EMIT flashCopied(QStringLiteral("text"));
+    } else if (entry.kind == QLatin1String("image")) {
+        const QImage image(entry.path);
+        if (image.isNull()) {
+            Q_EMIT message(QStringLiteral("The image could not be read."), true);
+            return;
+        }
+        QFile file(entry.path);
+        QByteArray png;
+        if (entry.path.endsWith(QLatin1String(".png"), Qt::CaseInsensitive) && file.open(QIODevice::ReadOnly)) {
+            png = file.readAll();
+        } else {
+            png = encodePng(image);
+        }
+        copyImage(png, image);
+        Q_EMIT flashCopied(QStringLiteral("image"));
+    } else {
+        auto *mime = new QMimeData;
+        mime->setUrls({QUrl::fromLocalFile(entry.path)});
+        QGuiApplication::clipboard()->setMimeData(mime);
+        Q_EMIT flashCopied(QStringLiteral("file"));
+    }
+}
+
+void App::openEntry(const QString &id)
+{
+    const HistoryEntry entry = history()->entry(id);
+    if (entry.kind == QLatin1String("image")) {
+        openMarkup(entry.path, QImage());
+    } else if (entry.kind == QLatin1String("video")) {
+        openFile(entry.path);
+    } else if (entry.kind == QLatin1String("text")) {
+        copyEntry(id);
+    }
+}
+
+void App::markupEntry(const QString &id)
+{
+    const HistoryEntry entry = history()->entry(id);
+    if (entry.kind == QLatin1String("image")) {
+        openMarkup(entry.path, QImage());
+    }
+}
+
+void App::photoEntry(const QString &id)
+{
+    const HistoryEntry entry = history()->entry(id);
+    if (!entry.path.isEmpty()) {
+        openPhoto(entry.path);
+    }
+}
+
+void App::pinEntry(const QString &id)
+{
+    const HistoryEntry entry = history()->entry(id);
+    if (entry.kind == QLatin1String("image")) {
+        pinFile(entry.path);
+    }
+}
+
+void App::revealEntry(const QString &id)
+{
+    const HistoryEntry entry = history()->entry(id);
+    if (!entry.path.isEmpty()) {
+        revealFile(entry.path);
+    }
+}
+
+void App::uploadEntry(const QString &id, const QString &destination)
+{
+    const HistoryEntry entry = history()->entry(id);
+    if (entry.id.isEmpty()) {
+        return;
+    }
+    startUpload(entry.id, entry.path, entry.text, entry.kind, destination);
+}
+
+void App::deleteEntry(const QString &id, bool deleteFile)
+{
+    history()->remove(id, deleteFile);
+    if (id == m_lastId) {
+        m_lastId.clear();
+    }
+}
+
+void App::copyLink(const QString &url)
+{
+    copyText(url);
+    Q_EMIT flashCopied(url);
+}
+
+void App::thumbUpload()
+{
+    m_thumbTimer.stop();
+    dismiss(m_thumb);
+    if (!m_lastId.isEmpty()) {
+        uploadEntry(m_lastId);
+    } else if (!m_lastPath.isEmpty()) {
+        startUpload(QString(), m_lastPath, QString(), m_lastVideo ? QStringLiteral("video") : QStringLiteral("image"), QString());
+    }
+    updateIdle();
+}
+
+void App::uploadLast()
+{
+    const QList<HistoryEntry> recent = history()->recent(1);
+    if (recent.isEmpty()) {
+        showToast(QStringLiteral("Nothing to upload"), QStringLiteral("Take a screenshot first."), QStringLiteral("upload"));
+        return;
+    }
+    uploadEntry(recent.first().id);
+}
+
+void App::uploadFile(const QString &path, const QString &destination)
+{
+    if (path.isEmpty() || !QFileInfo::exists(path)) {
+        showToast(QStringLiteral("Upload"), QStringLiteral("The file could not be found."), QStringLiteral("close"));
+        return;
+    }
+    const QString mime = Transfer::mimeFor(path);
+    const QString kind = mime.startsWith(QLatin1String("image/")) ? QStringLiteral("image") : mime.startsWith(QLatin1String("video/")) ? QStringLiteral("video") : mime.startsWith(QLatin1String("text/")) ? QStringLiteral("text") : QStringLiteral("file");
+    QString chosen = destination;
+    if (!chosen.isEmpty() && m_destinations->get(chosen).isEmpty()) {
+        for (const QVariant &value : m_destinations->list()) {
+            if (value.toMap().value(QStringLiteral("name")).toString().compare(destination, Qt::CaseInsensitive) == 0) {
+                chosen = value.toMap().value(QStringLiteral("id")).toString();
+            }
+        }
+    }
+    startUpload(QString(), path, QString(), kind, chosen);
+}
+
+void App::startUpload(const QString &historyId, const QString &path, const QString &text, const QString &kind, const QString &destination)
+{
+    QString target = destination;
+    if (target.isEmpty()) {
+        target = m_store->destination(kind);
+    }
+    if (target.isEmpty() || m_destinations->get(target).isEmpty()) {
+        target = m_destinations->defaultFor(kind);
+    }
+    if (target.isEmpty() && kind == QLatin1String("video")) {
+        target = m_destinations->defaultFor(QStringLiteral("file"));
+    }
+    if (target.isEmpty()) {
+        m_toastCallback = [this]() {
+            toastDismiss();
+            openSettings(QStringLiteral("destinations"));
+        };
+        showToast(QStringLiteral("Set up an upload destination"), kind == QLatin1String("text") ? QStringLiteral("Add a text destination in Capture Settings to share text as a link.") : QStringLiteral("Add Imgur, S3-compatible storage, WebDAV, SFTP or a custom uploader in Capture Settings."), QStringLiteral("upload"), QStringLiteral("Open Settings"), -1, 9000);
+        return;
+    }
+    UploadInput input;
+    input.path = path;
+    input.text = text;
+    if (!path.isEmpty()) {
+        input.fileName = QFileInfo(path).fileName();
+    } else if (kind == QLatin1String("text")) {
+        NameContext context;
+        context.time = QDateTime::currentDateTime();
+        context.kind = QStringLiteral("Text");
+        input.fileName = Naming::expand(QStringLiteral("Text {date} at {time}"), context) + QStringLiteral(".txt");
+    }
+    const int job = m_uploads->enqueue(target, input, kind, historyId);
+    m_toastJob = job;
+    m_toastCallback = nullptr;
+    showToast(QStringLiteral("Uploading to %1").arg(m_destinations->get(target).value(QStringLiteral("name")).toString()), kind == QLatin1String("text") ? text.section(QLatin1Char('\n'), 0, 0).left(80) : input.fileName, QStringLiteral("upload"), QString(), 0.03, 0);
+    updateIdle();
+}
+
+void App::connectUploads()
+{
+    connect(m_uploads, &Uploads::progressed, this, [this](int id, qreal fraction) {
+        if (id == m_toastJob && m_toast && m_toastProgress >= 0) {
+            m_toastProgress = qBound(0.03, fraction * 0.97, 0.97);
+            Q_EMIT toastChanged();
+        }
+    });
+    connect(m_uploads, &Uploads::retrying, this, [this](int id, int attempt, const QString &error) {
+        if (id == m_toastJob && m_toast) {
+            m_toastBody = QStringLiteral("Trying again (attempt %1 of 3): %2").arg(attempt).arg(error);
+            m_toastProgress = 0.03;
+            Q_EMIT toastChanged();
+        }
+    });
+    connect(m_uploads, &Uploads::succeeded, this, [this](int id, const QString &url, const QString &deleteUrl) {
+        const Uploads::Job job = m_uploads->job(id);
+        if (job.tag == QLatin1String("test")) {
+            Q_EMIT destinationTested(job.destination, true, url);
+            return;
+        }
+        if (!job.historyId.isEmpty()) {
+            history()->addUpload(job.historyId, {job.destination, job.tag == QLatin1String("shorten") ? QStringLiteral("Short link") : job.destinationName, url, deleteUrl, QDateTime::currentDateTime()});
+        }
+        const QString shortener = m_destinations->shorten() ? m_destinations->defaultFor(QStringLiteral("url")) : QString();
+        if (job.tag != QLatin1String("shorten") && !shortener.isEmpty() && shortener != job.destination) {
+            UploadInput input;
+            input.text = url;
+            const int next = m_uploads->enqueue(shortener, input, QStringLiteral("url"), job.historyId, QStringLiteral("shorten"));
+            if (id == m_toastJob) {
+                m_toastJob = next;
+                m_toastBody = QStringLiteral("Shortening the link");
+                Q_EMIT toastChanged();
+            }
+            return;
+        }
+        const bool copy = m_store->copyLink();
+        if (copy) {
+            copyText(url);
+        }
+        if (id == m_toastJob || !m_toast) {
+            m_toastJob = 0;
+            m_toastCallback = [this, url]() {
+                toastDismiss();
+                openUrl(url);
+            };
+            showToast(copy ? QStringLiteral("Link copied") : QStringLiteral("Uploaded"), url, QStringLiteral("link"), QStringLiteral("Open"), -1, 6000);
+        }
+        updateIdle();
+    });
+    connect(m_uploads, &Uploads::failed, this, [this](int id, const QString &error) {
+        const Uploads::Job job = m_uploads->job(id);
+        if (job.tag == QLatin1String("test")) {
+            Q_EMIT destinationTested(job.destination, false, error);
+            return;
+        }
+        if (id == m_toastJob) {
+            m_toastJob = 0;
+            m_toastCallback = nullptr;
+            m_toastTimer.stop();
+            dismiss(m_toast);
+        }
+        const QString name = job.tag == QLatin1String("shorten") ? QStringLiteral("The link could not be shortened") : QStringLiteral("Upload to %1 failed").arg(job.destinationName);
+        notify(name, error, {QStringLiteral("retry"), QStringLiteral("Retry")}, [this, id](const QString &action) {
+            if (action == QLatin1String("retry")) {
+                m_toastJob = id;
+                m_uploads->retry(id);
+                showToast(QStringLiteral("Uploading again"), m_uploads->job(id).input.fileName, QStringLiteral("upload"), QString(), 0.03, 0);
+            }
+        });
+        updateIdle();
+    });
+}
+
+void App::notify(const QString &title, const QString &body, const QStringList &actions, std::function<void(const QString &)> callback)
+{
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!m_notifyConnected) {
+        m_notifyConnected = true;
+        bus.connect(QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("/org/freedesktop/Notifications"), QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("ActionInvoked"), this, SLOT(notificationAction(uint, QString)));
+    }
+    QDBusMessage message = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("/org/freedesktop/Notifications"), QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("Notify"));
+    message << QStringLiteral("Capture") << uint(0) << QStringLiteral("kwick-capture") << title << body << actions
+            << QVariantMap{{QStringLiteral("desktop-entry"), QStringLiteral("kwick-capture")}, {QStringLiteral("urgency"), QVariant::fromValue(uchar(1))}} << int(-1);
+    QPointer<App> self(this);
+    auto *watcher = new QDBusPendingCallWatcher(bus.asyncCall(message, 3000), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [self, title, body, callback](QDBusPendingCallWatcher *call) {
+        call->deleteLater();
+        if (!self) {
+            return;
+        }
+        const QDBusPendingReply<uint> reply = *call;
+        if (reply.isError()) {
+            self->m_toastCallback = callback ? std::function<void()>([self, callback]() {
+                if (self) {
+                    self->toastDismiss();
+                }
+                callback(QStringLiteral("retry"));
+            })
+                                             : std::function<void()>();
+            self->showToast(title, body, QStringLiteral("close"), callback ? QStringLiteral("Retry") : QString(), -1, 12000);
+            return;
+        }
+        if (callback) {
+            self->m_notifications.insert(reply.value(), callback);
+        }
+    });
+}
+
+void App::notificationAction(uint id, const QString &action)
+{
+    const auto callback = m_notifications.take(id);
+    if (callback) {
+        callback(action);
+    }
+}
+
+void App::openPhoto(const QString &path)
+{
+    if (Grabber::hasTool(QStringLiteral("kwick-photo"))) {
+        QProcess::startDetached(QStringLiteral("kwick-photo"), {path});
+        return;
+    }
+    showToast(QStringLiteral("KwickPhoto is not installed"), QStringLiteral("Opening Markup instead."), QStringLiteral("photo"));
+    openMarkup(path, QImage());
+}
+
+void App::runCommand(const QString &command, const QString &path, const QString &text, const QString &url)
+{
+    if (command.trimmed().isEmpty()) {
+        return;
+    }
+    QString line = command;
+    line.replace(QStringLiteral("{path}"), shellQuote(path));
+    line.replace(QStringLiteral("{folder}"), shellQuote(path.isEmpty() ? QString() : QFileInfo(path).absolutePath()));
+    line.replace(QStringLiteral("{name}"), shellQuote(path.isEmpty() ? QString() : QFileInfo(path).fileName()));
+    line.replace(QStringLiteral("{text}"), shellQuote(text));
+    line.replace(QStringLiteral("{url}"), shellQuote(url));
+    auto *process = new QProcess(this);
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    environment.insert(QStringLiteral("KWICK_CAPTURE_PATH"), path);
+    environment.insert(QStringLiteral("KWICK_CAPTURE_TEXT"), text);
+    environment.insert(QStringLiteral("KWICK_CAPTURE_URL"), url);
+    process->setProcessEnvironment(environment);
+    process->setStandardOutputFile(QProcess::nullDevice());
+    process->setWorkingDirectory(QDir::homePath());
+    connect(process, &QProcess::finished, this, [this, process](int code, QProcess::ExitStatus status) {
+        process->deleteLater();
+        if (code != 0 || status != QProcess::NormalExit) {
+            const QString error = QString::fromUtf8(process->readAllStandardError()).trimmed().section(QLatin1Char('\n'), -1);
+            notify(QStringLiteral("The after-capture command failed"), error.isEmpty() ? QStringLiteral("It exited with code %1.").arg(code) : error, {}, nullptr);
+        }
+    });
+    process->start(QStringLiteral("/bin/sh"), {QStringLiteral("-c"), line});
+    if (!text.isEmpty()) {
+        process->write(text.toUtf8());
+    }
+    process->closeWriteChannel();
+}
+
+void App::pinFile(const QString &path)
+{
+    QImageReader reader(path);
+    reader.setAutoTransform(true);
+    const QImage image = reader.read();
+    if (image.isNull()) {
+        showToast(QStringLiteral("Pin to Screen"), QStringLiteral("The image could not be opened."), QStringLiteral("close"));
+        return;
+    }
+    pinImage(image, path);
+}
+
+void App::pinImage(const QImage &image, const QString &path)
+{
+    if (image.isNull()) {
+        return;
+    }
+    const int key = ++m_pinSerial;
+    m_pinImages.insert(key, image);
+    m_pinPaths.insert(key, path);
+    QScreen *screen = QGuiApplication::screenAt(QCursor::pos());
+    if (!screen) {
+        screen = QGuiApplication::primaryScreen();
+    }
+    const qreal ratio = screen ? screen->devicePixelRatio() : 1.0;
+    QSizeF logical = QSizeF(image.size()) / ratio;
+    const QSizeF room = screen ? QSizeF(screen->availableGeometry().size()) * 0.6 : QSizeF(900, 600);
+    if (logical.width() > room.width() || logical.height() > room.height()) {
+        logical.scale(room, Qt::KeepAspectRatio);
+    }
+    const int margin = 18;
+    const QSize size(qRound(logical.width()) + 2 * margin, qRound(logical.height()) + 2 * margin);
+    QQuickView *view = makeView(QStringLiteral("Pin"), {
+        {QStringLiteral("key"), key},
+        {QStringLiteral("source"), QStringLiteral("image://capture/pin/%1").arg(key)},
+        {QStringLiteral("imageWidth"), logical.width()},
+        {QStringLiteral("imageHeight"), logical.height()},
+        {QStringLiteral("margin"), margin},
+        {QStringLiteral("path"), path},
+    });
+    view->setTitle(QStringLiteral("Pinned Capture"));
+    const QRect area = screen ? screen->availableGeometry() : QRect(0, 0, 1280, 800);
+    const int offset = ((m_pins.size() % 6) * 28);
+    const QPoint position(area.x() + (area.width() - size.width()) / 2 + offset, area.y() + (area.height() - size.height()) / 2 + offset);
+    if (m_layered) {
+        view->setFlags(Qt::FramelessWindowHint);
+        auto *layer = LayerShellQt::Window::get(view);
+        layer->setScope(QStringLiteral("kwick-capture-pin"));
+        layer->setLayer(LayerShellQt::Window::LayerTop);
+        layer->setAnchors(LayerShellQt::Window::Anchors(LayerShellQt::Window::AnchorTop | LayerShellQt::Window::AnchorLeft));
+        layer->setMargins(QMargins(position.x() - (screen ? screen->geometry().x() : 0), position.y() - (screen ? screen->geometry().y() : 0), 0, 0));
+        layer->setExclusiveZone(-1);
+        layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityOnDemand);
+        layer->setScreenConfiguration(LayerShellQt::Window::ScreenFromQWindow);
+        view->setScreen(screen);
+    } else {
+        view->setFlags(Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::Tool);
+        view->setPosition(position);
+    }
+    view->resize(size);
+    QPointer<QQuickView> guard(view);
+    m_pins.append(guard);
+    connect(view, &QWindow::visibleChanged, this, [this, guard, key](bool visible) {
+        if (!visible && guard) {
+            guard->deleteLater();
+            m_pins.removeAll(guard);
+            m_pinImages.remove(key);
+            m_pinPaths.remove(key);
+            QTimer::singleShot(0, this, [this]() {
+                updateIdle();
+            });
+        }
+    });
+    view->show();
+    m_idleTimer.stop();
+    const QString snapshot = qEnvironmentVariable("KWICK_SNAPSHOT");
+    if (!snapshot.isEmpty()) {
+        QTimer::singleShot(qEnvironmentVariableIntValue("KWICK_SNAPSHOT_DELAY") + 600, view, [view, snapshot]() {
+            view->grabWindow().save(snapshot);
+            QCoreApplication::exit(0);
+        });
+    }
+}
+
+void App::pinCopy(int key)
+{
+    const QImage image = m_pinImages.value(key);
+    if (!image.isNull()) {
+        copyImage(encodePng(image), image);
+        Q_EMIT flashCopied(QStringLiteral("image"));
+    }
+}
+
+void App::pinSave(int key)
+{
+    const QImage image = m_pinImages.value(key);
+    if (image.isNull()) {
+        return;
+    }
+    const QString path = m_pinPaths.value(key);
+    saveDialog(path.isEmpty() || isTemporary(path) ? stamp(QStringLiteral("Screenshot")) + QStringLiteral(".png") : QFileInfo(path).fileName(), [this, image](const QString &target) {
+        if (!target.isEmpty() && !image.save(target)) {
+            showToast(QStringLiteral("Pin to Screen"), QStringLiteral("The image could not be saved."), QStringLiteral("close"));
+        }
+    });
+}
+
+void App::pinMarkup(int key)
+{
+    const QImage image = m_pinImages.value(key);
+    if (!image.isNull()) {
+        openMarkup(m_pinPaths.value(key), image);
+    }
+}
+
+void App::pinMove(QWindow *window, int dx, int dy)
+{
+    if (!window) {
+        return;
+    }
+    if (m_layered) {
+        if (auto *layer = LayerShellQt::Window::get(window)) {
+            const QMargins margins = layer->margins();
+            layer->setMargins(QMargins(margins.left() + dx, margins.top() + dy, 0, 0));
+        }
+    } else {
+        window->setPosition(window->position() + QPoint(dx, dy));
+    }
+}
+
+void App::pinResize(QWindow *window, int width, int height)
+{
+    if (window) {
+        window->resize(qMax(80, width), qMax(60, height));
+    }
+}
+
+void App::captureLastRegion()
+{
+    if (m_lastRegion.isEmpty()) {
+        trigger(QStringLiteral("selection"));
+        return;
+    }
+    m_idleTimer.stop();
+    m_source = Source();
+    m_grabber->activeWindow([this](const Source &source) {
+        m_source = source;
+    });
+    withDesktop([this](const Shot &shot) {
+        m_frozen = shot;
+        const QRect pixels = pixelRect(m_lastRegion);
+        const QImage image = pixels.isEmpty() ? QImage() : m_frozen.image.copy(pixels);
+        m_frozen = Shot();
+        if (image.isNull()) {
+            showToast(QStringLiteral("Capture"), QStringLiteral("The last area is no longer on screen."), QStringLiteral("close"));
+            return;
+        }
+        finishShot(image);
+    });
+}
+
+void App::runWorkflow(const QString &id)
+{
+    const QVariantMap flow = m_store->workflow(id);
+    if (flow.isEmpty()) {
+        showToast(QStringLiteral("Capture"), QStringLiteral("There is no workflow called “%1”.").arg(id), QStringLiteral("close"));
+        return;
+    }
+    const QString mode = flow.value(QStringLiteral("mode")).toString();
+    const QString kind = kindOfMode(mode);
+    if (kind == QLatin1String("video")) {
+        m_recordFlow = flow;
+    } else if (kind == QLatin1String("text")) {
+        m_textFlow = flow;
+    } else {
+        m_workflow = flow;
+    }
+    if (mode == QLatin1String("last")) {
+        captureLastRegion();
+    } else {
+        trigger(mode.isEmpty() ? QStringLiteral("selection") : mode);
+    }
+}
+
+void App::testDestination(const QString &id)
+{
+    const QVariantMap destination = m_destinations->get(id);
+    if (destination.isEmpty()) {
+        return;
+    }
+    const QStringList kinds = Destinations::kindsOf(destination);
+    UploadInput input;
+    QString kind;
+    if (kinds.contains(QStringLiteral("image"))) {
+        QImage image(240, 120, QImage::Format_RGB32);
+        image.fill(accent());
+        QPainter painter(&image);
+        painter.setPen(Qt::white);
+        QFont font = painter.font();
+        font.setPixelSize(22);
+        font.setBold(true);
+        painter.setFont(font);
+        painter.drawText(image.rect(), Qt::AlignCenter, QStringLiteral("KwickOS Capture"));
+        painter.end();
+        input.data = encodePng(image);
+        input.fileName = QStringLiteral("kwick-capture-test.png");
+        input.mime = QStringLiteral("image/png");
+        kind = QStringLiteral("image");
+    } else if (kinds.contains(QStringLiteral("text"))) {
+        input.text = QStringLiteral("KwickOS Capture test upload");
+        kind = QStringLiteral("text");
+    } else if (kinds.contains(QStringLiteral("url"))) {
+        input.text = QStringLiteral("https://kwickos.org/");
+        kind = QStringLiteral("url");
+    } else {
+        input.data = "KwickOS Capture test upload\n";
+        input.fileName = QStringLiteral("kwick-capture-test.txt");
+        input.mime = QStringLiteral("text/plain");
+        kind = QStringLiteral("file");
+    }
+    m_uploads->enqueue(id, input, kind, QString(), QStringLiteral("test"));
+}
+
+void App::chooseDialog(const QString &title, bool directory, const QStringList &patterns, std::function<void(const QString &)> done)
+{
+    QVariantMap options{{QStringLiteral("modal"), true}};
+    if (directory) {
+        options.insert(QStringLiteral("directory"), true);
+    }
+    Q_UNUSED(patterns)
+    Portal::call(QStringLiteral("org.freedesktop.portal.FileChooser"), QStringLiteral("OpenFile"), {QString(), title}, options, [done](uint code, const QVariantMap &results) {
+        if (code == 0) {
+            const QStringList uris = results.value(QStringLiteral("uris")).toStringList();
+            if (!uris.isEmpty()) {
+                done(QUrl(uris.first()).toLocalFile());
+            }
+        }
+    }, this);
+}
+
+void App::importSxcu()
+{
+    chooseDialog(QStringLiteral("Import a ShareX custom uploader (.sxcu)"), false, {QStringLiteral("*.sxcu"), QStringLiteral("*.json")}, [this](const QString &path) {
+        const QVariantMap result = m_destinations->importSxcu(path);
+        if (result.contains(QStringLiteral("error"))) {
+            Q_EMIT message(result.value(QStringLiteral("error")).toString(), true);
+        } else {
+            Q_EMIT message(QStringLiteral("Added “%1”.").arg(result.value(QStringLiteral("name")).toString()), false);
+        }
+    });
+}
+
+void App::revealSecret(const QString &id, const QString &key)
+{
+    if (key != QLatin1String("definition") || m_destinations->get(id).value(QStringLiteral("type")).toString() != QLatin1String("custom")) {
+        return;
+    }
+    m_keyring->read(id + QLatin1Char('/') + key, [this, id, key](bool ok, const QString &value, const QString &) {
+        if (ok) {
+            Q_EMIT secretRevealed(id, key, value);
+        }
+    });
+}
+
+void App::chooseFolder(const QString &kind)
+{
+    chooseDialog(kind == QLatin1String("video") ? QStringLiteral("Folder for Screen Recordings") : QStringLiteral("Folder for Screenshots"), true, {}, [this, kind](const QString &path) {
+        if (path.isEmpty()) {
+            return;
+        }
+        if (kind == QLatin1String("video")) {
+            m_store->setVideoFolder(path);
+        } else {
+            m_store->setImageFolder(path);
+        }
+    });
+}
+
+void App::chooseFile(const QString &purpose)
+{
+    chooseDialog(QStringLiteral("Choose a File"), false, {}, [this, purpose](const QString &path) {
+        Q_EMIT fileChosen(purpose, path);
+    });
+}
+
+void App::loadShortcuts()
+{
+    auto *process = new QProcess(this);
+    connect(process, &QProcess::finished, this, [this, process](int code) {
+        process->deleteLater();
+        QVariantList out;
+        if (code == 0) {
+            const QJsonArray actions = QJsonDocument::fromJson(process->readAllStandardOutput()).object().value(QStringLiteral("actions")).toArray();
+            for (const QJsonValue &value : actions) {
+                const QJsonObject action = value.toObject();
+                if (action.value(QStringLiteral("category")).toString() == QLatin1String("capture") && action.value(QStringLiteral("id")).toString().startsWith(QLatin1String("capture"))) {
+                    out.append(action.toVariantMap());
+                }
+            }
+        }
+        Q_EMIT shortcutsLoaded(out);
+    });
+    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) {
+            process->deleteLater();
+            Q_EMIT shortcutsLoaded({});
+        }
+    });
+    process->start(QStringLiteral("kwick-keys"), {QStringLiteral("list"), QStringLiteral("--json"), QStringLiteral("--no-conflicts")});
+}
+
+void App::setShortcut(const QString &action, const QString &chord, bool force)
+{
+    auto *process = new QProcess(this);
+    connect(process, &QProcess::finished, this, [this, process, action](int code) {
+        process->deleteLater();
+        const QByteArray out = process->readAllStandardOutput();
+        const QJsonObject result = QJsonDocument::fromJson(out).object();
+        QString detail = result.value(QStringLiteral("error")).toString();
+        if (detail.isEmpty()) {
+            detail = QString::fromUtf8(process->readAllStandardError()).trimmed().remove(QStringLiteral("kwick-keys: "));
+        }
+        Q_EMIT shortcutResult(action, code == 0, code == 0 ? QString() : detail);
+        if (code == 0) {
+            QProcess::startDetached(QStringLiteral("kwick-keys"), {QStringLiteral("apply")});
+            loadShortcuts();
+        }
+    });
+    QStringList arguments{QStringLiteral("set"), action, chord.isEmpty() ? QStringLiteral("none") : chord, QStringLiteral("--json")};
+    if (force) {
+        arguments << QStringLiteral("--force");
+    }
+    process->start(QStringLiteral("kwick-keys"), arguments);
+}
+
+void App::resetShortcut(const QString &action)
+{
+    auto *process = new QProcess(this);
+    connect(process, &QProcess::finished, this, [this, process, action](int code) {
+        process->deleteLater();
+        Q_EMIT shortcutResult(action, code == 0, QString::fromUtf8(process->readAllStandardError()).trimmed());
+        QProcess::startDetached(QStringLiteral("kwick-keys"), {QStringLiteral("apply")});
+        loadShortcuts();
+    });
+    process->start(QStringLiteral("kwick-keys"), {QStringLiteral("reset"), action});
+}
+
+void App::ensureTray()
+{
+    if (m_tray || !qobject_cast<QApplication *>(QCoreApplication::instance())) {
+        return;
+    }
+    m_tray = new Tray(this);
+    updateIdle();
+}
+
+void App::setTray(bool on)
+{
+    m_store->setTray(on);
+    const QString autostart = configDir() + QStringLiteral("/autostart/kwick-capture-tray.desktop");
+    if (on) {
+        QDir().mkpath(QFileInfo(autostart).absolutePath());
+        QSaveFile file(autostart);
+        if (file.open(QIODevice::WriteOnly)) {
+            file.write("[Desktop Entry]\nType=Application\nName=Capture\nComment=Capture menu in the system tray\nExec=kwick-capture --tray\nIcon=kwick-capture\nNoDisplay=true\nX-KDE-autostart-phase=2\n");
+            file.commit();
+        }
+        if (qobject_cast<QApplication *>(QCoreApplication::instance())) {
+            ensureTray();
+        } else {
+            QProcess::startDetached(QStringLiteral("/bin/sh"), {QStringLiteral("-c"), QStringLiteral("sleep 1; exec kwick-capture --settings")});
+            QTimer::singleShot(150, qApp, &QCoreApplication::quit);
+        }
+    } else {
+        QFile::remove(autostart);
+        if (m_tray) {
+            m_tray->deleteLater();
+        }
+        m_tray = nullptr;
+        updateIdle();
     }
 }

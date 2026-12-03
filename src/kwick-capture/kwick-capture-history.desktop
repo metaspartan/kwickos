@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Capture History
+GenericName=Screenshot History
+Comment=Browse, search, copy and upload your screenshots, screen recordings and copied text
+Keywords=screenshot;history;upload;imgur;s3;webdav;sftp;recordings;captures;
+Exec=/usr/bin/kwick-capture --history
+Icon=kwick-capture
+Terminal=false
+StartupNotify=false
+Categories=Utility;Graphics;
+Actions=Settings;
+
+[Desktop Action Settings]
+Name=Capture Settings
+Exec=/usr/bin/kwick-capture --settings
