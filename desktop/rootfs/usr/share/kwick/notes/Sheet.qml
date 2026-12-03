@@ -21,6 +21,7 @@ Popup {
     parent: Overlay.overlay
     anchors.centerIn: parent
     width: Look.win ? 460 : 400
+    height: Math.min(implicitHeight, Math.max(200, (parent ? parent.height : implicitHeight + 40) - 40))
     modal: true
     focus: true
     padding: 0
@@ -78,83 +79,99 @@ Popup {
         Keys.onReturnPressed: dlg.accept()
         Keys.onEnterPressed: dlg.accept()
 
-        ColumnLayout {
+        Flickable {
+            id: bodyFlick
+            readonly property real side: Look.win ? 24 : 22
+            readonly property real padEnd: Look.win ? 22 : 16
             Layout.fillWidth: true
-            Layout.margins: Look.win ? 24 : 22
-            Layout.bottomMargin: Look.win ? 22 : 16
-            spacing: Look.win ? 12 : 8
+            Layout.fillHeight: true
+            Layout.preferredHeight: contentHeight
+            contentWidth: width
+            contentHeight: bodyCol.implicitHeight + side + padEnd
+            interactive: contentHeight > height + 1
+            clip: interactive
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar { policy: bodyFlick.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
 
-            Text {
-                Layout.fillWidth: true
-                horizontalAlignment: Look.win ? Text.AlignLeft : Text.AlignHCenter
-                text: dlg.title
-                color: Look.text
-                font.family: Look.display
-                font.pixelSize: Look.win ? 20 : Look.gnu ? 18 : 14
-                font.weight: Look.win ? Font.DemiBold : Font.Bold
-                wrapMode: Text.WordWrap
-            }
-            Text {
-                visible: dlg.body !== ""
-                Layout.fillWidth: true
-                horizontalAlignment: Look.win ? Text.AlignLeft : Text.AlignHCenter
-                text: dlg.body
-                color: Look.win ? Look.text : Look.sub
-                font.family: Look.sans
-                font.pixelSize: Look.win ? 14 : 12
-                lineHeight: 1.2
-                wrapMode: Text.WordWrap
-            }
-            Repeater {
-                id: fieldRep
-                model: dlg.fields
-                delegate: ColumnLayout {
-                    id: fd
-                    required property var modelData
-                    property alias input: ti
+            ColumnLayout {
+                id: bodyCol
+                x: bodyFlick.side
+                y: bodyFlick.side
+                width: bodyFlick.width - bodyFlick.side * 2
+                spacing: Look.win ? 12 : 8
+
+                Text {
                     Layout.fillWidth: true
-                    Layout.topMargin: 4
-                    spacing: 4
-                    Text {
-                        visible: !!fd.modelData.label
-                        text: fd.modelData.label || ""
-                        color: Look.sub
-                        font.family: Look.sans
-                        font.pixelSize: 12
-                    }
-                    Rectangle {
+                    horizontalAlignment: Look.win ? Text.AlignLeft : Text.AlignHCenter
+                    text: dlg.title
+                    color: Look.text
+                    font.family: Look.display
+                    font.pixelSize: Look.win ? 20 : Look.gnu ? 18 : 14
+                    font.weight: Look.win ? Font.DemiBold : Font.Bold
+                    wrapMode: Text.WordWrap
+                }
+                Text {
+                    visible: dlg.body !== ""
+                    Layout.fillWidth: true
+                    horizontalAlignment: Look.win ? Text.AlignLeft : Text.AlignHCenter
+                    text: dlg.body
+                    color: Look.win ? Look.text : Look.sub
+                    font.family: Look.sans
+                    font.pixelSize: Look.win ? 14 : 12
+                    lineHeight: 1.2
+                    wrapMode: Text.WordWrap
+                }
+                Repeater {
+                    id: fieldRep
+                    model: dlg.fields
+                    delegate: ColumnLayout {
+                        id: fd
+                        required property var modelData
+                        property alias input: ti
                         Layout.fillWidth: true
-                        implicitHeight: Touch.hit(Look.mac ? 26 : 32)
-                        radius: Look.controlRadius
-                        color: Look.mac ? (Look.light ? "#ffffff" : "#1e1e1e") : Look.field
-                        border.width: Look.mac || Look.win ? 1 : (ti.activeFocus ? 2 : 0)
-                        border.color: ti.activeFocus ? Look.accent : Look.mac ? (Look.light ? "#c8c8cc" : "#4a4a4d") : Look.fieldStroke
-                        TextInput {
-                            id: ti
-                            anchors.fill: parent
-                            anchors.leftMargin: 8
-                            anchors.rightMargin: 8
-                            verticalAlignment: TextInput.AlignVCenter
-                            text: fd.modelData.value || ""
-                            color: Look.text
+                        Layout.topMargin: 4
+                        spacing: 4
+                        Text {
+                            visible: !!fd.modelData.label
+                            text: fd.modelData.label || ""
+                            color: Look.sub
                             font.family: Look.sans
-                            font.pixelSize: Look.uiSize
-                            selectByMouse: true
-                            selectionColor: Look.selection
-                            selectedTextColor: Look.text
-                            clip: true
-                            onTextChanged: {
-                                const v = Object.assign({}, dlg.values)
-                                v[fd.modelData.id] = text
-                                dlg.values = v
-                            }
-                            onAccepted: dlg.accept()
-                            Text {
-                                visible: !ti.text.length
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: fd.modelData.placeholder || ""
-                                color: Look.faint
-                                font: ti.font
+                            font.pixelSize: 12
+                        }
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: Touch.hit(Look.mac ? 26 : 32)
+                            radius: Look.controlRadius
+                            color: Look.mac ? (Look.light ? "#ffffff" : "#1e1e1e") : Look.field
+                            border.width: Look.mac || Look.win ? 1 : (ti.activeFocus ? 2 : 0)
+                            border.color: ti.activeFocus ? Look.accent : Look.mac ? (Look.light ? "#c8c8cc" : "#4a4a4d") : Look.fieldStroke
+                            TextInput {
+                                id: ti
+                                anchors.fill: parent
+                                anchors.leftMargin: 8
+                                anchors.rightMargin: 8
+                                verticalAlignment: TextInput.AlignVCenter
+                                text: fd.modelData.value || ""
+                                color: Look.text
+                                font.family: Look.sans
+                                font.pixelSize: Look.uiSize
+                                selectByMouse: true
+                                selectionColor: Look.selection
+                                selectedTextColor: Look.text
+                                clip: true
+                                onTextChanged: {
+                                    const v = Object.assign({}, dlg.values)
+                                    v[fd.modelData.id] = text
+                                    dlg.values = v
+                                }
+                                onAccepted: dlg.accept()
+                                Text {
+                                    visible: !ti.text.length
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: fd.modelData.placeholder || ""
+                                    color: Look.faint
+                                    font: ti.font
+                                }
                             }
                         }
                     }

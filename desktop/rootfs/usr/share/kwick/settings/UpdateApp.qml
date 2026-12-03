@@ -1,4 +1,6 @@
 import QtQuick
+import QtCore
+import QtQuick.Window
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
 import "file:///usr/share/kwick/qml/touch"
@@ -8,14 +10,65 @@ ApplicationWindow {
     visible: false
     width: 900
     height: 780
-    minimumWidth: 720
-    minimumHeight: 520
+    minimumWidth: 640
+    minimumHeight: 480
     title: "Updates"
     color: Theme.bg
 
+    readonly property int availW: Screen.desktopAvailableWidth
+    readonly property int availH: Screen.desktopAvailableHeight
+    readonly property string screenKey: availW + "x" + availH
+    property bool sized: false
+
+    Settings {
+        id: winMem
+        location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kwick/software-update.conf"
+        category: "window"
+    }
+
+    function fitWindow() {
+        var aw = availW, ah = availH
+        if (aw <= 0 || ah <= 0)
+            return false
+        var w = Number(winMem.value(screenKey + "/width", 0))
+        var h = Number(winMem.value(screenKey + "/height", 0))
+        var m = String(winMem.value(screenKey + "/maximized", "false")) === "true"
+        if (w >= minimumWidth && h >= minimumHeight && w <= aw && h <= ah) {
+            width = w
+            height = h
+            return m
+        }
+        var dw = width, dh = height
+        width = Math.max(minimumWidth, Math.min(dw, aw - 40))
+        height = Math.max(minimumHeight, Math.min(dh, ah - 40))
+        return m || dw > aw * 0.9 || dh > ah * 0.9
+    }
+
+    function rememberSize() {
+        if (visibility === Window.Maximized || visibility === Window.FullScreen) {
+            winMem.setValue(screenKey + "/maximized", true)
+            return
+        }
+        if (visibility !== Window.Windowed)
+            return
+        winMem.setValue(screenKey + "/maximized", false)
+        winMem.setValue(screenKey + "/width", width)
+        winMem.setValue(screenKey + "/height", height)
+    }
+
+    Timer { id: memTimer; interval: 400; onTriggered: win.rememberSize() }
+    onWidthChanged: if (sized) memTimer.restart()
+    onHeightChanged: if (sized) memTimer.restart()
+    onVisibilityChanged: if (sized) memTimer.restart()
+
     Component.onCompleted: {
         Qt.application.domain = "softwareupdate.kwickos.org"
-        visible = true
+        var maxed = fitWindow()
+        if (maxed)
+            showMaximized()
+        else
+            visible = true
+        sized = true
         Sys.refresh()
     }
 

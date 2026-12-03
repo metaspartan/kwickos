@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtCore
+import QtQuick.Window
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
 import "file:///usr/share/kwick/qml/touch"
@@ -32,7 +33,50 @@ ApplicationWindow {
     property var leanRetry: ({})
     property bool sidebarOpen: true
     readonly property bool sidebarShown: sidebarOpen && width >= 760
+    readonly property bool narrow: width < 760
+    property bool drawerOpen: false
+    onNarrowChanged: drawerOpen = false
     property int focusIndex: 0
+
+    readonly property int availW: Screen.desktopAvailableWidth
+    readonly property int availH: Screen.desktopAvailableHeight
+    readonly property string screenKey: availW + "x" + availH
+    property bool sized: false
+    Settings {
+        id: winMem
+        location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kwick/math.conf"
+        category: "window"
+    }
+    function fitWindow() {
+        var aw = availW, ah = availH
+        if (aw <= 0 || ah <= 0) return false
+        var w = Number(winMem.value(screenKey + "/width", 0))
+        var h = Number(winMem.value(screenKey + "/height", 0))
+        var m = String(winMem.value(screenKey + "/maximized", "false")) === "true"
+        if (w >= minimumWidth && h >= minimumHeight && w <= aw && h <= ah) {
+            width = w
+            height = h
+            return m
+        }
+        var dw = width, dh = height
+        width = Math.max(minimumWidth, Math.min(dw, aw - 40))
+        height = Math.max(minimumHeight, Math.min(dh, ah - 40))
+        return m || dw > aw * 0.9 || dh > ah * 0.9
+    }
+    function rememberSize() {
+        if (visibility === Window.Maximized || visibility === Window.FullScreen) {
+            winMem.setValue(screenKey + "/maximized", true)
+            return
+        }
+        if (visibility !== Window.Windowed) return
+        winMem.setValue(screenKey + "/maximized", false)
+        winMem.setValue(screenKey + "/width", width)
+        winMem.setValue(screenKey + "/height", height)
+    }
+    Timer { id: memTimer; interval: 400; onTriggered: win.rememberSize() }
+    onWidthChanged: if (sized) memTimer.restart()
+    onHeightChanged: if (sized) memTimer.restart()
+    onVisibilityChanged: if (sized) memTimer.restart()
     property bool loading: false
 
     readonly property var examples: [
@@ -531,7 +575,12 @@ ApplicationWindow {
     onClosing: if (saveTimer.running) saveNow()
 
     Component.onCompleted: {
-        win.visible = true
+        var maxed = fitWindow()
+        if (maxed)
+            showMaximized()
+        else
+            win.visible = true
+        sized = true
         if (!be.start())
             setCells(parseNote(win.welcome))
     }
@@ -557,124 +606,27 @@ ApplicationWindow {
         sequence: "Ctrl+E"
         onActivated: win.exact = !win.exact
     }
+    Shortcut {
+        sequence: "Escape"
+        enabled: win.narrow && win.drawerOpen
+        onActivated: win.drawerOpen = false
+    }
+
+    function toggleSidebar() {
+        if (win.narrow)
+            win.drawerOpen = !win.drawerOpen
+        else
+            win.sidebarOpen = !win.sidebarOpen
+    }
 
     RowLayout {
         anchors.fill: parent
         spacing: 0
 
-        Rectangle {
-            id: sidebar
+        Item {
             visible: win.sidebarShown
             Layout.fillHeight: true
             Layout.preferredWidth: 250
-            color: Look.sidebar
-
-            ColumnLayout {
-                anchors.fill: parent
-                anchors.topMargin: 12
-                spacing: 6
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: 16
-                    Layout.rightMargin: 10
-                    Text {
-                        text: "Sheets"
-                        color: Look.text
-                        font.family: Look.display
-                        font.pixelSize: Look.mac ? 15 : 16
-                        font.weight: Font.DemiBold
-                        Layout.fillWidth: true
-                    }
-                    Btn {
-                        flat: true
-                        glyph: "compose"
-                        onClicked: win.newNote("")
-                    }
-                }
-
-                ListView {
-                    id: noteList
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    clip: true
-                    spacing: 2
-                    model: win.notes
-                    boundsBehavior: Flickable.StopAtBounds
-                    delegate: Rectangle {
-                        id: nrow
-                        required property var modelData
-                        readonly property bool on: modelData.name === win.note
-                        x: 8
-                        width: noteList.width - 16
-                        height: Touch.grow(54, 8)
-                        radius: Look.controlRadius
-                        color: on ? (Look.win ? Look.selected : Qt.rgba(Look.accent.r, Look.accent.g, Look.accent.b, Look.light ? 0.16 : 0.28)) : nma.containsMouse ? Look.hover : "transparent"
-                        Rectangle {
-                            visible: Look.win && nrow.on
-                            x: 0
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 3
-                            height: 16
-                            radius: 1.5
-                            color: Look.accent
-                        }
-                        Column {
-                            x: 12
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: parent.width - 24
-                            spacing: 2
-                            Text {
-                                width: parent.width
-                                text: nrow.on ? win.noteTitle : nrow.modelData.title
-                                color: Look.text
-                                font.family: Look.sans
-                                font.pixelSize: 13
-                                font.weight: Font.DemiBold
-                                elide: Text.ElideRight
-                            }
-                            Text {
-                                width: parent.width
-                                text: win.dateText(nrow.modelData.modified) + "  " + (nrow.modelData.preview || "")
-                                color: Look.sub
-                                font.family: Look.sans
-                                font.pixelSize: 12
-                                elide: Text.ElideRight
-                            }
-                        }
-                        MouseArea {
-                            id: nma
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            acceptedButtons: Qt.LeftButton | Qt.RightButton
-                            onClicked: (m) => {
-                                if (m.button === Qt.RightButton) {
-                                    confirm.ask("Delete “" + nrow.modelData.title + "”?", "The sheet moves to Math’s trash folder in ~/.local/share/kwick-math/notes/.trash.", "Delete", function () { win.deleteNote(nrow.modelData.name) })
-                                } else if (!nrow.on) {
-                                    win.openNote(nrow.modelData.name)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    Layout.margins: 14
-                    text: be.error !== "" ? be.error : be.ready ? be.versions + (be.casAvailable ? " · symbolic math ready" : " · symbolic math not installed") : "Starting the math engine…"
-                    color: be.error !== "" ? Look.bad : Look.faint
-                    font.family: Look.sans
-                    font.pixelSize: 11
-                    wrapMode: Text.Wrap
-                }
-            }
-
-            Rectangle {
-                anchors.right: parent.right
-                width: 1
-                height: parent.height
-                color: Look.line
-            }
         }
 
         ColumnLayout {
@@ -683,9 +635,11 @@ ApplicationWindow {
             spacing: 0
 
             Rectangle {
+                id: bar
                 Layout.fillWidth: true
                 Layout.preferredHeight: Touch.grow(52, 10)
                 color: Look.content
+                readonly property bool fewDigits: width < 580
 
                 RowLayout {
                     anchors.fill: parent
@@ -696,8 +650,7 @@ ApplicationWindow {
                     Btn {
                         flat: true
                         glyph: "sidebar"
-                        visible: win.width >= 760
-                        onClicked: win.sidebarOpen = !win.sidebarOpen
+                        onClicked: win.toggleSidebar()
                     }
                     Text {
                         text: win.noteTitle
@@ -714,6 +667,7 @@ ApplicationWindow {
                         onPicked: (id) => win.exact = id === "exact"
                     }
                     Rectangle {
+                        visible: !bar.fewDigits
                         implicitWidth: digitsRow.implicitWidth + 8
                         implicitHeight: Touch.hit(Look.mac ? 26 : 32)
                         radius: Look.mac ? 7 : 8
@@ -807,13 +761,67 @@ ApplicationWindow {
                     Btn {
                         id: leanBtn
                         glyph: "lean"
-                        text: win.install ? Math.round((win.install.progress || 0) * 100) + "%" : win.lean.installed ? "Lean" : "Lean"
+                        text: win.install ? Math.round((win.install.progress || 0) * 100) + "%" : bar.width < 660 ? "" : win.lean.installed ? "Lean" : "Lean"
                         onClicked: leanPop.open()
                         LeanPopup {
                             id: leanPop
                             app: win
                             y: leanBtn.height + 6
                             x: leanBtn.width - width
+                        }
+                    }
+                    Btn {
+                        id: moreBtn
+                        flat: true
+                        glyph: "more"
+                        visible: win.width < 900 || bar.fewDigits
+                        onClicked: moreMenu.open()
+                        Popup {
+                            id: moreMenu
+                            y: moreBtn.height + 6
+                            x: moreBtn.width - width
+                            padding: 6
+                            margins: 8
+                            background: Rectangle {
+                                radius: Look.radius
+                                color: Look.popup
+                                border.width: 1
+                                border.color: Look.cardStroke
+                            }
+                            contentItem: Column {
+                                spacing: 0
+                                MenuItemRow {
+                                    visible: win.width < 900
+                                    glyph: win.angle === "rad" ? "check" : "none"
+                                    label: "Radians"
+                                    onTriggered: {
+                                        moreMenu.close()
+                                        win.angle = "rad"
+                                    }
+                                }
+                                MenuItemRow {
+                                    visible: win.width < 900
+                                    glyph: win.angle === "deg" ? "check" : "none"
+                                    label: "Degrees"
+                                    onTriggered: {
+                                        moreMenu.close()
+                                        win.angle = "deg"
+                                    }
+                                }
+                                MenuItemRow {
+                                    visible: bar.fewDigits
+                                    glyph: "plus"
+                                    label: "More Digits"
+                                    hint: win.digits + " digits"
+                                    onTriggered: win.digits = Math.min(50, win.digits + (win.digits >= 20 ? 5 : 1))
+                                }
+                                MenuItemRow {
+                                    visible: bar.fewDigits
+                                    glyph: "minus"
+                                    label: "Fewer Digits"
+                                    onTriggered: win.digits = Math.max(2, win.digits + (win.digits > 20 ? -5 : -1))
+                                }
+                            }
                         }
                     }
                     Btn {
@@ -827,69 +835,83 @@ ApplicationWindow {
                             x: helpBtn.width - width
                             width: 420
                             padding: 14
+                            margins: 8
                             background: Rectangle {
                                 radius: Look.radius
                                 color: Look.popup
                                 border.width: 1
                                 border.color: Look.cardStroke
                             }
-                            contentItem: Column {
-                                spacing: 2
-                                Text {
-                                    text: "Try these"
-                                    color: Look.text
-                                    font.family: Look.sans
-                                    font.pixelSize: 14
-                                    font.weight: Font.DemiBold
-                                    bottomPadding: 6
+                            contentItem: Flickable {
+                                implicitWidth: helpCol.implicitWidth
+                                implicitHeight: helpCol.implicitHeight
+                                contentWidth: width
+                                contentHeight: helpCol.implicitHeight
+                                interactive: contentHeight > height + 1
+                                boundsBehavior: Flickable.StopAtBounds
+                                clip: interactive
+                                ScrollBar.vertical: ScrollBar {
+                                    policy: ScrollBar.AsNeeded
                                 }
-                                Repeater {
-                                    model: win.examples
-                                    delegate: Rectangle {
-                                        id: exampleRow
-                                        required property var modelData
-                                        width: 392
-                                        height: Touch.grow(26, 10)
-                                        radius: Look.controlRadius
-                                        color: exm.containsMouse ? Look.hover : "transparent"
-                                        Text {
-                                            x: 6
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            width: 210
-                                            text: exampleRow.modelData.t
-                                            color: Look.text
-                                            font.family: Look.codeFont
-                                            font.pixelSize: 12
-                                            elide: Text.ElideRight
-                                        }
-                                        Text {
-                                            x: 222
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            text: exampleRow.modelData.d
-                                            color: Look.sub
-                                            font.family: Look.sans
-                                            font.pixelSize: 12
-                                        }
-                                        MouseArea {
-                                            id: exm
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                helpPop.close()
-                                                win.insertText(exampleRow.modelData.t)
+                                Column {
+                                    id: helpCol
+                                    spacing: 2
+                                    Text {
+                                        text: "Try these"
+                                        color: Look.text
+                                        font.family: Look.sans
+                                        font.pixelSize: 14
+                                        font.weight: Font.DemiBold
+                                        bottomPadding: 6
+                                    }
+                                    Repeater {
+                                        model: win.examples
+                                        delegate: Rectangle {
+                                            id: exampleRow
+                                            required property var modelData
+                                            width: 392
+                                            height: Touch.grow(26, 10)
+                                            radius: Look.controlRadius
+                                            color: exm.containsMouse ? Look.hover : "transparent"
+                                            Text {
+                                                x: 6
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: 210
+                                                text: exampleRow.modelData.t
+                                                color: Look.text
+                                                font.family: Look.codeFont
+                                                font.pixelSize: 12
+                                                elide: Text.ElideRight
+                                            }
+                                            Text {
+                                                x: 222
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: exampleRow.modelData.d
+                                                color: Look.sub
+                                                font.family: Look.sans
+                                                font.pixelSize: 12
+                                            }
+                                            MouseArea {
+                                                id: exm
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    helpPop.close()
+                                                    win.insertText(exampleRow.modelData.t)
+                                                }
                                             }
                                         }
                                     }
-                                }
-                                Text {
-                                    width: 392
-                                    topPadding: 8
-                                    wrapMode: Text.Wrap
-                                    text: "Variables carry down the page, ans is the last answer, # starts a heading and // a comment. Hover an answer to copy it as text, LaTeX or Unicode. Ctrl+E switches exact and decimal. Type ```lean and press Return for a Lean proof."
-                                    color: Look.sub
-                                    font.family: Look.sans
-                                    font.pixelSize: 12
+                                    Text {
+                                        width: 392
+                                        topPadding: 8
+                                        wrapMode: Text.Wrap
+                                        text: "Variables carry down the page, ans is the last answer, # starts a heading and // a comment. Hover an answer to copy it as text, LaTeX or Unicode. Ctrl+E switches exact and decimal. Type ```lean and press Return for a Lean proof."
+                                        color: Look.sub
+                                        font.family: Look.sans
+                                        font.pixelSize: 12
+                                    }
                                 }
                             }
                         }
@@ -999,6 +1021,149 @@ ApplicationWindow {
                     font.pixelSize: 14
                 }
             }
+        }
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        visible: opacity > 0
+        opacity: win.narrow && win.drawerOpen ? 1 : 0
+        color: Qt.rgba(0, 0, 0, Look.light ? 0.2 : 0.4)
+        Behavior on opacity { NumberAnimation { duration: 160 } }
+        MouseArea {
+            anchors.fill: parent
+            onClicked: win.drawerOpen = false
+        }
+    }
+
+    Rectangle {
+        id: sidebar
+        x: win.narrow && !win.drawerOpen ? -width : 0
+        visible: win.sidebarShown || (win.narrow && x > -width)
+        width: 250
+        height: parent.height
+        color: Look.sidebar
+        Behavior on x {
+            enabled: win.narrow
+            NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            enabled: win.narrow
+            acceptedButtons: Qt.AllButtons
+        }
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.topMargin: 12
+            spacing: 6
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: 16
+                Layout.rightMargin: 10
+                Text {
+                    text: "Sheets"
+                    color: Look.text
+                    font.family: Look.display
+                    font.pixelSize: Look.mac ? 15 : 16
+                    font.weight: Font.DemiBold
+                    Layout.fillWidth: true
+                }
+                Btn {
+                    flat: true
+                    glyph: "compose"
+                    onClicked: {
+                        win.drawerOpen = false
+                        win.newNote("")
+                    }
+                }
+            }
+
+            ListView {
+                id: noteList
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                spacing: 2
+                model: win.notes
+                boundsBehavior: Flickable.StopAtBounds
+                delegate: Rectangle {
+                    id: nrow
+                    required property var modelData
+                    readonly property bool on: modelData.name === win.note
+                    x: 8
+                    width: noteList.width - 16
+                    height: Touch.grow(54, 8)
+                    radius: Look.controlRadius
+                    color: on ? (Look.win ? Look.selected : Qt.rgba(Look.accent.r, Look.accent.g, Look.accent.b, Look.light ? 0.16 : 0.28)) : nma.containsMouse ? Look.hover : "transparent"
+                    Rectangle {
+                        visible: Look.win && nrow.on
+                        x: 0
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 3
+                        height: 16
+                        radius: 1.5
+                        color: Look.accent
+                    }
+                    Column {
+                        x: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - 24
+                        spacing: 2
+                        Text {
+                            width: parent.width
+                            text: nrow.on ? win.noteTitle : nrow.modelData.title
+                            color: Look.text
+                            font.family: Look.sans
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            width: parent.width
+                            text: win.dateText(nrow.modelData.modified) + "  " + (nrow.modelData.preview || "")
+                            color: Look.sub
+                            font.family: Look.sans
+                            font.pixelSize: 12
+                            elide: Text.ElideRight
+                        }
+                    }
+                    MouseArea {
+                        id: nma
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        onClicked: (m) => {
+                            if (m.button === Qt.RightButton) {
+                                confirm.ask("Delete “" + nrow.modelData.title + "”?", "The sheet moves to Math’s trash folder in ~/.local/share/kwick-math/notes/.trash.", "Delete", function () { win.deleteNote(nrow.modelData.name) })
+                            } else {
+                                win.drawerOpen = false
+                                if (!nrow.on)
+                                    win.openNote(nrow.modelData.name)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Text {
+                Layout.fillWidth: true
+                Layout.margins: 14
+                text: be.error !== "" ? be.error : be.ready ? be.versions + (be.casAvailable ? " · symbolic math ready" : " · symbolic math not installed") : "Starting the math engine…"
+                color: be.error !== "" ? Look.bad : Look.faint
+                font.family: Look.sans
+                font.pixelSize: 11
+                wrapMode: Text.Wrap
+            }
+        }
+
+        Rectangle {
+            anchors.right: parent.right
+            width: 1
+            height: parent.height
+            color: Look.line
         }
     }
 

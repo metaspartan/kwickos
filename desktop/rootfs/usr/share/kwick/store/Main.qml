@@ -1,5 +1,6 @@
 import QtQuick
 import QtCore
+import QtQuick.Window
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
 import "file:///usr/share/kwick/qml/touch"
@@ -9,10 +10,58 @@ ApplicationWindow {
     visible: false
     width: 1200
     height: 800
-    minimumWidth: 940
-    minimumHeight: 620
+    minimumWidth: 640
+    minimumHeight: 480
     title: "Software"
     color: Look.window
+
+    readonly property int availW: Screen.desktopAvailableWidth
+    readonly property int availH: Screen.desktopAvailableHeight
+    readonly property string screenKey: availW + "x" + availH
+    property bool sized: false
+    readonly property bool sideDocked: width >= 780
+    property bool sideOpen: false
+    readonly property bool railCompact: height < 560
+    onSideDockedChanged: sideOpen = false
+
+    Settings {
+        id: winMem
+        location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kwick/store.conf"
+        category: "window"
+    }
+
+    function fitWindow() {
+        var aw = availW, ah = availH
+        if (aw <= 0 || ah <= 0) return false
+        var w = Number(winMem.value(screenKey + "/width", 0))
+        var h = Number(winMem.value(screenKey + "/height", 0))
+        var m = String(winMem.value(screenKey + "/maximized", "false")) === "true"
+        if (w >= minimumWidth && h >= minimumHeight && w <= aw && h <= ah) {
+            width = w
+            height = h
+            return m
+        }
+        var dw = width, dh = height
+        width = Math.max(minimumWidth, Math.min(dw, aw - 40))
+        height = Math.max(minimumHeight, Math.min(dh, ah - 40))
+        return m || dw > aw * 0.9 || dh > ah * 0.9
+    }
+
+    function rememberSize() {
+        if (visibility === Window.Maximized || visibility === Window.FullScreen) {
+            winMem.setValue(screenKey + "/maximized", true)
+            return
+        }
+        if (visibility !== Window.Windowed) return
+        winMem.setValue(screenKey + "/maximized", false)
+        winMem.setValue(screenKey + "/width", width)
+        winMem.setValue(screenKey + "/height", height)
+    }
+
+    Timer { id: memTimer; interval: 400; onTriggered: win.rememberSize() }
+    onWidthChanged: if (sized) memTimer.restart()
+    onHeightChanged: if (sized) memTimer.restart()
+    onVisibilityChanged: if (sized) memTimer.restart()
 
     property var home: ({})
     property bool homeLoading: true
@@ -207,7 +256,10 @@ ApplicationWindow {
 
     Component.onCompleted: {
         Qt.application.domain = "store.kwickos.org"
-        win.visible = true
+        var maxed = win.fitWindow()
+        if (maxed) win.showMaximized()
+        else win.visible = true
+        win.sized = true
         Store.workerUp()
         const ca = win.cached("appearance")
         if (ca) {
@@ -262,7 +314,8 @@ ApplicationWindow {
     }
 
     Shortcut { sequences: [StandardKey.Back, "Alt+Left", "Backspace"]; enabled: win.stack.length > 1 && !(activeFocusItem && activeFocusItem.hasOwnProperty("cursorPosition")); onActivated: win.back() }
-    Shortcut { sequences: [StandardKey.Find]; onActivated: { searchBox.input.forceActiveFocus(); if (Look.gnu) gnuSearch.shown = true } }
+    Shortcut { sequences: [StandardKey.Find]; onActivated: { if (Look.mac && !win.sideDocked) win.sideOpen = true; searchBox.input.forceActiveFocus(); if (Look.gnu) gnuSearch.shown = true } }
+    Shortcut { sequence: "Escape"; enabled: win.sideOpen; onActivated: win.sideOpen = false }
 
     readonly property var macNav: [
         { id: "home", label: "Discover", glyph: "discover" },
@@ -283,6 +336,7 @@ ApplicationWindow {
     ].concat(Store.agentsOn ? [{ id: "cat:agents", label: "AI Hub", glyph: "agents" }, { id: "cat:local-ai", label: "Local AI", glyph: "agents" }] : [])
 
     function pick(id) {
+        sideOpen = false
         if (id.indexOf("cat:") === 0) {
             var c = id.slice(4)
             var names = { create: "Create", work: "Work", play: Look.win ? "Gaming" : "Play", develop: "Develop", agents: "AI Agents", "local-ai": "Local AI" }
@@ -326,7 +380,7 @@ ApplicationWindow {
         property bool on: win.root === item.id
         property int badge: 0
         implicitWidth: 64
-        implicitHeight: 58
+        implicitHeight: win.railCompact ? 50 : 58
         radius: 6
         color: riArea.containsMouse ? Look.hover : "transparent"
         Rectangle {
@@ -342,7 +396,7 @@ ApplicationWindow {
         Glyph {
             id: rg
             anchors.horizontalCenter: parent.horizontalCenter
-            y: 10
+            y: win.railCompact ? 7 : 10
             name: ri.item.glyph
             size: 20
             stroke: ri.on ? 2 : 1.6
@@ -375,64 +429,10 @@ ApplicationWindow {
         anchors.fill: parent
         spacing: 0
 
-        Rectangle {
-            visible: Look.mac
+        Item {
+            visible: Look.mac && win.sideDocked
             Layout.fillHeight: true
             Layout.preferredWidth: 230
-            color: Look.sidebar
-            Rectangle { width: 1; height: parent.height; anchors.right: parent.right; color: Look.line }
-            ColumnLayout {
-                anchors.fill: parent
-                anchors.margins: 12
-                anchors.topMargin: 14
-                spacing: 2
-                SearchField {
-                    id: macSearch
-                    Layout.fillWidth: true
-                    Layout.bottomMargin: 12
-                    onAccepted: function (t) { win.search(t) }
-                    onCleared: if (win.root === "search") win.go("home")
-                }
-                Repeater {
-                    model: win.macNav
-                    delegate: NavItem {
-                        required property var modelData
-                        item: modelData
-                        badge: modelData.id === "updates" ? Store.updateCount : 0
-                        Layout.topMargin: modelData.id === "updates" ? 14 : 0
-                    }
-                }
-                Item { Layout.fillHeight: true }
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: 6
-                    spacing: 8
-                    Rectangle {
-                        implicitWidth: 28
-                        implicitHeight: 28
-                        radius: 14
-                        color: Look.light ? "#d1d1d6" : "#48484a"
-                        Glyph { anchors.centerIn: parent; name: "sources"; size: 16; stroke: 1.6; color: Look.sub }
-                    }
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        spacing: 0
-                        Text { text: "Sources"; color: Look.text; font.family: Look.sans; font.pixelSize: 12; font.weight: Font.Medium }
-                        Text {
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            text: ["Flathub", "Debian"].concat(Store.nixOn ? ["Nix"] : []).concat(Store.vendorOn ? ["Vendors"] : []).concat(Store.archOn ? ["Arch"] : []).concat(Store.agentsOn ? ["Agents"] : []).join("\u00a0· ")
-                            color: Look.sub
-                            font.family: Look.sans
-                            font.pixelSize: 11
-                            wrapMode: Text.WordWrap
-                            maximumLineCount: 2
-                            elide: Text.ElideRight
-                        }
-                    }
-                }
-            }
         }
 
         ColumnLayout {
@@ -585,9 +585,22 @@ ApplicationWindow {
                 Rectangle { visible: Look.win; anchors.left: parent.left; anchors.bottom: parent.bottom; height: 10; width: parent.width; color: parent.color }
 
                 Rectangle {
-                    visible: Look.mac && win.stack.length > 1
+                    visible: Look.mac && !win.sideDocked
                     z: 2
                     x: 20
+                    y: 14
+                    width: 30
+                    height: 26
+                    radius: 6
+                    color: sb.containsMouse || win.sideOpen ? Look.hover : "transparent"
+                    Glyph { anchors.centerIn: parent; name: "sidebar"; size: 17; stroke: 1.7; color: Look.sub }
+                    MouseArea { id: sb; anchors.fill: parent; anchors.leftMargin: (parent.width - Touch.hit(parent.width)) / 2; anchors.rightMargin: (parent.width - Touch.hit(parent.width)) / 2; anchors.topMargin: (parent.height - Touch.hit(parent.height)) / 2; anchors.bottomMargin: (parent.height - Touch.hit(parent.height)) / 2; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.sideOpen = !win.sideOpen }
+                }
+
+                Rectangle {
+                    visible: Look.mac && win.stack.length > 1
+                    z: 2
+                    x: win.sideDocked ? 20 : 56
                     y: 14
                     width: 30
                     height: 26
@@ -601,7 +614,7 @@ ApplicationWindow {
                     id: flick
                     visible: !win.catalogWait
                     anchors.fill: parent
-                    anchors.topMargin: Look.mac && win.stack.length > 1 ? 40 : 0
+                    anchors.topMargin: Look.mac && (win.stack.length > 1 || !win.sideDocked) ? 40 : 0
                     clip: true
                     contentWidth: width
                     contentHeight: pageLoader.implicitHeight + 64
@@ -612,7 +625,7 @@ ApplicationWindow {
                         id: pageLoader
                         readonly property real side: Look.gnu ? Math.max(24, (flick.width - 1000) / 2) : Look.win ? 32 : 30
                         x: side
-                        y: Look.mac ? (win.stack.length > 1 ? 4 : 26) : 24
+                        y: Look.mac ? (win.stack.length > 1 || !win.sideDocked ? 4 : 26) : 24
                         width: flick.width - side * 2
                         sourceComponent: {
                             var v = win.cur.view
@@ -633,6 +646,83 @@ ApplicationWindow {
                     spacing: 12
                     BusyIndicator { Layout.alignment: Qt.AlignHCenter; running: parent.visible }
                     Text { Layout.alignment: Qt.AlignHCenter; text: win.catalogWait ? "Updating the app catalog…" : "Loading the catalog…"; color: Look.sub; font.family: Look.sans; font.pixelSize: 13 }
+                }
+            }
+        }
+    }
+
+    Item {
+        id: sideLayer
+        anchors.fill: parent
+        z: 5
+        Rectangle {
+            anchors.fill: parent
+            visible: opacity > 0
+            opacity: win.sideOpen && !win.sideDocked ? 1 : 0
+            color: Qt.rgba(0, 0, 0, Look.light ? 0.18 : 0.4)
+            Behavior on opacity { NumberAnimation { duration: 180 } }
+            MouseArea { anchors.fill: parent; onClicked: win.sideOpen = false }
+        }
+        Rectangle {
+            id: macSide
+            z: 1
+            visible: Look.mac && (win.sideDocked || x > -width)
+            x: win.sideDocked || win.sideOpen ? 0 : -width
+            width: 230
+            height: sideLayer.height
+            color: Look.sidebar
+            Behavior on x { enabled: !win.sideDocked; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            Rectangle { width: 1; height: parent.height; anchors.right: parent.right; color: Look.line }
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 12
+                anchors.topMargin: 14
+                spacing: 2
+                SearchField {
+                    id: macSearch
+                    Layout.fillWidth: true
+                    Layout.bottomMargin: 12
+                    onAccepted: function (t) { win.sideOpen = false; win.search(t) }
+                    onCleared: if (win.root === "search") win.go("home")
+                }
+                Repeater {
+                    model: win.macNav
+                    delegate: NavItem {
+                        required property var modelData
+                        item: modelData
+                        badge: modelData.id === "updates" ? Store.updateCount : 0
+                        Layout.topMargin: modelData.id === "updates" ? 14 : 0
+                    }
+                }
+                Item { Layout.fillHeight: true }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 6
+                    spacing: 8
+                    Rectangle {
+                        implicitWidth: 28
+                        implicitHeight: 28
+                        radius: 14
+                        color: Look.light ? "#d1d1d6" : "#48484a"
+                        Glyph { anchors.centerIn: parent; name: "sources"; size: 16; stroke: 1.6; color: Look.sub }
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        spacing: 0
+                        Text { text: "Sources"; color: Look.text; font.family: Look.sans; font.pixelSize: 12; font.weight: Font.Medium }
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: ["Flathub", "Debian"].concat(Store.nixOn ? ["Nix"] : []).concat(Store.vendorOn ? ["Vendors"] : []).concat(Store.archOn ? ["Arch"] : []).concat(Store.agentsOn ? ["Agents"] : []).join("\u00a0· ")
+                            color: Look.sub
+                            font.family: Look.sans
+                            font.pixelSize: 11
+                            wrapMode: Text.WordWrap
+                            maximumLineCount: 2
+                            elide: Text.ElideRight
+                        }
+                    }
                 }
             }
         }
@@ -754,7 +844,7 @@ ApplicationWindow {
         Rectangle {
             visible: reviewDlg.isAur
             Layout.fillWidth: true
-            Layout.preferredHeight: Math.min(300, win.height - 420)
+            Layout.preferredHeight: Math.max(160, Math.min(300, win.height - 420))
             radius: 6
             color: Look.light ? "#f4f4f6" : "#161618"
             border.width: 1

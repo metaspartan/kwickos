@@ -43,7 +43,7 @@ Rectangle {
                     primary: true
                     glyph: "compose"
                     text: "New note"
-                    onClicked: side.app.newNote()
+                    onClicked: { side.app.sidebarDrawer = false; side.app.newNote() }
                 }
                 ToolBtn {
                     visible: Look.gnu
@@ -66,7 +66,7 @@ Rectangle {
                     visible: !Look.win
                     glyph: "sidebar"
                     tip: "Hide Sidebar"
-                    onClicked: side.app.sidebarWanted = false
+                    onClicked: side.app.hideSidebar()
                 }
             }
         }
@@ -192,6 +192,8 @@ Rectangle {
                         side.app.pickFolder(row.modelData.id)
                         if (m.button === Qt.RightButton)
                             side.app.folderMenu(row.modelData, area, m.x, m.y)
+                        else
+                            side.app.sidebarDrawer = false
                     }
                     onDoubleClicked: if (row.user) side.renaming = row.modelData.id
                 }

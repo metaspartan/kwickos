@@ -14,6 +14,7 @@ Popup {
     focus: true
     padding: Look.win ? 24 : 20
     width: Math.min(Look.win ? 460 : 400, parent ? parent.width - 40 : 400)
+    height: parent ? Math.min(implicitHeight, parent.height - 40) : implicitHeight
     closePolicy: Popup.CloseOnEscape
 
     function ask(t, f) {
@@ -76,52 +77,65 @@ Popup {
 
     contentItem: ColumnLayout {
         spacing: 14
-        RowLayout {
-            spacing: 14
+        Flickable {
+            id: bodyFlick
             Layout.fillWidth: true
-            Rectangle {
-                Layout.alignment: Qt.AlignTop
-                implicitWidth: 40
-                implicitHeight: 40
-                radius: 20
-                color: dlg.target && dlg.target.sys || dlg.perm ? Look.warnBg : Look.badBg
-                Glyph {
-                    anchors.centerIn: parent
-                    name: dlg.perm ? "lock" : dlg.target && dlg.target.sys ? "warning" : "stop"
-                    size: 22
-                    stroke: 1.8
-                    color: dlg.target && dlg.target.sys || dlg.perm ? Look.warn : Look.bad
+            Layout.fillHeight: true
+            Layout.preferredHeight: body.implicitHeight
+            contentWidth: width
+            contentHeight: body.implicitHeight
+            interactive: contentHeight > height + 1
+            clip: interactive
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            RowLayout {
+                id: body
+                width: bodyFlick.width
+                spacing: 14
+                Rectangle {
+                    Layout.alignment: Qt.AlignTop
+                    implicitWidth: 40
+                    implicitHeight: 40
+                    radius: 20
+                    color: dlg.target && dlg.target.sys || dlg.perm ? Look.warnBg : Look.badBg
+                    Glyph {
+                        anchors.centerIn: parent
+                        name: dlg.perm ? "lock" : dlg.target && dlg.target.sys ? "warning" : "stop"
+                        size: 22
+                        stroke: 1.8
+                        color: dlg.target && dlg.target.sys || dlg.perm ? Look.warn : Look.bad
+                    }
                 }
-            }
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 6
-                Text {
+                ColumnLayout {
                     Layout.fillWidth: true
-                    text: !dlg.target ? "" : dlg.target.group ? "End " + dlg.target.name + " and its " + dlg.target.kids + " processes?" : "End “" + dlg.target.name + "”?"
-                    wrapMode: Text.WordWrap
-                    color: Look.text
-                    font.family: Look.sans
-                    font.pixelSize: Look.win ? 18 : 14
-                    font.weight: Font.DemiBold
-                }
-                Text {
-                    Layout.fillWidth: true
-                    text: dlg.error !== "" ? dlg.error
-                        : !dlg.target ? ""
-                        : dlg.target.sys ? "This is part of the desktop session or the system. Ending it can log you out or stop the desktop from working."
-                        : "End asks the app to quit and lets it save its work. Force End stops it at once, and unsaved changes are lost."
-                    wrapMode: Text.WordWrap
-                    color: dlg.error !== "" && !dlg.perm ? Look.bad : Look.sub
-                    font.family: Look.sans
-                    font.pixelSize: Look.body
-                }
-                Text {
-                    visible: !!dlg.target && !dlg.target.group && dlg.target.pid > 0
-                    text: dlg.target ? "Process ID " + dlg.target.pid : ""
-                    color: Look.faint
-                    font.family: Look.sans
-                    font.pixelSize: Look.small
+                    spacing: 6
+                    Text {
+                        Layout.fillWidth: true
+                        text: !dlg.target ? "" : dlg.target.group ? "End " + dlg.target.name + " and its " + dlg.target.kids + " processes?" : "End “" + dlg.target.name + "”?"
+                        wrapMode: Text.WordWrap
+                        color: Look.text
+                        font.family: Look.sans
+                        font.pixelSize: Look.win ? 18 : 14
+                        font.weight: Font.DemiBold
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: dlg.error !== "" ? dlg.error
+                            : !dlg.target ? ""
+                            : dlg.target.sys ? "This is part of the desktop session or the system. Ending it can log you out or stop the desktop from working."
+                            : "End asks the app to quit and lets it save its work. Force End stops it at once, and unsaved changes are lost."
+                        wrapMode: Text.WordWrap
+                        color: dlg.error !== "" && !dlg.perm ? Look.bad : Look.sub
+                        font.family: Look.sans
+                        font.pixelSize: Look.body
+                    }
+                    Text {
+                        visible: !!dlg.target && !dlg.target.group && dlg.target.pid > 0
+                        text: dlg.target ? "Process ID " + dlg.target.pid : ""
+                        color: Look.faint
+                        font.family: Look.sans
+                        font.pixelSize: Look.small
+                    }
                 }
             }
         }
