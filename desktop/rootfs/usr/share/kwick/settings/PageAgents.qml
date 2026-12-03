@@ -40,8 +40,14 @@ ColumnLayout {
 
     function q(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'" }
 
+    property bool loading: false
+
     function load() {
+        if (loading)
+            return
+        loading = true
         Sys.run("sh " + Sys.dir + "helpers/agents.sh", function (out) {
+            page.loading = false
             var d
             try { d = JSON.parse(out) } catch (e) { return }
             page.available = d.available !== false
@@ -154,7 +160,7 @@ ColumnLayout {
     Component.onCompleted: load()
 
     Timer {
-        interval: 4000
+        interval: page.pending.length > 0 || page.control.length > 0 || page.anyInstalling ? 4000 : 15000
         running: page.visible
         repeat: true
         onTriggered: page.load()
