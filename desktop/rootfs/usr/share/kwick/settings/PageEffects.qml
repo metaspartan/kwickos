@@ -146,7 +146,7 @@ ColumnLayout {
     GridLayout {
         id: presetGrid
         Layout.fillWidth: true
-        columns: width >= 900 ? 6 : 3
+        columns: 3
         rowSpacing: 12
         columnSpacing: 12
         Repeater {
