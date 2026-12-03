@@ -348,6 +348,9 @@ AppsView::AppsView(bool warm, QObject *parent)
         });
         applyShortcut();
     }
+    if (warm && keyValue(readKwick(QStringLiteral("performance")), QStringLiteral("reasons")).split(QLatin1Char(',')).contains(QStringLiteral("ram"))) {
+        warm = false;
+    }
     if (warm) {
         QTimer::singleShot(qEnvironmentVariableIntValue("KWICK_APPS_WARM_DELAY") > 0 ? qEnvironmentVariableIntValue("KWICK_APPS_WARM_DELAY") : 2500, this, [this]() {
             if (!m_loaded) {
