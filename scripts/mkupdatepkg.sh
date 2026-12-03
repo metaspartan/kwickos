@@ -109,9 +109,9 @@ if [ ! -e /var/lib/kwick/update/ntpd-enabled ]; then
 fi
 [ -f /etc/kwick/update.conf ] || /usr/sbin/kwick-update auto init >/dev/null 2>&1 || true
 for f in /etc/timezone /etc/vconsole.conf /etc/hostname /etc/hosts /etc/locale.conf; do
-  [ -f "$f" ] && [ ! -L "$f" ] && chmod 644 "$f"
+  if [ -f "$f" ] && [ ! -L "$f" ] && [ "$(stat -c %a "$f" 2>/dev/null)" != 644 ]; then chmod 644 "$f" 2>/dev/null || true; fi
 done
-[ -f /etc/machine-id ] && [ ! -L /etc/machine-id ] && chmod 444 /etc/machine-id
+if [ -f /etc/machine-id ] && [ ! -L /etc/machine-id ] && [ "$(stat -c %a /etc/machine-id 2>/dev/null)" != 444 ]; then chmod 444 /etc/machine-id 2>/dev/null || true; fi
 for f in add-shell remove-shell; do
   [ -e /usr/sbin/$f ] || [ -L /usr/sbin/$f ] || cp /usr/lib/kwick/base/$f /usr/sbin/$f
 done
