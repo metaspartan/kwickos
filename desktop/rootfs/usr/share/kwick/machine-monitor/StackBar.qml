@@ -9,13 +9,37 @@ Canvas {
     property color stroke: Look.win ? Look.chartBorder : "transparent"
     implicitHeight: 8
     antialiasing: true
-    renderStrategy: Canvas.Cooperative
+    renderStrategy: Canvas.Immediate
 
-    onPartsChanged: requestPaint()
-    onTotalChanged: requestPaint()
-    onTrackChanged: requestPaint()
-    onWidthChanged: requestPaint()
-    onHeightChanged: requestPaint()
+    readonly property bool live: visible && width > 0 && height > 0 && !Mon.hidden
+    property string painted: ""
+
+    function signature() {
+        let s = width + "x" + height + ":" + total + ":" + radius + ":" + track + ":" + stroke
+        for (const p of parts)
+            s += "|" + p.v + ":" + p.c
+        return s
+    }
+
+    function refresh() {
+        if (!live)
+            return
+        const s = signature()
+        if (s === painted)
+            return
+        painted = s
+        requestPaint()
+    }
+
+    onLiveChanged: refresh()
+    onPartsChanged: refresh()
+    onTotalChanged: refresh()
+    onTrackChanged: refresh()
+    onStrokeChanged: refresh()
+    onRadiusChanged: refresh()
+    onWidthChanged: refresh()
+    onHeightChanged: refresh()
+    Component.onCompleted: refresh()
 
     onPaint: {
         const ctx = getContext("2d")

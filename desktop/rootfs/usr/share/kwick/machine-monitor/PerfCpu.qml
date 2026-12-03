@@ -130,7 +130,8 @@ ColumnLayout {
             columnSpacing: 18
             rowSpacing: 4
             Repeater {
-                model: {
+                id: specs
+                readonly property var cells: {
                     const cc = page.ci.caches || {}
                     const rows = [["Base speed", page.ci.max_mhz ? Mon.mhz(page.ci.max_mhz) : page.ci.mhz ? Mon.mhz(page.ci.mhz) : "—"],
                                   ["Sockets", String(page.ci.sockets || 1)], ["Cores", String(page.ci.cores || page.n)],
@@ -143,10 +144,10 @@ ColumnLayout {
                     for (const r of rows) out.push(r[0], r[1])
                     return out
                 }
+                model: cells.length
                 delegate: Text {
-                    required property string modelData
                     required property int index
-                    text: modelData
+                    text: specs.cells[index] || ""
                     color: index % 2 ? Look.text : Look.sub
                     font.family: Look.sans
                     font.pixelSize: 12

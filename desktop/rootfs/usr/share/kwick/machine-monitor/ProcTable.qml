@@ -16,6 +16,12 @@ FocusScope {
     property var selectedRow: null
     property var expanded: ({})
     property int count: rowsModel.count
+    property var rowMap: ({})
+    property var order: []
+    property var ranks: ({})
+    property bool stale: true
+    readonly property bool live: visible && !Mon.hidden
+    readonly property var blank: norm({ t: "" }, 0, "")
     readonly property int rowHeight: Touch.hit(Look.mac ? 22 : Look.win ? 34 : 32)
     readonly property real fixedWidth: {
         let w = 0
@@ -36,7 +42,7 @@ FocusScope {
         return {
             kind: "row", key: r.t, token: r.t, tokens: r.t, name: String(r.n || "").replace(/\s+/g, " "), icon: r.i || "", pid: num(r.p), user: r.u || "",
             cpu: num(r.c), ctime: num(r.ct), mem: num(r.m), energy: num(r.e), eavg: num(r.ea), threads: num(r.th), gpu: num(r.g),
-            gmem: num(r.gm), rrate: num(r.rr), wrate: num(r.wr), rtot: num(r.rb), wtot: num(r.wb), pstate: r.s || "", nice: num(r.ni),
+            gmem: num(r.gm), rrate: num(r.rr), wrate: num(r.wr), rtot: num(r.rb), wtot: num(r.wb), pstate: r.s || "", state: r.s || "", nice: num(r.ni),
             depth: depth, kids: 0, open: false, section: section || "", sys: !!r.sys, mine: !!r.mine, cmd: r.cmd || "",
             app: r.a || "", kernel: !!r.kernel, me: !!r.self
         }
@@ -66,16 +72,47 @@ FocusScope {
         return true
     }
 
+    function rankAll(rows) {
+        let missing = false
+        for (const r of rows) {
+            if (ranks["#" + r.name] === undefined || ranks["#" + r.user] === undefined) {
+                missing = true
+                break
+            }
+        }
+        if (!missing)
+            return
+        const seen = Object.keys(ranks).length > 4000 ? {} : Object.assign({}, ranks)
+        for (const r of rows) {
+            seen["#" + r.name] = 0
+            seen["#" + r.user] = 0
+        }
+        const words = Object.keys(seen)
+        words.sort((a, b) => a.slice(1).localeCompare(b.slice(1)))
+        const next = {}
+        let n = 0
+        for (let i = 0; i < words.length; i++) {
+            if (i > 0 && words[i - 1].slice(1).localeCompare(words[i].slice(1)) !== 0)
+                n++
+            next[words[i]] = n
+        }
+        ranks = next
+    }
+
     function cmp(a, b) {
         const k = sortKey
         let d
         if (k === "name" || k === "user") {
-            d = String(a[k]).localeCompare(String(b[k]), undefined, { sensitivity: "base" })
+            d = ranks["#" + a[k]] - ranks["#" + b[k]]
+            if (d === 0)
+                d = a.pid - b.pid || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
             return sortDesc ? -d : d
         }
         d = (a[k] || 0) - (b[k] || 0)
         if (d === 0)
-            d = String(b.name).localeCompare(String(a.name))
+            d = ranks["#" + b.name] - ranks["#" + a.name]
+        if (d === 0)
+            d = b.pid - a.pid || (a.key < b.key ? 1 : a.key > b.key ? -1 : 0)
         return sortDesc ? -d : d
     }
 
@@ -88,6 +125,7 @@ FocusScope {
             for (const r of src)
                 if (keep(r) && matches(r, q))
                     list.push(norm(r, 0, ""))
+            rankAll(list)
             list.sort(cmp)
             return list
         }
@@ -141,6 +179,11 @@ FocusScope {
             row.children = members.map(r => norm(r, 1, "apps"))
             apps.push(row)
         }
+        const ranked = apps.concat(bg, sys)
+        for (const a of apps)
+            for (const c of a.children)
+                ranked.push(c)
+        rankAll(ranked)
         apps.sort(cmp)
         bg.sort(cmp)
         sys.sort(cmp)
@@ -166,19 +209,57 @@ FocusScope {
         return out
     }
 
-    function rebuild() {
-        const list = build()
-        let sel = null
-        for (let i = 0; i < list.length; i++) {
-            if (i < rowsModel.count)
-                rowsModel.set(i, list[i])
-            else
-                rowsModel.append(list[i])
-            if (list[i].key === selected)
-                sel = list[i]
+    function sync(list) {
+        const want = {}
+        for (const r of list)
+            want[r.key] = true
+        const cur = order
+        for (let i = cur.length - 1; i >= 0; i--) {
+            if (want[cur[i]])
+                continue
+            let j = i
+            while (j > 0 && !want[cur[j - 1]])
+                j--
+            rowsModel.remove(j, i - j + 1)
+            cur.splice(j, i - j + 1)
+            i = j
         }
-        if (rowsModel.count > list.length)
-            rowsModel.remove(list.length, rowsModel.count - list.length)
+        let moves = 0
+        for (let i = 0; i < list.length; i++) {
+            const k = list[i].key
+            if (cur[i] === k)
+                continue
+            const j = cur.indexOf(k, i + 1)
+            if (j >= 0 && ++moves > 48) {
+                rowsModel.clear()
+                rowsModel.append(list.map(r => ({ key: r.key })))
+                order = list.map(r => r.key)
+                return
+            }
+            if (j >= 0) {
+                rowsModel.move(j, i, 1)
+                cur.splice(j, 1)
+            } else {
+                rowsModel.insert(i, { key: k })
+            }
+            cur.splice(i, 0, k)
+        }
+        order = cur
+    }
+
+    function rebuild() {
+        if (!live) {
+            stale = true
+            return
+        }
+        stale = false
+        const list = build()
+        const map = {}
+        for (const r of list)
+            map[r.key] = r
+        rowMap = map
+        sync(list)
+        const sel = selected !== "" ? map[selected] || null : null
         selectedRow = sel
         if (!sel && selected !== "" && selected.indexOf("g:") !== 0)
             selected = ""
@@ -198,16 +279,15 @@ FocusScope {
     }
 
     function moveSelection(d) {
-        let idx = -1
-        for (let i = 0; i < rowsModel.count; i++)
-            if (rowsModel.get(i).key === selected) idx = i
+        const keys = order
+        const idx = keys.lastIndexOf(selected)
         let n = idx
         do {
             n += d
-        } while (n >= 0 && n < rowsModel.count && rowsModel.get(n).kind === "section")
-        if (n >= 0 && n < rowsModel.count) {
-            selected = rowsModel.get(n).key
-            selectedRow = rowsModel.get(n)
+        } while (n >= 0 && n < keys.length && (rowMap[keys[n]] || blank).kind === "section")
+        if (n >= 0 && n < keys.length) {
+            selected = keys[n]
+            selectedRow = rowMap[keys[n]] || null
             list.positionViewAtIndex(n, ListView.Contain)
         }
     }
@@ -227,6 +307,8 @@ FocusScope {
     onSortDescChanged: rebuild()
     onExpandedChanged: rebuild()
     Component.onCompleted: rebuild()
+
+    onLiveChanged: if (live && stale) rebuild()
 
     Connections {
         target: Mon
@@ -283,7 +365,7 @@ FocusScope {
                             visible: table.headerTotals && !!hc.modelData.total
                             width: parent.width
                             horizontalAlignment: hc.modelData.align === "right" ? Text.AlignRight : Text.AlignLeft
-                            text: hc.modelData.total ? (Mon.revision, hc.modelData.total()) : ""
+                            text: table.headerTotals && table.live && hc.modelData.total ? (Mon.revision, hc.modelData.total()) : ""
                             color: Look.text
                             font.family: Look.sans
                             font.pixelSize: 16
@@ -347,38 +429,16 @@ FocusScope {
         delegate: Item {
             id: rowItem
             required property int index
-            required property string kind
             required property string key
-            required property string name
-            required property string icon
-            required property int depth
-            required property int kids
-            required property bool open
-            required property string app
-            required property bool sys
-            required property string token
-            required property string tokens
-            required property int pid
-            required property string user
-            required property real cpu
-            required property real ctime
-            required property real mem
-            required property real energy
-            required property real eavg
-            required property int threads
-            required property real gpu
-            required property real gmem
-            required property real rrate
-            required property real wrate
-            required property real rtot
-            required property real wtot
-            required property string pstate
-            required property int nice
-            required property bool mine
-            required property bool kernel
-            readonly property var row: ({ kind: kind, name: name, pid: pid, user: user, cpu: cpu, ctime: ctime, mem: mem, energy: energy, eavg: eavg,
-                                          threads: threads, gpu: gpu, gmem: gmem, rrate: rrate, wrate: wrate, rtot: rtot, wtot: wtot, state: pstate,
-                                          nice: nice, mine: mine, sys: sys, kernel: kernel, kids: kids })
+            readonly property var row: table.rowMap[key] || table.blank
+            readonly property string kind: row.kind
+            readonly property string name: row.name
+            readonly property string icon: row.icon
+            readonly property int depth: row.depth
+            readonly property int kids: row.kids
+            readonly property bool open: row.open
+            readonly property string app: row.app
+            readonly property bool sys: row.sys
             readonly property bool isSection: kind === "section"
             readonly property bool sel: key === table.selected && !isSection
             width: list.width
@@ -439,64 +499,71 @@ FocusScope {
                             anchors.bottomMargin: 1
                             color: cell.modelData.heat && rowItem.row ? Look.heat(cell.modelData.heat(rowItem.row)) : "transparent"
                         }
-                        Row {
+                        Loader {
+                            active: cell.first
                             visible: cell.first
                             x: 8 + rowItem.depth * 22
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 6
-                            Item {
-                                visible: table.mode === "grouped" && rowItem.depth === 0
-                                width: 14
-                                height: 14
-                                anchors.verticalCenter: parent.verticalCenter
-                                Glyph {
-                                    visible: rowItem.kids > 1
-                                    anchors.centerIn: parent
-                                    name: rowItem.open ? "down" : "right"
-                                    size: 11
-                                    stroke: 2
-                                    color: Look.sub
+                            sourceComponent: nameCell
+                        }
+                        Component {
+                            id: nameCell
+                            Row {
+                                spacing: 6
+                                Item {
+                                    visible: table.mode === "grouped" && rowItem.depth === 0
+                                    width: 14
+                                    height: 14
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    Glyph {
+                                        visible: rowItem.kids > 1
+                                        anchors.centerIn: parent
+                                        name: rowItem.open ? "down" : "right"
+                                        size: 11
+                                        stroke: 2
+                                        color: Look.sub
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        anchors.margins: Touch.pick(-4, -14)
+                                        enabled: rowItem.kids > 1
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: table.toggle(rowItem.app)
+                                    }
                                 }
-                                MouseArea {
-                                    anchors.fill: parent
-                                    anchors.margins: Touch.pick(-4, -14)
-                                    enabled: rowItem.kids > 1
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: table.toggle(rowItem.app)
+                                Item {
+                                    width: Look.mac ? 16 : 20
+                                    height: width
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    Image {
+                                        id: img
+                                        anchors.fill: parent
+                                        visible: rowItem.icon !== "" && status === Image.Ready
+                                        source: rowItem.icon !== "" ? "file://" + rowItem.icon : ""
+                                        sourceSize.width: 48
+                                        sourceSize.height: 48
+                                        asynchronous: true
+                                        smooth: true
+                                        mipmap: true
+                                    }
+                                    Glyph {
+                                        visible: !img.visible
+                                        anchors.centerIn: parent
+                                        name: rowItem.sys ? "system" : "app"
+                                        size: parent.width - 2
+                                        stroke: 1.5
+                                        color: Look.faint
+                                    }
                                 }
-                            }
-                            Item {
-                                width: Look.mac ? 16 : 20
-                                height: width
-                                anchors.verticalCenter: parent.verticalCenter
-                                Image {
-                                    id: img
-                                    anchors.fill: parent
-                                    visible: rowItem.icon !== "" && status === Image.Ready
-                                    source: rowItem.icon !== "" ? "file://" + rowItem.icon : ""
-                                    sourceSize.width: 48
-                                    sourceSize.height: 48
-                                    asynchronous: true
-                                    smooth: true
-                                    mipmap: true
+                                Text {
+                                    width: cell.width - 40 - rowItem.depth * 22 - (table.mode === "grouped" && rowItem.depth === 0 ? 20 : 0)
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: rowItem.name + (rowItem.kids > 1 ? " (" + rowItem.kids + ")" : "")
+                                    color: rowItem.sel && Look.mac ? Look.selectionText : Look.text
+                                    elide: Text.ElideRight
+                                    font.family: Look.sans
+                                    font.pixelSize: Look.body
                                 }
-                                Glyph {
-                                    visible: !img.visible
-                                    anchors.centerIn: parent
-                                    name: rowItem.sys ? "system" : "app"
-                                    size: parent.width - 2
-                                    stroke: 1.5
-                                    color: Look.faint
-                                }
-                            }
-                            Text {
-                                width: cell.width - 40 - rowItem.depth * 22 - (table.mode === "grouped" && rowItem.depth === 0 ? 20 : 0)
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: rowItem.name + (rowItem.kids > 1 ? " (" + rowItem.kids + ")" : "")
-                                color: rowItem.sel && Look.mac ? Look.selectionText : Look.text
-                                elide: Text.ElideRight
-                                font.family: Look.sans
-                                font.pixelSize: Look.body
                             }
                         }
                         Text {
@@ -506,7 +573,7 @@ FocusScope {
                             anchors.rightMargin: 10
                             verticalAlignment: Text.AlignVCenter
                             horizontalAlignment: cell.modelData.align === "right" ? Text.AlignRight : Text.AlignLeft
-                            text: rowItem.row && cell.modelData.fmt ? cell.modelData.fmt(rowItem.row) : ""
+                            text: !cell.first && cell.modelData.fmt ? cell.modelData.fmt(rowItem.row) : ""
                             color: rowItem.sel && Look.mac ? Look.selectionText : Look.text
                             elide: Text.ElideRight
                             font.family: Look.sans
@@ -525,7 +592,7 @@ FocusScope {
                 onPressed: function (mouse) {
                     table.forceActiveFocus()
                     table.selected = rowItem.key
-                    table.selectedRow = rowsModel.get(rowItem.index)
+                    table.selectedRow = table.rowMap[rowItem.key] || null
                     if (mouse.button === Qt.RightButton)
                         table.menuRequested(table.target(table.selectedRow), mouse.x, rowItem.mapToItem(table, 0, mouse.y).y)
                 }

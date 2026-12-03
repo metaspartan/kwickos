@@ -55,9 +55,12 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: 16
             Repeater {
-                model: bar.parts.concat([{ v: page.m.avail || 0, c: Look.track, l: "Available" }])
+                id: legend
+                readonly property var items: bar.parts.concat([{ v: page.m.avail || 0, c: Look.track, l: "Available" }])
+                model: items.length
                 delegate: Row {
-                    required property var modelData
+                    required property int index
+                    readonly property var modelData: legend.items[index]
                     spacing: 6
                     Rectangle {
                         width: 10

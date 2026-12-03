@@ -19,7 +19,9 @@ Item {
     property int rows: 4
     property int cols: Look.win ? 10 : 6
     property bool frame: true
-    readonly property real ceiling: computeTop()
+    property real ceiling: max > 0 ? max : 1
+    readonly property bool live: visible && width > 0 && height > 0 && !Mon.hidden
+    property bool stale: true
 
     implicitWidth: 200
     implicitHeight: 100
@@ -30,8 +32,27 @@ Item {
         return Mon.series(s.key)
     }
 
+    function onscreen() {
+        const w = canvas.Window.window
+        if (!w)
+            return true
+        const p = chart.mapToItem(null, 0, 0)
+        return p.x < w.width && p.y < w.height && p.x + width > 0 && p.y + height > 0
+    }
+
+    function refresh() {
+        if (!live || !onscreen()) {
+            stale = true
+            return
+        }
+        stale = false
+        const top = computeTop()
+        if (top !== ceiling)
+            ceiling = top
+        canvas.requestPaint()
+    }
+
     function computeTop() {
-        Mon.revision
         if (max > 0)
             return max
         let m = 0
@@ -61,21 +82,28 @@ Item {
 
     Connections {
         target: Mon
-        function onTicked() { canvas.requestPaint() }
+        function onTicked() { chart.refresh() }
+        function onScrolled() { if (chart.stale) chart.refresh() }
     }
 
-    onSeriesChanged: canvas.requestPaint()
-    onBackgroundChanged: canvas.requestPaint()
-    onGridColorChanged: canvas.requestPaint()
-    onBorderColorChanged: canvas.requestPaint()
+    onLiveChanged: if (live && stale) refresh()
+    onSeriesChanged: refresh()
+    onMaxChanged: refresh()
+    onFloorChanged: refresh()
+    onStackedChanged: refresh()
+    onSamplesChanged: refresh()
+    onBackgroundChanged: refresh()
+    onGridColorChanged: refresh()
+    onBorderColorChanged: refresh()
+    Component.onCompleted: refresh()
 
     Canvas {
         id: canvas
         anchors.fill: parent
         antialiasing: true
-        renderStrategy: Canvas.Cooperative
-        onWidthChanged: requestPaint()
-        onHeightChanged: requestPaint()
+        renderStrategy: Canvas.Immediate
+        onWidthChanged: chart.refresh()
+        onHeightChanged: chart.refresh()
 
         function path(ctx, pts, close, base) {
             if (!pts.length)

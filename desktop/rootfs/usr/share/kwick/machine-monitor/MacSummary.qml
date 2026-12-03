@@ -224,9 +224,10 @@ Item {
                     width: parent.width
                     spacing: 8
                     Repeater {
-                        model: Mon.volumes
+                        model: Mon.volumes.length
                         delegate: ColumnLayout {
-                            required property var modelData
+                            required property int index
+                            readonly property var modelData: Mon.volumes[index] || ({ point: "", free: 0, total: 0, used: 0 })
                             Layout.fillWidth: true
                             spacing: 3
                             RowLayout {
@@ -283,11 +284,11 @@ Item {
         }
 
         Repeater {
-            model: sum.tab === "gpu" ? Mon.gpus : []
+            model: sum.tab === "gpu" ? Mon.gpus.length : 0
             delegate: Pane {
                 id: gp
-                required property var modelData
                 required property int index
+                readonly property var modelData: Mon.gpus[index] || ({ card: "", name: "", busy: null })
                 readonly property bool hasBusy: modelData.busy !== null && modelData.busy !== undefined
                 Layout.fillWidth: true
                 Layout.fillHeight: true

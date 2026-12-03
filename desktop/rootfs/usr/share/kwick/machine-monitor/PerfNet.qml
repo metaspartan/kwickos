@@ -51,12 +51,13 @@ ColumnLayout {
             columnSpacing: 18
             rowSpacing: 4
             Repeater {
-                model: ["Adapter name", page.n.name, "Connection type", Mon.netName(page.n), "Status", page.n.up ? "Connected" : "Not connected",
+                id: facts
+                readonly property var cells: ["Adapter name", page.n.name, "Connection type", Mon.netName(page.n), "Status", page.n.up ? "Connected" : "Not connected",
                         "IPv4 address", page.n.ip || "—", "Hardware address", page.n.mac || "—", "Link speed", page.n.speed ? (page.n.speed >= 1000 ? page.n.speed / 1000 + " Gbps" : page.n.speed + " Mbps") : "—"]
+                model: cells.length
                 delegate: Text {
-                    required property string modelData
                     required property int index
-                    text: modelData
+                    text: String(facts.cells[index])
                     color: index % 2 ? Look.text : Look.sub
                     font.family: Look.sans
                     font.pixelSize: 12

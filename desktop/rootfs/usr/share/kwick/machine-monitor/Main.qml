@@ -89,6 +89,9 @@ ApplicationWindow {
         function onLayoutChanged() { win.syncView() }
     }
     Component.onCompleted: syncView()
+    onVisibilityChanged: Mon.hidden = win.visibility === Window.Minimized || win.visibility === Window.Hidden
+    onWidthChanged: Mon.scrolled()
+    onHeightChanged: Mon.scrolled()
 
     Connections {
         target: typeof Platform !== "undefined" ? Platform : null
@@ -212,8 +215,11 @@ ApplicationWindow {
         { title: "", w: 130, bar: v => v.total ? v.used / v.total : 0 }
     ]
 
+    readonly property bool perfShown: Look.win && winPage === "performance"
     readonly property var perfItems: {
         Mon.revision
+        if (!perfShown)
+            return []
         const out = [{ id: "cpu", title: "CPU", sub: Mon.pct(Mon.cpu.total, 0) + (Mon.cpu.freq ? "  " + Mon.mhz(Mon.cpu.freq) : ""), key: "cpu", color: Look.cpuColor, max: 100 },
                      { id: "memory", title: "Memory", sub: Mon.bytes(Mon.mem.used, 1) + "/" + Mon.bytes(Mon.mem.total, 1) + " (" + Math.round(Mon.mem.total ? Mon.mem.used * 100 / Mon.mem.total : 0) + "%)", key: "mem", color: Look.memColor, max: 100 }]
         Mon.disks.forEach((d, i) => out.push({ id: "disk:" + d.name, title: Mon.diskTitle(i, d), sub: (d.kind ? d.kind + "\n" : "") + Math.round(d.busy) + "%", key: "disk.busy." + d.name, color: Look.diskColor, max: 100, index: i, name: d.name }))
@@ -615,12 +621,13 @@ ApplicationWindow {
                 spacing: 16
                 ListView {
                     id: perfList
+                    onContentYChanged: Mon.scrolled()
                     Layout.preferredWidth: 250
                     Layout.fillHeight: true
                     clip: true
                     spacing: 2
                     boundsBehavior: Flickable.StopAtBounds
-                    model: win.winPage === "performance" ? win.perfItems.length : 0
+                    model: win.perfShown ? win.perfItems.length : 0
                     delegate: Rectangle {
                         id: pi
                         required property int index
@@ -674,7 +681,7 @@ ApplicationWindow {
                 PerfDetail {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    item: win.winPage === "performance" ? win.currentPerf : null
+                    item: win.perfShown ? win.currentPerf : null
                 }
             }
         }
@@ -789,6 +796,7 @@ ApplicationWindow {
 
         Flickable {
             id: res
+            onContentYChanged: Mon.scrolled()
             anchors.top: gnuBar.bottom
             anchors.left: parent.left
             anchors.right: parent.right
@@ -836,17 +844,17 @@ ApplicationWindow {
                     }
                 }
                 Repeater {
-                    model: win.gnuPage === "resources" ? Mon.disks : []
+                    model: Look.gnu && win.gnuPage === "resources" ? Mon.disks.length : 0
                     delegate: Section {
                         id: ds
-                        required property var modelData
                         required property int index
+                        readonly property var modelData: Mon.disks[index] || ({ name: "", model: "" })
                         title: Mon.diskTitle(index, modelData) + (modelData.model ? " — " + modelData.model : "")
                         PerfDisk { anchors.fill: parent; compact: true; name: ds.modelData.name; index: ds.index }
                     }
                 }
                 Repeater {
-                    model: win.gnuPage === "resources" ? (Mon.info.gpus || []) : []
+                    model: Look.gnu && win.gnuPage === "resources" ? (Mon.info.gpus || []) : []
                     delegate: Section {
                         id: gs
                         required property var modelData
@@ -860,7 +868,7 @@ ApplicationWindow {
                     title: "Battery"
                     Loader {
                         anchors.fill: parent
-                        active: !!Mon.info.battery && win.gnuPage === "resources"
+                        active: !!Mon.info.battery && Look.gnu && win.gnuPage === "resources"
                         sourceComponent: PerfBattery { compact: true }
                     }
                 }

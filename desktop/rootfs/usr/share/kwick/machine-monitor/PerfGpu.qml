@@ -57,9 +57,10 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: 16
         Repeater {
-            model: page.engines
+            model: page.engines.length
             delegate: ColumnLayout {
-                required property var modelData
+                required property int index
+                readonly property var modelData: page.engines[index] || ({ name: "", v: 0 })
                 spacing: 3
                 Text {
                     text: modelData.name.charAt(0).toUpperCase() + modelData.name.slice(1) + "  " + Mon.pct(modelData.v, 0)

@@ -23,6 +23,7 @@ QtObject {
     property int seq: 0
     property var pending: ({})
     property real energyTotal: 0
+    property bool hidden: false
 
     readonly property var cpu: cur.cpu || ({ total: 0, user: 0, system: 0, idle: 100, cores: [], load: [0, 0, 0], threads: 0, uptime: 0 })
     readonly property var mem: cur.mem || ({ total: 0, used: 0, app: 0, wired: 0, cached: 0, compressed: 0, swap_total: 0, swap_used: 0, pressure: 0, level: "normal" })
@@ -33,6 +34,7 @@ QtObject {
     property var volumes: []
 
     signal ticked()
+    signal scrolled()
     signal signalled(var reply)
 
     readonly property Settings prefs: Settings {

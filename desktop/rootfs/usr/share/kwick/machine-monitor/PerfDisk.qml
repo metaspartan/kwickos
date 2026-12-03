@@ -66,9 +66,10 @@ ColumnLayout {
             Text { text: "Capacity  " + Mon.bytes(page.d.size, 1); color: Look.text; font.family: Look.sans; font.pixelSize: 12 }
             Text { text: "Type  " + page.d.kind; color: Look.text; font.family: Look.sans; font.pixelSize: 12 }
             Repeater {
-                model: page.vols
+                model: page.vols.length
                 delegate: ColumnLayout {
-                    required property var modelData
+                    required property int index
+                    readonly property var modelData: page.vols[index] || ({ point: "", free: 0, total: 0, used: 0 })
                     Layout.fillWidth: true
                     spacing: 3
                     RowLayout {
