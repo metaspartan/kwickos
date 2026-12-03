@@ -32,6 +32,10 @@ show-trash=true
 show-mounts=false
 show-show-apps-button=false
 
+[org.gnome.nautilus.preferences]
+show-image-thumbnails='always'
+thumbnail-limit=16384
+
 [org.gnome.mutter]
 auto-maximize=false
 center-new-windows=true

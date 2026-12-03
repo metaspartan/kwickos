@@ -11,10 +11,12 @@ def w(path, text):
         f.write(text)
 
 
-IMG = "image/png;image/jpeg;image/gif;image/webp;image/svg+xml;image/bmp;image/tiff;"
-DOC = "application/pdf;application/epub+zip;image/vnd.djvu;application/postscript;"
-ARC = "application/zip;application/x-tar;application/gzip;application/x-xz;application/x-bzip2;application/x-7z-compressed;application/vnd.rar;application/zstd;"
-TXT = "text/plain;text/markdown;text/x-shellscript;text/x-python;text/x-csrc;application/json;application/xml;"
+IMG = "image/png;image/jpeg;image/gif;image/webp;image/svg+xml;image/svg+xml-compressed;image/bmp;image/tiff;image/apng;image/avif;image/heif;image/jxl;image/jp2;image/jpx;image/x-jp2-codestream;image/x-exr;image/vnd.adobe.photoshop;image/x-xcf;image/openraster;application/x-krita;image/vnd.microsoft.icon;image/x-icns;image/x-tga;image/qoi;image/x-dds;image/x-portable-anymap;image/x-portable-bitmap;image/x-portable-graymap;image/x-portable-pixmap;image/x-xpixmap;image/x-xbitmap;image/vnd.zbrush.pcx;image/x-dcraw;image/x-adobe-dng;image/x-canon-crw;image/x-canon-cr2;image/x-canon-cr3;image/x-fuji-raf;image/x-kodak-dcr;image/x-kodak-k25;image/x-kodak-kdc;image/x-minolta-mrw;image/x-nikon-nef;image/x-nikon-nrw;image/x-olympus-orf;image/x-panasonic-rw;image/x-panasonic-rw2;image/x-pentax-pef;image/x-sigma-x3f;image/x-sony-srf;image/x-sony-sr2;image/x-sony-arw;"
+DOC = "application/pdf;application/epub+zip;image/vnd.djvu;image/vnd.djvu+multipage;application/postscript;image/x-eps;application/oxps;application/vnd.ms-xpsdocument;application/vnd.comicbook+zip;application/vnd.comicbook-rar;application/x-cb7;application/x-cbt;application/x-mobipocket-ebook;application/x-fictionbook+xml;application/x-zip-compressed-fb2;application/x-dvi;"
+ARC = "application/zip;application/x-tar;application/gzip;application/x-compressed-tar;application/x-xz;application/x-xz-compressed-tar;application/x-bzip2;application/x-bzip2-compressed-tar;application/x-7z-compressed;application/vnd.rar;application/zstd;application/x-zstd-compressed-tar;application/x-lz4;application/x-lz4-compressed-tar;application/x-lzip;application/x-lzip-compressed-tar;application/x-lzma;application/x-lzma-compressed-tar;application/x-compress;application/x-tarz;application/x-cpio;application/x-archive;application/vnd.ms-cab-compressed;application/x-xar;application/vnd.efi.iso;application/vnd.debian.binary-package;application/x-rpm;"
+TXT = "text/plain;text/markdown;text/x-shellscript;application/x-shellscript;text/x-python;text/x-python3;text/x-csrc;text/x-chdr;text/x-c++src;text/x-c++hdr;text/x-java;text/x-go;text/rust;text/x-lua;text/css;text/javascript;application/json;application/xml;application/yaml;application/toml;text/csv;text/x-log;text/x-makefile;text/x-cmake;text/x-meson;text/x-patch;application/x-perl;application/x-ruby;application/sql;"
+VID = "video/mp4;video/x-matroska;video/webm;video/quicktime;video/vnd.avi;video/mpeg;video/mp2t;video/ogg;video/x-ogm+ogg;video/x-theora+ogg;video/x-flv;video/x-ms-wmv;application/vnd.ms-asf;video/3gpp;video/3gpp2;video/dv;video/vnd.rn-realvideo;"
+AUD = "audio/mpeg;audio/mp4;audio/aac;audio/flac;audio/ogg;audio/x-vorbis+ogg;audio/x-opus+ogg;audio/x-flac+ogg;audio/x-speex+ogg;audio/webm;audio/x-matroska;audio/vnd.wave;audio/x-aiff;audio/x-aifc;audio/x-wavpack;audio/x-ape;audio/x-ms-wma;audio/x-musepack;audio/ac3;audio/vnd.dts;audio/x-tta;audio/x-m4b;audio/mp2;audio/AMR;audio/AMR-WB;audio/basic;audio/x-dsf;audio/midi;audio/x-mod;audio/x-xm;audio/x-it;audio/x-s3m;audio/x-mpegurl;audio/x-scpls;"
 
 APPS = [
     ("editor", "Text Editor", "Plain text and code editor", "%F", TXT, "org.kde.kate",
@@ -26,6 +28,12 @@ APPS = [
     ("image-viewer", "Image Viewer", "View pictures and photos", "%U", IMG, "org.kde.gwenview",
      "Graphics;Viewer;", "image;photo;picture;viewer;",
      [("org.kde.gwenview", "gwenview %U"), ("org.gnome.Loupe", "loupe %U"), ("org.gnome.eog", "eog %U")]),
+    ("video-player", "Video Player", "Watch movies and videos", "%U", VID, "org.kde.haruna",
+     "AudioVideo;Video;Player;", "video;movie;film;player;",
+     [("org.kde.haruna", "haruna %U"), ("org.gnome.Showtime", "showtime --new-window %U"), ("org.gnome.Totem", "totem %U")]),
+    ("music-player", "Music", "Play music and audio files", "%U", AUD, "org.kde.elisa",
+     "AudioVideo;Audio;Player;", "music;audio;song;player;",
+     [("org.kde.elisa", "elisa %U"), ("org.gnome.Music", "gnome-music")]),
     ("document-viewer", "Document Viewer", "Read PDFs and e-books", "%U", DOC, "org.kde.okular",
      "Office;Viewer;", "pdf;document;epub;reader;",
      [("org.kde.okular", "okular %U"), ("org.gnome.Papers", "papers %U"), ("org.gnome.Evince", "evince %U")]),
@@ -81,6 +89,8 @@ GLYPHS = {
     "editor": f'<path d="M38 24 H78 L94 40 V104 H38 Z" {S}/><path d="M78 24 V40 H94" {S}/><path d="M50 62 H82 M50 78 H82 M50 94 H68" {S}/>',
     "software": f'<path d="M30 50 H98 L94 100 a6 6 0 0 1-6 5 H40 a6 6 0 0 1-6-5 Z" {S}/><path d="M48 50 V42 a16 16 0 0 1 32 0 V50" {S}/><path d="M52 72 q12 14 24 0" {S}/>',
     "image-viewer": f'<rect x="22" y="30" width="84" height="68" rx="12" {S}/><circle cx="84" cy="54" r="7" {F}/><path d="M28 92 L52 66 L70 84 L82 74 L102 94" {S}/>',
+    "video-player": f'<rect x="20" y="30" width="88" height="68" rx="12" {S}/><path d="M56 50 L80 64 L56 78 Z" {F} stroke="url(#g)" stroke-width="4" stroke-linejoin="round"/>',
+    "music-player": f'<path d="M52 92 V34 L98 24 V82" {S}/><circle cx="42" cy="92" r="11" {F}/><circle cx="88" cy="82" r="11" {F}/>',
     "document-viewer": f'<path d="M34 22 H76 L96 42 V106 H34 Z" {S}/><path d="M76 22 V42 H96" {S}/><path d="M46 62 H84 M46 76 H84 M46 90 H70" {S}/>',
     "archive-manager": f'<rect x="26" y="30" width="76" height="22" rx="7" {S}/><path d="M32 52 V100 a6 6 0 0 0 6 6 H90 a6 6 0 0 0 6-6 V52" {S}/><path d="M56 70 H72" {S}/>',
     "screenshot": f'<path d="M22 46 V34 a8 8 0 0 1 8-8 H46 M82 26 H98 a8 8 0 0 1 8 8 V46 M106 82 V94 a8 8 0 0 1-8 8 H82 M46 102 H30 a8 8 0 0 1-8-8 V82" {S}/><circle cx="64" cy="64" r="12" {F}/>',
@@ -98,6 +108,8 @@ case $role in
   editor)          kde="kate"; gnome="gnome-text-editor"; any="mousepad kate gnome-text-editor" ;;
   software)        kde="plasma-discover"; gnome="gnome-software"; any="plasma-discover gnome-software" ;;
   image-viewer)    kde="gwenview"; gnome="loupe eog"; any="imv loupe eog gwenview" ;;
+  video-player)    kde="haruna"; gnome="showtime totem celluloid"; any="mpv celluloid showtime haruna" ;;
+  music-player)    kde="elisa"; gnome="gnome-music rhythmbox"; any="audacious gnome-music elisa" ;;
   document-viewer) kde="okular"; gnome="papers evince"; any="zathura papers evince okular" ;;
   archive-manager) kde="ark"; gnome="file-roller"; any="file-roller ark" ;;
   screenshot)      kde="spectacle"; gnome="gnome-screenshot"; any="spectacle gnome-screenshot" ;;

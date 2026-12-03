@@ -4,6 +4,7 @@ import QtQuick.Controls.Basic
 Item {
     id: view
     required property var theme
+    readonly property bool comic: ql.kind === "comic"
     readonly property real pageWidth: Math.min(list.width - 48, 1400)
     readonly property real aspect: ql.pageSize.width > 0 ? ql.pageSize.height / ql.pageSize.width : 1.414
 
@@ -20,9 +21,11 @@ Item {
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
         delegate: Item {
+            id: slot
             required property int index
+            readonly property real ratio: view.comic && shot.status === Image.Ready && shot.implicitWidth > 0 ? shot.implicitHeight / shot.implicitWidth : view.aspect
             width: list.width
-            height: Math.round(view.pageWidth * view.aspect)
+            height: Math.round(view.pageWidth * ratio)
 
             Rectangle {
                 anchors.fill: page
@@ -37,15 +40,16 @@ Item {
                 width: view.pageWidth
                 height: parent.height
                 anchors.horizontalCenter: parent.horizontalCenter
-                color: "#ffffff"
+                color: view.comic ? view.theme.card : "#ffffff"
 
                 Image {
+                    id: shot
                     anchors.fill: parent
                     asynchronous: true
                     cache: false
                     fillMode: Image.PreserveAspectFit
                     sourceSize.width: Math.round(view.pageWidth * Screen.devicePixelRatio)
-                    source: "image://pdf/" + index + "/" + encodeURIComponent(ql.pdf)
+                    source: view.comic ? (ql.pageUrls[slot.index] || "") : "image://pdf/" + slot.index + "/" + encodeURIComponent(ql.pdf)
                 }
             }
         }

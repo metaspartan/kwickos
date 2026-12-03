@@ -1,0 +1,4 @@
+[Thumbnailer Entry]
+TryExec=kwick-model-thumbnailer
+Exec=kwick-model-thumbnailer -s %s %i %o
+MimeType=model/stl;model/x.stl-ascii;model/x.stl-binary;model/obj;model/gltf+json;model/gltf-binary;model/3mf;application/vnd.ms-3mfdocument;model/x-ply;

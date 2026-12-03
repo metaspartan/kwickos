@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Video Player
+Comment=Watch movies and videos
+Icon=kwick-video-player
+Exec=showtime --new-window %U
+Categories=AudioVideo;Video;Player;
+StartupNotify=true
+Terminal=false
+NoDisplay=true

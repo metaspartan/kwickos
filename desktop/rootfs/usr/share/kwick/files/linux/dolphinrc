@@ -41,7 +41,7 @@ IconSize=16
 ToolButtonStyle=IconOnly
 
 [PreviewSettings]
-Plugins=imagethumbnail,jpegthumbnail,ffmpegthumbs
+Plugins=imagethumbnail,jpegthumbnail,svgthumbnail,rawthumbnail,exrthumbnail,kraorathumbnail,windowsimagethumbnail,cursorthumbnail,ffmpegthumbs,audiothumbnail,gsthumbnail,comicbookthumbnail,ebookthumbnail,mobithumbnail,djvuthumbnail,opendocumentthumbnail,fontthumbnail,textthumbnail,directorythumbnail,appimagethumbnail,windowsexethumbnail,blenderthumbnail,kwickmodelthumbnail
 
 [Search]
 Location=Everywhere

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Music
+Comment=Play music and audio files
+Icon=kwick-music-player
+Exec=kwick-app music-player %U
+Categories=AudioVideo;Audio;Player;
+Keywords=music;audio;song;player;
+MimeType=audio/mpeg;audio/mp4;audio/aac;audio/flac;audio/ogg;audio/x-vorbis+ogg;audio/x-opus+ogg;audio/x-flac+ogg;audio/x-speex+ogg;audio/webm;audio/x-matroska;audio/vnd.wave;audio/x-aiff;audio/x-aifc;audio/x-wavpack;audio/x-ape;audio/x-ms-wma;audio/x-musepack;audio/ac3;audio/vnd.dts;audio/x-tta;audio/x-m4b;audio/mp2;audio/AMR;audio/AMR-WB;audio/basic;audio/x-dsf;audio/midi;audio/x-mod;audio/x-xm;audio/x-it;audio/x-s3m;audio/x-mpegurl;audio/x-scpls;
+StartupNotify=true
+StartupWMClass=org.kde.elisa
+Terminal=false

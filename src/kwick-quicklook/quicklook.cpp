@@ -40,12 +40,127 @@
 #include <QTextTable>
 #include <QTimer>
 
+#include <QRegularExpression>
+#include <QSet>
+#include <QXmlStreamReader>
+
+#include <cctype>
+
 #include <poppler-qt6.h>
+
+#include <exiv2/exiv2.hpp>
+
+#include "mesh.h"
 
 #include <algorithm>
 
 namespace
 {
+bool isComic(const QMimeType &type, const QString &suffix)
+{
+    return type.inherits(QStringLiteral("application/vnd.comicbook+zip")) || type.inherits(QStringLiteral("application/vnd.comicbook-rar"))
+        || type.inherits(QStringLiteral("application/x-cb7")) || type.inherits(QStringLiteral("application/x-cbt")) || suffix == QLatin1String("cbz")
+        || suffix == QLatin1String("cbr") || suffix == QLatin1String("cb7") || suffix == QLatin1String("cbt");
+}
+
+bool isRaw(const QMimeType &type, const QString &suffix)
+{
+    static const QStringList raws = {QStringLiteral("cr2"), QStringLiteral("cr3"), QStringLiteral("crw"), QStringLiteral("nef"), QStringLiteral("nrw"),
+                                     QStringLiteral("arw"), QStringLiteral("srf"), QStringLiteral("sr2"), QStringLiteral("dng"), QStringLiteral("raf"),
+                                     QStringLiteral("orf"), QStringLiteral("rw2"), QStringLiteral("pef"), QStringLiteral("srw"), QStringLiteral("x3f"),
+                                     QStringLiteral("3fr"), QStringLiteral("iiq"), QStringLiteral("erf"), QStringLiteral("mrw"), QStringLiteral("kdc")};
+    return type.inherits(QStringLiteral("image/x-dcraw")) || raws.contains(suffix);
+}
+
+QString escaped(const QString &s)
+{
+    return s.toHtmlEscaped();
+}
+
+QString docHtml(const QStringList &blocks, const QString &title)
+{
+    QString html = QStringLiteral("<html><body>");
+    if (!title.isEmpty()) {
+        html += QStringLiteral("<h1>") + escaped(title) + QStringLiteral("</h1>");
+    }
+    html += blocks.join(QString());
+    html += QStringLiteral("</body></html>");
+    return html;
+}
+
+QStringList xmlParagraphs(const QByteArray &xml, const QString &paragraph, const QString &text, const QString &heading, int limit)
+{
+    QStringList blocks;
+    QXmlStreamReader r(xml);
+    QString current;
+    bool inPara = false;
+    bool isHeading = false;
+    bool inText = false;
+    int depth = 0;
+    int chars = 0;
+    while (!r.atEnd() && blocks.size() < limit && chars < 400000) {
+        const auto token = r.readNext();
+        if (token == QXmlStreamReader::StartElement) {
+            const QString q = r.qualifiedName().toString();
+            if (!text.isEmpty() && q == text) {
+                inText = true;
+            }
+            if (q == paragraph || (!heading.isEmpty() && q == heading)) {
+                if (!inPara) {
+                    inPara = true;
+                    isHeading = q == heading;
+                    current.clear();
+                    depth = 0;
+                }
+                ++depth;
+            } else if (inPara && (q == QLatin1String("text:s"))) {
+                current += QLatin1Char(' ');
+            } else if (inPara && (q == QLatin1String("text:tab") || q == QLatin1String("w:tab"))) {
+                current += QLatin1Char('\t');
+            } else if (inPara && (q == QLatin1String("text:line-break") || q == QLatin1String("w:br") || q == QLatin1String("a:br"))) {
+                current += QLatin1Char('\n');
+            } else if (inPara && q == QLatin1String("w:pStyle")) {
+                const QString style = r.attributes().value(QLatin1String("w:val")).toString();
+                isHeading = style.startsWith(QLatin1String("Heading")) || style == QLatin1String("Title");
+            }
+        } else if (token == QXmlStreamReader::Characters && inPara) {
+            if (text.isEmpty() || inText) {
+                current += r.text().toString();
+            }
+        } else if (token == QXmlStreamReader::EndElement) {
+            const QString q = r.qualifiedName().toString();
+            if (q == text) {
+                inText = false;
+            }
+            if (inPara && (q == paragraph || (!heading.isEmpty() && q == heading))) {
+                if (--depth == 0) {
+                    inPara = false;
+                    const QString t = current.trimmed();
+                    if (!t.isEmpty()) {
+                        chars += t.size();
+                        QString body = escaped(t);
+                        body.replace(QLatin1Char('\n'), QStringLiteral("<br>"));
+                        blocks.append(isHeading ? QStringLiteral("<h2>") + body + QStringLiteral("</h2>") : QStringLiteral("<p>") + body + QStringLiteral("</p>"));
+                    }
+                }
+            }
+        }
+    }
+    return blocks;
+}
+
+QString exifValue(const Exiv2::ExifData &exif, const char *key)
+{
+    try {
+        const auto it = exif.findKey(Exiv2::ExifKey(key));
+        if (it == exif.end()) {
+            return {};
+        }
+        return QString::fromStdString(it->print(&exif)).trimmed();
+    } catch (...) {
+        return {};
+    }
+}
 QString kwickFile(const QString &name)
 {
     return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/kwick/") + name;
@@ -284,6 +399,11 @@ QString QuickLook::name() const
     return QFileInfo(path()).fileName();
 }
 
+QQuickView *QuickLook::view() const
+{
+    return m_view.data();
+}
+
 bool QuickLook::shown() const
 {
     return m_view && m_view->isVisible();
@@ -303,7 +423,11 @@ void QuickLook::createView()
         m_view->setColor(m_dark ? QColor(30, 30, 30) : QColor(245, 245, 245));
     });
     QQmlEngine *engine = m_view->engine();
+    engine->addImportPath(QCoreApplication::applicationDirPath() + QStringLiteral("/qml"));
+    engine->addImportPath(QStringLiteral(KWICK_QL_QMLDIR));
     engine->addImageProvider(QStringLiteral("pdf"), new PdfProvider);
+    engine->addImageProvider(QStringLiteral("raw"), new RawProvider);
+    engine->addImageProvider(QStringLiteral("entry"), new EntryProvider);
     engine->addImageProvider(QStringLiteral("icon"), new IconProvider);
     engine->addImageProvider(QStringLiteral("glyph"), new GlyphProvider);
     m_view->rootContext()->setContextProperty(QStringLiteral("ql"), this);
@@ -381,6 +505,10 @@ void QuickLook::resetContent()
     m_pageSize = QSizeF();
     m_imageSize = QSize();
     m_busy = false;
+    m_meta.clear();
+    m_pageUrls.clear();
+    m_imageSource.clear();
+    m_frames = 0;
 }
 
 void QuickLook::load()
@@ -392,11 +520,37 @@ void QuickLook::load()
     m_icon = QIcon::hasThemeIcon(type.iconName()) ? type.iconName() : type.genericIconName();
     m_appName.clear();
     m_appId.clear();
+    const QString suffix = info.suffix().toLower();
     if (info.isDir()) {
         m_kind = QStringLiteral("folder");
         m_icon = QStringLiteral("folder");
         m_appName = QStringLiteral("Files");
         readFolder();
+    } else if (KwickMesh::isModel(info.filePath(), type.name())) {
+        m_kind = QStringLiteral("model");
+        if (!QIcon::hasThemeIcon(m_icon)) {
+            m_icon = QStringLiteral("model");
+        }
+    } else if (isComic(type, suffix)) {
+        m_kind = QStringLiteral("comic");
+        readComic();
+    } else if (type.inherits(QStringLiteral("application/epub+zip")) || suffix == QLatin1String("epub")) {
+        m_kind = QStringLiteral("book");
+        readBook();
+    } else if (isRaw(type, suffix)) {
+        m_kind = QStringLiteral("raw");
+        const RawInfo raw = rawInfo(info.filePath());
+        m_imageSize = raw.size;
+        m_meta = raw.meta;
+        m_imageSource = QStringLiteral("image://raw/") + QString::fromLatin1(QUrl::toPercentEncoding(info.filePath()));
+        if (!m_imageSize.isValid()) {
+            m_kind = QStringLiteral("info");
+        }
+    } else if (type.inherits(QStringLiteral("image/svg+xml")) || type.inherits(QStringLiteral("image/svg+xml-compressed"))) {
+        m_kind = QStringLiteral("svg");
+        QImageReader reader(info.filePath());
+        m_imageSize = reader.size();
+        m_imageSource = url();
     } else if (type.name().startsWith(QLatin1String("image/"))) {
         QImageReader reader(info.filePath());
         reader.setAutoTransform(true);
@@ -404,7 +558,13 @@ void QuickLook::load()
         if (reader.transformation() & QImageIOHandler::TransformationRotate90) {
             m_imageSize.transpose();
         }
-        m_kind = reader.supportsAnimation() && reader.imageCount() > 1 ? QStringLiteral("animation") : QStringLiteral("image");
+        m_frames = reader.supportsAnimation() ? reader.imageCount() : 1;
+        m_kind = m_frames > 1 ? QStringLiteral("animation") : QStringLiteral("image");
+        m_imageSource = url();
+        if (m_frames > 1) {
+            addMeta(QStringLiteral("Frames"), QString::number(m_frames));
+        }
+        readImageMeta(info.filePath());
     } else if (type.name().startsWith(QLatin1String("video/"))) {
         m_kind = QStringLiteral("video");
     } else if (type.name().startsWith(QLatin1String("audio/"))) {
@@ -418,15 +578,30 @@ void QuickLook::load()
         m_kind = QStringLiteral("markdown");
         readText(512 * 1024);
         m_text = markdownHtml(m_text, m_dark, m_accent);
+    } else if (isOffice(type.name())) {
+        if (!QStandardPaths::findExecutable(QStringLiteral("soffice")).isEmpty()) {
+            m_kind = QStringLiteral("office");
+            convertOffice();
+        } else {
+            m_kind = QStringLiteral("document");
+            if (type.inherits(QStringLiteral("text/rtf")) || type.inherits(QStringLiteral("application/rtf"))) {
+                readRtf();
+            } else {
+                readOfficeText();
+            }
+            if (m_text.isEmpty()) {
+                m_kind = QStringLiteral("info");
+            }
+        }
     } else if (isArchive(type)) {
         m_kind = QStringLiteral("archive");
         readArchive();
-    } else if (isOffice(type.name())) {
-        m_kind = QStringLiteral("office");
-        convertOffice();
     } else if (isText(type) || info.size() == 0) {
         m_kind = QStringLiteral("text");
         readText(1024 * 1024);
+        if (!m_text.isEmpty()) {
+            addMeta(QStringLiteral("Lines"), QLocale().toString(qlonglong(m_text.count(QLatin1Char('\n')) + (m_text.endsWith(QLatin1Char('\n')) ? 0 : 1))) + (m_truncated ? QStringLiteral("+") : QString()));
+        }
     } else {
         m_kind = QStringLiteral("info");
         QFile probe(info.filePath());
@@ -451,6 +626,24 @@ void QuickLook::load()
     }
     parts << QStringLiteral("Modified ") + when(info.lastModified());
     m_details = parts.join(QStringLiteral("  ·  "));
+    QVariantList head;
+    auto row = [&head](const QString &label, const QString &value) {
+        head.append(QVariantMap{{QStringLiteral("label"), label}, {QStringLiteral("value"), value}});
+    };
+    row(QStringLiteral("Kind"), info.isDir() ? QStringLiteral("Folder") : type.comment());
+    if (!info.isDir()) {
+        row(QStringLiteral("Size"), KFormat().formatByteSize(info.size(), 1, KFormat::JEDECBinaryDialect) + QStringLiteral(" (") + QLocale().toString(info.size()) + QStringLiteral(" bytes)"));
+    }
+    if (m_imageSize.isValid()) {
+        row(QStringLiteral("Dimensions"), QStringLiteral("%1 × %2").arg(m_imageSize.width()).arg(m_imageSize.height()));
+    }
+    const QDateTime born = info.birthTime();
+    if (born.isValid()) {
+        row(QStringLiteral("Created"), when(born));
+    }
+    row(QStringLiteral("Modified"), when(info.lastModified()));
+    row(QStringLiteral("Where"), QDir::toNativeSeparators(info.absolutePath()).replace(QDir::homePath(), QStringLiteral("~")));
+    m_meta = head + m_meta;
     if (m_view) {
         m_view->setTitle(info.fileName());
     }
@@ -553,6 +746,18 @@ void QuickLook::readPdf(const QString &file)
         m_pageSize = first->pageSizeF();
     }
     m_pdf = file;
+    if (m_kind == QLatin1String("pdf")) {
+        addMeta(QStringLiteral("Pages"), QLocale().toString(m_pages));
+        if (m_pageSize.isValid()) {
+            addMeta(QStringLiteral("Page Size"), QStringLiteral("%1 × %2 mm").arg(qRound(m_pageSize.width() / 72.0 * 25.4)).arg(qRound(m_pageSize.height() / 72.0 * 25.4)));
+        }
+        addMeta(QStringLiteral("Title"), doc->info(QStringLiteral("Title")));
+        addMeta(QStringLiteral("Author"), doc->info(QStringLiteral("Author")));
+        addMeta(QStringLiteral("Created With"), doc->info(QStringLiteral("Creator")));
+        addMeta(QStringLiteral("Producer"), doc->info(QStringLiteral("Producer")));
+        const Poppler::Document::PdfVersion v = doc->getPdfVersion();
+        addMeta(QStringLiteral("Version"), QStringLiteral("PDF %1.%2").arg(v.major).arg(v.minor));
+    }
 }
 
 void QuickLook::convertOffice()
@@ -590,6 +795,487 @@ void QuickLook::convertOffice()
         Q_EMIT contentChanged();
     });
     proc->start(soffice, {QStringLiteral("--headless"), QStringLiteral("-env:UserInstallation=file://") + cacheDir() + QStringLiteral("/profile"), QStringLiteral("--convert-to"), QStringLiteral("pdf"), QStringLiteral("--outdir"), dir, info.absoluteFilePath()});
+}
+
+void QuickLook::addMeta(const QString &label, const QString &value)
+{
+    if (!value.trimmed().isEmpty()) {
+        m_meta.append(QVariantMap{{QStringLiteral("label"), label}, {QStringLiteral("value"), value.trimmed()}});
+    }
+}
+
+void QuickLook::readImageMeta(const QString &file)
+{
+    try {
+        auto image = Exiv2::ImageFactory::open(QFile::encodeName(file).toStdString());
+        if (!image) {
+            return;
+        }
+        image->readMetadata();
+        const Exiv2::ExifData &exif = image->exifData();
+        if (exif.empty()) {
+            if (image->iccProfileDefined()) {
+                addMeta(QStringLiteral("Color Profile"), QStringLiteral("Embedded"));
+            }
+            return;
+        }
+        const QString make = exifValue(exif, "Exif.Image.Make");
+        QString model = exifValue(exif, "Exif.Image.Model");
+        if (!make.isEmpty() && !model.startsWith(make.section(QLatin1Char(' '), 0, 0), Qt::CaseInsensitive)) {
+            model = make + QLatin1Char(' ') + model;
+        }
+        addMeta(QStringLiteral("Camera"), model);
+        addMeta(QStringLiteral("Lens"), exifValue(exif, "Exif.Photo.LensModel"));
+        addMeta(QStringLiteral("Aperture"), exifValue(exif, "Exif.Photo.FNumber"));
+        addMeta(QStringLiteral("Exposure"), exifValue(exif, "Exif.Photo.ExposureTime"));
+        addMeta(QStringLiteral("ISO"), exifValue(exif, "Exif.Photo.ISOSpeedRatings"));
+        addMeta(QStringLiteral("Focal Length"), exifValue(exif, "Exif.Photo.FocalLength"));
+        const QString taken = exifValue(exif, "Exif.Photo.DateTimeOriginal");
+        const QDateTime t = QDateTime::fromString(taken, QStringLiteral("yyyy:MM:dd HH:mm:ss"));
+        addMeta(QStringLiteral("Taken"), t.isValid() ? when(t) : taken);
+        addMeta(QStringLiteral("Software"), exifValue(exif, "Exif.Image.Software"));
+        const QString lat = exifValue(exif, "Exif.GPSInfo.GPSLatitude");
+        const QString lon = exifValue(exif, "Exif.GPSInfo.GPSLongitude");
+        if (!lat.isEmpty() && !lon.isEmpty()) {
+            addMeta(QStringLiteral("Location"), lat + QLatin1Char(' ') + exifValue(exif, "Exif.GPSInfo.GPSLatitudeRef").left(1) + QStringLiteral(", ") + lon + QLatin1Char(' ')
+                        + exifValue(exif, "Exif.GPSInfo.GPSLongitudeRef").left(1));
+        }
+        if (image->iccProfileDefined()) {
+            addMeta(QStringLiteral("Color Profile"), QStringLiteral("Embedded"));
+        }
+    } catch (...) {
+    }
+}
+
+void QuickLook::readComic()
+{
+    QSize first;
+    const QStringList names = archiveImages(path(), &first);
+    for (const QString &n : names) {
+        m_pageUrls.append(entryUrl(path(), n));
+    }
+    m_pages = int(names.size());
+    m_pageSize = first.isValid() ? QSizeF(first) : QSizeF(1000, 1500);
+    if (m_pages == 0) {
+        m_kind = QStringLiteral("info");
+        return;
+    }
+    addMeta(QStringLiteral("Pages"), QLocale().toString(m_pages));
+    if (first.isValid()) {
+        addMeta(QStringLiteral("Page Size"), QStringLiteral("%1 × %2").arg(first.width()).arg(first.height()));
+    }
+}
+
+void QuickLook::readBook()
+{
+    QHash<QString, QByteArray> files;
+    qint64 total = 0;
+    struct archive *a = archive_read_new();
+    archive_read_support_format_zip(a);
+    if (archive_read_open_filename(a, QFile::encodeName(path()).constData(), 65536) == ARCHIVE_OK) {
+        struct archive_entry *entry;
+        static const QRegularExpression wanted(QStringLiteral("\\.(xml|opf|xhtml|html|htm)$"), QRegularExpression::CaseInsensitiveOption);
+        while (archive_read_next_header(a, &entry) == ARCHIVE_OK) {
+            const char *raw = archive_entry_pathname_utf8(entry) ? archive_entry_pathname_utf8(entry) : archive_entry_pathname(entry);
+            const QString name = QString::fromUtf8(raw ? raw : "");
+            if (wanted.match(name).hasMatch() && archive_entry_size(entry) < 8 * 1024 * 1024 && total < 32 * 1024 * 1024) {
+                QByteArray data;
+                char buf[65536];
+                la_ssize_t n;
+                while ((n = archive_read_data(a, buf, sizeof buf)) > 0) {
+                    data.append(buf, qsizetype(n));
+                }
+                total += data.size();
+                files.insert(name, data);
+            } else {
+                archive_read_data_skip(a);
+            }
+        }
+    }
+    archive_read_free(a);
+    QString opfPath;
+    QXmlStreamReader container(files.value(QStringLiteral("META-INF/container.xml")));
+    while (!container.atEnd()) {
+        if (container.readNext() == QXmlStreamReader::StartElement && container.name() == QLatin1String("rootfile")) {
+            opfPath = container.attributes().value(QLatin1String("full-path")).toString();
+            break;
+        }
+    }
+    if (opfPath.isEmpty()) {
+        for (auto it = files.cbegin(); it != files.cend(); ++it) {
+            if (it.key().endsWith(QLatin1String(".opf"), Qt::CaseInsensitive)) {
+                opfPath = it.key();
+                break;
+            }
+        }
+    }
+    const QString base = opfPath.contains(QLatin1Char('/')) ? opfPath.section(QLatin1Char('/'), 0, -2) + QLatin1Char('/') : QString();
+    auto resolve = [&base](const QString &href) {
+        return QDir::cleanPath(base + QUrl::fromPercentEncoding(href.section(QLatin1Char('#'), 0, 0).toUtf8()));
+    };
+    QString title, author, publisher, language, coverId, coverHref;
+    QHash<QString, QString> manifest;
+    QHash<QString, QString> mediaTypes;
+    QStringList spine;
+    QXmlStreamReader opf(files.value(opfPath));
+    QString element;
+    while (!opf.atEnd()) {
+        const auto token = opf.readNext();
+        if (token == QXmlStreamReader::StartElement) {
+            element = opf.name().toString();
+            const QXmlStreamAttributes at = opf.attributes();
+            if (element == QLatin1String("item")) {
+                const QString id = at.value(QLatin1String("id")).toString();
+                manifest.insert(id, at.value(QLatin1String("href")).toString());
+                mediaTypes.insert(id, at.value(QLatin1String("media-type")).toString());
+                if (at.value(QLatin1String("properties")).contains(QLatin1String("cover-image"))) {
+                    coverHref = at.value(QLatin1String("href")).toString();
+                }
+            } else if (element == QLatin1String("itemref")) {
+                spine.append(at.value(QLatin1String("idref")).toString());
+            } else if (element == QLatin1String("meta") && at.value(QLatin1String("name")) == QLatin1String("cover")) {
+                coverId = at.value(QLatin1String("content")).toString();
+            }
+        } else if (token == QXmlStreamReader::Characters && !opf.isWhitespace()) {
+            const QString t = opf.text().toString().trimmed();
+            if (element == QLatin1String("title") && title.isEmpty()) {
+                title = t;
+            } else if (element == QLatin1String("creator") && author.isEmpty()) {
+                author = t;
+            } else if (element == QLatin1String("publisher") && publisher.isEmpty()) {
+                publisher = t;
+            } else if (element == QLatin1String("language") && language.isEmpty()) {
+                language = t;
+            }
+        } else if (token == QXmlStreamReader::EndElement) {
+            element.clear();
+        }
+    }
+    if (coverHref.isEmpty() && !coverId.isEmpty() && mediaTypes.value(coverId).startsWith(QLatin1String("image/"))) {
+        coverHref = manifest.value(coverId);
+    }
+    static const QRegularExpression body(QStringLiteral("<body[^>]*>(.*)</body>"), QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
+    static const QRegularExpression drop(QStringLiteral("<(script|style|svg)[^>]*>.*?</\\1>|<img[^>]*>|<image[^>]*>"), QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
+    QString chapters;
+    int count = 0;
+    for (const QString &id : spine) {
+        const QString file = resolve(manifest.value(id));
+        const QString html = QString::fromUtf8(files.value(file));
+        const QRegularExpressionMatch m = body.match(html);
+        if (!m.hasMatch()) {
+            continue;
+        }
+        QString part = m.captured(1);
+        part.remove(drop);
+        chapters += part;
+        ++count;
+        if (chapters.size() > 600000) {
+            m_truncated = true;
+            break;
+        }
+    }
+    QString head;
+    if (!coverHref.isEmpty()) {
+        head += QStringLiteral("<table width=\"100%\"><tr><td align=\"center\"><img src=\"") + entryUrl(path(), resolve(coverHref)).toHtmlEscaped() + QStringLiteral("\" width=\"220\"></td></tr></table>");
+    }
+    if (!title.isEmpty()) {
+        head += QStringLiteral("<h1 align=\"center\">") + escaped(title) + QStringLiteral("</h1>");
+    }
+    if (!author.isEmpty()) {
+        head += QStringLiteral("<p align=\"center\">") + escaped(author) + QStringLiteral("</p><hr>");
+    }
+    m_text = QStringLiteral("<html><body>") + head + chapters + QStringLiteral("</body></html>");
+    if (head.isEmpty() && chapters.trimmed().isEmpty()) {
+        m_text.clear();
+        m_kind = QStringLiteral("info");
+    }
+    addMeta(QStringLiteral("Title"), title);
+    addMeta(QStringLiteral("Author"), author);
+    addMeta(QStringLiteral("Publisher"), publisher);
+    addMeta(QStringLiteral("Language"), language);
+    if (count > 0) {
+        addMeta(QStringLiteral("Sections"), QLocale().toString(count));
+    }
+}
+
+void QuickLook::readOfficeText()
+{
+    const QString file = path();
+    QStringList names;
+    struct archive *a = archive_read_new();
+    archive_read_support_format_zip(a);
+    if (archive_read_open_filename(a, QFile::encodeName(file).constData(), 65536) == ARCHIVE_OK) {
+        struct archive_entry *entry;
+        while (archive_read_next_header(a, &entry) == ARCHIVE_OK) {
+            const char *raw = archive_entry_pathname_utf8(entry) ? archive_entry_pathname_utf8(entry) : archive_entry_pathname(entry);
+            names.append(QString::fromUtf8(raw ? raw : ""));
+            archive_read_data_skip(a);
+        }
+    }
+    archive_read_free(a);
+    if (names.isEmpty()) {
+        return;
+    }
+    QStringList blocks;
+    QString thumb;
+    auto table = [](const std::vector<QStringList> &rows) {
+        int cols = 0;
+        for (const QStringList &r : rows) {
+            for (int i = int(r.size()) - 1; i >= 0; --i) {
+                if (!r[i].isEmpty()) {
+                    cols = std::max(cols, i + 1);
+                    break;
+                }
+            }
+        }
+        int last = int(rows.size());
+        while (last > 0 && std::all_of(rows[size_t(last - 1)].begin(), rows[size_t(last - 1)].end(), [](const QString &s) { return s.isEmpty(); })) {
+            --last;
+        }
+        if (cols == 0 || last == 0) {
+            return QString();
+        }
+        QString html = QStringLiteral("<table border=\"1\" cellspacing=\"0\" cellpadding=\"5\">");
+        for (int r = 0; r < last; ++r) {
+            html += QStringLiteral("<tr>");
+            for (int c = 0; c < cols; ++c) {
+                html += QStringLiteral("<td>") + escaped(rows[size_t(r)].value(c)) + QStringLiteral("</td>");
+            }
+            html += QStringLiteral("</tr>");
+        }
+        return html + QStringLiteral("</table>");
+    };
+    if (m_mime.startsWith(QLatin1String("application/vnd.oasis.opendocument"))) {
+        const QByteArray content = archiveEntry(file, QStringLiteral("content.xml"), 64 * 1024 * 1024);
+        if (names.contains(QStringLiteral("Thumbnails/thumbnail.png"))) {
+            thumb = entryUrl(file, QStringLiteral("Thumbnails/thumbnail.png"));
+        }
+        if (m_mime.contains(QLatin1String("spreadsheet"))) {
+            std::vector<QStringList> rows;
+            QXmlStreamReader r(content);
+            QString cell;
+            int repeat = 1;
+            bool inCell = false;
+            int tables = 0;
+            while (!r.atEnd() && rows.size() < 300) {
+                const auto token = r.readNext();
+                const QString q = r.qualifiedName().toString();
+                if (token == QXmlStreamReader::StartElement) {
+                    if (q == QLatin1String("table:table") && ++tables > 1) {
+                        break;
+                    }
+                    if (q == QLatin1String("table:table-row")) {
+                        rows.emplace_back();
+                    } else if (q == QLatin1String("table:table-cell") || q == QLatin1String("table:covered-table-cell")) {
+                        inCell = true;
+                        cell.clear();
+                        repeat = std::clamp(r.attributes().value(QLatin1String("table:number-columns-repeated")).toInt(), 1, 40);
+                    } else if (q == QLatin1String("text:p") && inCell && !cell.isEmpty()) {
+                        cell += QLatin1Char(' ');
+                    }
+                } else if (token == QXmlStreamReader::Characters && inCell) {
+                    cell += r.text().toString();
+                } else if (token == QXmlStreamReader::EndElement && (q == QLatin1String("table:table-cell") || q == QLatin1String("table:covered-table-cell")) && !rows.empty()) {
+                    inCell = false;
+                    for (int i = 0; i < repeat && rows.back().size() < 40; ++i) {
+                        rows.back().append(cell.trimmed());
+                    }
+                }
+            }
+            blocks.append(table(rows));
+        } else {
+            blocks = xmlParagraphs(content, QStringLiteral("text:p"), QString(), QStringLiteral("text:h"), 4000);
+        }
+    } else if (names.contains(QStringLiteral("word/document.xml"))) {
+        blocks = xmlParagraphs(archiveEntry(file, QStringLiteral("word/document.xml"), 64 * 1024 * 1024), QStringLiteral("w:p"), QStringLiteral("w:t"), QString(), 4000);
+    } else if (names.contains(QStringLiteral("xl/workbook.xml"))) {
+        QStringList shared;
+        {
+            QXmlStreamReader r(archiveEntry(file, QStringLiteral("xl/sharedStrings.xml"), 64 * 1024 * 1024));
+            QString current;
+            bool inT = false;
+            while (!r.atEnd()) {
+                const auto token = r.readNext();
+                if (token == QXmlStreamReader::StartElement) {
+                    if (r.name() == QLatin1String("si")) {
+                        current.clear();
+                    } else if (r.name() == QLatin1String("t")) {
+                        inT = true;
+                    }
+                } else if (token == QXmlStreamReader::Characters && inT) {
+                    current += r.text().toString();
+                } else if (token == QXmlStreamReader::EndElement) {
+                    if (r.name() == QLatin1String("t")) {
+                        inT = false;
+                    } else if (r.name() == QLatin1String("si")) {
+                        shared.append(current);
+                    }
+                }
+            }
+        }
+        std::vector<QStringList> rows;
+        QXmlStreamReader r(archiveEntry(file, QStringLiteral("xl/worksheets/sheet1.xml"), 64 * 1024 * 1024));
+        QString type, value;
+        int col = 0;
+        bool inValue = false;
+        while (!r.atEnd() && rows.size() < 300) {
+            const auto token = r.readNext();
+            if (token == QXmlStreamReader::StartElement) {
+                if (r.name() == QLatin1String("row")) {
+                    rows.emplace_back();
+                } else if (r.name() == QLatin1String("c")) {
+                    type = r.attributes().value(QLatin1String("t")).toString();
+                    const QString ref = r.attributes().value(QLatin1String("r")).toString();
+                    col = 0;
+                    for (const QChar ch : ref) {
+                        if (!ch.isLetter()) {
+                            break;
+                        }
+                        col = col * 26 + (ch.toUpper().unicode() - 'A' + 1);
+                    }
+                    col = std::max(0, col - 1);
+                    value.clear();
+                } else if (r.name() == QLatin1String("v") || r.name() == QLatin1String("t")) {
+                    inValue = true;
+                }
+            } else if (token == QXmlStreamReader::Characters && inValue) {
+                value += r.text().toString();
+            } else if (token == QXmlStreamReader::EndElement) {
+                if (r.name() == QLatin1String("v") || r.name() == QLatin1String("t")) {
+                    inValue = false;
+                } else if (r.name() == QLatin1String("c") && !rows.empty() && col < 40) {
+                    QStringList &row = rows.back();
+                    while (row.size() <= col) {
+                        row.append(QString());
+                    }
+                    row[col] = type == QLatin1String("s") ? shared.value(value.toInt()) : value;
+                }
+            }
+        }
+        blocks.append(table(rows));
+    } else {
+        static const QRegularExpression slideName(QStringLiteral("^ppt/slides/slide(\\d+)\\.xml$"));
+        std::vector<std::pair<int, QString>> slides;
+        for (const QString &n : names) {
+            const QRegularExpressionMatch m = slideName.match(n);
+            if (m.hasMatch()) {
+                slides.emplace_back(m.captured(1).toInt(), n);
+            }
+        }
+        std::sort(slides.begin(), slides.end());
+        for (const auto &s : slides) {
+            const QStringList text = xmlParagraphs(archiveEntry(file, s.second, 16 * 1024 * 1024), QStringLiteral("a:p"), QStringLiteral("a:t"), QString(), 200);
+            blocks.append(QStringLiteral("<h2>Slide ") + QString::number(s.first) + QStringLiteral("</h2>"));
+            blocks.append(text);
+        }
+        if (!slides.empty()) {
+            addMeta(QStringLiteral("Slides"), QLocale().toString(qlonglong(slides.size())));
+        }
+    }
+    if (thumb.isEmpty() && names.contains(QStringLiteral("docProps/thumbnail.jpeg"))) {
+        thumb = entryUrl(file, QStringLiteral("docProps/thumbnail.jpeg"));
+    }
+    blocks.removeAll(QString());
+    const bool visual = m_mime.contains(QLatin1String("presentation")) || m_mime.contains(QLatin1String("graphics"));
+    if (!thumb.isEmpty() && (visual || blocks.isEmpty())) {
+        blocks.prepend(QStringLiteral("<table width=\"100%\"><tr><td align=\"center\"><img src=\"") + thumb.toHtmlEscaped() + QStringLiteral("\" width=\"360\"></td></tr></table>"));
+    }
+    if (!blocks.isEmpty()) {
+        m_text = docHtml(blocks, QString());
+    }
+}
+
+void QuickLook::readRtf()
+{
+    QFile f(path());
+    if (!f.open(QIODevice::ReadOnly)) {
+        return;
+    }
+    const QByteArray data = f.read(4 * 1024 * 1024);
+    static const QSet<QByteArray> skipped = {"fonttbl", "colortbl", "stylesheet", "info", "pict", "header", "footer", "headerl", "headerr", "footerl", "footerr",
+                                              "object", "themedata", "datastore", "latentstyles", "listtable", "listoverridetable", "rsidtbl", "generator",
+                                              "xmlnstbl", "mmathPr", "filetbl", "revtbl", "colorschememapping", "fldinst"};
+    QString out;
+    std::vector<bool> stack{false};
+    int ucSkip = 0;
+    for (qsizetype i = 0; i < data.size(); ++i) {
+        const char c = data[i];
+        if (c == '{') {
+            stack.push_back(stack.back());
+            if (i + 2 < data.size() && data[i + 1] == '\\' && data[i + 2] == '*') {
+                stack.back() = true;
+            }
+        } else if (c == '}') {
+            if (stack.size() > 1) {
+                stack.pop_back();
+            }
+        } else if (c == '\\' && i + 1 < data.size()) {
+            const char n = data[i + 1];
+            if (n == '\\' || n == '{' || n == '}') {
+                if (!stack.back()) {
+                    out += QLatin1Char(n);
+                }
+                ++i;
+            } else if (n == '\'' && i + 3 < data.size()) {
+                if (!stack.back() && ucSkip == 0) {
+                    const QByteArray hex = QByteArray::fromHex(data.mid(i + 2, 2));
+                    out += QChar(uchar(hex.isEmpty() ? '?' : hex.at(0)));
+                }
+                ucSkip = std::max(0, ucSkip - 1);
+                i += 3;
+            } else if (std::isalpha(uchar(n))) {
+                qsizetype j = i + 1;
+                while (j < data.size() && std::isalpha(uchar(data[j]))) {
+                    ++j;
+                }
+                const QByteArray word = data.mid(i + 1, j - i - 1);
+                qsizetype k = j;
+                if (k < data.size() && (data[k] == '-' || std::isdigit(uchar(data[k])))) {
+                    ++k;
+                    while (k < data.size() && std::isdigit(uchar(data[k]))) {
+                        ++k;
+                    }
+                }
+                const int param = data.mid(j, k - j).toInt();
+                if (k < data.size() && data[k] == ' ') {
+                    ++k;
+                }
+                i = k - 1;
+                if (skipped.contains(word)) {
+                    stack.back() = true;
+                } else if (!stack.back()) {
+                    if (word == "par" || word == "line" || word == "sect" || word == "page") {
+                        out += QLatin1Char('\n');
+                    } else if (word == "tab" || word == "cell") {
+                        out += QLatin1Char('\t');
+                    } else if (word == "row") {
+                        out += QLatin1Char('\n');
+                    } else if (word == "u") {
+                        out += QChar(char16_t(param < 0 ? param + 65536 : param));
+                        ucSkip = 1;
+                    }
+                }
+            } else {
+                ++i;
+            }
+        } else if (c != '\r' && c != '\n' && !stack.back()) {
+            if (ucSkip > 0) {
+                --ucSkip;
+            } else {
+                out += QLatin1Char(c);
+            }
+        }
+    }
+    QStringList blocks;
+    for (const QString &line : out.split(QLatin1Char('\n'))) {
+        const QString t = line.trimmed();
+        if (!t.isEmpty()) {
+            blocks.append(QStringLiteral("<p>") + escaped(t) + QStringLiteral("</p>"));
+        }
+    }
+    if (!blocks.isEmpty()) {
+        m_text = docHtml(blocks, QString());
+    }
 }
 
 void QuickLook::siblings()

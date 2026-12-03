@@ -6,13 +6,15 @@ Rectangle {
     property string icon
     property string tip
     property bool enabled: true
+    property bool tipAbove: false
+    property bool active: false
     signal clicked()
 
     width: 30
     height: 28
     radius: theme.small
     opacity: enabled ? 1 : 0.35
-    color: area.pressed ? theme.pressed : area.containsMouse ? theme.hover : "transparent"
+    color: area.pressed || active ? theme.pressed : area.containsMouse ? theme.hover : "transparent"
 
     Image {
         anchors.centerIn: parent
@@ -34,7 +36,7 @@ Rectangle {
 
     Rectangle {
         visible: area.containsMouse && button.tip !== ""
-        y: parent.height + 6
+        y: button.tipAbove ? -height - 6 : parent.height + 6
         anchors.horizontalCenter: parent.horizontalCenter
         width: tipText.implicitWidth + 14
         height: 22

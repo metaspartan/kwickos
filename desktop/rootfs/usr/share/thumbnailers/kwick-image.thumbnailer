@@ -1,0 +1,4 @@
+[Thumbnailer Entry]
+TryExec=/usr/bin/magick-im7.q16
+Exec=/usr/bin/magick-im7.q16 %i[0] -auto-orient -thumbnail %sx%s png:%o
+MimeType=image/vnd.adobe.photoshop;image/x-xcf;image/x-dds;image/qoi;image/jp2;image/jpx;image/x-jp2-codestream;image/vnd.zbrush.pcx;

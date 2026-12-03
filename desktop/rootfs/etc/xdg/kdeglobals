@@ -18,6 +18,11 @@ fixed=JetBrains Mono,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
 [Icons]
 Theme=KwickOS
 
+[PreviewSettings]
+MaximumSize=1099511627776
+MaximumRemoteSize=104857600
+Plugins=imagethumbnail,jpegthumbnail,svgthumbnail,rawthumbnail,exrthumbnail,kraorathumbnail,windowsimagethumbnail,cursorthumbnail,ffmpegthumbs,audiothumbnail,gsthumbnail,comicbookthumbnail,ebookthumbnail,mobithumbnail,djvuthumbnail,opendocumentthumbnail,fontthumbnail,textthumbnail,directorythumbnail,appimagethumbnail,windowsexethumbnail,blenderthumbnail,kwickmodelthumbnail
+
 [WM]
 activeFont=Inter,10,-1,5,600,0,0,0,0,0,0,0,0,0,0,1
 activeBackground=29,30,36

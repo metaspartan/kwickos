@@ -8,7 +8,13 @@ Item {
     FontLoader {
         id: loader
         source: ql.url
+        onStatusChanged: {
+            if (status === FontLoader.Ready)
+                view.theme.extraMeta = [{ label: "Family", value: name }, { label: "Style", value: font.styleName || "Regular" }]
+        }
     }
+
+    Component.onDestruction: view.theme.extraMeta = []
 
     Rectangle {
         anchors.fill: parent

@@ -26,18 +26,25 @@ Rectangle {
         return "image://glyph/" + name + "/" + tint.toString().substring(1)
     }
 
+    property var extraMeta: []
+    property bool infoOpen: false
+    readonly property var allMeta: ql.meta.concat(extraMeta)
+
     function preferred() {
         const k = ql.kind
-        if (k === "image" || k === "animation") {
-            const w = ql.imageSize.width > 0 ? ql.imageSize.width : 800
-            const h = ql.imageSize.height > 0 ? ql.imageSize.height : 600
-            const s = Math.max(1, Math.min(w, h) < 240 ? 240 / Math.min(w, h) : 1)
+        if (k === "image" || k === "animation" || k === "raw" || k === "svg") {
+            let w = ql.imageSize.width > 0 ? ql.imageSize.width : 800
+            let h = ql.imageSize.height > 0 ? ql.imageSize.height : 600
+            const floor = k === "svg" ? 560 : 240
+            const s = Math.max(1, Math.min(w, h) < floor ? floor / Math.min(w, h) : 1)
             return Qt.size(Math.max(420, w * s), h * s + barHeight)
         }
-        if (k === "pdf" || (k === "office" && ql.pdf !== ""))
+        if (k === "pdf" || k === "comic" || (k === "office" && ql.pdf !== ""))
             return Qt.size(820, ql.pageSize.width > 0 ? 820 * ql.pageSize.height / ql.pageSize.width + barHeight + 40 : 1100)
-        if (k === "text" || k === "markdown")
+        if (k === "text" || k === "markdown" || k === "document" || k === "book")
             return Qt.size(880, 680)
+        if (k === "model")
+            return Qt.size(960, 720)
         if (k === "video")
             return Qt.size(1024, 576 + barHeight)
         if (k === "audio")
@@ -55,15 +62,18 @@ Rectangle {
     Connections {
         target: ql
         function onCurrentChanged() {
+            root.extraMeta = []
+            body.choose()
             if (ql.index >= 0) {
                 const p = root.preferred()
-                ql.fit(p.width, p.height, ql.kind === "image" || ql.kind === "animation" || ql.kind === "video")
+                ql.fit(p.width, p.height, ql.kind === "image" || ql.kind === "animation" || ql.kind === "video" || ql.kind === "raw" || ql.kind === "svg")
             }
         }
         function onContentChanged() {
-            if (ql.index >= 0 && ql.kind === "office") {
+            if (ql.index >= 0 && (ql.kind === "office" || ql.kind === "info")) {
+                body.choose()
                 const p = root.preferred()
-                ql.fit(p.width, p.height, ql.kind === "image" || ql.kind === "animation" || ql.kind === "video")
+                ql.fit(p.width, p.height, false)
             }
         }
     }
@@ -77,7 +87,7 @@ Rectangle {
     Shortcut { sequences: ["F", "F11"]; onActivated: ql.toggleFullScreen() }
     Shortcut {
         sequence: "Ctrl+C"
-        enabled: ql.kind !== "text" && ql.kind !== "markdown"
+        enabled: ql.kind !== "text" && ql.kind !== "markdown" && ql.kind !== "document" && ql.kind !== "book"
         onActivated: {
             ql.copyPath()
             copied.restart()
@@ -146,6 +156,7 @@ Rectangle {
             anchors.rightMargin: 10
             anchors.verticalCenter: parent.verticalCenter
             spacing: 4
+            ToolGlyph { theme: root; icon: "info"; tip: "Info (I)"; active: root.infoOpen; onClicked: root.infoOpen = !root.infoOpen }
             ToolGlyph { theme: root; icon: "reveal"; tip: "Show in Files"; onClicked: ql.reveal() }
             ToolGlyph { theme: root; icon: "nearby"; tip: "Send Nearby…"; onClicked: ql.share() }
             ToolGlyph { theme: root; icon: "share"; tip: "Copy"; onClicked: { ql.copyPath(); copied.restart() } }
@@ -179,48 +190,146 @@ Rectangle {
         }
     }
 
+
     Loader {
+        objectName: "body"
         id: body
         anchors.top: bar.bottom
         anchors.left: parent.left
-        anchors.right: parent.right
+        anchors.right: root.infoOpen ? panel.left : parent.right
         anchors.bottom: parent.bottom
         asynchronous: false
-        sourceComponent: {
+        property string current: ""
+
+        function choose() {
+            let file = ""
+            let props = { theme: root }
             switch (ql.kind) {
             case "image":
             case "animation":
-                return imageView
+            case "raw":
+            case "svg":
+                file = "ImagePreview.qml"
+                break
             case "pdf":
-                return pdfView
+            case "comic":
+                file = "PdfPreview.qml"
+                break
             case "office":
-                return ql.pdf !== "" ? pdfView : infoView
+                file = ql.pdf !== "" ? "PdfPreview.qml" : ql.busy ? "PdfPreview.qml" : "InfoPreview.qml"
+                break
             case "text":
-                return textView
+                file = "TextPreview.qml"
+                props.markdown = false
+                break
             case "markdown":
-                return markdownView
+            case "document":
+            case "book":
+                file = "TextPreview.qml"
+                props.markdown = true
+                break
             case "video":
             case "audio":
-                return mediaView
+                file = "MediaPreview.qml"
+                break
             case "archive":
             case "folder":
-                return listView
+                file = "ListPreview.qml"
+                break
             case "font":
-                return fontView
+                file = "FontPreview.qml"
+                break
+            case "model":
+                file = "ModelPreview.qml"
+                break
             case "":
-                return null
+                break
             default:
-                return infoView
+                file = "InfoPreview.qml"
             }
+            const key = file + (props.markdown === undefined ? "" : String(props.markdown))
+            if (key === current)
+                return
+            current = key
+            if (file === "")
+                source = ""
+            else
+                setSource(Qt.resolvedUrl(file), props)
         }
     }
 
-    Component { id: imageView; ImagePreview { theme: root } }
-    Component { id: pdfView; PdfPreview { theme: root } }
-    Component { id: textView; TextPreview { theme: root; markdown: false } }
-    Component { id: markdownView; TextPreview { theme: root; markdown: true } }
-    Component { id: mediaView; MediaPreview { theme: root } }
-    Component { id: listView; ListPreview { theme: root } }
-    Component { id: fontView; FontPreview { theme: root } }
-    Component { id: infoView; InfoPreview { theme: root } }
+    Shortcut { sequences: ["I", "Ctrl+I"]; onActivated: root.infoOpen = !root.infoOpen }
+
+    Rectangle {
+        id: panel
+        visible: root.infoOpen
+        anchors.top: bar.bottom
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        width: Math.min(300, Math.max(220, root.width * 0.32))
+        color: root.toolbar
+
+        Rectangle {
+            width: 1
+            height: parent.height
+            color: root.hairline
+        }
+
+        ListView {
+            id: metaList
+            anchors.fill: parent
+            anchors.leftMargin: 1
+            topMargin: 14
+            bottomMargin: 14
+            clip: true
+            model: root.allMeta
+            boundsBehavior: Flickable.StopAtBounds
+            header: Text {
+                width: metaList.width
+                leftPadding: 16
+                bottomPadding: 10
+                text: "Info"
+                color: root.label
+                font.family: root.sans
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+                renderType: Text.NativeRendering
+            }
+            delegate: Item {
+                required property var modelData
+                width: metaList.width
+                height: valueText.implicitHeight + 10
+                Text {
+                    id: labelText
+                    x: 16
+                    y: 4
+                    width: 96
+                    text: modelData.label
+                    color: root.secondary
+                    horizontalAlignment: Text.AlignRight
+                    elide: Text.ElideRight
+                    font.family: root.sans
+                    font.pixelSize: 11
+                    renderType: Text.NativeRendering
+                }
+                Text {
+                    id: valueText
+                    anchors.left: labelText.right
+                    anchors.leftMargin: 10
+                    anchors.right: parent.right
+                    anchors.rightMargin: 16
+                    y: 4
+                    text: modelData.value
+                    color: root.label
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 4
+                    elide: Text.ElideRight
+                    font.family: root.sans
+                    font.pixelSize: 11
+                    font.features: { "tnum": 1 }
+                    renderType: Text.NativeRendering
+                }
+            }
+        }
+    }
 }
