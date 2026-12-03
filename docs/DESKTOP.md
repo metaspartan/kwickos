@@ -640,6 +640,11 @@ light and the larger touch sizes work in all three.
 are named by id, PipeWire node name, the name shown in Settings, or a unique part of it.
 
 How it is done:
+* `kwick-sound` is a Rust program built from `src/rust/kwick-sound`. It still drives PipeWire through `pw-dump`, `wpctl`,
+  `pw-cli`, `pw-metadata`, `pw-play` and `pw-record`, and a command starts in a few milliseconds.
+* The input meter (`kwick-sound meter DEVICE`) reads 16 kHz mono samples from `pw-record`, writes the peak level to
+  `$XDG_RUNTIME_DIR/kwick-sound-level` at most 15 times a second (only when it changes), and stops as soon as Settings goes away,
+  `kwick-sound stop-meter` runs or another meter starts; `pw-record` is stopped with it.
 * The page reads one JSON snapshot built from `pw-dump` and then waits in `kwick-sound wait HASH`, which follows `pw-dump
   --monitor` and only prints when the snapshot changes (debounced, no polling). Volume keys, the Plasma applet, Bluetooth
   devices coming and going and apps starting to play update the page live; the idle wait uses no measurable CPU.
@@ -713,9 +718,11 @@ Bluetooth:
   itself when one appears.
 
 How it is done:
-* `kwick-network` is the backend: it reads NetworkManager with `nmcli -t` (escaped fields, multi-value lines, several profiles in
-  one call) and writes with `nmcli connection modify` and `up`. New Wi-Fi profiles with a password are added over NetworkManager's
-  D-Bus `AddConnection` (python3-gi), so the password never appears on a command line; Settings hands it over in a file in
+* `kwick-network` is the backend, a Rust program built from `src/rust/kwick-network`: it reads NetworkManager with `nmcli -t`
+  (escaped fields, multi-value lines, several profiles in one call, the independent queries run in parallel) and writes with
+  `nmcli connection modify` and `up`. New Wi-Fi profiles with a password are added over NetworkManager's D-Bus `AddConnection`
+  (native D-Bus, falling back to `nmcli connection add` when the system bus is unreachable), so the password never appears on a
+  command line; Settings hands it over in a file in
   `$XDG_RUNTIME_DIR` that `kwick-network` deletes when it reads it. NetworkManager's polkit rules let users in the active
   session (and the netdev group) do all of this without a password.
 * `kwick-bluetooth` keeps its commands and hands the new ones (`state`, `watch`, `scan`, `pair`, `prompt`, `reply`, `cancel`,

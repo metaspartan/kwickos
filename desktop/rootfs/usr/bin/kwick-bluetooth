@@ -185,7 +185,7 @@ case $cmd in
   menu) cmd_menu ;;
   settings) cmd_settings ;;
   state|watch|scan|pair|prompt|reply|cancel|remove|rename|name|discoverable|trust|profile)
-    exec python3 -I "${KWICK_BLUEZ:-/usr/lib/kwick/bluez}" "$cmd" "$@" ;;
+    exec "${KWICK_BLUEZ:-/usr/lib/kwick/bluez}" "$cmd" "$@" ;;
   ""|-h|--help|help) usage ;;
   *) usage >&2; exit 2 ;;
 esac
