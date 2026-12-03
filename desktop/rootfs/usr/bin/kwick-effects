@@ -22,7 +22,7 @@ kwick-effects: window effects for KDE Plasma, GNOME and Hyprland.
   kwick-effects tabbox [windows|cover|flip|grid] Alt+Tab style (KDE)
   kwick-effects check                     compositor: gpu|software|none
   kwick-effects backend                   kde|gnome|hyprland|sway|none
-  kwick-effects auto                      at login: Liquid Glass on with a GPU, off on software rendering
+  kwick-effects auto                      at login: Clear Glass on with a GPU, off on software rendering
 NAME: wobbly lamp blur transparency sheet dim overview cube liquidglass, or any open/close STYLE
 STYLE: none scale fade glide flip flame dissolve fallapart, and the Burn My Windows effects
        apparition aura-glow broken-glass doom energize-a energize-b fire focus glitch hexagon
@@ -30,13 +30,13 @@ STYLE: none scale fade glide flip flame dissolve fallapart, and the Burn My Wind
        snap team-rocket trex tv tv-glitch wisps (open-close list shows which work here)
   off      no animations
   subtle   scale open/close, fades, blur, sliding popups, magic lamp
-  fluid    plus curvy wobbly windows, sheets, 3D flip open/close and Liquid Glass
+  fluid    plus curvy wobbly windows, sheets, 3D flip open/close and Clear Glass
   full     plus flame open/close, translucency, dimmed inactive windows, 3D cube
 USAGE
 }
 
 OC_TABLE='none|-|-|None|Windows appear and disappear at once
-scale|scale|=|Scale|Windows zoom in and out, like macOS and Windows
+scale|scale|=|Scale|Windows zoom in and out
 fade|fade|-|Fade|Windows fade in and out
 glide|glide|glide|Glide|Windows tilt in and out in 3D
 flip|kwick_flip|-|3D Flip|Windows swing in and out in perspective with lighting
@@ -335,8 +335,8 @@ kde_set() {
     wobbly) [ $v = 1 ] && kde_wobbly_apply; pl wobblywindows $v ;;
     lamp) lamp $v ;;
     blur) blurfx $v; [ $v = 0 ] && glass 0 ;;
-    liquidglass) glass_ok || { echo "Liquid Glass is not installed" >&2; return 1; }
-          [ $v = 1 ] && [ "$(gl)" != gpu ] && { echo "Liquid Glass needs GPU rendering; it stays off with software OpenGL" >&2; glass 0; return 1; }
+    liquidglass) glass_ok || { echo "Clear Glass is not installed" >&2; return 1; }
+          [ $v = 1 ] && [ "$(gl)" != gpu ] && { echo "Clear Glass needs GPU rendering; it stays off with software OpenGL" >&2; glass 0; return 1; }
           set_fx liquidglass_user "$2"; glass $v ;;
     transparency) pl translucency $v ;;
     sheet) pl sheet $v ;;

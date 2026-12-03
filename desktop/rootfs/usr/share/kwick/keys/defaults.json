@@ -204,7 +204,7 @@
     },
     {
       "id": "snaplayouts",
-      "title": "Snap Layouts",
+      "title": "Tile Layouts",
       "subtitle": "Pick a layout for the active window",
       "category": "windows",
       "keywords": "tile grid zones",
@@ -428,7 +428,7 @@
     {
       "id": "layout.next",
       "title": "Next Desktop Layout",
-      "subtitle": "macOS, Windows and Linux in turn",
+      "subtitle": "Cupertino, Redmond and Helsinki in turn",
       "category": "system",
       "keywords": "layout macos windows linux switch",
       "command": "kwick-keys cycle-layout",
@@ -466,7 +466,7 @@
     },
     {
       "id": "night.toggle",
-      "title": "Night Shift",
+      "title": "Night Light",
       "subtitle": "Warmer screen colors on or off",
       "category": "system",
       "keywords": "night light warm blue light color temperature",

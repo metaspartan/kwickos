@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Machine Monitor
-GenericName=Task Manager
+GenericName=System Monitor
 Comment=See what your apps use: CPU, memory, GPU, disks, network and energy, and end apps that misbehave
 Icon=kwick-machine-monitor
 Exec=kwick-machine-monitor

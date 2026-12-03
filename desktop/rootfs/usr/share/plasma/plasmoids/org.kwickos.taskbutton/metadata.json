@@ -8,7 +8,7 @@
             }
         ],
         "Category": "Application Launchers",
-        "Description": "A Windows 11 style taskbar button that runs a command, used for Search and Task View",
+        "Description": "A taskbar button that runs a command, used for Search and Overview",
         "Icon": "system-run",
         "Id": "org.kwickos.taskbutton",
         "License": "GPL-2.0-or-later",

@@ -5,20 +5,20 @@ usage() {
   cat <<'USAGE'
 usage: kwick-fonts COMMAND
 
-  windows    install the Windows 11 font set: Selawik (Segoe UI compatible), Carlito, Caladea,
-             Liberation, Cascadia Code
-  macos      install the macOS font set: Inter and Inter Display (SF Pro look), Liberation
-             (Helvetica metrics), JetBrains Mono
-  linux      install the Linux font set: Ubuntu Sans and Ubuntu Sans Mono, Noto Serif
+  redmond    install the Redmond font set: Selawik, Carlito, Caladea, Liberation, Cascadia Code
+  cupertino  install the Cupertino font set: Inter and Inter Display, Liberation, JetBrains Mono
+  helsinki   install the Helsinki font set: Ubuntu Sans and Ubuntu Sans Mono, Noto Serif
   all        install every set above
-  apply L    apply layout L (windows|macos|linux) now: fontconfig defaults plus Plasma/GNOME UI fonts
+  apply L    apply layout L (cupertino|redmond|helsinki) now: fontconfig defaults plus Plasma/GNOME UI fonts
   names L    print the UI font and the fixed font used by layout L
   msfonts    download the real Microsoft core fonts (you accept Microsoft's EULA)
 USAGE
 }
 
+lid() { case $1 in cupertino) echo macos ;; redmond) echo windows ;; helsinki) echo linux ;; *) printf '%s\n' "$1" ;; esac; }
+
 names() {
-  case $1 in
+  case $(lid "$1") in
     macos)   UI="Inter"; MONO="JetBrains Mono"; SERIF="Noto Serif"; PT=10 ;;
     windows) UI="Selawik"; MONO="Cascadia Code"; SERIF="Liberation Serif"; PT=9 ;;
     linux)   UI="Ubuntu Sans"; MONO="Ubuntu Sans Mono"; SERIF="Noto Serif"; PT=10 ;;
@@ -73,7 +73,7 @@ install_set() {
 }
 
 case "${1:-}" in
-  windows|macos|linux) install_set "$1" ;;
+  windows|macos|linux|redmond|cupertino|helsinki) install_set "$(lid "$1")" ;;
   all)
     as_root "$@"
     apt-get update >/dev/null 2>&1 || true

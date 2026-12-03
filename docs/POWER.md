@@ -20,15 +20,15 @@ The headless and server images do not ship any of this.
 
 ## Menu bar and taskbar
 
-* macOS layout on Plasma: `org.kwickos.battery` sits after the tray and shows "87%" and a macOS battery glyph whose fill
+* Cupertino layout on Plasma: `org.kwickos.battery` sits after the tray and shows "87%" and a battery glyph whose fill
   follows the charge, with a knocked-out bolt while charging, a plug when the adapter holds the charge (full or at the charge
   limit), a yellow fill in Low Power Mode and a red one at 10% or less on battery. Its menu shows the power source, time
   remaining or until full, "Charging On Hold" at the limit, a Low Power Mode switch and Battery Settings…. Without a battery
   it is hidden and takes no space; Plasma's own tray battery is not loaded in this layout.
-* Windows layout: the Quick Settings taskbar button shows the battery level and a charging bolt at the real level.
-* Linux layout: Plasma's tray battery applet.
-* Hyprland and sway: waybar's battery module (hidden without a battery). The macOS bar shows the percentage before the glyph;
-  the Linux bar shows a plug on the adapter; clicking opens Settings > Battery.
+* Redmond layout: the Quick Settings taskbar button shows the battery level and a charging bolt at the real level.
+* Helsinki layout: Plasma's tray battery applet.
+* Hyprland and sway: waybar's battery module (hidden without a battery). The Cupertino bar shows the percentage before the glyph;
+  the Helsinki bar shows a plug on the adapter; clicking opens Settings > Battery.
 
 ## Settings > Battery
 
@@ -90,12 +90,12 @@ Left out, and why:
 
 * Turning off power-profiles-daemon's `battery_aware` (#20384): Omarchy keeps balanced on battery snappy; KwickOS keeps the
   battery-saving energy preference for longer battery life, with Low Power Mode on top.
-* Performance as the default mode on the adapter: KwickOS uses balanced on both, like macOS, for quieter fans; pick High Power
+* Performance as the default mode on the adapter: KwickOS uses balanced on both for quieter fans; pick High Power
   in Settings to change it.
 * USB autosuspend off for all devices and Wi-Fi power save forced off: these trade battery for latency on specific hardware.
   KwickOS keeps the kernel and NetworkManager defaults.
-* Ignoring the lid on external power: Plasma already ignores the lid while an external monitor is connected, and macOS sleeps
-  on lid close on the adapter.
+* Ignoring the lid on external power: Plasma already ignores the lid while an external monitor is connected, and sleeping
+  on lid close on the adapter is the expected default.
 * The Snapdragon utilisation-clamp floor, cpuidle TEO and per-model fixes (Zenbook, Surface, HP ZBook, Qualcomm hibernation):
   hardware-specific; KwickOS has no such models in its hardware list yet.
 * Setting up a hibernation swapfile and `resume=` automatically: it needs boot loader and initramfs changes KwickOS does not

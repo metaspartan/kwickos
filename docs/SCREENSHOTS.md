@@ -5,31 +5,31 @@ Effect animations are in [EFFECTS.md](EFFECTS.md).
 
 ## Headless and desktop
 
-| Headless (real boot, serial console) | Desktop (KDE Plasma 6, macOS layout) |
+| Headless (real boot, serial console) | Desktop (KDE Plasma 6, Cupertino layout) |
 |---|---|
 | <img src="img/headless.png" width="420" alt="headless"> | <img src="img/desktop.png" width="420" alt="desktop"> |
 
 ## Layouts on KDE Plasma
 
-| macOS | Windows | Linux |
+| Cupertino | Redmond | Helsinki |
 |---|---|---|
-| <img src="img/layout-macos.png" width="280" alt="Plasma macOS layout"> | <img src="img/layout-windows.png" width="280" alt="Plasma Windows layout"> | <img src="img/layout-linux.png" width="280" alt="Plasma Linux layout"> |
+| <img src="img/layout-macos.png" width="280" alt="Plasma Cupertino layout"> | <img src="img/layout-windows.png" width="280" alt="Plasma Redmond layout"> | <img src="img/layout-linux.png" width="280" alt="Plasma Helsinki layout"> |
 
 ## Layouts on GNOME
 
 GNOME Text Editor open in each layout.
 
-| macOS | Windows | Linux |
+| Cupertino | Redmond | Helsinki |
 |---|---|---|
-| <img src="img/vm-gnome-macos.png" width="280" alt="GNOME macOS layout"> | <img src="img/vm-gnome-windows.png" width="280" alt="GNOME Windows layout"> | <img src="img/vm-gnome-linux.png" width="280" alt="GNOME Linux layout"> |
+| <img src="img/vm-gnome-macos.png" width="280" alt="GNOME Cupertino layout"> | <img src="img/vm-gnome-windows.png" width="280" alt="GNOME Redmond layout"> | <img src="img/vm-gnome-linux.png" width="280" alt="GNOME Helsinki layout"> |
 
 ## Layouts on Hyprland
 
 A waybar per layout.
 
-| macOS | Windows | Linux |
+| Cupertino | Redmond | Helsinki |
 |---|---|---|
-| <img src="img/vm-tiling-macos.png" width="280" alt="Hyprland macOS layout"> | <img src="img/vm-tiling-windows.png" width="280" alt="Hyprland Windows layout"> | <img src="img/vm-tiling-linux.png" width="280" alt="Hyprland Linux layout"> |
+| <img src="img/vm-tiling-macos.png" width="280" alt="Hyprland Cupertino layout"> | <img src="img/vm-tiling-windows.png" width="280" alt="Hyprland Redmond layout"> | <img src="img/vm-tiling-linux.png" width="280" alt="Hyprland Helsinki layout"> |
 
 ## Live ISO and desktop upgrade
 
@@ -71,18 +71,18 @@ Sound, Network and Bluetooth (no adapter in this VM) are native pages; Battery s
 
 | Battery | Displays | Focus |
 |---|---|---|
-| <img src="img/settings-battery.png" width="280" alt="Settings battery with usage charts"> | <img src="img/settings-displays.png" width="280" alt="Settings displays with Night Shift and Keep Awake"> | <img src="img/settings-focus.png" width="280" alt="Settings focus"> |
+| <img src="img/settings-battery.png" width="280" alt="Settings battery with usage charts"> | <img src="img/settings-displays.png" width="280" alt="Settings displays with Night Light and Keep Awake"> | <img src="img/settings-focus.png" width="280" alt="Settings focus"> |
 
 | Accessibility | Touch & Tablet |
 |---|---|
 | <img src="img/settings-accessibility.png" width="280" alt="Settings accessibility"> | <img src="img/touch-settings.png" width="280" alt="Settings touch and tablet"> |
 
-KDE System Settings with the KwickOS object icons, and a KDE app's settings dialog with the macOS-style switches, radio buttons
+KDE System Settings with the KwickOS object icons, and a KDE app's settings dialog with the KwickOS switches, radio buttons
 and accent default button:
 
 <img src="img/settings-kde.png" width="860" alt="KDE System Settings">
 
-<img src="img/kde-settings-dialog.png" width="860" alt="Dolphin settings dialog with macOS-style controls">
+<img src="img/kde-settings-dialog.png" width="860" alt="Dolphin settings dialog with KwickOS controls">
 
 ## Agents
 
@@ -129,7 +129,7 @@ Checksums (Files > right-click) and What's Using This?:
 |---|---|---|
 | <img src="img/clipboard.png" width="280" alt="Clipboard history"> | <img src="img/control-center.png" width="280" alt="Quick Settings"> | <img src="img/control-center-light.png" width="280" alt="Quick Settings, light"> |
 
-Keyboard Shortcuts (Cmd+/ in the macOS layout, Meta+K elsewhere), searchable and grouped by category:
+Keyboard Shortcuts (Cmd+/ in the Cupertino layout, Meta+K elsewhere), searchable and grouped by category:
 
 <img src="img/keyboard-shortcuts.png" width="860" alt="Keyboard shortcut cheat sheet over the desktop">
 
@@ -148,7 +148,7 @@ touch-and-hold context menu.
 
 ## Icons and fonts
 
-Icon themes, left to right: macOS, Windows, Linux.
+Icon themes, left to right: Cupertino, Redmond, Helsinki.
 
 <img src="img/icons.png" width="860" alt="icons">
 
@@ -156,9 +156,9 @@ Icon themes, left to right: macOS, Windows, Linux.
 
 ## Files and Terminal
 
-| macOS | Windows | Linux |
+| Cupertino | Redmond | Helsinki |
 |---|---|---|
-| <img src="img/files-macos.png" width="280" alt="Files macOS"> | <img src="img/files-windows.png" width="280" alt="Files Windows"> | <img src="img/files-linux.png" width="280" alt="Files Linux"> |
+| <img src="img/files-macos.png" width="280" alt="Files Cupertino"> | <img src="img/files-windows.png" width="280" alt="Files Redmond"> | <img src="img/files-linux.png" width="280" alt="Files Helsinki"> |
 
 <img src="img/terminal-tools.png" width="860" alt="Terminal tools">
 

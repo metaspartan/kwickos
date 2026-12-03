@@ -2,9 +2,9 @@
 
 Every KwickOS shortcut lives in one keymap. Change one in **Settings > Keyboard**, with `kwick-keys set`, or by importing a
 file, and it works right away in Plasma, GNOME, Hyprland and sway, in each session's own shortcut system. **Meta+K** (Super+K,
-Win+K) opens a searchable cheat sheet on Linux, Windows and the tiling sessions, and **Cmd+/** opens it in the macOS layout.
+Win+K) opens a searchable cheat sheet in Helsinki, Redmond and the tiling sessions, and **Cmd+/** opens it in the Cupertino layout.
 
-| Cheat sheet (Plasma, macOS layout) | Settings > Keyboard |
+| Cheat sheet (Plasma, Cupertino layout) | Settings > Keyboard |
 |---|---|
 | <img src="img/keys-overlay.png" width="420" alt="The keyboard shortcut cheat sheet"> | <img src="img/keys-settings.png" width="420" alt="The Keyboard page in Settings"> |
 
@@ -30,13 +30,13 @@ one chord with `#` in place of the key: `Meta+Ctrl+#` binds Meta+Ctrl+1 to Meta+
 
 ## Default shortcuts
 
-Meta is Cmd (⌘) in the macOS layout, Win in the Windows layout and Super on Linux. "Tiling" is Hyprland and sway.
+Meta is Cmd (⌘) in the Cupertino layout, Win in the Redmond layout and Super in Helsinki. "Tiling" is Hyprland and sway.
 
-| Action | macOS (Plasma, GNOME) | Windows (Plasma, GNOME) | Linux (Plasma, GNOME) | Tiling, every layout |
+| Action | Cupertino (Plasma, GNOME) | Redmond (Plasma, GNOME) | Helsinki (Plasma, GNOME) | Tiling, every layout |
 |---|---|---|---|---|
 | Search | Meta+Space | Meta+S or Meta+Space (Plasma), Meta+Space (GNOME) | Meta+Space | Meta+Space |
 | Clipboard History | Meta+V | Meta+V | Meta+V | Meta+V |
-| Emoji & Symbols | Meta+Ctrl+Space | Meta+. | Meta+. | Meta+Ctrl+Space in the macOS layout, Meta+. otherwise |
+| Emoji & Symbols | Meta+Ctrl+Space | Meta+. | Meta+. | Meta+Ctrl+Space in the Cupertino layout, Meta+. otherwise |
 | Keyboard Shortcuts (cheat sheet) | Meta+/ | Meta+K | Meta+K | Meta+K or Meta+/ |
 | App Launcher (fuzzel) | | | | Meta+D |
 | Terminal | Ctrl+Alt+T | Ctrl+Alt+T | Ctrl+Alt+T | Meta+Return |
@@ -47,7 +47,7 @@ Meta is Cmd (⌘) in the macOS layout, Win in the Windows layout and Super on Li
 | Close Window | Alt+F4 | Alt+F4 | Alt+F4 | Meta+W or Meta+Q |
 | Full Screen | Meta+Ctrl+F | | | Meta+F |
 | Snap Window (Plasma, GNOME) | Meta+arrows | Meta+arrows | Meta+arrows | |
-| Snap Layouts (Plasma) | | Meta+Z | | |
+| Tile Layouts (Plasma) | | Meta+Z | | |
 | Move focus / Move window | | | | Meta+arrows / Meta+Shift+arrows |
 | Toggle floating, split, pseudo-tile | | | | Meta+Shift+V, Meta+J, Meta+P (Hyprland) |
 | Shrink / Grow window | | | | Meta+- / Meta+= |
@@ -62,22 +62,22 @@ Meta is Cmd (⌘) in the macOS layout, Win in the Windows layout and Super on Li
 | Next Keyboard Layout (Plasma) | Meta+Alt+K | Meta+Alt+K | Meta+Alt+K | |
 | On-Screen Keyboard | | Meta+Ctrl+O | | |
 | Reload sway | | | | Meta+Shift+C (sway) |
-| Force Quit Applications | Meta+Alt+Esc | | | Meta+Alt+Esc in the macOS layout |
-| Machine Monitor (Task Manager) | | Ctrl+Shift+Esc (Plasma, GNOME) | | |
+| Force Quit Applications | Meta+Alt+Esc | | | Meta+Alt+Esc in the Cupertino layout |
+| Machine Monitor | | Ctrl+Shift+Esc (Plasma, GNOME) | | |
 | Take Back Control from an AI Agent | Meta+Alt+Esc (reserved) | same | same | Meta+Alt+Esc |
 
-**Cmd+Option+Esc** is Force Quit in the macOS layout and also the reserved key that takes control back from an AI agent. Both
+**Cmd+Option+Esc** is Force Quit in the Cupertino layout and also the reserved key that takes control back from an AI agent. Both
 run `kwick-force-quit --hotkey`: while a file exists in `$XDG_RUNTIME_DIR/kwick-agents/control/` (an agent controls the computer)
 it stops every agent session and opens nothing; otherwise it opens Force Quit Applications. The two actions share the keys on
 purpose (`"shares": "agents.stop"` in `defaults.json`), so they are not reported as a conflict, and neither is the kwick-agents KWin
-or Hyprland binding for the same keys. In the Windows and Linux layouts Force Quit has no shortcut and opens from Search; in the
-Windows layout Ctrl+Shift+Esc opens Machine Monitor, like Task Manager. **Emoji & Symbols** is Plasma's Emoji Selector (`plasma-emojier`, its
+or Hyprland binding for the same keys. In the Redmond and Helsinki layouts Force Quit has no shortcut and opens from Search; in the
+Redmond layout Ctrl+Shift+Esc opens Machine Monitor. **Emoji & Symbols** is Plasma's Emoji Selector (`plasma-emojier`, its
 own shortcut is changed in place), GNOME Characters on GNOME, and the Emoji Selector window on Hyprland and sway (`kwick-app emoji`);
 it copies the character to the clipboard. Ctrl+Cmd+Space does not clash with the input source keys (Meta+Alt+K on Plasma, Search
 holds Meta+Space).
 
 Settings, Quick Settings (Plasma), Send Nearby, Web Browser outside the tiling sessions, the On-Screen Keyboard outside the
-Windows layout and Next Desktop Layout (macOS, Windows and Linux in turn) have no default and can be given one. The defaults never
+Redmond layout and Next Desktop Layout (Cupertino, Redmond and Helsinki in turn) have no default and can be given one. The defaults never
 clash with each other in any session or layout (the unit test checks all twelve), and in the lab VM `kwick-keys conflicts` found
 nothing in Plasma (all three layouts) or Hyprland. On GNOME it reports one older clash: KwickOS gives Super+S to the overview,
 and GNOME also uses Super+S for quick settings.
@@ -94,8 +94,8 @@ as unavailable. Use Plasma, Hyprland or sway when you need a screen lock.
 
 ## Settings > Keyboard
 
-The page lists every action by category with its shortcut as keycaps (⌘ ⌥ ⌃ ⇧ in the macOS layout, Ctrl, Alt, Shift and Win in
-the Windows layout, Super on Linux) and has a search field. Click a shortcut and press the new keys: while it records, the
+The page lists every action by category with its shortcut as keycaps (⌘ ⌥ ⌃ ⇧ in the Cupertino layout, Ctrl, Alt, Shift and Win in
+the Redmond layout, Super in Helsinki) and has a search field. Click a shortcut and press the new keys: while it records, the
 desktop's own shortcuts are paused (kglobalaccel is blocked on Plasma, an empty Hyprland submap or sway mode on the tiling
 sessions) so the keys reach the page, the modifiers you hold show up as you press them, Esc cancels and Backspace removes the
 shortcut. If the keys are taken, by another KwickOS action or by a Plasma or GNOME shortcut, the page says by what and offers

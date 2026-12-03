@@ -327,7 +327,7 @@ var (
 	accentRGB    = map[string]string{"blue": "10,132,255", "purple": "191,90,242", "pink": "255,55,95", "red": "255,69,58", "orange": "255,159,10", "yellow": "255,214,10", "green": "48,209,88", "graphite": "152,152,157"}
 	accentHex    = map[string]string{"blue": "#0a84ff", "purple": "#bf5af2", "pink": "#ff375f", "red": "#ff453a", "orange": "#ff9f0a", "yellow": "#ffd60a", "green": "#30d158", "graphite": "#98989d"}
 	ocStyles     = []string{"none", "scale", "fade", "glide", "flip", "flame", "dissolve", "fallapart", "apparition", "aura-glow", "broken-glass", "doom", "energize-a", "energize-b", "fire", "focus", "glitch", "hexagon", "incinerate", "matrix", "mushroom", "paint-brush", "pixelate", "pixel-wheel", "pixel-wipe", "portal", "rgbwarp", "snap", "team-rocket", "trex", "tv", "tv-glitch", "wisps"}
-	fxToggles    = []struct{ name, title string }{{"wobbly", "Wobbly windows"}, {"lamp", "Magic lamp minimize"}, {"blur", "Blur behind panels and menus"}, {"transparency", "Translucent inactive windows"}, {"sheet", "Sheet dialogs"}, {"dim", "Dim inactive windows"}, {"overview", "Overview"}, {"cube", "3D desktop cube"}, {"liquidglass", "Liquid Glass"}}
+	fxToggles    = []struct{ name, title string }{{"wobbly", "Wobbly windows"}, {"lamp", "Magic lamp minimize"}, {"blur", "Blur behind panels and menus"}, {"transparency", "Translucent inactive windows"}, {"sheet", "Sheet dialogs"}, {"dim", "Dim inactive windows"}, {"overview", "Overview"}, {"cube", "3D desktop cube"}, {"liquidglass", "Clear Glass"}}
 	desktopIDPat = regexp.MustCompile(`^[A-Za-z0-9._-]{1,120}\.desktop$`)
 	aliasPat     = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ._'()-]{0,39}$`)
 	wallExt      = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".webp": true, ".svg": true, ".jxl": true, ".avif": true}
@@ -555,7 +555,7 @@ func settingsTable() []*setting {
 	desk := []string{"kde", "gnome", "hyprland", "sway"}
 	ss := []*setting{
 		{Key: "layout", Group: "appearance", Title: "Desktop layout", Type: "enum", Values: []string{"macos", "windows", "linux"}, Needs: []string{"kwick-layout"},
-			Description: "Panels, dock, window buttons, shortcuts and fonts like macOS, Windows or a classic Linux desktop.",
+			Description: "Panels, dock, window buttons, shortcuts and fonts: macos is Cupertino (a top menu bar and a dock), windows is Redmond (a taskbar with an app menu), linux is Helsinki (a classic panel).",
 			get:         layoutField("layout"),
 			set:         func(c *setCtx, v any) error { return c.run(120*time.Second, "kwick-layout", v.(string)) }},
 		{Key: "appearance", Group: "appearance", Title: "Appearance", Type: "enum", Values: []string{"dark", "light"}, Needs: []string{"kwick-layout"},
@@ -691,7 +691,7 @@ func settingsTable() []*setting {
 				return fmt.Errorf("no desktop session")
 			}},
 		{Key: "fonts", Group: "appearance", Title: "Font set", Type: "enum", Values: []string{"macos", "windows", "linux"}, Needs: []string{"kwick-fonts"},
-			Description: "Interface, document and monospace fonts matching a layout (Inter, Segoe-like Selawik, or Ubuntu Sans).",
+			Description: "Interface, document and monospace fonts matching a layout (Inter, Selawik or Ubuntu Sans).",
 			get: func(c *setCtx) (any, error) {
 				b, err := os.ReadFile(filepath.Join(xdg("XDG_CONFIG_HOME", ".config"), "fontconfig", "conf.d", "60-kwick-layout.conf"))
 				if err != nil {
@@ -711,7 +711,7 @@ func settingsTable() []*setting {
 			set: func(c *setCtx, v any) error { return c.run(120*time.Second, "kwick-fonts", "apply", v.(string)) }},
 
 		{Key: "dock.position", Group: "dock", Title: "Dock position", Type: "enum", Values: []string{"bottom", "left", "right"}, Needs: []string{"kwick-dock"},
-			Description: "Screen edge of the dock (macOS layout).",
+			Description: "Screen edge of the dock (Cupertino layout).",
 			get:         func(c *setCtx) (any, error) { return keyFile(kwickConfPath("dock.conf"), "position", "bottom"), nil },
 			set:         dockSet("position")},
 		{Key: "dock.size", Group: "dock", Title: "Dock icon size", Type: "int", Min: 32, Max: 96, Step: 1, Needs: []string{"kwick-dock"},
@@ -728,7 +728,7 @@ func settingsTable() []*setting {
 		{Key: "dock.magnify", Group: "dock", Title: "Magnify icons on hover", Type: "bool", Needs: []string{"kwick-dock"},
 			get: dockBool("magnify", "on"), set: dockSet("magnify")},
 		{Key: "apps.style", Group: "apps", Title: "Apps view style", Type: "enum", Values: []string{"window", "fullscreen"}, Desktops: []string{"kde"}, Needs: []string{"kwick-apps"},
-			Description: "How Apps (the Launchpad app grid, F4) opens in the macOS and Linux layouts: window is a centered glass panel with the menu bar and dock still usable (the macOS default), fullscreen covers the screen over the blurred wallpaper (the Linux default). Applies the next time Apps opens.",
+			Description: "How Apps (the app grid, F4) opens in the Cupertino and Helsinki layouts: window is a centered glass panel with the menu bar and dock still usable (the Cupertino default), fullscreen covers the screen over the blurred wallpaper (the Linux default). Applies the next time Apps opens.",
 			get: func(c *setCtx) (any, error) {
 				out, err := c.out("kwick-apps", "style")
 				if err != nil {
@@ -770,7 +770,7 @@ func settingsTable() []*setting {
 			}},
 
 		{Key: "effects.preset", Group: "effects", Title: "Effects preset", Type: "enum", Values: []string{"off", "subtle", "fluid", "full"}, Needs: []string{"kwick-effects"},
-			Description: "off: no animations; subtle: scale, fades, blur, magic lamp; fluid: plus wobbly windows, sheets, 3D flip and Liquid Glass; full: plus flames, translucency, dimming and the cube. Reads 'custom' after single effects were changed.",
+			Description: "off: no animations; subtle: scale, fades, blur, magic lamp; fluid: plus wobbly windows, sheets, 3D flip and Clear Glass; full: plus flames, translucency, dimming and the cube. Reads 'custom' after single effects were changed.",
 			get:         func(c *setCtx) (any, error) { return lineOf(c, "kwick-effects") },
 			set:         func(c *setCtx, v any) error { return c.run(90*time.Second, "kwick-effects", v.(string)) }},
 		{Key: "effects.desktop_switch", Group: "effects", Title: "Desktop switch animation", Type: "enum", Values: []string{"slide", "fade", "cube", "none"}, Needs: []string{"kwick-effects"},

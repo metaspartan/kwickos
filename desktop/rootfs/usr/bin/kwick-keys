@@ -25,6 +25,7 @@ SWAY_FILE = os.path.join(CONFIG, "sway", "kwick-keys.conf")
 KDE_RC = os.path.join(CONFIG, "kglobalshortcutsrc")
 SESSIONS = ("kde", "gnome", "hyprland", "sway")
 LAYOUTS = ("macos", "windows", "linux")
+LAYOUT_ALIASES = {"cupertino": "macos", "redmond": "windows", "helsinki": "linux"}
 TILING = ("hyprland", "sway")
 GNOME_CUSTOM = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/"
 GNOME_MEDIA = "org.gnome.settings-daemon.plugins.media-keys"
@@ -1305,7 +1306,7 @@ def ctx(args):
             session = args[i + 1]
             i += 2
         elif args[i] == "--layout" and i + 1 < len(args):
-            layout = args[i + 1]
+            layout = LAYOUT_ALIASES.get(args[i + 1], args[i + 1])
             i += 2
         else:
             rest.append(args[i])
@@ -1315,7 +1316,7 @@ def ctx(args):
     if session not in SESSIONS:
         die("unknown session '%s' (kde, gnome, hyprland or sway)" % session, 2)
     if layout not in LAYOUTS:
-        die("unknown layout '%s' (macos, windows or linux)" % layout, 2)
+        die("unknown layout '%s' (cupertino, redmond or helsinki)" % layout, 2)
     return session, layout, rest
 
 
@@ -1837,8 +1838,8 @@ USAGE = """usage: kwick-keys [show]                   the shortcut cheat sheet (
        kwick-keys import FILE [--merge]        load an export (replaces your changes unless --merge)
        kwick-keys run ACTION[:VALUE]           do what a shortcut does
        kwick-keys check ACTION CHORD           validate without saving
-options: --session kde|gnome|hyprland|sway  --layout macos|windows|linux
-chords: Meta+Space, Ctrl+Alt+T, Meta+Shift+S, Meta+#  (Meta = Super, Win or Cmd; Alt = Option; # = 1-9 or arrows)"""
+options: --session kde|gnome|hyprland|sway  --layout cupertino|redmond|helsinki
+chords: Meta+Space, Ctrl+Alt+T, Meta+Shift+S, Meta+#  (Meta = Super or Cmd; Alt = Option; # = 1-9 or arrows)"""
 
 
 def main(argv):

@@ -86,19 +86,19 @@ gestures() {
     kde)
       case $layout in
         macos)
-          echo "touchpad|Swipe up with three fingers|Mission Control"
+          echo "touchpad|Swipe up with three fingers|Overview"
           echo "touchpad|Swipe down with three fingers|App windows"
           echo "touchpad|Swipe left or right with three or four fingers|Switch desktop"
           echo "touchpad|Pinch with four fingers|Search"
           echo "touchpad|Spread with four fingers|Show desktop"
-          echo "touchscreen|Swipe up from the bottom edge|Mission Control"
+          echo "touchscreen|Swipe up from the bottom edge|Overview"
           echo "touchscreen|Swipe down from the top edge|Search" ;;
         windows)
-          echo "touchpad|Swipe up with three fingers|Task view"
+          echo "touchpad|Swipe up with three fingers|Overview"
           echo "touchpad|Swipe down with three fingers|Show desktop"
           echo "touchpad|Swipe left or right with three or four fingers|Switch desktop"
-          echo "touchpad|Swipe up with four fingers|Task view"
-          echo "touchscreen|Swipe in from the left edge|Task view"
+          echo "touchpad|Swipe up with four fingers|Overview"
+          echo "touchscreen|Swipe in from the left edge|Overview"
           echo "touchscreen|Swipe up from the bottom edge|Start" ;;
         *)
           echo "touchpad|Swipe up with four fingers|Overview"

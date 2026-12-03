@@ -21,7 +21,7 @@ Description: Arch Linux repositories and the AUR on KwickOS, security-gated
  Arch bootstrap tarball after checking its PGP signature against Debian's
  archlinux-keyring. Programs run with bubblewrap as the calling user and share
  the home directory, Wayland/X11, PipeWire, the GPU, fonts and D-Bus; installed
- apps appear in the host menu, Spotlight and PATH. Packages with open issues in
+ apps appear in the host menu, Search and PATH. Packages with open issues in
  the Arch Security Tracker are refused unless --allow-vulnerable is given; AUR
  packages are reviewed with a risk report, need confirmation, are built as an
  unprivileged user without network access and are pinned to the reviewed

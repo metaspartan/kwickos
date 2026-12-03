@@ -76,12 +76,12 @@ QString glyph(const QString &name)
 QString layoutTitle(const QString &layout)
 {
     if (layout == QLatin1String("macos")) {
-        return QStringLiteral("macOS");
+        return QStringLiteral("Cupertino");
     }
     if (layout == QLatin1String("windows")) {
-        return QStringLiteral("Windows");
+        return QStringLiteral("Redmond");
     }
-    return QStringLiteral("Linux");
+    return QStringLiteral("Helsinki");
 }
 
 QDBusMessage call(const QString &service, const QString &path, const QString &iface, const QString &method, const QVariantList &args = {})

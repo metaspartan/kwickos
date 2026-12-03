@@ -585,7 +585,7 @@ options
   --autologin yes|no
   --timezone Area/City --locale xx_YY.UTF-8 --keymap K
   --edition desktop|headless
-  --layout macos|windows|linux
+  --layout cupertino|redmond|helsinki   (macos, windows and linux also work)
   --swap none|zram|file:<size>
   --shell zsh|bash|ash|fish    login shell of the new user (default: zsh on desktop, bash or ash otherwise)
   --dry-run --yes
@@ -623,7 +623,7 @@ parse_opts() {
 		--locale) LOCALE=$2 ;;
 		--keymap) KEYMAP=$2 ;;
 		--edition) EDITION=$2 ;;
-		--layout) LAYOUT=$2 ;;
+		--layout) case $2 in cupertino) LAYOUT=macos ;; redmond) LAYOUT=windows ;; helsinki) LAYOUT=linux ;; *) LAYOUT=$2 ;; esac ;;
 		--swap) SWAP=$2 ;;
 		--shell) SHELL_CHOICE=$2 ;;
 		--root-part) ROOT_PART=$2 ;;

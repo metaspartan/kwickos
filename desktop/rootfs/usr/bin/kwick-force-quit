@@ -660,7 +660,7 @@ def chord_text(chord, layout):
     if not chord:
         return ""
     mac = layout == "macos"
-    names = {"Meta": "Command" if mac else ("Windows" if layout == "windows" else "Super"), "Alt": "Option" if mac else "Alt",
+    names = {"Meta": "Command" if mac else ("Win" if layout == "windows" else "Super"), "Alt": "Option" if mac else "Alt",
              "Ctrl": "Control" if mac else "Ctrl", "Shift": "Shift", "Esc": "Escape" if mac else "Esc"}
     order = ["Ctrl", "Alt", "Shift", "Meta"] if mac else ["Ctrl", "Meta", "Alt", "Shift"]
     parts = chord.split("+")

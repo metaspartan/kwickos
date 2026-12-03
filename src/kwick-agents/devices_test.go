@@ -161,7 +161,7 @@ func TestNightShiftSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	if strings.Contains(calls(t, log), "schedule") {
-		t.Fatalf("turning on a scheduled Night Shift changed the schedule: %s", calls(t, log))
+		t.Fatalf("turning on a scheduled Night Light changed the schedule: %s", calls(t, log))
 	}
 	if err := setVia(t, "display.night_light", false); err != nil {
 		t.Fatal(err)

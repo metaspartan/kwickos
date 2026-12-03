@@ -217,7 +217,7 @@ PlasmoidItem {
                         visible: !!root.display && root.display.nightAvailable
                         ToggleRow {
                             icon: "redshift-status-day-symbolic"
-                            title: "Night Shift"
+                            title: "Night Light"
                             on: !!root.display && root.display.nightOn
                             onClicked: root.display.toggleNight()
                         }

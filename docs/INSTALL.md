@@ -56,7 +56,7 @@ decision per screen:
 1. language
 2. keyboard (with a test field)
 3. time zone
-4. look (macOS, Windows or Linux layout)
+4. look (Cupertino, Redmond or Helsinki layout)
 5. disk: erase or existing partitions, with file system, encryption, swap and the boot loaders this machine supports under
    Advanced Options
 6. account

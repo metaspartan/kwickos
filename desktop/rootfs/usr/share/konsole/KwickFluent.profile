@@ -9,7 +9,7 @@ UseCustomCursorColor=true
 [General]
 TerminalCenter=false
 TerminalMargin=14
-Name=KwickOS Fluent
+Name=KwickOS Redmond
 Parent=FALLBACK/
 
 [Scrolling]

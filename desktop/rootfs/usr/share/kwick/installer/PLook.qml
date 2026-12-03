@@ -10,9 +10,9 @@ PageFrame {
     firstFocus: cards
 
     readonly property var options: [
-        { id: "macos", name: "macOS", sub: "Menu bar and floating dock" },
-        { id: "windows", name: "Windows 11", sub: "Centered taskbar" },
-        { id: "linux", name: "Linux", sub: "Top bar and side dock" }
+        { id: "macos", name: "Cupertino", sub: "Menu bar and floating dock" },
+        { id: "windows", name: "Redmond", sub: "Centered taskbar" },
+        { id: "linux", name: "Helsinki", sub: "Top bar and side dock" }
     ]
 
     function idx() {

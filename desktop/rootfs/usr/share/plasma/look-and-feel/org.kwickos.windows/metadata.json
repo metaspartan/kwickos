@@ -7,10 +7,10 @@
             }
         ],
         "Category": "",
-        "Description": "Windows 11 style: centered taskbar, Fluent caption buttons, Selawik",
+        "Description": "A taskbar with an app menu: centered taskbar, flat caption buttons, Selawik",
         "Id": "org.kwickos.windows",
         "License": "MIT",
-        "Name": "KwickOS Windows",
+        "Name": "KwickOS Redmond",
         "Version": "1.0",
         "Website": "https://github.com/metaspartan/kwickos"
     },

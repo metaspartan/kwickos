@@ -146,7 +146,7 @@ ColumnLayout {
         Component.onCompleted: Sys.refreshAppsStyle()
         Cell {
             title: "Open Apps as"
-            subtitle: "A glass window with the menu bar and dock still in reach, or full screen like Launchpad"
+            subtitle: "A glass window with the menu bar and dock still in reach, or full screen"
             last: true
             Seg {
                 options: [{ id: "window", label: "Window" }, { id: "fullscreen", label: "Full Screen" }]

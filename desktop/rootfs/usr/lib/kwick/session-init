@@ -7,6 +7,7 @@ d=${XDG_DATA_HOME:-$HOME/.local/share}
 [ -e "$d/gnome-shell/lock-warning-shown" ] || { mkdir -p -m 700 "$d/gnome-shell" && : > "$d/gnome-shell/lock-warning-shown"; }
 layout=$(kwick-layout)
 state="$layout $(kwick-layout appearance) $(kwick-layout accent)"
+grep -qsE '^widgetStyle=Kwick(Mac|Fluent)$' "${XDG_CONFIG_HOME:-$HOME/.config}/kdeglobals" && rm -f "$c/$de.applied"
 if [ "$(cat "$c/$de.applied" 2>/dev/null)" != "$state" ]; then
   kwick-layout "$layout" >/dev/null 2>&1
   echo "$state" > "$c/$de.applied"

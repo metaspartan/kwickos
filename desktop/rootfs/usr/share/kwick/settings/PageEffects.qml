@@ -12,7 +12,7 @@ ColumnLayout {
         { id: "flip", title: "3D open and close", sub: "Windows spring in and sink away", only: "hyprland" },
         { id: "cube", title: "3D desktop cube", sub: "Meta+C shows your desktops as a cube with windows floating above the faces" },
         { id: "blur", title: "Blur", sub: "Frosted glass behind menus, docks and panels" },
-        { id: "liquidglass", title: "Liquid Glass", sub: "The dock, menu bar, menus and notifications bend, frost and catch the light like real glass (needs a GPU)" },
+        { id: "liquidglass", title: "Clear Glass", sub: "The dock, menu bar, menus and notifications bend, frost and catch the light like real glass (needs a GPU)" },
         { id: "transparency", title: "Translucency", sub: "Inactive windows, dialogs and menus turn slightly see-through" }
     ]
     readonly property var moreList: [

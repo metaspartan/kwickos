@@ -14,6 +14,9 @@ def w(path, text, mode="w"):
         f.write(text)
 
 
+SHOWN = {"KwickFluent": "Kwick Redmond", "KwickFluentLight": "Kwick Redmond Light"}
+
+
 def scheme(name, win, win_alt, view, view_alt, btn, btn_alt, accent, focus, header, extra=None, base=None):
     out, grp = [], None
     for line in (base or BREEZE).splitlines():
@@ -37,7 +40,7 @@ def scheme(name, win, win_alt, view, view_alt, btn, btn_alt, accent, focus, head
         if key in ("DecorationFocus", "DecorationHover") and grp not in ("Colors:Selection",):
             rep = focus
         if key == "Name" and grp == "General":
-            line, rep = "Name=" + name, None
+            line, rep = "Name=" + SHOWN.get(name, name), None
         if key in ("activeBackground",) and grp == "WM":
             rep = win
         if key in ("inactiveBackground",) and grp == "WM":
@@ -260,9 +263,9 @@ PaddingBottom={pb - ov}
     for key in ("TitleEdgeTop", "TitleEdgeBottom", "TitleEdgeLeft", "TitleEdgeRight", "ButtonMarginTop"):
         rc += f"{key}Maximized={re.search(rf'^{key}=(.*)$', rc, re.M).group(1)}\n"
     w(f"{d}/{name}rc", rc)
-    w(f"{d}/metadata.json", json.dumps({"KPlugin": {"Id": name, "Name": name, "Description": "KwickOS window decoration",
+    w(f"{d}/metadata.json", json.dumps({"KPlugin": {"Id": name, "Name": SHOWN.get(name, name), "Description": "KwickOS window decoration",
                                                       "Authors": [{"Name": "KwickOS"}], "License": "MIT"}}, indent=2) + "\n")
-    w(f"{d}/metadata.desktop", f"[Desktop Entry]\nName={name}\nComment=KwickOS window decoration\nX-KDE-PluginInfo-Name={name}\nX-KDE-PluginInfo-Author=KwickOS\nX-KDE-PluginInfo-License=MIT\n")
+    w(f"{d}/metadata.desktop", f"[Desktop Entry]\nName={SHOWN.get(name, name)}\nComment=KwickOS window decoration\nX-KDE-PluginInfo-Name={name}\nX-KDE-PluginInfo-Author=KwickOS\nX-KDE-PluginInfo-License=MIT\n")
 
 
 def mac_buttons(kind, st, idle="#4d4d4d"):
@@ -475,9 +478,9 @@ def fluent_theme(name, title, bar, bar_op, fill, tint, hover, idle, accent, warn
                           "shadow": (10, shade * 0.6, 2)})
 
 
-fluent_theme("kwick-fluent", "KwickFluent", "#202020", 0.85, "#242424", "#ffffff", 0x0F / 255, "#9d9d9d", "#60cdff", "#fce100",
+fluent_theme("kwick-fluent", "Kwick Redmond", "#202020", 0.85, "#242424", "#ffffff", 0x0F / 255, "#9d9d9d", "#60cdff", "#fce100",
              "#2c2c2c", "#ffffff", 0.08, 0.32)
-fluent_theme("kwick-fluent-light", "KwickFluent Light", "#eeeeee", 0.93, "#f2f2f2", "#000000", 0x09 / 255, "#868686", "#005fb8", "#9d5d00",
+fluent_theme("kwick-fluent-light", "Kwick Redmond Light", "#eeeeee", 0.93, "#f2f2f2", "#000000", 0x09 / 255, "#868686", "#005fb8", "#9d5d00",
              "#f9f9f9", "#000000", 0.07, 0.18)
 
 
@@ -501,19 +504,19 @@ def profile(fname, pname, scheme_name, font, cursor=None):
 
 TERMINAL_APP = [(0, 0, 0), (153, 0, 0), (0, 166, 0), (153, 153, 0), (0, 0, 178), (178, 0, 178), (0, 166, 178), (191, 191, 191)]
 TERMINAL_APP_BRIGHT = [(102, 102, 102), (230, 0, 0), (0, 217, 0), (230, 230, 0), (0, 0, 255), (230, 0, 230), (0, 230, 230), (230, 230, 230)]
-konsole("KwickGlass", "KwickOS Terminal (macOS Basic, dark)", (30, 30, 30), (255, 255, 255), (30, 30, 30),
+konsole("KwickGlass", "KwickOS Terminal (Cupertino, dark)", (30, 30, 30), (255, 255, 255), (30, 30, 30),
         (over(MAC["secondary"], 30),) * 3, TERMINAL_APP, TERMINAL_APP_BRIGHT, 1, False)
 CAMPBELL = [(12, 12, 12), (197, 15, 31), (19, 161, 14), (193, 156, 0), (0, 55, 218), (136, 23, 152), (58, 150, 221), (204, 204, 204)]
 CAMPBELL_BRIGHT = [(118, 118, 118), (231, 72, 86), (22, 198, 12), (249, 241, 165), (59, 120, 255), (180, 0, 158), (97, 214, 214), (242, 242, 242)]
-konsole("KwickFluent", "KwickOS Terminal (Windows Terminal Campbell)", (12, 12, 12), (204, 204, 204), (12, 12, 12),
+konsole("KwickFluent", "KwickOS Terminal (Redmond)", (12, 12, 12), (204, 204, 204), (12, 12, 12),
         (118, 118, 118), CAMPBELL, CAMPBELL_BRIGHT, 1, False)
 konsole("KwickNight", "KwickOS Glass", (16, 17, 24), (226, 228, 240), (24, 25, 34), (150, 153, 170),
         [(30, 32, 44), (255, 95, 109), (80, 214, 140), (255, 200, 87), (86, 156, 255), (190, 130, 255), (70, 210, 220), (210, 214, 228)],
         [(90, 94, 112), (255, 128, 140), (120, 235, 170), (255, 220, 130), (130, 185, 255), (212, 165, 255), (120, 230, 238), (255, 255, 255)],
         0.82, True)
 profile("KwickOS", "KwickOS", "KwickGlass", "JetBrains Mono,11", (146, 146, 146))
-profile("KwickFluent", "KwickOS Fluent", "KwickFluent", "Cascadia Code,11", (255, 255, 255))
-profile("KwickLinux", "KwickOS Linux", "KwickNight", "JetBrains Mono,11")
+profile("KwickFluent", "KwickOS Redmond", "KwickFluent", "Cascadia Code,11", (255, 255, 255))
+profile("KwickLinux", "KwickOS Helsinki", "KwickNight", "JetBrains Mono,11")
 w("etc/xdg/konsolerc", "[Desktop Entry]\nDefaultProfile=KwickOS.profile\n\n[KonsoleWindow]\nShowMenuBarByDefault=false\n")
 
 logo = os.path.join(ROOT, "docs/img/kwickos-logo.svg")

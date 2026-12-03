@@ -8,7 +8,7 @@
             }
         ],
         "Category": "System Information",
-        "Description": "A macOS style VPN menu: every VPN and WireGuard profile with a switch, connect time and tunnel address, import and VPN Settings",
+        "Description": "A menu bar VPN menu: every VPN and WireGuard profile with a switch, connect time and tunnel address, import and VPN Settings",
         "EnabledByDefault": true,
         "Icon": "network-vpn",
         "Id": "org.kwickos.vpn",

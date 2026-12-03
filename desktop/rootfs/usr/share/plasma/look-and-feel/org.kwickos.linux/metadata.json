@@ -7,10 +7,10 @@
             }
         ],
         "Category": "",
-        "Description": "Classic Linux desktop: top panel, Breeze buttons, Ubuntu Sans",
+        "Description": "A classic panel: top panel, Breeze buttons, Ubuntu Sans",
         "Id": "org.kwickos.linux",
         "License": "MIT",
-        "Name": "KwickOS Linux",
+        "Name": "KwickOS Helsinki",
         "Version": "1.0",
         "Website": "https://github.com/metaspartan/kwickos"
     },

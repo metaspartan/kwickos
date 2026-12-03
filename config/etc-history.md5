@@ -5,6 +5,7 @@ f403fda172349b148ece8afcebdcfcde /etc/dpkg/dpkg.cfg.d/excludes
 1f9413acec83ce416c2781e37dd2a3f2 /etc/kpkg.conf
 71bbe6ca43f324a24716ed2543e47f6b /etc/kpkg.conf
 73a6b5507b0e27f552f8231c70232652 /etc/kpkg.conf
+4985752c48c23ef868f4c360e0f159a5 /etc/motd
 6756f3cfa57599a396884ee14f97e06d /etc/motd
 969ec16f7097c218d03b02b868794535 /etc/motd
 e2471635ce86cbe7c159fe6a8610c57d /etc/motd

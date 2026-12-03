@@ -6,25 +6,25 @@ straight into it. Installation is covered in [INSTALL.md](INSTALL.md), and all s
 
 ## Layouts
 
-`kwick-layout macos|windows|linux` switches the whole look at once: window buttons, panel or dock position, fonts, icons, wallpaper
+`kwick-layout cupertino|redmond|helsinki` switches the whole look at once: window buttons, panel or dock position, fonts, icons, wallpaper
 and Files sidebar. It applies to **KDE Plasma** (default), **GNOME** and **Hyprland** (the `kwick-hyprland` package). Every layout
 is dark by default; `kwick-layout appearance light|dark` (or Settings, Appearance) switches all of them, the desktop, Qt and GTK
 apps and the KwickOS apps between light and dark. The choice is kept in `~/.config/kwick/appearance`. The wallpapers are dark in
-both modes (KwickGlass, KwickFluent, KwickOS), so the transparent macOS menu bar keeps white text, icons and clock in light mode
-too, as macOS does over a dark wallpaper, while its menus, popups, windows and the dock turn light. On Plasma the menu bar is the
+both modes (`KwickGlass`, `KwickFluent`, `KwickOS`), so the transparent Cupertino menu bar keeps white text, icons and clock in light mode
+too, while its menus, popups, windows and the dock turn light. On Plasma the menu bar is the
 `org.kwickos.menubar` panel containment (the stock panel drawn with the Complementary colors), on GNOME the `kwick-menubar`
-extension keeps white panel text in `stylesheet-light.css`, and on Hyprland the macOS waybar keeps its white glyphs.
+extension keeps white panel text in `stylesheet-light.css`, and on Hyprland the Cupertino waybar keeps its white glyphs.
 
-* **macOS** (default): a full-width menu bar flush to the screen edges with a white KwickOS mark and a one-line clock
+* **Cupertino** (default): a full-width menu bar flush to the screen edges with a white KwickOS mark and a one-line clock
   ("Sun Nov 15  9:41 AM", the `org.kwickos.clock` applet with a calendar popup), a floating dock with 48 px icons, and
   traffic-light buttons at the top left of windows with 10 px corners, a hairline edge and a large soft shadow, and
-  macOS menus from the `KwickMac` widget style. The KwickOS mark opens the KwickOS menu (`org.kwickos.applemenu`: About This
+  menus from the `KwickCupertino` widget style. The KwickOS mark opens the KwickOS menu (`org.kwickos.applemenu`: About This
   Computer, System Settings, Software, Force Quit, Sleep, Restart, Shut Down, Lock Screen, Log Out). Next to the clock sits
   Quick Settings (`org.kwickos.controlcenter`): Wi-Fi, Bluetooth with a device list, network, Focus (Do Not Disturb), Night
   Light, display brightness, sound and now playing; volume and brightness leave the menu bar for it. On laptops the menu bar
-  shows the battery like macOS (`org.kwickos.battery`: "87%" then the battery, a bolt while charging, a plug when the adapter
+  shows the battery (`org.kwickos.battery`: "87%" then the battery, a bolt while charging, a plug when the adapter
   holds it, yellow in Low Power Mode, red at 10%); it takes no space without a battery and replaces Plasma's tray battery. Every Qt menu (app menus
-  in the menu bar, context menus, dock and tray menus) is drawn like macOS 27: 12 px rounded translucent panels with a soft
+  in the menu bar, context menus, dock and tray menus) is drawn with 12 px rounded translucent panels with a soft
   shadow, 24 px rows with an inset accent highlight, glyph shortcuts (⌃⌥⇧⌘) and icons only in menus where every item has
   one. Menu bar titles and open menu bar items get the same inset rounded highlight. GTK 3 menus and GTK 4 popover menus
   follow the same metrics. Firefox ESR ships with `browser.tabs.inTitlebar` off
@@ -33,40 +33,40 @@ extension keeps white panel text in `stylesheet-light.css`, and on Hyprland the 
   applet: pinned and running apps with a white dot under running ones, no hover or active boxes, a name label in a glass capsule
   above the hovered icon, a gentle magnification (`kwick-dock magnify on|off`, also in Settings), a bounce while an app launches or
   asks for attention, a darker icon while pressed, a thin separator and the Trash (drop files on it, right-click to empty).
-* **Windows 11**: a 48 px centered taskbar (24 px icons in 44 px buttons, accent pill under the focused app, grey pill under
-  running ones) with Start, Search and Task View. Start (`org.kwickos.start`) has the search box, Pinned (8 columns, Show all),
+* **Redmond**: a 48 px centered taskbar (24 px icons in 44 px buttons, accent pill under the focused app, grey pill under
+  running ones) with Start, Search and Overview. Start (`org.kwickos.start`) has the search box, Pinned (8 columns, Show all),
   Recommended, All apps as Category, Grid or List, and the account and power menus; Meta opens it. Quick Settings
   (`org.kwickos.quicksettings`) groups the network, volume and battery icons and opens Wi-Fi, Bluetooth, VPN, Airplane mode,
   Energy saver and Night light tiles, brightness and volume sliders, media controls and sound output, Wi-Fi, Bluetooth and VPN
   pages. The clock (`org.kwickos.notificationcenter`) opens notifications with the calendar and a Focus session, and
-  its right edge peeks at the desktop. Alt+Tab uses a Windows 11 style card switcher (`kwick_fluent`), flyouts have 8 px corners
-  and a soft shadow, and windows have 32 px title bars with 46x32 caption buttons and a red close hover. The shared Fluent QML
-  controls live in `/usr/share/kwick/qml/fluent`. Light and dark follow `kwick-layout appearance` (KwickFluent / KwickFluentLight;
+  its right edge peeks at the desktop. Alt+Tab uses a card switcher (`kwick_fluent`), flyouts have 8 px corners
+  and a soft shadow, and windows have 32 px title bars with 46x32 caption buttons and a red close hover. The shared Redmond QML
+  controls live in `/usr/share/kwick/qml/fluent`. Light and dark follow `kwick-layout appearance` (`KwickFluent` / `KwickFluentLight`;
   the blue bloom wallpaper stays the same in both). Start shows the AccountsService face (`/var/lib/AccountsService/icons/<user>`, falling
-  back to the KwickOS face) and the account's full name. Qt menus come from the `KwickFluent` widget style: 8 px rounded acrylic panels
-  with a 1 px border, 32 px rows with a subtle rounded hover (no accent fill), icons on the left, Windows shortcut text
-  (Ctrl+Shift+N, Alt+Enter) on the right and thin chevrons; GTK 3 menus and GTK 4 popover menus get the same metrics. Snap layouts
+  back to the KwickOS face) and the account's full name. Qt menus come from the `KwickRedmond` widget style: 8 px rounded acrylic panels
+  with a 1 px border, 32 px rows with a subtle rounded hover (no accent fill), icons on the left, shortcut text
+  (Ctrl+Shift+N, Alt+Enter) on the right and thin chevrons; GTK 3 menus and GTK 4 popover menus get the same metrics. Tile layouts
   (`kwick_snaplayouts`, a KWin script): hovering a window's maximize button or pressing Meta+Z opens the flyout with halves,
   two-thirds, thirds, half plus quarters, quarters and a wide center layout (arrows and Enter work after Meta+Z). Meta+Left and
   Meta+Right snap halves, Meta+Up maximizes or turns a half into its top quarter, and Meta+Down restores a maximized window,
   turns a half into its bottom quarter or minimizes.
-* **Linux**: a thin top bar (launcher, centered clock, tray) with a floating dock on the left.
+* **Helsinki**: a thin top bar (launcher, centered clock, tray) with a floating dock on the left.
 
-GNOME and Hyprland follow the Plasma layouts. In macOS the 28 px menu bar shows the focused app's name in bold (GNOME adds App,
+GNOME and Hyprland follow the Plasma layouts. In Cupertino the 28 px menu bar shows the focused app's name in bold (GNOME adds App,
 Window and Help menus; Hyprland has no global menu), and the dock has the same pinned apps in the same order (Files, Firefox,
-Terminal, Text Editor, Software, Settings), running dots, a separator and Trash. In Windows the 48 px taskbar has Start, Search,
-the same pinned apps plus Steam, an underline under running apps and a two-line clock. The macOS launcher on Hyprland (fuzzel) opens
-near the top like the macOS search bar and the Windows one opens above the taskbar like Start. Running GTK 4 apps pick up the window buttons of
+Terminal, Text Editor, Software, Settings), running dots, a separator and Trash. In Redmond the 48 px taskbar has Start, Search,
+the same pinned apps plus Steam, an underline under running apps and a two-line clock. The Cupertino launcher on Hyprland (fuzzel) opens
+near the top and the Redmond one opens above the taskbar like Start. Running GTK 4 apps pick up the window buttons of
 a new layout when they are restarted.
 
-On Hyprland the macOS menu bar is a fully transparent 32 px waybar: the KwickOS logo, the focused app in bold, the workspaces, then
+On Hyprland the Cupertino menu bar is a fully transparent 32 px waybar: the KwickOS logo, the focused app in bold, the workspaces, then
 the status icons drawn with the same 22 px white KwickOS tray glyphs as Plasma (network, volume, Bluetooth, VPN, the battery
 percentage then its level with charging; waybar hides it without a battery), spaced evenly, and the date and time as "Wed Nov 18  1:37 AM". The dock floats centred at the bottom and is always shown.
 hyprbars draws a 28 px #323232 title bar with the traffic lights on the left, vertically centred; windows have a 10 px radius, a
 1 px light rim and a soft shadow, and stay opaque unless the transparency effect is on. swaylock uses the KwickOS dark palette with
 an accent-coloured ring (swaylock shows no user picture; SDDM shows the KwickOS avatar).
 
-On GNOME the macOS layout is applied at the first GNOME login (`/usr/lib/kwick/gnome-session-init`), so the session never starts in
+On GNOME the Cupertino layout is applied at the first GNOME login (`/usr/lib/kwick/gnome-session-init`), so the session never starts in
 the overview. The `kwick-menubar` extension makes the top bar a fully transparent 32 px bar: the KwickOS logo, the focused app in
 bold with App, Window and Help menus, then white 22 px KwickOS tray glyphs (GNOME's own battery-level, power-profile, VPN and
 power names included), evenly spaced, and "Wed Nov 18  1:37 AM". Dash to Dock sits centred at the bottom, always shown, with
@@ -77,16 +77,15 @@ GDM is installed.
 
 The dock is configured with `kwick-dock` (position, icon size, autohide, floating, magnification, pinned apps). The same options are in the Settings
 app. Hot corners are set with `kwick-hotcorners set top-left|top-right|bottom-left|bottom-right ACTION` or the "Hot Corners…" sheet on
-the Dock page, and all four start as none (macOS's bottom-right Quick Note has no KwickOS counterpart). On KDE the actions are
-Mission Control (`[Effect-overview] BorderActivate`), Application Windows and All Windows (`[Effect-windowview]
+the Dock page, and all four start as none. On KDE the actions are
+Overview (`[Effect-overview] BorderActivate`), Application Windows and All Windows (`[Effect-windowview]
 BorderActivateClass` and `BorderActivateAll`), Desktop and Lock Screen (`[ElectricBorders]` `ShowDesktop`,
-`LockScreen`), and Apps (Launchpad) and Search (the `kwick_hotcorners` KWin script, which toggles [Apps](#apps) over D-Bus or
-`kwick-spotlight`; in the Windows layout Launchpad opens Start); a corner holds one action at a time. GNOME has only its top-left Activities corner (`enable-hot-corners`); sway and Hyprland have none, and the
-button is hidden there. Window decorations (KwickGlass, KwickFluent), three color schemes, the Plasma panel themes (kwick-glass, kwick-fluent),
+`LockScreen`), and Apps and Search (the `kwick_hotcorners` KWin script, which toggles [Apps](#apps) over D-Bus or
+`kwick-spotlight`; in the Redmond layout Apps opens Start); a corner holds one action at a time. GNOME has only its top-left Activities corner (`enable-hot-corners`); sway and Hyprland have none, and the
+button is hidden there. Window decorations (`KwickGlass`, `KwickFluent`), three color schemes, the Plasma panel themes (kwick-glass, kwick-fluent),
 the Terminal profiles are generated by `desktop/gen-theme.py`, the wallpapers by `desktop/gen-wallpapers.py`. Live wallpapers drawn on the GPU,
-and how to submit one, are in [wallpapers.md](wallpapers.md). The macOS layout uses Apple's dark-mode colours and
-Terminal.app's Basic palette, the Windows layout uses the WinUI dark theme resources and Windows Terminal's Campbell palette; every
-value and its source is in [PALETTE.md](PALETTE.md).
+and how to submit one, are in [wallpapers.md](wallpapers.md). Every layout's colours, terminal palette included, and their
+sources are in [PALETTE.md](PALETTE.md).
 
 Other desktops install with `kwick-desktop install xfce|cinnamon|mate|lxqt` and are chosen with `kwick-desktop switch`.
 
@@ -96,9 +95,9 @@ Shells, or with `kwick-desktop shell NAME`; terminal shells and prompt presets w
 ## Settings
 
 Settings is the only settings app: KwickOS Settings and KDE's System Settings are one app called Settings, with one desktop
-entry (`kwick-settings.desktop`) and one icon (a graphite and silver gear, `kwick-settings`; the Fluent and Linux icon themes
+entry (`kwick-settings.desktop`) and one icon (a graphite and silver gear, `kwick-settings`; the Redmond and Helsinki icon themes
 have their own versions and `preferences-system`, `systemsettings` and `org.kde.systemsettings` point at it too). KDE's
-`systemsettings.desktop`, `kdesystemsettings.desktop` and the `kcm_*` entries are hidden from the launcher, Apps and Spotlight,
+`systemsettings.desktop`, `kdesystemsettings.desktop` and the `kcm_*` entries are hidden from the launcher, Apps and Search,
 and `/usr/local/bin/systemsettings` sends every `systemsettings MODULE` call (Plasma's "Configure…" links, the systemsettings
 runner, `plasma-open-settings`) to Settings on that page; `KWICK_REAL_SYSTEMSETTINGS=1 systemsettings` still starts KDE's app,
 and `kcmshell6 MODULE` still opens a module in its own window. Settings runs once: starting it again (`kwick-settings sound`,
@@ -113,21 +112,21 @@ Reset and Apply at the bottom; the few that are still widget-based (Network, Dat
 in a `kcmshell6` window. Search in the sidebar also finds KDE modules by name and keyword.
 
 `kwick-settings` is a QML app with pages for Appearance (layout and accent color), Dock, Effects, Fonts, Desktop Session, Displays
-(Night Shift and Keep Awake), Focus, Accessibility, Shells,
+(Night Light and Keep Awake), Focus, Accessibility, Shells,
 Keyboard (every shortcut, recorded with a click; `kwick-settings keyboard`, see [KEYS](KEYS.md)), GPU,
 Gaming, VPN, Storage and About (name, processor, graphics, memory, startup disk, display, kernel; `kwick-settings about`) and Updates (updates, automatic updates and kernels; `kwick-settings software-update`, see [UPDATES](UPDATES.md)). It runs in `/usr/lib/kwick/kwick-settings-app` (built from `src/kwick-settings`), which sets the Wayland app id to `kwick-settings`, so KWin (Alt+Tab, Overview, window icons), the dock and the taskbar match `kwick-settings.desktop`; without that binary it falls back to `qml6` with the app id `org.kwickos.settings.qml`, which `kwick-settings.desktop` names in `StartupWMClass`. It tells you when no GPU compositor is running and offers to install `kwick-gpu`. While the window
 is in front it checks every 6 seconds whether anything it shows changed (one `stat` of the KwickOS, KWin and KDE config files)
 and only then reads the full state again.
 
-The accent color defaults to Apple's orange in the macOS layout (`#FF9F0A` dark, `#FF9500` light; links stay blue) and to each
-layout's own accent elsewhere. Appearance shows macOS-style swatch rows: Apple's eight accents, nine deeper ones (deep blue,
+The accent color defaults to orange in the Cupertino layout (`#FF9F0A` dark, `#FF9500` light; links stay blue) and to each
+layout's own accent elsewhere. Appearance shows swatch rows: eight standard accents, nine deeper ones (deep blue,
 indigo, teal, forest, crimson, burnt orange, plum, brown, slate) and a custom colour picker. Picking one runs
 `kwick-layout accent NAME` (or `'#RRGGBB'`), which stores it in `~/.config/kwick/accent`, derives the fill, hover, pressed,
 text and selection shades with contrast checks and applies them live to KDE, GTK, GNOME Shell and the Hyprland and sway
-configs in every layout; `kwick-layout accent default` goes back to the layout's accent. Below the swatches are macOS-style
+configs in every layout; `kwick-layout accent default` goes back to the layout's accent. Below the swatches are
 popup buttons for the Highlight color (list and text selection: the accent, graphite or any colour; `kwick-layout highlight`)
 and the Sidebar icon color (neutral or accent; `kwick-layout sidebar`), and the "Allow wallpaper tinting in windows" switch
-(`kwick-layout tint`). In the macOS layout sidebars use a subtle grey rounded selection and neutral icons by default, and
+(`kwick-layout tint`). In the Cupertino layout sidebars use a subtle grey rounded selection and neutral icons by default, and
 wallpaper tinting is on while KWin's blur is on. `kwick-layout` writes the derived colours to `~/.config/kwick/colors.json`
 (`kwick-layout colors --json`), which Settings and Software read. When upgrading from a release with the blue default, the first
 `kwick-layout` run records an earlier choice: an `AccentColor` in `kdeglobals` that is one of the Settings colours other than
@@ -136,7 +135,7 @@ Everyone else follows the new default, and the next login applies orange once. S
 
 ## Keyboard shortcuts
 
-One keymap drives the shortcuts of Plasma, GNOME, Hyprland and sway. Meta+K (Cmd+/ in the macOS layout, both in the tiling
+One keymap drives the shortcuts of Plasma, GNOME, Hyprland and sway. Meta+K (Cmd+/ in the Cupertino layout, both in the tiling
 sessions) opens a searchable cheat sheet that can also run any action; Settings > Keyboard records new shortcuts with a click,
 warns about conflicts with KwickOS and with the desktop's own shortcuts, and resets, imports and exports them; `kwick-keys` does
 the same from a terminal. Hyprland and sway read their keyboard bindings from the generated `kwick-keys.conf` include. The default
@@ -146,14 +145,14 @@ shortcuts per layout, the chord rules and how each session is written are in [KE
 
 <img src="img/spotlight.png" width="420" alt="Search, dark"> <img src="img/spotlight-light.png" width="420" alt="Search, light">
 
-On Plasma, Cmd+Space (Meta+Space) opens Search in every layout, and Win+S does too in the Windows layout (it takes
-Win+S from "Stop Current Activity"). Meta on its own keeps its layout's meaning (nothing on macOS, Start on Windows, the launcher
-on Linux), and Alt+Space stays KRunner. The Search button on the Windows taskbar and `kwick-search` open it as well. On GNOME
+On Plasma, Cmd+Space (Meta+Space) opens Search in every layout, and Win+S does too in the Redmond layout (it takes
+Win+S from "Stop Current Activity"). Meta on its own keeps its layout's meaning (nothing in Cupertino, Start in Redmond, the launcher
+in Helsinki), and Alt+Space stays KRunner. The Search button on the Redmond taskbar and `kwick-search` open it as well. On GNOME
 Super+Space opens it through the `kwick-spotlight` Shell extension (Super+S keeps the overview), and the Search button of the
-Windows taskbar opens it too; on Hyprland and sway Super+Space opens it (Super+D stays fuzzel), and so does the Search button
-of the Windows waybar. `kwick-search` asks the running instance over D-Bus with `gdbus`, so a key press costs no Qt start-up.
+Redmond taskbar opens it too; on Hyprland and sway Super+Space opens it (Super+D stays fuzzel), and so does the Search button
+of the Redmond waybar. `kwick-search` asks the running instance over D-Bus with `gdbus`, so a key press costs no Qt start-up.
 
-It is a centered 680 px Liquid Glass bar at a fifth of the screen height that grows into one panel with the results: a Top Hit,
+It is a centered 680 px Clear Glass bar at a fifth of the screen height that grows into one panel with the results: a Top Hit,
 then groups (Applications, System Settings, Actions, Documents, PDF Documents, Images, Folders, Calculator, Windows and more), up
 to five per group, with the top hit's name completed in grey as you type. It searches:
 
@@ -167,7 +166,7 @@ There are no web results or suggestions. The four buttons at the right of the ba
 Files, Actions and the clipboard history (when the clipboard applet runs). Up and Down move, Cmd+Up and Cmd+Down jump between
 groups, Return opens, Cmd+Return shows a file in Files, Tab or Right takes the completion, Esc clears the text and closes on the
 second press, and a click outside closes it. It follows the appearance (`~/.config/kwick/appearance`, dark by default), the accent
-color (`AccentColor` in `kdeglobals`, macOS orange when unset) and the window corner radius, and keeps the last search for the next
+color (`AccentColor` in `kdeglobals`, orange when unset) and the window corner radius, and keeps the last search for the next
 time.
 
 Every key typed after the shortcut lands in the field, even when typed at once. On Plasma, Hyprland and sway Search is a
@@ -180,7 +179,7 @@ layer shell, so there it is a frameless maximized window that closes when it los
 Super+Space is pressed, keeps the typed text (and Return or Esc) until the Search window is shown, hands it over with
 `kwick-spotlight --append=TEXT [--submit]` and only then gives the window the keyboard, so nothing is lost or reordered.
 
-Where it runs decides the material: Liquid Glass or KWin blur on Plasma, Hyprland's blur (`layerrule = blur, kwick-spotlight`) on
+Where it runs decides the material: Clear Glass or KWin blur on Plasma, Hyprland's blur (`layerrule = blur, kwick-spotlight`) on
 Hyprland, and a solid panel on GNOME and sway. Actions use the session's own commands: the logout prompt on Plasma, the GNOME
 session manager on GNOME, `swaylock` and logind elsewhere (without "…", as nothing asks first). On GNOME the GNOME Settings panels
 are results too.
@@ -202,19 +201,19 @@ text or a browse mode, and `KWICK_SPOTLIGHT_TRACE=1` logs open and keystroke tim
 <img src="img/apps-window.png" width="420" alt="Apps as a glass window"> <img src="img/apps-fullscreen.png" width="420" alt="Apps full screen">
 
 
-Apps is the macOS layout's Launchpad, drawn like the Apps view of macOS 26: a grid of large icons with names, a search field at
+Apps is the Cupertino layout's app grid: a grid of large icons with names, a search field at
 the top and category chips under it (All, Creativity, Productivity, Utilities, Games,
 Development, Internet, Education, System and Other, each shown only when it has apps; they come from the freedesktop
-`Categories`, so Terminal and System Monitor land in Utilities as on a Mac). It opens from the Apps icon next to Files in the
-dock, **F4**, the Launchpad hot corner or `kwick-apps`, and closes with Esc, a click or tap on empty space, or the same key again.
-In the Linux layout the same grid is the dock's Show Apps button at the bottom of the left dock and **Meta+A**, as on Ubuntu; the
-Windows layout keeps Start, and `kwick-apps` or the hot corner opens Start there.
+`Categories`, so Terminal and System Monitor land in Utilities). It opens from the Apps icon next to Files in the
+dock, **F4**, the Apps hot corner or `kwick-apps`, and closes with Esc, a click or tap on empty space, or the same key again.
+In the Helsinki layout the same grid is the dock's Show Apps button at the bottom of the left dock and **Meta+A**; the
+Redmond layout keeps Start, and `kwick-apps` or the hot corner opens Start there.
 
 Apps opens in one of two styles, chosen under Settings > Dock (Open Apps as), with `kwick-apps style window|fullscreen|default`
 or the agents setting `apps.style`; the choice is `~/.config/kwick/apps-style` and applies the next time Apps opens, without
-restarting anything. **Window** (the macOS default, like macOS 26 and 27) is a centered rounded glass panel about three quarters
+restarting anything. **Window** (the Cupertino default) is a centered rounded glass panel about three quarters
 of the screen (KWin blurs what is behind it), and the menu bar and dock stay visible and usable around it; clicking outside it,
-or switching to another window, closes it. **Full screen** (the Linux default, like the classic Launchpad) covers the screen,
+or switching to another window, closes it. **Full screen** (the Helsinki default) covers the screen,
 panels included, over the blurred wallpaper.
 
 * Typing searches at once (no click needed): names first, then words inside names, generic names ("Web Browser"), keywords,
@@ -231,12 +230,12 @@ panels included, over the blurred wallpaper.
   With Reduce motion (`kwick-a11y motion reduced`, or KDE's animation speed at instant) it only cross-fades and pages switch
   without sliding. Light and dark follow `kwick-layout appearance`; the highlight and menus use the accent colour.
 
-`kwick-apps-view` (built from `src/kwick-spotlight/apps` next to Spotlight) is a small resident process started at login
+`kwick-apps-view` (built from `src/kwick-spotlight/apps` next to Search) is a small resident process started at login
 (`/etc/xdg/autostart/kwick-apps.desktop`, also D-Bus activated through `org.kwickos.Apps.service`). A few seconds after login it
 reads the app list and builds the grid on a hidden 1 px layer-shell surface, so opening only maps a surface that is already
 rendered (the window style is a top-layer surface that keeps clear of the panels and takes the keyboard on demand, full screen an
 overlay with exclusive keyboard); `KWICK_APPS_TRACE=1` prints the timings. The keyboard shortcut is registered by the process
-itself (KGlobalAccel component `kwick-apps`, action `toggle`: F4 in the macOS layout, Meta+A in Linux, none in Windows, set again
+itself (KGlobalAccel component `kwick-apps`, action `toggle`: F4 in the Cupertino layout, Meta+A in Helsinki, none in Redmond, set again
 on a layout switch unless you changed it in Settings > Keyboard or `kwick-keys`), so the key reaches the running grid without
 starting a program, and the Dock icon calls `org.kwickos.Apps` over D-Bus directly; `kwick-apps.desktop` is the fallback. Apps come from KSycoca, which is what Plasma's menus, Kickoff and the dock use, so every
 directory in `XDG_DATA_DIRS` counts (Flatpak exports, `~/.local/share/applications`, Nix profiles once the session has them); the
@@ -249,11 +248,11 @@ Plasma wallpaper scaled down and box-blurred off the main thread.
 | Command | What it does |
 |---|---|
 | `kwick-apps` / `show` / `hide` | toggle, open or close Apps (`org.kwickos.Apps` `/Apps` `Toggle`, `Show`, `Hide`) |
-| `kwick-apps pin ID` / `unpin ID` | keep a `.desktop` id in the dock or take it out, live (and in `dock.conf` in the macOS layout) |
+| `kwick-apps pin ID` / `unpin ID` | keep a `.desktop` id in the dock or take it out, live (and in `dock.conf` in the Cupertino layout) |
 | `kwick-apps uninstall PATH\|ID` | open the app's Software page to remove it |
 | `kwick-apps style [window\|fullscreen\|default]` | print or set how Apps opens |
 
-Existing macOS docks get the Apps icon once after Files (`appsPinned=1` in `~/.config/kwick/dock.conf` remembers it, so
+Existing Cupertino docks get the Apps icon once after Files (`appsPinned=1` in `~/.config/kwick/dock.conf` remembers it, so
 unpinning it sticks); it appears the next time the layout is applied.
 
 ## Glance
@@ -312,16 +311,16 @@ Plasma, GNOME and Hyprland:
 
 | layout | theme | style |
 |---|---|---|
-| macOS | `KwickOS` | squircle apps with layered gradients, light-blue folders with embossed glyphs, neutral or accent sidebar glyphs (`kwick-layout sidebar`) |
-| Windows | `KwickOS-Fluent` | white line icons for places, folders, actions, status and file types, flat Fluent app tiles |
-| Linux | `KwickOS-Linux` | Tokyo Night squircles |
+| Cupertino | `KwickOS` | squircle apps with layered gradients, light-blue folders with embossed glyphs, neutral or accent sidebar glyphs (`kwick-layout sidebar`) |
+| Redmond | `KwickOS-Fluent` | white line icons for places, folders, actions, status and file types, flat app tiles |
+| Helsinki | `KwickOS-Linux` | Tokyo Night squircles |
 
 Menubar status glyphs (volume, network, VPN, battery, brightness, devices, notifications, bluetooth, updates) come from
 `tools/icons/gen-tray.py <icon-theme-dir>`, run by `gen-icons.py macos` on `desktop/rootfs/usr/share/icons/KwickOS`. They
 are white 22x22 glyphs in one 14 px optical box (battery, hard disk and the expander arrow are optical exceptions). Plasma 6
 no longer reads `icons/*.svg` from a Plasma style, so these live in the icon theme.
 
-<img src="img/icons.png" width="860" alt="The three icon themes: macOS, Windows, Linux">
+<img src="img/icons.png" width="860" alt="The three icon themes: Cupertino, Redmond, Helsinki">
 
 ## Fonts
 
@@ -329,21 +328,21 @@ Each layout has its own UI and monospace fonts, applied by `kwick-layout`:
 
 | layout | UI | monospace |
 |---|---|---|
-| macOS | Inter / Inter Display | JetBrains Mono |
-| Windows | Selawik | Cascadia Code |
-| Linux | Ubuntu Sans | Ubuntu Sans Mono |
+| Cupertino | Inter / Inter Display | JetBrains Mono |
+| Redmond | Selawik | Cascadia Code |
+| Helsinki | Ubuntu Sans | Ubuntu Sans Mono |
 
-Fontconfig aliases map the familiar names (Segoe UI, Calibri, Consolas, SF Pro, Helvetica Neue, Ubuntu) to these.
+Fontconfig aliases map common system font names to these.
 `kwick-fonts msfonts` fetches the real Microsoft core fonts after you accept the EULA.
 
 ## Force Quit Applications
 
-**Cmd+Option+Esc** in the macOS layout, **Force Quit…** in the KwickOS menu, or "Force Quit" in Search opens a small window like
-macOS's (`kwick-force-quit`, `/usr/share/kwick/force-quit/ForceQuit.qml`): one row per running app with its icon and name, red
+**Cmd+Option+Esc** in the Cupertino layout, **Force Quit…** in the KwickOS menu, or "Force Quit" in Search opens a small window
+(`kwick-force-quit`, `/usr/share/kwick/force-quit/ForceQuit.qml`): one row per running app with its icon and name, red
 "(Not Responding)" when KWin reports the app as unresponsive (its `unresponsive` flag or the caption suffix) or the process is
 stopped or stuck in the kernel, and a Force Quit button with a confirmation sheet ("Do you want to force “Kate” to quit? You will
 lose any unsaved changes."). Ctrl- or Cmd-click and Shift-click select several apps, the arrows and type-ahead move, Return asks,
-Esc closes. Files (Dolphin or Nautilus) gets **Relaunch** instead, like Finder, and on Plasma a "Desktop & Dock" row (Taskbar,
+Esc closes. Files (Dolphin or Nautilus) gets **Relaunch** instead, and on Plasma a "Desktop & Dock" row (Taskbar,
 Panel in the other layouts) relaunches plasmashell. Quitting sends SIGTERM, waits three seconds and sends SIGKILL, only to your
 own processes, and never to the compositor, the session or the window itself; each process is named by PID and start time, so a
 reused PID is never hit. The list comes from KWin (a short script over D-Bus) on Plasma, `hyprctl clients` and `swaymsg -t get_tree`
@@ -352,17 +351,17 @@ light or dark and the accent colour. While an AI agent controls the computer the
 
 ## Machine Monitor
 
-**Machine Monitor** (`kwick-machine-monitor`, `/usr/share/kwick/machine-monitor/`) is the native Activity Monitor and Task Manager.
-Search finds it as Machine Monitor, Task Manager or Activity Monitor, and **Ctrl+Shift+Esc** opens it in the Windows layout. It
-follows the layout: in macOS it is Activity Monitor's window, a toolbar with CPU, Memory, Energy, Disk, Network and GPU tabs over a
+**Machine Monitor** (`kwick-machine-monitor`, `/usr/share/kwick/machine-monitor/`) is the native process and resource monitor.
+Search finds it as Machine Monitor, and **Ctrl+Shift+Esc** opens it in the Redmond layout. It
+follows the layout: in Cupertino it is a window with a toolbar with CPU, Memory, Energy, Disk, Network and GPU tabs over a
 sortable process table with the tab's columns (% CPU, CPU time, threads and PID; memory; energy impact and its average; bytes
 written and read; % GPU and GPU memory) and a resizable summary panel at the bottom (System, User and Idle with the CPU load graph
 and one small graph per core; memory pressure with app, wired and compressed memory; energy impact and battery; data read and
-written with every volume's free space; packets and data in and out; each GPU's usage, memory, clock and temperature). In Windows
-it is Task Manager: a rail with Processes (Apps, Background processes and System processes, each app grouped with its processes and
+written with every volume's free space; packets and data in and out; each GPU's usage, memory, clock and temperature). In Redmond
+it is a rail with Processes (Apps, Background processes and System processes, each app grouped with its processes and
 expandable, with CPU, Memory, Disk, GPU and Power usage columns shaded by load and totals in the headers), Performance (CPU, Memory,
 each disk, each network adapter, each GPU and the battery with live thumbnails; the CPU page can show one graph per logical
-processor) and Details. In Linux it is GNOME System Monitor's Processes, Resources (per-core CPU history, memory and swap,
+processor) and Details. In Helsinki it is GNOME System Monitor's Processes, Resources (per-core CPU history, memory and swap,
 network, disks and GPUs) and File Systems. Search matches the name, PID, user or command line. **End** (SIGTERM) and **Force End**
 (SIGKILL) always ask first and warn before ending part of the desktop session; another user's or a system process is ended through
 `pkexec kwick-machine-stats signal` (`org.kwickos.machinemonitor`). Processes are named by PID and start time, so a reused PID is
@@ -381,7 +380,7 @@ same numbers in a terminal.
 
 ## Quick Actions
 
-Right-click images, PDFs, videos or audio in Files (Dolphin) and open **Quick Actions**, like Finder. Images: Rotate Left and Rotate
+Right-click images, PDFs, videos or audio in Files (Dolphin) and open **Quick Actions**. Images: Rotate Left and Rotate
 Right (edit in place), Convert Image (JPEG, PNG, HEIF, WebP; Small 640, Medium 1280, Large 2560 px or Actual Size; keep or remove
 metadata) and Remove Location & Metadata (keeps the colour profile). Create PDF joins the selected images and PDFs into one PDF in
 name order. Videos: Encode for Sharing (H.264 and AAC MP4, 720p or 1080p, never upscaled) and Make GIF. Audio: Convert Audio to M4A
@@ -433,12 +432,12 @@ something uses PATH and 0 when nothing does (run with sudo to include other user
 `/usr/share/kio/servicemenus/kwick-whats-using.desktop`; Dolphin's Places panel has no service menus, so for a drive right-click it
 in the folder that contains it (`/media/USER`).
 
-## Night Shift
+## Night Light
 
-<img src="img/settings-displays.png" width="420" alt="Settings, Displays: Night Shift, Keep Awake and Arrangement">
+<img src="img/settings-displays.png" width="420" alt="Settings, Displays: Night Light, Keep Awake and Arrangement">
 
 
-Settings > Displays (`kwick-settings displays`) and `kwick-night` give every session the same Night Shift: **Off**, **Sunset to
+Settings > Displays (`kwick-settings displays`) and `kwick-night` give every session the same Night Light: **Off**, **Sunset to
 Sunrise**, **Custom** hours (default 10:00 PM to 7:00 AM) or **Always On**, and a Less Warm / More Warm slider (0 to 100, 6000 K
 to 2500 K, default 4250 K). Sunset and sunrise come from the coordinates of the system time zone in `zone1970.tab`/`zone.tab`
 (tzdata), so no location service or network lookup is involved; the page shows today's times ("Turns on at sunset (4:20 PM) and
@@ -458,13 +457,13 @@ kwick-night on|off|toggle
 kwick-night location                   coordinates of the time zone
 ```
 
-Settings are in `~/.config/kwick/night`. Night Light in Quick Settings keeps working as before; Night Shift is also in the
+Settings are in `~/.config/kwick/night`. Night Light in Quick Settings keeps working as before and is also in the
 Keyboard Shortcuts cheat sheet (unbound by default).
 
 ## Keep Awake
 
 The **Keep Awake** row in Settings > Displays keeps the computer awake for 30 minutes, 1, 2 or 5 hours, or until turned off,
-like Amphetamine or caffeinate on a Mac. **Keep the display on** (default) also stops the screen from dimming, turning off and
+like caffeinate. **Keep the display on** (default) also stops the screen from dimming, turning off and
 locking; turned off, only idle sleep is held off. Closing the lid and choosing Sleep still sleep.
 
 ```
@@ -516,8 +515,8 @@ kwick-focus days mon,tue,…|every-day|weekdays|weekends
 <img src="img/settings-accessibility.png" width="420" alt="Settings, Accessibility">
 
 
-Settings > Accessibility (`kwick-settings accessibility`) and `kwick-a11y` bring the settings people look for first on a Mac,
-an iPad or Windows into all four sessions. Each row is disabled, with a reason, where the session cannot do it.
+Settings > Accessibility (`kwick-settings accessibility`) and `kwick-a11y` bring the settings people look for first
+into all four sessions. Each row is disabled, with a reason, where the session cannot do it.
 
 | Setting | Plasma | GNOME | Hyprland | sway |
 | --- | --- | --- | --- | --- |
@@ -547,15 +546,15 @@ kwick-a11y sticky on|off
 
 ## Emoji & Symbols
 
-**Ctrl+Cmd+Space** in the macOS layout and **Win+.** in the Windows layout (Super+. on Linux) open the emoji and symbol picker:
+**Ctrl+Cmd+Space** in the Cupertino layout and **Win+.** in the Redmond layout (Super+. in Helsinki) open the emoji and symbol picker:
 Plasma's Emoji Selector, GNOME Characters on GNOME, and the Emoji Selector window on Hyprland and sway. Pick a character and it is
 copied, ready to paste.
 
 ## Files and Terminal
 
 Apps show neutral names: **Files** (Dolphin), **Terminal** (Konsole), **Text Editor** and **Software** (Discover). This is done with
-a private `en_KW` message catalog generated by `desktop/gen-files-l10n.py`. The Files sidebar is titled per layout ("Favorites" on
-macOS, "Quick access" on Windows).
+a private `en_KW` message catalog generated by `desktop/gen-files-l10n.py`. The Files sidebar is titled per layout ("Favorites" in
+Cupertino, "Quick access" in Redmond).
 
 ## Gaming
 
@@ -579,8 +578,8 @@ sysctl, ntsync, I/O schedulers). x86-only modules say so on arm64 and riscv64. D
 
 WireGuard is built into every kernel flavor. The desktop ships NetworkManager plugins for OpenVPN, OpenConnect (AnyConnect,
 GlobalProtect, Fortinet, Pulse), vpnc, L2TP/IPsec, strongSwan and SSTP, so VPNs show up in the Plasma network applet, the GNOME
-quick settings and the Hyprland bar. Plasma gets its own VPN menu bar item (`org.kwickos.vpn`): a VPN badge in the macOS menu
-bar next to the network icon, and a tray icon on Windows and Linux, shown while at least one VPN profile exists, with a switch per
+quick settings and the Hyprland bar. Plasma gets its own VPN menu bar item (`org.kwickos.vpn`): a VPN badge in the Cupertino menu
+bar next to the network icon, and a tray icon in Redmond and Helsinki, shown while at least one VPN profile exists, with a switch per
 profile, connect time and tunnel address. `kwick-vpn` works on both editions; see [VPN.md](VPN.md).
 
 ## Bluetooth
@@ -608,7 +607,7 @@ sway bars open `kwick-bluetooth menu` on click and the settings on right-click; 
 What was run on real or virtual hardware and what was only built is listed per entry in [HARDWARE.md](HARDWARE.md). Every kernel
 flavor ships a matching headers package for DKMS.
 
-## Darling: macOS command-line binaries
+## Darling: Darwin command-line binaries
 
 `apt install kwick-darling` adds [Darling](https://github.com/darlinghq/darling), which runs macOS command-line programs on Linux.
 It is optional, amd64 only, aimed at CLI tools (GUI support is limited), and does not run arm64 Mach-O binaries. Usage, limits and
@@ -620,9 +619,9 @@ what was verified: [DARLING.md](DARLING.md).
 
 
 Settings > Sound is a native page on top of PipeWire, WirePlumber and pipewire-pulse (KDE's Audio module moved to More KDE
-Settings and stays one click away under Advanced). It follows the layout: macOS gets Sound Effects first and an Output & Input
-table with Name and Type columns, Output volume with Mute and Balance; Windows gets "Choose where to play sound" with device
-glyphs and radio buttons, a numbered volume slider and Volume mixer; Linux gets the GNOME-style list with check marks. Dark,
+Settings and stays one click away under Advanced). It follows the layout: Cupertino gets Sound Effects first and an Output & Input
+table with Name and Type columns, Output volume with Mute and Balance; Redmond gets "Choose where to play sound" with device
+glyphs and radio buttons, a numbered volume slider and Volume mixer; Helsinki gets the GNOME-style list with check marks. Dark,
 light and the larger touch sizes work in all three.
 
 | section | what it does |
@@ -675,8 +674,8 @@ For agents: `sound.output_device`, `sound.input_device`, `sound.input_volume`, `
 
 Settings > Network and Settings > Bluetooth are native pages in place of KDE's Network and Bluetooth modules (both are still
 under More KDE Settings). They use the app's own look in dark and light mode, take the labels of the layout (Low Data Mode,
-Private Wi-Fi address and Internet Sharing on macOS; Metered connection, Random hardware addresses and Mobile hotspot on
-Windows) and grow their rows, buttons and fields in touch mode.
+Private Wi-Fi address and Internet Sharing in Cupertino; Metered connection, Random hardware addresses and Mobile hotspot in
+Redmond) and grow their rows, buttons and fields in touch mode.
 
 Network:
 * A header with the connection in use, whether it reaches the internet (NetworkManager's connectivity check) and the data sent

@@ -406,7 +406,7 @@ QtObject {
     }
 
     function layoutName(l) {
-        return l === "windows" ? "Windows 11" : l === "linux" ? "Linux" : "macOS"
+        return l === "windows" ? "Redmond" : l === "linux" ? "Helsinki" : "Cupertino"
     }
 
     function fsName(f) {

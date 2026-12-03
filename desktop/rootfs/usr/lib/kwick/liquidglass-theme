@@ -151,10 +151,10 @@ generate() {
 {
     "KPlugin": {
         "Authors": [{"Email": "dev@kwickos.org", "Name": "KwickOS"}],
-        "Description": "Clear panels, dialogs and tooltips for the KwickOS Liquid Glass effect, on top of $prev",
+        "Description": "Clear panels, dialogs and tooltips for the KwickOS Clear Glass effect, on top of $prev",
         "Id": "$NAME",
         "License": "MIT",
-        "Name": "KwickOS Liquid Glass",
+        "Name": "KwickOS Clear Glass",
         "Version": "1.0"
     },
     "X-Plasma-API": "5.0"

@@ -6,7 +6,7 @@ usage: kwick-awake [status] [--json]          whether Keep Awake is on, and unti
                                               HH:MM, or until turned off; --system lets the display sleep
        kwick-awake off | toggle
        kwick-awake [-d|-i] [-t SECONDS] [-w PID] [COMMAND ...]
-                                              like macOS caffeinate: -d keeps the display on, -i only the
+                                              -d keeps the display on, -i only the
                                               system, -t for SECONDS, -w until PID exits, or while COMMAND runs
        kwick-awake held                       exit 0 while Keep Awake is on (idle handlers use this)
 USAGE
