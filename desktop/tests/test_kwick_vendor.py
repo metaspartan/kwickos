@@ -1,9 +1,6 @@
 import base64
-import contextlib
+import gzip
 import hashlib
-import importlib.machinery
-import importlib.util
-import io
 import json
 import os
 import re
@@ -12,30 +9,22 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest import mock
 
 sys.dont_write_bytecode = True
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from test_kwick_store import ARCH, BACKEND, World, write as write_text
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 DESK = os.path.join(REPO, "desktop", "rootfs")
 BASE = os.path.join(REPO, "rootfs")
 CATALOG = os.path.join(REPO, "config", "vendor")
 KWICK_VENDOR = os.path.join(BASE, "usr", "bin", "kwick-vendor")
-BACKEND = os.path.join(DESK, "usr", "lib", "kwick", "store", "backend")
 STORE_PKG = os.path.join(DESK, "usr", "lib", "kwick", "store", "kwick-store-pkg")
 STORE_QML = os.path.join(DESK, "usr", "share", "kwick", "store")
 PRIV = os.path.join(REPO, "desktop", "agents", "rootfs", "usr", "lib", "kwick", "agents", "kwick-agents-priv")
 DROPIN = os.path.join(BASE, "usr", "lib", "systemd", "system", "docker.service.d", "10-kwick-kinit.conf")
 POSIX = os.name == "posix"
-
-
-def load(name, path):
-    loader = importlib.machinery.SourceFileLoader(name, path)
-    spec = importlib.util.spec_from_loader(name, loader)
-    mod = importlib.util.module_from_spec(spec)
-    loader.exec_module(mod)
-    return mod
 
 
 def lf(path):
@@ -336,121 +325,122 @@ class CliTests(unittest.TestCase):
         self.assertEqual(json.loads(r.stdout)["bad"], ["brave"])
 
 
+VENDOR_AS = """<?xml version="1.0" encoding="UTF-8"?>
+<components version="0.8" origin="flathub">
+<component type="desktop-application"><id>com.google.Chrome</id><name>Google Chrome</name><summary>The browser from Google</summary><description><p>Chrome</p></description>
+<categories><category>Network</category><category>WebBrowser</category></categories><icon type="remote" width="128" height="128">https://dl.flathub.org/chrome.png</icon>
+<bundle type="flatpak" runtime="org.freedesktop.Platform/{a}/25.08">app/com.google.Chrome/{a}/stable</bundle><launchable type="desktop-id">com.google.Chrome.desktop</launchable>
+<screenshots><screenshot type="default"><image type="thumbnail" width="752">t</image><image type="source">f</image></screenshot></screenshots></component>
+<component type="desktop-application"><id>com.spotify.Client</id><name>Spotify</name><summary>Music</summary><categories><category>Audio</category></categories><icon type="remote" width="128" height="128">https://dl.flathub.org/spotify.png</icon>
+<bundle type="flatpak" runtime="org.freedesktop.Platform/{a}/25.08">app/com.spotify.Client/{a}/stable</bundle></component>
+</components>
+"""
+
+APT_CACHE = r"""#!/bin/sh
+[ "$1" = show ] || exit 1
+printf 'Package: %s\nVersion: 157.0\nSize: 1\n\nPackage: %s\nVersion: 158.0\nSize: 120000000\nInstalled-Size: 350000\n\n' "$2" "$2"
+"""
+
+
+@unittest.skipUnless(POSIX and shutil.which("sh") and shutil.which("awk"), "needs a POSIX shell")
+@unittest.skipUnless(BACKEND, "needs the Rust store backend built")
+@unittest.skipUnless(ARCH == "x86_64", "the vendor fixtures are amd64 packages")
 class StoreTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.tmp)
-        self.sources = os.path.join(self.tmp, "sources.list.d")
-        os.makedirs(self.sources)
-        self.be = load("kwick_store_backend_vendor", BACKEND)
-        self.be.VENDOR_DIR = CATALOG
-        self.be.VENDOR_SOURCES = self.sources
-        self.be.CACHE = os.path.join(self.tmp, "store")
-        self.be.INDEX = os.path.join(self.be.CACHE, "index-5.json")
-        self.be.deb_arch = lambda: "amd64"
-        self.be.FULL_CACHE.clear()
-        flathub = [
-            {"key": "flathub:com.google.Chrome", "src": "flathub", "remote": "flathub", "id": "com.google.Chrome", "name": "Google Chrome", "icon": "https://dl.flathub.org/chrome.png", "shots": [{"thumb": "t", "full": "f"}], "desc": "<p>Chrome</p>", "cats": ["Network", "WebBrowser"], "desktop": ["com.google.Chrome.desktop"], "verified": False},
-            {"key": "flathub:com.spotify.Client", "src": "flathub", "remote": "flathub", "id": "com.spotify.Client", "name": "Spotify", "icon": "https://dl.flathub.org/spotify.png", "shots": [], "cats": ["Audio"]},
-        ]
-        self.apps = flathub + self.be.vendor_entries(flathub)
-        self.be.index = lambda: self.apps
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.w = w = World(self.tmp)
+        self.sources = w.sources
+        p = os.path.join(w.home, ".local", "share", "flatpak", "appstream", "flathub", ARCH, "active", "appstream.xml.gz")
+        with gzip.open(p, "wt", encoding="utf-8") as f:
+            f.write(VENDOR_AS.replace("{a}", ARCH))
+        write_text(os.path.join(w.bin, "apt-cache"), APT_CACHE, 0o755)
+        write_text(os.path.join(w.update, "updates"), "")
+        self.assertEqual(w.cli("index", "--rebuild"), {"ok": True})
 
-    def ctx(self, status=None):
-        with mock.patch.object(self.be, "dpkg_status", lambda: status or {}), mock.patch.object(self.be, "flatpak_installed", lambda: {}):
-            return self.be.Ctx()
+    def status(self, *pkgs):
+        write_text(os.path.join(self.w.dpkg, "status"), "".join("Package: %s\nStatus: install ok installed\nVersion: %s\nInstalled-Size: 1024\n\n" % p for p in pkgs))
+
+    def first(self, q):
+        return self.w.cli("search", q)["items"][0]
 
     def test_entries_borrow_the_flathub_listing(self):
-        v = {a["key"]: a for a in self.apps if a["src"] == "vendor"}
-        self.assertIn("vendor:chrome", v)
-        self.assertNotIn("vendor:nothing", v)
-        c = v["vendor:chrome"]
+        c = self.w.cli("app", "vendor:chrome")
         self.assertEqual((c["id"], c["pkg"], c["vendor"], c["repo"]), ("com.google.Chrome", "google-chrome-stable", "Google", "chrome"))
         self.assertEqual(c["icon"], "https://dl.flathub.org/chrome.png")
         self.assertEqual(c["shots"][0]["full"], "f")
+        self.assertEqual(c["desc"], "<p>Chrome</p>")
         self.assertTrue(c["prefer"])
         self.assertIn("google-chrome-stable", c["kw"])
-        self.assertEqual(v["vendor:docker"]["icon"], "theme:docker")
-        self.assertEqual(v["vendor:docker"]["id"], "docker")
-        self.assertTrue(v["vendor:docker"]["system_only"])
         self.assertNotIn("system_only", c)
-        self.be.deb_arch = lambda: "riscv64"
-        self.assertEqual([a["key"] for a in self.be.vendor_entries([])], ["vendor:tailscale"])
-        for k in ("vendor", "repo", "prefer"):
-            self.assertIn(k, self.be.SLIM)
+        d = self.w.cli("app", "vendor:docker")
+        self.assertEqual((d["icon"], d["id"]), ("theme:docker", "docker"))
+        self.assertTrue(d["system_only"])
+        with open(os.path.join(self.w.cache, "index-6.json"), encoding="utf-8") as f:
+            slim = {a["key"]: a for a in json.load(f)}
+        self.assertNotIn("vendor:nothing", slim)
+        self.assertEqual((slim["vendor:chrome"]["vendor"], slim["vendor:chrome"]["repo"], slim["vendor:chrome"]["prefer"]), ("Google", "chrome", True))
 
     def test_grouping_prefers_the_vendor_only_when_catalog_says_so(self):
-        ctx = self.ctx()
-        chrome = ctx.obj(self.apps[0])
+        chrome = self.first("chrome")
         self.assertEqual(chrome["src"], "vendor")
         self.assertEqual(chrome["vendor"], "Google")
         self.assertEqual(chrome["srcs"], ["flathub", "vendor"])
         self.assertEqual(chrome["alt"]["flathub"]["key"], "flathub:com.google.Chrome")
-        spotify = ctx.obj(self.apps[1])
+        spotify = self.first("spotify")
         self.assertEqual(spotify["src"], "flathub")
         self.assertEqual(spotify["alt"]["vendor"], {"key": "vendor:spotify", "src": "vendor", "id": "com.spotify.Client", "pkg": "spotify-client", "vendor": "Spotify", "installed": False})
 
     def test_installed_state_comes_from_dpkg(self):
-        ctx = self.ctx({"spotify-client": {"ver": "1:1.3", "size": 1024, "depends": "", "section": ""}})
-        self.assertTrue(ctx.installed(ctx.by_vpkg["spotify-client"]))
-        o = ctx.obj(self.apps[1])
+        self.status(("spotify-client", "1:1.3"))
+        o = self.first("spotify")
         self.assertEqual(o["src"], "vendor")
         self.assertTrue(o["installed"])
 
-    def run_cmd(self, fn, args, status=None, updates=None):
-        out = []
-        with mock.patch.object(self.be, "dpkg_status", lambda: status or {}), mock.patch.object(self.be, "flatpak_installed", lambda: {}), \
-                mock.patch.object(self.be, "out", out.append), mock.patch.object(self.be, "full_entry", lambda e: e), \
-                mock.patch.object(self.be, "pending_updates", lambda: updates or {}), mock.patch.object(self.be, "agents_list", lambda: []), \
-                mock.patch.object(self.be, "local_models_list", lambda: []), mock.patch.object(self.be, "arch_status", lambda: None), \
-                mock.patch.object(self.be, "nix_profile", lambda: []), mock.patch.object(self.be, "desktop_files_by_pkg", lambda: {}), \
-                mock.patch.object(self.be, "vendor_show", lambda p: {"Package": p, "Version": "158.0", "Size": "120000000", "Installed-Size": "350000"}), \
-                mock.patch.object(self.be, "run", lambda *a, **k: (1, "", "")):
-            fn(args)
-        return out[-1]
-
     def test_app_page(self):
-        o = self.run_cmd(self.be.cmd_app, ["vendor:chrome"])
+        o = self.w.cli("app", "vendor:chrome")
         self.assertEqual((o["src"], o["vendor"], o["origin"], o["pkg"]), ("vendor", "Google", "From Google", "google-chrome-stable"))
         self.assertFalse(o["repoOn"])
         self.assertEqual(o["remoteVer"], "")
         self.assertEqual(o["source"]["uri"], "https://dl.google.com/linux/chrome/deb")
         self.assertEqual(o["source"]["fingerprints"], ["EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796"])
+        self.assertEqual(o["source"]["file"], os.path.join(self.sources, "kwick-vendor-chrome.sources"))
         self.assertIn("dl.google.com", o["security"]["text"])
         self.assertIn("D38B 4796", o["security"]["text"])
         self.assertEqual(o["sandbox"]["rating"], "Not sandboxed")
         self.assertEqual([a["src"] for a in o["alts"]], ["flathub"])
         open(os.path.join(self.sources, "kwick-vendor-chrome.sources"), "w").close()
-        o = self.run_cmd(self.be.cmd_app, ["vendor:chrome"], status={"google-chrome-stable": {"ver": "157.0", "size": 1 << 20, "depends": "", "section": ""}}, updates={("system", "google-chrome-stable"): {"to": "158.0", "security": False}})
+        self.status(("google-chrome-stable", "157.0"))
+        write_text(os.path.join(self.w.update, "updates"), "system\tgoogle-chrome-stable\t157.0\t158.0\t1\t-\t0\n")
+        o = self.w.cli("app", "vendor:chrome")
         self.assertTrue(o["repoOn"] and o["installed"])
-        self.assertEqual((o["installedVer"], o["remoteVer"]), ("157.0", "158.0"))
+        self.assertEqual((o["installedVer"], o["remoteVer"], o["download"], o["installedSize"]), ("157.0", "158.0", "120 MB", "358.4 MB"))
         self.assertEqual(o["update"]["to"], "158.0")
-        d = self.run_cmd(self.be.cmd_app, ["vendor:docker"])
+        d = self.w.cli("app", "vendor:docker")
         self.assertIn("usermod", d["hint"])
         self.assertEqual(d["services"], ["containerd", "docker"])
-        self.assertIn("error", self.run_cmd(self.be.cmd_app, ["vendor:../x"]))
-        self.assertIn("error", self.run_cmd(self.be.cmd_app, ["vendor:nope"]))
+        self.assertEqual(self.w.cli("app", "vendor:../x"), {"error": "invalid app name"})
+        self.assertEqual(self.w.cli("app", "vendor:nope"), {"error": "not found: vendor:nope"})
 
     def test_installed_updates_browse_and_sources(self):
-        st = {"docker-ce": {"ver": "5:29.9", "size": 1 << 20, "depends": "", "section": ""}}
-        upd = {("system", "docker-ce"): {"kind": "system", "name": "docker-ce", "from": "5:29.9", "to": "5:29.10", "size": 1, "summary": "", "security": False}, ("system", "docker-ce-cli"): {"kind": "system", "name": "docker-ce-cli", "from": "1", "to": "2", "size": 1, "summary": "", "security": False}}
-        inst = self.run_cmd(self.be.cmd_installed, [], status=st, updates=upd)
+        self.status(("docker-ce", "5:29.9"))
+        write_text(os.path.join(self.w.update, "updates"), "system\tdocker-ce\t5:29.9\t5:29.10\t1\t-\t0\nsystem\tdocker-ce-cli\t1\t2\t1\t-\t0\n")
+        inst = self.w.cli("installed")
         d = [i for i in inst["items"] if i.get("key") == "vendor:docker"]
         self.assertEqual(len(d), 1)
         self.assertTrue(d[0]["update"])
         self.assertEqual(d[0]["vendor"], "Docker")
         self.assertTrue(d[0]["system_only"], "Docker has no window to open, so the Store shows Installed instead of Open")
-        u = self.run_cmd(self.be.cmd_updates, [], status=st, updates=upd)
+        u = self.w.cli("updates")
         self.assertEqual([a["key"] for a in u["apps"]], ["vendor:docker"])
         self.assertEqual(u["apps"][0]["src"], "vendor")
         self.assertEqual(sorted(s["name"] for s in u["system"]), ["docker-ce", "docker-ce-cli"])
-        b = self.run_cmd(self.be.cmd_browse, ["vendor"])
+        b = self.w.cli("browse", "vendor")
         self.assertEqual(b["name"], "From the Makers")
         keys = [i["key"] for i in b["items"]]
         self.assertIn("vendor:spotify", keys)
         self.assertTrue(all(i["src"] == "vendor" and i.get("vendor") for i in b["items"]))
-        with mock.patch.object(self.be, "which", lambda n: "/usr/bin/" + n):
-            src = self.be.vendor_source()
+        src = self.w.cli("sources")["vendor"]
         self.assertTrue(src["installed"])
         self.assertIn("Google", src["vendors"])
         self.assertEqual(src["on"], [])

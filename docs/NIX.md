@@ -102,7 +102,7 @@ platform only (broken packages and packages that do not build for this architect
   `kwick-nix-index.timer` (15 minutes after boot, then every 12 hours; nothing is downloaded when the channel revision did not
   change) and by `kwick-update check`.
 * When that is missing or older than three days, the Store builds a copy for you in `~/.cache/kwick/nix/`.
-* Decompressing needs Brotli: the `brotli` command (in the desktop) or the Python `brotli` module.
+* Brotli decompression is built into `kwick-nix-index`; downloads go through `curl` (or `wget` when curl is missing).
 
 ## Updates
 
@@ -167,7 +167,7 @@ turn Nix on. See [AGENTS.md](AGENTS.md).
 | Path | What |
 |---|---|
 | `/usr/bin/kwick-nix` | the command |
-| `/usr/lib/kwick/nix/kwick-nix-index` | index builder, search and profile reader (Python, used by kwick-nix and the Store) |
+| `/usr/lib/kwick/nix/kwick-nix-index` | index builder, search and profile reader (Rust, built from `src/rust/kwick-nix-index`, used by kwick-nix and the Store) |
 | `/usr/lib/kwick/nix/nix.env` | the pin |
 | `/usr/lib/systemd/system/nix-daemon.service` | the daemon unit for kinit (only starts when Nix is installed) |
 | `/usr/lib/systemd/system/kwick-nix-gc.{service,timer}`, `kwick-nix-index.{service,timer}` | weekly garbage collection, index refresh |

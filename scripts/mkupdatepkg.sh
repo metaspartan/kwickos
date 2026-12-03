@@ -14,7 +14,7 @@ for f in boot-ok debsec ntp-event; do
   sed 's/\r$//' "$SRC/rootfs/usr/lib/kwick/$f" > "$P/usr/lib/kwick/$f"; chmod 755 "$P/usr/lib/kwick/$f"
 done
 sed 's/\r$//' "$SRC/rootfs/etc/apt/apt.conf.d/80kwick-snapshot" > "$P/etc/apt/apt.conf.d/80kwick-snapshot"; chmod 644 "$P/etc/apt/apt.conf.d/80kwick-snapshot"
-for f in usr/bin/kwick-shell usr/bin/kwick-vpn usr/bin/kfetch usr/lib/kwick/shell-helper usr/lib/kwick/shell-env usr/bin/kwick-nix usr/lib/kwick/nix/kwick-nix-index usr/bin/kwick-vendor; do
+for f in usr/bin/kwick-shell usr/bin/kwick-vpn usr/bin/kfetch usr/lib/kwick/shell-helper usr/lib/kwick/shell-env usr/bin/kwick-nix usr/bin/kwick-vendor; do
   mkdir -p "$P/$(dirname "$f")"; sed 's/\r$//' "$SRC/rootfs/$f" > "$P/$f"; chmod 755 "$P/$f"
 done
 mkdir -p "$P/usr/lib/kwick/base"

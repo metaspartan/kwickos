@@ -80,10 +80,10 @@ case \$1 in remotes) echo flathub ;; esac
 EOF
 chmod 755 /usr/local/bin/flatpak
 : > "$LOG"
-out=$(XDG_CACHE_HOME=$W/cache python3 -I "$R/usr/lib/kwick/store/backend" appstream --check)
+out=$(XDG_CACHE_HOME=$W/cache "$R/usr/lib/kwick/store/backend" appstream --check)
 case $out in *'"stale":["flathub"]'*) ok "the store notices a missing Flathub catalog" ;; *) bad "appstream --check: $out" ;; esac
 ! grep -q 'update' "$LOG" && ok "--check does not download" || bad "--check ran flatpak update"
-XDG_CACHE_HOME=$W/cache python3 -I "$R/usr/lib/kwick/store/backend" appstream >/dev/null
+XDG_CACHE_HOME=$W/cache "$R/usr/lib/kwick/store/backend" appstream >/dev/null
 grep -q '^flatpak update --appstream --noninteractive flathub$' "$LOG" && ok "first launch refreshes the Flathub catalog" || bad "no appstream refresh: $(tr '\n' ' ' < "$LOG")"
 
 L=$R/usr/bin/kwick-layout

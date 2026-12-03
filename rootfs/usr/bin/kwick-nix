@@ -70,7 +70,7 @@ jbool() { if [ "$1" = 1 ]; then echo true; else echo false; fi; }
 have() { command -v "$1" >/dev/null 2>&1; }
 is_root() { [ "$(id -u)" = 0 ]; }
 need_root() { is_root || RC=1 die "$1 needs root (try: sudo kwick-nix $1)"; }
-py_ok() { [ -x "$INDEX" ] && have python3; }
+index_ok() { [ -x "$INDEX" ]; }
 
 machine() { uname -m; }
 
@@ -132,8 +132,8 @@ cmd_status() {
 	up=0
 	daemon_up && up=1
 	idx="{}"
-	if py_ok; then
-		idx=$(python3 -I "$INDEX" path 2>/dev/null) || idx="{}"
+	if index_ok; then
+		idx=$("$INDEX" path 2>/dev/null) || idx="{}"
 		[ -n "$idx" ] || idx="{}"
 	fi
 	n=0
@@ -379,9 +379,9 @@ cmd_enable() {
 	st_put version "$NIX_VERSION"
 	st_put enabled "$(date +%s)"
 	if [ "${NOINDEX:-0}" != 1 ]; then
-		if py_ok; then
+		if index_ok; then
 			step 90 "Downloading the nixpkgs package index…"
-			python3 -I "$INDEX" build --if-stale 3600 >/dev/null 2>&1 || warn "the package index could not be built now; it is retried daily"
+			"$INDEX" build --if-stale 3600 >/dev/null 2>&1 || warn "the package index could not be built now; it is retried daily"
 		fi
 	fi
 	step 100 "Nix $NIX_VERSION is on"
@@ -453,12 +453,12 @@ need_enabled() {
 run_nix() {
 	nx=$(nix_cmd)
 	[ -n "$nx" ] || RC=6 die "nix is not installed"
-	if [ "$PROGRESS" = 1 ] && py_ok; then
+	if [ "$PROGRESS" = 1 ] && index_ok; then
 		rcf=$(mktemp)
 		{
 			"$nx" "$@" --log-format internal-json 2>&1
 			echo "$?" >"$rcf"
-		} | python3 -I "$INDEX" progress
+		} | "$INDEX" progress
 		rc=$(cat "$rcf")
 		rm -f "$rcf"
 		return "${rc:-1}"
@@ -499,8 +499,8 @@ cmd_install() {
 }
 
 element_of() {
-	if py_ok; then
-		e=$(python3 -I "$INDEX" element "$1" 2>/dev/null) && [ -n "$e" ] && { printf '%s\n' "$e"; return 0; }
+	if index_ok; then
+		e=$("$INDEX" element "$1" 2>/dev/null) && [ -n "$e" ] && { printf '%s\n' "$e"; return 0; }
 	fi
 	printf '%s\n' "$1"
 }
@@ -567,42 +567,44 @@ cmd_upgrade() {
 
 cmd_list() {
 	need_enabled
-	if py_ok; then
+	if index_ok; then
 		if [ "$JSON" = 1 ]; then
-			python3 -I "$INDEX" profile
-		else
-			python3 -I "$INDEX" profile | python3 -I -c 'import json,sys
+			"$INDEX" profile
+			return
+		fi
+		if have python3; then
+			"$INDEX" profile | python3 -I -c 'import json,sys
 for e in json.load(sys.stdin).get("elements", []):
     print("%-32s %-16s %s" % (e["attr"] or e["name"], e.get("version") or "", ("update to " + e["update"]) if e.get("update") else ""))'
+			return
 		fi
-		return
 	fi
 	[ "$JSON" = 1 ] && { run_nix profile list --json; return; }
 	run_nix profile list
 }
 
 cmd_search() {
-	py_ok || die "searching the index needs python3; use: nix search nixpkgs QUERY"
+	index_ok || die "the package index tool is missing; use: nix search nixpkgs QUERY"
 	set -- $ARGS
 	[ $# -gt 0 ] || RC=2 die "usage: kwick-nix search QUERY"
-	if [ "$JSON" = 1 ]; then python3 -I "$INDEX" search "$@" --json; else python3 -I "$INDEX" search "$@"; fi
+	if [ "$JSON" = 1 ]; then "$INDEX" search "$@" --json; else "$INDEX" search "$@"; fi
 }
 
 cmd_info() {
-	py_ok || die "the index needs python3"
+	index_ok || die "the package index tool is missing"
 	set -- $ARGS
 	valid_attr "${1:-}" || RC=2 die "usage: kwick-nix info ATTR"
-	python3 -I "$INDEX" info "$1"
+	"$INDEX" info "$1"
 }
 
 cmd_index() {
-	py_ok || die "the package index needs python3"
+	index_ok || die "the package index tool is missing"
 	if [ "${FORCE:-0}" = 1 ]; then
-		out=$(python3 -I "$INDEX" build --force)
+		out=$("$INDEX" build --force)
 	elif [ -n "${IFSTALE:-}" ]; then
-		out=$(python3 -I "$INDEX" build --if-stale "$IFSTALE")
+		out=$("$INDEX" build --if-stale "$IFSTALE")
 	else
-		out=$(python3 -I "$INDEX" build)
+		out=$("$INDEX" build)
 	fi
 	rc=$?
 	if [ "$JSON" = 1 ]; then printf '%s\n' "$out"; else [ "$QUIET" = 1 ] || printf '%s\n' "$out"; fi
@@ -638,8 +640,8 @@ cmd_gc() {
 
 cmd_tsv() {
 	enabled || return 0
-	py_ok || return 0
-	python3 -I "$INDEX" tsv 2>/dev/null
+	index_ok || return 0
+	"$INDEX" tsv 2>/dev/null
 }
 
 cmd=${1:-}
