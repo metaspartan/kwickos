@@ -17,7 +17,7 @@ bzip2 1.0.8 ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269 htt
 sqlite 3.54.1 926ef8d3eab93fbf6e06011901273eec076b25594a4e1cdadd50c987f4f6d64e https://www.sqlite.org/2026/sqlite-autoconf-3540100.tar.gz
 ncurses 6.6 355b4cbbed880b0381a04c46617b7656e362585d52e9cf84a67e2009b749ff11 https://ftp.gnu.org/gnu/ncurses/ncurses-6.6.tar.gz
 readline 8.3 fe5383204467828cd495ee8d1d3c037a7eba1389c22bc6a041f627976f9061cc https://ftp.gnu.org/gnu/readline/readline-8.3.tar.gz
-cacert 2026-11-05 427c064216761a1e72a8b30f0d954d08cb6e4435a82091fb865afd20c8497285 https://curl.se/ca/cacert-2026-11-05.pem
+cacert 2026-12-03 e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12 https://curl.se/ca/cacert-2026-12-03.pem
 brotli 1.2.1 98d35d11a78dc453aebb7d10c3748f3f73ff78c8267c0dc697b8631f67bf7e8f https://github.com/google/brotli/archive/refs/tags/v1.2.1.tar.gz
 zstd 1.6.0 2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8 https://github.com/facebook/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz
 libunistring 1.4.2 5b46e74377ed7409c5b75e7a96f95377b095623b689d8522620927964a41499c https://ftp.gnu.org/gnu/libunistring/libunistring-1.4.2.tar.xz
