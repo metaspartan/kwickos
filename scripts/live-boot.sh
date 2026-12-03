@@ -87,6 +87,10 @@ live_esp() {
 	mmd -i "$img" ::/EFI ::/EFI/BOOT
 	mcopy -i "$img" "$x64" "::/EFI/BOOT/$efiname"
 	[ -z "$ia32" ] || mcopy -i "$img" "$ia32" ::/EFI/BOOT/BOOTIA32.EFI
+	if [ "$(stat -c %s "$img")" -gt 33553920 ]; then
+		echo "live_esp: $img is $(( $(stat -c %s "$img") / 1048576 )) MB; an El Torito EFI image must stay under 32 MB or firmware booting the ISO as a CD reads it truncated" >&2
+		return 1
+	fi
 }
 
 live_boot_prepare() {

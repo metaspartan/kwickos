@@ -29,7 +29,7 @@ printf '127.0.1.1\tkwick-desktop\n' >> "$W/root/etc/hosts"
 zstd -dc "$K/modules.tar.zst" | tar -C "$W/root/usr" -x
 KREL=$(cat "$K/version")
 depmod -b "$W/root" "$KREL" 2>/dev/null || depmod -b "$W/root/usr" "$KREL" || true
-if [ "$ARCH" = amd64 ] && sed 's/\r$//' "$(cd "$(dirname "$0")" && pwd)/../rootfs/usr/lib/kwick/ucode-img" | sh -s -- "$W/ucode.img" "$W/root" --all; then export LIVE_UCODE=$W/ucode.img; fi
+if [ "$ARCH" = amd64 ] && sed 's/\r$//' "$(cd "$(dirname "$0")" && pwd)/../rootfs/usr/lib/kwick/ucode-img" | sh -s -- "$W/ucode.img" "$W/root" --all && [ "${LIVE_BOOT:-stub}" = grub ]; then export LIVE_UCODE=$W/ucode.img; fi
 
 mkfs.erofs --quiet -zzstd,level=19 -C65536 -T"${SOURCE_DATE_EPOCH:-$(date +%s)}" "$W/live/kwick/root.erofs" "$W/root"
 echo "KwickOS Desktop live ($KREL)" > "$W/live/kwick/README"
