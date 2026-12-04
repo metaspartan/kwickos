@@ -417,7 +417,7 @@ class Settings(Base):
         self.assertIn("connection delete uuid 84a92a90-6369-48a8-b37c-9c7c804748c2\n", log)
         add = next(l for l in log.splitlines() if l.startswith("connection add"))
         self.assertTrue(add.startswith("connection add type wifi con-name Hotspot ssid Share connection.id Hotspot connection.autoconnect no 802-11-wireless.mode ap 802-11-wireless.band bg ipv4.method shared ipv6.method ignore"), add)
-        self.assertIn("802-11-wireless-security.psk abcd-efgh-jkmn 802-11-wireless-security.proto rsn 802-11-wireless-security.pairwise ccmp 802-11-wireless-security.group ccmp", add)
+        self.assertIn("802-11-wireless-security.psk abcd-efgh-jkmn 802-11-wireless-security.psk-flags 0 802-11-wireless-security.proto rsn 802-11-wireless-security.pairwise ccmp 802-11-wireless-security.group ccmp", add)
         self.assertNotIn("connection up", log)
 
     def test_nmcli_fallback_args(self):
@@ -473,7 +473,7 @@ class Settings(Base):
         pw = "pä ss;wörd=1"
         p = self.secret(pw)
         add = self.join_add("--ssid", "Uni", "--security", "eap", "--identity", "me", "--secret-file", p)
-        self.assertIn("802-1x.phase2-auth mschapv2 802-1x.password %s 802-11-wireless-security.key-mgmt wpa-eap" % pw, add)
+        self.assertIn("802-1x.phase2-auth mschapv2 802-1x.password %s 802-1x.password-flags 0 802-11-wireless-security.key-mgmt wpa-eap" % pw, add)
         self.assertFalse(os.path.exists(p))
         p = self.secret("", raw="secret=zz\n")
         r = self.run_kn("join", "--ssid", "Uni", "--security", "psk", "--secret-file", p)

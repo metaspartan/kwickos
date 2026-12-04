@@ -8,6 +8,7 @@ use crate::kmsg;
 use crate::report::{self, Env};
 use crate::secureboot;
 use crate::ucode;
+use crate::wifi;
 
 const LAPTOP: &str = include_str!("../tests/fixtures/dmesg-laptop.log");
 const JOURNAL: &str = include_str!("../tests/fixtures/journal-kernel.log");
@@ -53,6 +54,8 @@ impl Tree {
             log_file: Some(self.path("dmesg.log")),
             renderer: Some(String::new()),
             modinfo_dir: Some(self.path("modinfo")),
+            nm_dir: Some(self.path("nm")),
+            iw_dir: Some(self.path("iw")),
         }
     }
 }
@@ -467,4 +470,159 @@ fn finds_local_debs_in_a_pool_or_folder() {
     let found: Vec<String> = crate::local_debs(&t.path("usb"), &wanted).iter().map(|p| p.file_name().unwrap().to_string_lossy().to_string()).collect();
     assert_eq!(found, vec!["firmware-iwlwifi_20250410-2_all.deb", "firmware-realtek_20250410-2_all.deb"]);
     assert!(crate::local_debs(&t.path("missing"), &wanted).is_empty());
+}
+
+fn wifi_radio(t: &Tree, iface: &str, phy: &str, slot: &str, driver: &str) {
+    t.dir("sys/bus/pci");
+    t.dir(&format!("sys/bus/pci/drivers/{}", driver));
+    t.dir(&format!("sys/module/{}", driver));
+    if !t.path(&format!("sys/bus/pci/drivers/{}/module", driver)).exists() {
+        t.link(&format!("sys/bus/pci/drivers/{}/module", driver), &format!("sys/module/{}", driver));
+    }
+    t.link(&format!("sys/devices/{}/driver", slot), &format!("sys/bus/pci/drivers/{}", driver));
+    t.link(&format!("sys/devices/{}/subsystem", slot), "sys/bus/pci");
+    t.dir(&format!("sys/class/ieee80211/{}", phy));
+    t.dir(&format!("sys/devices/{}/net/{}/wireless", slot, iface));
+    t.link(&format!("sys/class/net/{}", iface), &format!("sys/devices/{}/net/{}", slot, iface));
+    t.link(&format!("sys/devices/{}/net/{}/device", slot, iface), &format!("sys/devices/{}", slot));
+    t.link(&format!("sys/devices/{}/net/{}/phy80211", slot, iface), &format!("sys/class/ieee80211/{}", phy));
+}
+
+const KWICK_WIFI_CONF: &str = "[device-kwick-brcmfmac]\nmatch-device=driver:brcmfmac\nwifi.scan-rand-mac-address=no\n\n[connection-kwick-powersave-off]\nmatch-device=driver:brcmfmac,driver:rtw88_8821ce;driver:mt7921e/1.0\nwifi.powersave=2\n";
+
+#[test]
+fn wifi_parsers() {
+    let nm = "GENERAL.DEVICE:wlan0\nGENERAL.TYPE:wifi\nGENERAL.STATE:30 (disconnected)\nGENERAL.REASON:11 (802.1X supplicant took too long to authenticate)\nGENERAL.FIRMWARE-VERSION:01-6b0ba1d1\\:7\nGENERAL.CON-UUID:\n\nGENERAL.DEVICE:lo\nGENERAL.TYPE:loopback\nGENERAL.STATE:100 (connected (externally))\nGENERAL.REASON:0 (No reason given)\n";
+    let d = wifi::parse_nmcli(nm);
+    assert_eq!(d.len(), 2);
+    assert_eq!((d[0].device.as_str(), d[0].kind.as_str(), d[0].state.as_str(), d[0].reason), ("wlan0", "wifi", "disconnected", 11));
+    assert_eq!(d[0].firmware, "01-6b0ba1d1:7");
+    assert_eq!(d[1].state, "connected (externally)");
+    let reg = wifi::parse_reg("global\ncountry 00: DFS-UNSET\n\t(2402 - 2472 @ 40), (6, 20), (N/A)\n\nphy#0 (self-managed)\ncountry US: DFS-FCC\n\t(2402 - 2472 @ 40), (N/A, 22), (N/A)\n");
+    assert_eq!(reg.country, "00");
+    assert_eq!(reg.self_managed, vec!["US"]);
+    assert_eq!(wifi::parse_reg("global\ncountry DE: DFS-ETSI\n").country, "DE");
+    assert_eq!(wifi::parse_power_save("Power save: on\n"), Some(true));
+    assert_eq!(wifi::parse_power_save("Power save: off\n"), Some(false));
+    assert_eq!(wifi::parse_power_save("command failed: Operation not supported (-95)\n"), None);
+    assert_eq!(wifi::generic_nvram("brcm/brcmfmac43430a0-sdio.jumper-ezpad-mini3.txt").as_deref(), Some("brcm/brcmfmac43430a0-sdio.txt"));
+    assert_eq!(wifi::generic_nvram("brcm/brcmfmac43430a0-sdio.txt"), None);
+    assert_eq!(wifi::reason_text(7).unwrap().0, "wrong-password");
+    assert_eq!(wifi::reason_text(11).unwrap().0, "auth-timeout");
+    assert_eq!(wifi::reason_text(17).unwrap().0, "no-dhcp");
+    assert_eq!(wifi::reason_text(53).unwrap().0, "out-of-range");
+    assert!(wifi::reason_text(0).is_none());
+}
+
+#[test]
+fn wifi_powersave_drivers_follow_networkmanager_config() {
+    let t = Tree::new("nmconf");
+    t.file("etc/NetworkManager/conf.d/20-kwick-wifi.conf", KWICK_WIFI_CONF.as_bytes());
+    let off = wifi::powersave_off_drivers(&t.0);
+    assert_eq!(off.into_iter().collect::<Vec<_>>(), vec!["brcmfmac", "mt7921e", "rtw88_8821ce"]);
+    t.file("etc/NetworkManager/conf.d/90-mine.conf", b"[connection-mine]\nmatch-device=driver:brcmfmac\nwifi.powersave=3\n");
+    let off = wifi::powersave_off_drivers(&t.0);
+    assert!(!off.contains("brcmfmac"));
+    assert!(off.contains("rtw88_8821ce"));
+    let shipped = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../desktop/rootfs/etc/NetworkManager/conf.d/20-kwick-wifi.conf");
+    if let Ok(text) = fs::read_to_string(&shipped) {
+        let s = Tree::new("nmconf-shipped");
+        s.file("etc/NetworkManager/conf.d/20-kwick-wifi.conf", text.as_bytes());
+        let off = wifi::powersave_off_drivers(&s.0);
+        for d in ["brcmfmac", "rtw88_8821ce", "rtw88_8822ce", "rtw89_8852be", "mt7921e", "mt7925e", "mwifiex_pcie", "rtl8723bs"] {
+            assert!(off.contains(d), "{} missing from {:?}", d, off);
+        }
+        assert!(!off.contains("iwlwifi"));
+    }
+}
+
+#[test]
+fn wifi_report_on_a_broadcom_tablet() {
+    let t = Tree::new("wifi");
+    t.file("etc/NetworkManager/conf.d/20-kwick-wifi.conf", KWICK_WIFI_CONF.as_bytes());
+    wifi_radio(&t, "wlan0", "phy0", "0000:01:00.0", "brcmfmac");
+    t.file("sys/class/ieee80211/phy0/rfkill0/soft", b"0\n");
+    t.file("sys/class/ieee80211/phy0/rfkill0/hard", b"0\n");
+    t.file("sys/class/rfkill/rfkill0/type", b"wlan\n");
+    t.file("sys/class/rfkill/rfkill0/hard", b"0\n");
+    t.file("nm/devices", b"GENERAL.DEVICE:wlan0\nGENERAL.TYPE:wifi\nGENERAL.STATE:100 (connected)\nGENERAL.REASON:0 (No reason given)\nGENERAL.FIRMWARE-VERSION:7.35.180.176\nGENERAL.CON-UUID:3c1c5a1e-0f6c-4a59-9a43-2d0d7b1f5c11\n");
+    t.file("iw/wlan0.power_save", b"Power save: on\n");
+    t.file("iw/reg", b"global\ncountry 00: DFS-UNSET\n");
+    t.link("etc/localtime", "usr/share/zoneinfo/Europe/Berlin");
+    t.file("usr/share/zoneinfo/zone.tab", b"# comment\nDE\t+5230+01322\tEurope/Berlin\tmost of Germany\nUS\t+404251-0740023\tAmerica/New_York\tEastern (most areas)\n");
+    t.file(
+        "dmesg.log",
+        b"[ 5.0] brcmfmac mmc1:0001:1: Direct firmware load for brcm/brcmfmac43430a0-sdio.jumper-ezpad-mini3x.txt failed with error -2\n[ 5.1] brcmfmac mmc1:0001:1: Direct firmware load for brcm/brcmfmac43430a0-sdio.txt failed with error -2\n",
+    );
+    let env = t.env();
+    let r = report::build(&env);
+    let w = wifi::build(&env, &r, 0);
+    assert_eq!(w.radios.len(), 1);
+    let x = &w.radios[0];
+    assert_eq!((x.iface.as_str(), x.phy.as_str(), x.driver.as_str(), x.module.as_str(), x.bus.as_str()), ("wlan0", "phy0", "brcmfmac", "brcmfmac", "pci"));
+    assert_eq!((x.nm_state.as_str(), x.power_save), ("connected", Some(true)));
+    assert_eq!(w.regdom.suggested, "DE");
+    let ids: Vec<&str> = w.issues.iter().map(|i| i.id.as_str()).collect();
+    assert!(ids.contains(&"wifi:powersave:wlan0"), "{:?}", ids);
+    assert!(ids.contains(&"wifi:regdom"));
+    assert!(ids.contains(&"wifi:nvram"));
+    assert!(!ids.iter().any(|i| i.starts_with("wifi:rfkill")));
+    let ps = w.issues.iter().find(|i| i.id == "wifi:powersave:wlan0").unwrap();
+    assert_eq!(ps.command, "nmcli connection modify uuid 3c1c5a1e-0f6c-4a59-9a43-2d0d7b1f5c11 802-11-wireless.powersave 2 && nmcli connection up uuid 3c1c5a1e-0f6c-4a59-9a43-2d0d7b1f5c11");
+    let nv = w.issues.iter().find(|i| i.id == "wifi:nvram").unwrap();
+    assert!(nv.text.ends_with("brcm/brcmfmac43430a0-sdio.jumper-ezpad-mini3x.txt"), "{}", nv.text);
+    let rg = w.issues.iter().find(|i| i.id == "wifi:regdom").unwrap();
+    assert_eq!(rg.command, "pkexec /usr/lib/kwick/wifi-regdom");
+    let json = wifi::to_json(&w);
+    assert!(json.starts_with("{\"version\":1,\"ok\":false,\"radios\":[{\"iface\":\"wlan0\""), "{}", json);
+    assert!(json.contains("\"power_save\":true,\"power_save_fix\":true"));
+    assert!(wifi::summary(&w).contains("wlan0        driver brcmfmac, connected, power saving on, firmware 7.35.180.176"));
+
+    t.file("iw/wlan0.power_save", b"Power save: off\n");
+    t.file("iw/reg", b"global\ncountry DE: DFS-ETSI\n");
+    t.file("sys/class/rfkill/rfkill0/hard", b"1\n");
+    t.file("nm/devices", b"GENERAL.DEVICE:wlan0\nGENERAL.TYPE:wifi\nGENERAL.STATE:20 (unavailable)\nGENERAL.REASON:0 (No reason given)\n");
+    let w = wifi::build(&env, &r, 7);
+    let ids: Vec<&str> = w.issues.iter().map(|i| i.id.as_str()).collect();
+    assert!(ids.contains(&"wifi:rfkill-hard"), "{:?}", ids);
+    assert!(ids.contains(&"wifi:reason:wrong-password"));
+    assert!(!ids.contains(&"wifi:unavailable:wlan0"));
+    assert!(!ids.contains(&"wifi:powersave:wlan0"));
+    assert!(!ids.contains(&"wifi:regdom"));
+    assert!(wifi::to_json(&w).contains("\"last_reason\":7,\"last_reason_id\":\"wrong-password\""));
+
+    t.file("sys/class/rfkill/rfkill0/hard", b"0\n");
+    t.file("sys/class/ieee80211/phy0/rfkill0/soft", b"1\n");
+    let w = wifi::build(&env, &r, 0);
+    let soft = w.issues.iter().find(|i| i.id == "wifi:rfkill-soft").unwrap();
+    assert_eq!(soft.command, "nmcli radio wifi on");
+    t.file("sys/class/ieee80211/phy0/rfkill0/soft", b"0\n");
+    let w = wifi::build(&env, &r, 0);
+    assert!(w.issues.iter().any(|i| i.id == "wifi:unavailable:wlan0"));
+    t.file("nm/radio", b"disabled\n");
+    let w = wifi::build(&env, &r, 0);
+    let ids: Vec<&str> = w.issues.iter().map(|i| i.id.as_str()).collect();
+    assert!(ids.contains(&"wifi:off"), "{:?}", ids);
+    assert!(!ids.contains(&"wifi:unavailable:wlan0"));
+}
+
+#[test]
+fn wifi_without_a_radio_reports_missing_firmware() {
+    let t = Tree::new("wifi-none");
+    laptop(&t);
+    t.file("etc/kwick-edition", b"KwickOS Desktop\n");
+    let env = t.env();
+    let r = report::build(&env);
+    let w = wifi::build(&env, &r, 0);
+    assert!(w.radios.is_empty());
+    let ids: Vec<&str> = w.issues.iter().map(|i| i.id.as_str()).collect();
+    assert!(ids.contains(&"firmware:firmware-realtek"), "{:?}", ids);
+    assert!(ids.contains(&"driver:pci:0000:02:00.0"));
+    assert!(!ids.contains(&"nvidia:0000:01:00.0"));
+    let fw = w.issues.iter().find(|i| i.id == "firmware:firmware-realtek").unwrap();
+    assert_eq!(fw.command, "pkexec kwick-hwcheck install");
+    let e = Tree::new("wifi-empty");
+    let env = e.env();
+    let w = wifi::build(&env, &report::build(&env), 0);
+    assert_eq!(w.issues.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), vec!["wifi:none"]);
 }

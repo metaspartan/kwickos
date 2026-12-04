@@ -110,6 +110,24 @@ fn wanted(m: &zbus::Message) -> Option<String> {
     }
 }
 
+pub const DEVICE_FAILED: u32 = 120;
+
+pub fn failed_transition(iface: &str, name: &str, new: u32, reason: u32) -> Option<u32> {
+    (iface == "org.freedesktop.NetworkManager.Device" && name == "StateChanged" && new == DEVICE_FAILED && reason != 0).then_some(reason)
+}
+
+fn failed(m: &zbus::Message) -> Option<(String, u32)> {
+    let h = m.header();
+    let name = h.member()?.as_str().to_string();
+    let iface = h.interface()?.as_str().to_string();
+    if name != "StateChanged" {
+        return None;
+    }
+    let path = h.path()?.as_str().to_string();
+    let (new, _old, reason) = m.body().deserialize::<(u32, u32, u32)>().ok()?;
+    failed_transition(&iface, &name, new, reason).map(|r| (path, r))
+}
+
 pub fn watch(timeout: i64) -> Option<String> {
     let conn = Connection::system().ok()?;
     let rule = MatchRule::builder().msg_type(Type::Signal).sender("org.freedesktop.NetworkManager").ok()?.build();
@@ -120,6 +138,9 @@ pub fn watch(timeout: i64) -> Option<String> {
             if let Ok(m) = m {
                 if m.message_type() != Type::Signal {
                     continue;
+                }
+                if let Some((path, reason)) = failed(&m) {
+                    crate::record_failure(&path, reason);
                 }
                 if let Some(n) = wanted(&m) {
                     if tx.send(n).is_err() {

@@ -1,0 +1,43 @@
+#!/bin/sh
+R=${KWICK_REGDOM_ROOT:-}
+IW=${KWICK_REGDOM_IW:-/usr/sbin/iw}
+
+zone() {
+  z=
+  if [ -L "$R/etc/localtime" ]; then
+    t=$(readlink -f "$R/etc/localtime" 2>/dev/null)
+    case $t in */zoneinfo/*) ;; *) t=$(readlink "$R/etc/localtime") ;; esac
+    case $t in
+      */zoneinfo/*)
+        z=${t#*/zoneinfo/}
+        z=${z#posix/}
+        z=${z#right/} ;;
+    esac
+  fi
+  [ -n "$z" ] || z=$(sed -n '1{s/[[:space:]]//g;p;q}' "$R/etc/timezone" 2>/dev/null)
+  printf '%s\n' "$z"
+}
+
+country() {
+  z=$(zone)
+  [ -n "$z" ] || return 0
+  for f in "$R/usr/share/zoneinfo/zone.tab" "$R/usr/share/zoneinfo/zone1970.tab"; do
+    [ -r "$f" ] || continue
+    c=$(awk -F '\t' -v z="$z" '$1 !~ /^#/ && $3 == z { print substr($1, 1, 2); exit }' "$f")
+    case $c in [A-Z][A-Z]) printf '%s\n' "$c"; return 0 ;; esac
+  done
+}
+
+case ${1:-apply} in
+  country) country ;;
+  apply)
+    p=$(cat "$R/sys/module/cfg80211/parameters/ieee80211_regdom" 2>/dev/null)
+    case $p in ""|00) ;; *) exit 0 ;; esac
+    [ -x "$IW" ] || exit 0
+    c=$(country)
+    [ -n "$c" ] || exit 0
+    cur=$("$IW" reg get 2>/dev/null | sed -n 's/^country \([A-Z0-9][A-Z0-9]\):.*/\1/p' | head -n 1)
+    [ "$cur" = "$c" ] && exit 0
+    "$IW" reg set "$c" ;;
+  *) echo "usage: wifi-regdom [apply|country]" >&2; exit 2 ;;
+esac

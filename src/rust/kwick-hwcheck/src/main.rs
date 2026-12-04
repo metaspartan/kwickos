@@ -12,6 +12,7 @@ mod kmsg;
 mod report;
 mod secureboot;
 mod ucode;
+mod wifi;
 
 use report::Env;
 
@@ -24,7 +25,7 @@ fn is_root() -> bool {
 }
 
 fn usage() -> &'static str {
-    "usage: kwick-hwcheck [--json]          check firmware, drivers, graphics, microcode and Secure Boot\n       kwick-hwcheck packages          the Debian packages that would fix what is missing\n       kwick-hwcheck install [--from DIR] install them from the network, or from .deb files under DIR (root)\n       kwick-hwcheck hint              one notice when Wi-Fi or Bluetooth firmware is missing, for the login banner\n       kwick-hwcheck save [--wait SEC] keep this boot's firmware messages for unprivileged checks (root)\n       kwick-hwcheck secure-boot       on, off, setup-mode, legacy-bios or unknown, then how to turn it off\n"
+    "usage: kwick-hwcheck [--json]          check firmware, drivers, graphics, microcode and Secure Boot\n       kwick-hwcheck packages          the Debian packages that would fix what is missing\n       kwick-hwcheck install [--from DIR] install them from the network, or from .deb files under DIR (root)\n       kwick-hwcheck hint              one notice when Wi-Fi or Bluetooth firmware is missing, for the login banner\n       kwick-hwcheck save [--wait SEC] keep this boot's firmware messages for unprivileged checks (root)\n       kwick-hwcheck secure-boot       on, off, setup-mode, legacy-bios or unknown, then how to turn it off\n       kwick-hwcheck wifi [--json] [--reason N]  Wi-Fi driver, firmware, rfkill, region, power saving and NetworkManager state\n"
 }
 
 pub fn enable_nonfree_firmware(text: &str) -> Option<String> {
@@ -207,6 +208,15 @@ fn main() -> ExitCode {
             println!("{}", s.state);
             if s.efi && s.state != "off" {
                 println!("{}", secureboot::guidance());
+            }
+        }
+        Some("wifi") => {
+            let reason = args.iter().position(|a| a == "--reason").and_then(|i| args.get(i + 1)).and_then(|v| v.parse().ok()).unwrap_or(0);
+            let w = wifi::build(&env, &report::build(&env), reason);
+            if args.iter().any(|a| a == "--json") {
+                println!("{}", wifi::to_json(&w));
+            } else {
+                print!("{}", wifi::summary(&w));
             }
         }
         Some("-h") | Some("--help") | Some("help") => print!("{}", usage()),
