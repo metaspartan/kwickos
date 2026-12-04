@@ -13,7 +13,7 @@ ColumnLayout {
     readonly property var featured: catsOnly ? [] : home.featured || []
     readonly property var sections: catsOnly ? [] : (home.sections || []).filter(function (s) { return !page.only || page.only.indexOf(s.id) >= 0 })
     readonly property var cats: home.categories || []
-    readonly property int cols: Look.mac ? (width > 1060 ? 3 : 2) : Look.win ? Math.max(2, Math.floor((width + 12) / 200)) : (width > 900 ? 3 : 2)
+    readonly property int cols: width < 460 ? 1 : Look.mac ? (width > 1060 ? 3 : 2) : Look.win ? Math.max(2, Math.floor((width + 12) / 200)) : (width > 900 ? 3 : 2)
     property int heroIndex: 0
     spacing: Look.mac ? 30 : Look.win ? 28 : 26
 
@@ -79,7 +79,7 @@ ColumnLayout {
         delegate: Item {
             id: hc
             required property var modelData
-            width: (macHero.width - 16) / (macHero.width > 1000 ? 2 : 1.35)
+            width: macHero.width < 520 ? macHero.width : (macHero.width - 16) / (macHero.width > 1000 ? 2 : 1.35)
             height: macHero.height
             Rectangle {
                 id: hcMask
@@ -150,12 +150,12 @@ ColumnLayout {
                 ColumnLayout {
                     anchors.left: parent.left
                     anchors.top: parent.top
-                    anchors.margins: 22
-                    width: parent.width * 0.5
+                    anchors.margins: macHero.width < 520 ? 16 : 22
+                    width: macHero.width < 520 ? parent.width * 0.68 : parent.width * 0.5
                     spacing: 4
                     Text { text: hc.modelData.eyebrow; color: Qt.rgba(1, 1, 1, 0.72); font.family: Look.sans; font.pixelSize: 11; font.weight: Font.Bold; font.letterSpacing: 0.4 }
-                    Text { Layout.fillWidth: true; text: hc.modelData.title; color: "#ffffff"; font.family: Look.display; font.pixelSize: 28; font.weight: Font.Bold; wrapMode: Text.WordWrap }
-                    Text { Layout.fillWidth: true; text: hc.modelData.tagline; color: Qt.rgba(1, 1, 1, 0.86); font.family: Look.sans; font.pixelSize: 14; wrapMode: Text.WordWrap; lineHeight: 1.15 }
+                    Text { Layout.fillWidth: true; text: hc.modelData.title; color: "#ffffff"; font.family: Look.display; font.pixelSize: macHero.width < 520 ? 22 : 28; font.weight: Font.Bold; wrapMode: Text.WordWrap }
+                    Text { Layout.fillWidth: true; text: hc.modelData.tagline; color: Qt.rgba(1, 1, 1, 0.86); font.family: Look.sans; font.pixelSize: macHero.width < 520 ? 13 : 14; wrapMode: Text.WordWrap; lineHeight: 1.15 }
                 }
                 Rectangle {
                     anchors.left: parent.left
@@ -229,13 +229,13 @@ ColumnLayout {
                 visible: Look.win
                 anchors.left: parent.left
                 anchors.bottom: parent.bottom
-                anchors.leftMargin: 40
-                anchors.bottomMargin: 44
-                width: Math.min(460, parent.width * 0.5)
-                spacing: 10
-                AppIcon { Layout.preferredWidth: 64; Layout.preferredHeight: 64; size: 64; source: banner.cur ? banner.cur.icon || "" : ""; name: banner.cur ? banner.cur.name : "" }
-                Text { Layout.fillWidth: true; text: banner.cur ? banner.cur.title : ""; color: "#ffffff"; font.family: Look.display; font.pixelSize: 34; font.weight: Font.DemiBold; wrapMode: Text.WordWrap }
-                Text { Layout.fillWidth: true; text: banner.cur ? banner.cur.tagline : ""; color: Qt.rgba(1, 1, 1, 0.86); font.family: Look.sans; font.pixelSize: 15; wrapMode: Text.WordWrap }
+                anchors.leftMargin: page.width < 520 ? 20 : 40
+                anchors.bottomMargin: page.width < 520 ? 36 : 44
+                width: page.width < 520 ? parent.width - 40 : Math.min(460, parent.width * 0.5)
+                spacing: page.width < 520 ? 8 : 10
+                AppIcon { Layout.preferredWidth: page.width < 520 ? 52 : 64; Layout.preferredHeight: page.width < 520 ? 52 : 64; size: page.width < 520 ? 52 : 64; source: banner.cur ? banner.cur.icon || "" : ""; name: banner.cur ? banner.cur.name : "" }
+                Text { Layout.fillWidth: true; text: banner.cur ? banner.cur.title : ""; color: "#ffffff"; font.family: Look.display; font.pixelSize: page.width < 520 ? 24 : 34; font.weight: Font.DemiBold; wrapMode: Text.WordWrap }
+                Text { Layout.fillWidth: true; text: banner.cur ? banner.cur.tagline : ""; color: Qt.rgba(1, 1, 1, 0.86); font.family: Look.sans; font.pixelSize: page.width < 520 ? 13 : 15; wrapMode: Text.WordWrap }
                 RowLayout {
                     Layout.topMargin: 6
                     spacing: 8
@@ -247,15 +247,15 @@ ColumnLayout {
             RowLayout {
                 visible: Look.gnu
                 anchors.fill: parent
-                anchors.leftMargin: 80
-                anchors.rightMargin: 80
-                spacing: 28
-                AppIcon { Layout.preferredWidth: 128; Layout.preferredHeight: 128; size: 128; source: banner.cur ? banner.cur.icon || "" : ""; name: banner.cur ? banner.cur.name : "" }
+                anchors.leftMargin: page.width < 520 ? 52 : 80
+                anchors.rightMargin: page.width < 520 ? 52 : 80
+                spacing: page.width < 520 ? 14 : 28
+                AppIcon { Layout.preferredWidth: page.width < 520 ? 72 : 128; Layout.preferredHeight: page.width < 520 ? 72 : 128; size: page.width < 520 ? 72 : 128; source: banner.cur ? banner.cur.icon || "" : ""; name: banner.cur ? banner.cur.name : "" }
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 6
-                    Text { Layout.fillWidth: true; text: banner.cur ? banner.cur.name : ""; color: banner.dark ? "#ffffff" : "#1e1e1e"; font.family: Look.sans; font.pixelSize: 26; font.weight: Font.Bold; elide: Text.ElideRight }
-                    Text { Layout.fillWidth: true; text: banner.cur ? banner.cur.summary || banner.cur.tagline : ""; color: banner.dark ? Qt.rgba(1, 1, 1, 0.8) : Qt.rgba(0, 0, 0, 0.7); font.family: Look.sans; font.pixelSize: 15; wrapMode: Text.WordWrap }
+                    Text { Layout.fillWidth: true; text: banner.cur ? banner.cur.name : ""; color: banner.dark ? "#ffffff" : "#1e1e1e"; font.family: Look.sans; font.pixelSize: page.width < 520 ? 20 : 26; font.weight: Font.Bold; elide: Text.ElideRight }
+                    Text { Layout.fillWidth: true; text: banner.cur ? banner.cur.summary || banner.cur.tagline : ""; color: banner.dark ? Qt.rgba(1, 1, 1, 0.8) : Qt.rgba(0, 0, 0, 0.7); font.family: Look.sans; font.pixelSize: page.width < 520 ? 13 : 15; wrapMode: Text.WordWrap }
                 }
             }
             MouseArea {
@@ -398,34 +398,35 @@ ColumnLayout {
         Text { visible: !(page.catsOnly && Look.mac); text: Look.gnu && !page.catsOnly ? "Other Categories" : "Categories"; color: Look.text; font.family: Look.display; font.pixelSize: Look.section; font.weight: Look.win ? Font.DemiBold : Font.Bold }
         GridLayout {
             Layout.fillWidth: true
-            columns: Look.win ? Math.max(2, Math.floor(page.width / 230)) : 4
-            columnSpacing: 12
-            rowSpacing: 12
+            columns: Look.win ? Math.max(2, Math.floor(page.width / 230)) : (page.width < 520 ? 2 : page.width < 760 ? 3 : 4)
+            columnSpacing: page.width < 460 ? 8 : 12
+            rowSpacing: page.width < 460 ? 8 : 12
             Repeater {
                 model: page.cats.concat(Store.agentsOn ? [{ id: "agents", name: "AI Agents", glyph: "agents", tint: "#bf5af2" }, { id: "local-ai", name: "Local AI", glyph: "agents", tint: "#30d158" }] : [])
                 delegate: Rectangle {
                     id: ct
                     required property var modelData
+                    readonly property bool tight: page.width < 460
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
-                    implicitHeight: Look.gnu ? 64 : 58
+                    implicitHeight: Touch.hit(Look.gnu ? 64 : 58)
                     radius: Look.win ? 8 : Look.gnu ? 12 : 10
                     color: cta.containsMouse ? Look.cardHover : Look.card
                     border.width: Look.mac ? 0 : 1
                     border.color: Look.cardStroke
                     RowLayout {
                         anchors.fill: parent
-                        anchors.leftMargin: 14
-                        anchors.rightMargin: 14
-                        spacing: 12
+                        anchors.leftMargin: ct.tight ? 10 : 14
+                        anchors.rightMargin: ct.tight ? 10 : 14
+                        spacing: ct.tight ? 8 : 12
                         Rectangle {
-                            implicitWidth: 32
-                            implicitHeight: 32
+                            implicitWidth: ct.tight ? 28 : 32
+                            implicitHeight: ct.tight ? 28 : 32
                             radius: Look.win ? 6 : 8
                             color: ct.modelData.tint
-                            Glyph { anchors.centerIn: parent; name: ct.modelData.glyph; size: 19; stroke: 1.8; color: "#ffffff" }
+                            Glyph { anchors.centerIn: parent; name: ct.modelData.glyph; size: ct.tight ? 17 : 19; stroke: 1.8; color: "#ffffff" }
                         }
-                        Text { Layout.fillWidth: true; text: ct.modelData.name; color: Look.text; font.family: Look.sans; font.pixelSize: 14; font.weight: Font.Medium; elide: Text.ElideRight }
+                        Text { Layout.fillWidth: true; text: ct.modelData.name; color: Look.text; font.family: Look.sans; font.pixelSize: ct.tight ? 13 : 14; font.weight: Font.Medium; elide: Text.ElideRight }
                     }
                     MouseArea { id: cta; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: ct.ApplicationWindow.window.openCategory(ct.modelData.id, ct.modelData.name) }
                 }
@@ -441,32 +442,41 @@ ColumnLayout {
         color: Look.card
         border.width: Look.mac ? 0 : 1
         border.color: Look.cardStroke
-        RowLayout {
+        GridLayout {
             id: vendorRow
-            anchors.fill: parent
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
             anchors.margins: 16
-            spacing: 14
-            Rectangle {
-                implicitWidth: 44
-                implicitHeight: 44
-                radius: 10
-                color: Look.sourceTint("vendor")
-                Glyph { anchors.centerIn: parent; name: "vendor"; size: 24; stroke: 1.8; color: "#ffffff" }
-            }
-            ColumnLayout {
+            columns: page.width < 480 ? 1 : 2
+            columnSpacing: 14
+            rowSpacing: 10
+            RowLayout {
                 Layout.fillWidth: true
-                spacing: 2
-                Text { text: "Apps from their makers"; color: Look.text; font.family: Look.sans; font.pixelSize: 14; font.weight: Font.DemiBold }
-                Text {
+                spacing: 14
+                Rectangle {
+                    implicitWidth: 44
+                    implicitHeight: 44
+                    radius: 10
+                    color: Look.sourceTint("vendor")
+                    Glyph { anchors.centerIn: parent; name: "vendor"; size: 24; stroke: 1.8; color: "#ffffff" }
+                }
+                ColumnLayout {
                     Layout.fillWidth: true
-                    text: ((Store.sources.vendor && Store.sources.vendor.vendors) || []).join(", ") + " publish their own apt repositories. KwickOS pins each signing key and adds a repository only when you install one of its apps; updates come with your system updates."
-                    color: Look.sub
-                    font.family: Look.sans
-                    font.pixelSize: 12
-                    wrapMode: Text.WordWrap
+                    spacing: 2
+                    Text { text: "Apps from their makers"; color: Look.text; font.family: Look.sans; font.pixelSize: 14; font.weight: Font.DemiBold }
+                    Text {
+                        Layout.fillWidth: true
+                        text: ((Store.sources.vendor && Store.sources.vendor.vendors) || []).join(", ") + " publish their own apt repositories. KwickOS pins each signing key and adds a repository only when you install one of its apps; updates come with your system updates."
+                        color: Look.sub
+                        font.family: Look.sans
+                        font.pixelSize: 12
+                        wrapMode: Text.WordWrap
+                    }
                 }
             }
             Btn {
+                Layout.alignment: page.width < 480 ? Qt.AlignRight : (Qt.AlignRight | Qt.AlignVCenter)
                 text: "Browse"
                 flat: Look.mac
                 onClicked: vendorRow.ApplicationWindow.window.openCategory("vendor", "From the Makers")
@@ -482,33 +492,42 @@ ColumnLayout {
         color: Look.card
         border.width: Look.mac ? 0 : 1
         border.color: Look.cardStroke
-        RowLayout {
+        GridLayout {
             id: archRow
-            anchors.fill: parent
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
             anchors.margins: 16
-            spacing: 14
-            Rectangle {
-                implicitWidth: 44
-                implicitHeight: 44
-                radius: 10
-                color: Look.sourceTint("arch")
-                Glyph { anchors.centerIn: parent; name: "arch"; size: 24; stroke: 1.8; color: "#ffffff" }
-            }
-            ColumnLayout {
+            columns: page.width < 480 ? 1 : 2
+            columnSpacing: 14
+            rowSpacing: 10
+            RowLayout {
                 Layout.fillWidth: true
-                spacing: 2
-                Text { text: "Arch Linux and the AUR"; color: Look.text; font.family: Look.sans; font.pixelSize: 14; font.weight: Font.DemiBold }
-                Text {
+                spacing: 14
+                Rectangle {
+                    implicitWidth: 44
+                    implicitHeight: 44
+                    radius: 10
+                    color: Look.sourceTint("arch")
+                    Glyph { anchors.centerIn: parent; name: "arch"; size: 24; stroke: 1.8; color: "#ffffff" }
+                }
+                ColumnLayout {
                     Layout.fillWidth: true
-                    text: Store.archOn ? "Search finds Arch packages and AUR builds too. Every AUR install shows its build script and a risk report first." : "Get packages from the Arch Linux repositories and the AUR alongside Debian and Flathub."
-                    color: Look.sub
-                    font.family: Look.sans
-                    font.pixelSize: 12
-                    wrapMode: Text.WordWrap
+                    spacing: 2
+                    Text { text: "Arch Linux and the AUR"; color: Look.text; font.family: Look.sans; font.pixelSize: 14; font.weight: Font.DemiBold }
+                    Text {
+                        Layout.fillWidth: true
+                        text: Store.archOn ? "Search finds Arch packages and AUR builds too. Every AUR install shows its build script and a risk report first." : "Get packages from the Arch Linux repositories and the AUR alongside Debian and Flathub."
+                        color: Look.sub
+                        font.family: Look.sans
+                        font.pixelSize: 12
+                        wrapMode: Text.WordWrap
+                    }
                 }
             }
             Btn {
                 id: archBtn
+                Layout.alignment: page.width < 480 ? Qt.AlignRight : (Qt.AlignRight | Qt.AlignVCenter)
                 visible: !Store.archOn
                 text: "Turn On"
                 primary: Look.win || Look.gnu
@@ -530,46 +549,58 @@ ColumnLayout {
         color: Look.card
         border.width: Look.mac ? 0 : 1
         border.color: Look.cardStroke
-        RowLayout {
+        GridLayout {
             id: nixRow
             readonly property var op: Store.ops["__nixsource__"] || null
             readonly property bool noCache: !!(Store.sources.nix && Store.sources.nix.cache === false)
-            anchors.fill: parent
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
             anchors.margins: 16
-            spacing: 14
-            Rectangle {
-                implicitWidth: 44
-                implicitHeight: 44
-                radius: 10
-                color: Look.sourceTint("nix")
-                Glyph { anchors.centerIn: parent; name: "nix"; size: 24; stroke: 1.8; color: "#ffffff" }
-            }
-            ColumnLayout {
+            columns: page.width < 480 ? 1 : 2
+            columnSpacing: 14
+            rowSpacing: 10
+            RowLayout {
                 Layout.fillWidth: true
-                spacing: 2
-                Text { text: "Nix packages"; color: Look.text; font.family: Look.sans; font.pixelSize: 14; font.weight: Font.DemiBold }
-                Text {
+                spacing: 14
+                Rectangle {
+                    implicitWidth: 44
+                    implicitHeight: 44
+                    radius: 10
+                    color: Look.sourceTint("nix")
+                    Glyph { anchors.centerIn: parent; name: "nix"; size: 24; stroke: 1.8; color: "#ffffff" }
+                }
+                ColumnLayout {
                     Layout.fillWidth: true
-                    text: (Store.nixOn ? "Search finds packages from nixpkgs " + (Store.sources.nix.branch || "") + " too. They go into your own Nix profile, with no administrator password." : "Get over 100,000 packages from nixpkgs, the collection NixOS uses, alongside Debian and Flathub.") + (nixRow.noCache ? " There is no binary cache for RISC-V, so every Nix package is built from source on this computer." : "")
-                    color: Look.sub
-                    font.family: Look.sans
-                    font.pixelSize: 12
-                    wrapMode: Text.WordWrap
+                    spacing: 2
+                    Text { text: "Nix packages"; color: Look.text; font.family: Look.sans; font.pixelSize: 14; font.weight: Font.DemiBold }
+                    Text {
+                        Layout.fillWidth: true
+                        text: (Store.nixOn ? "Search finds packages from nixpkgs " + (Store.sources.nix.branch || "") + " too. They go into your own Nix profile, with no administrator password." : "Get over 100,000 packages from nixpkgs, the collection NixOS uses, alongside Debian and Flathub.") + (nixRow.noCache ? " There is no binary cache for RISC-V, so every Nix package is built from source on this computer." : "")
+                        color: Look.sub
+                        font.family: Look.sans
+                        font.pixelSize: 12
+                        wrapMode: Text.WordWrap
+                    }
                 }
             }
-            Btn {
-                visible: !Store.nixOn
-                enabled: !nixRow.op
-                text: nixRow.op ? (nixRow.op.progress >= 0 ? "Turning On " + nixRow.op.progress + "%" : "Turning On…") : "Turn On"
-                primary: Look.win || Look.gnu
-                onClicked: Store.nixEnable()
-            }
-            Btn {
-                visible: Store.nixOn
-                enabled: !nixRow.op
-                flat: Look.mac
-                text: nixRow.op ? "Removing…" : "Turn Off…"
-                onClicked: nixRow.ApplicationWindow.window.confirmRemove({ key: "__nixsource__", src: "nixsource", id: "nix", name: "Nix" })
+            RowLayout {
+                Layout.alignment: page.width < 480 ? Qt.AlignRight : (Qt.AlignRight | Qt.AlignVCenter)
+                spacing: 8
+                Btn {
+                    visible: !Store.nixOn
+                    enabled: !nixRow.op
+                    text: nixRow.op ? (nixRow.op.progress >= 0 ? "Turning On " + nixRow.op.progress + "%" : "Turning On…") : "Turn On"
+                    primary: Look.win || Look.gnu
+                    onClicked: Store.nixEnable()
+                }
+                Btn {
+                    visible: Store.nixOn
+                    enabled: !nixRow.op
+                    flat: Look.mac
+                    text: nixRow.op ? "Removing…" : "Turn Off…"
+                    onClicked: nixRow.ApplicationWindow.window.confirmRemove({ key: "__nixsource__", src: "nixsource", id: "nix", name: "Nix" })
+                }
             }
         }
     }

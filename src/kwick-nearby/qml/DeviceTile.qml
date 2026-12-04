@@ -6,8 +6,10 @@ Item {
     property Look pal
     signal activated()
 
-    width: 118
-    height: 136
+    implicitWidth: 118
+    implicitHeight: 136
+    width: implicitWidth
+    height: implicitHeight
 
     readonly property string phase: device.state
     readonly property bool busy: phase === "waiting" || phase === "sending"

@@ -11,8 +11,8 @@ ApplicationWindow {
     visible: false
     width: 1180
     height: 800
-    minimumWidth: 640
-    minimumHeight: 460
+    minimumWidth: 320
+    minimumHeight: 420
     title: "Math"
     color: Look.window
     font.family: Look.sans
@@ -576,7 +576,7 @@ ApplicationWindow {
 
     Component.onCompleted: {
         var maxed = fitWindow()
-        if (maxed)
+        if (maxed || Touch.tablet)
             showMaximized()
         else
             win.visible = true
@@ -662,6 +662,7 @@ ApplicationWindow {
                         Layout.fillWidth: true
                     }
                     Seg {
+                        visible: bar.width >= 440
                         options: [{ id: "exact", label: "Exact" }, { id: "decimal", label: "Decimal" }]
                         current: win.exact ? "exact" : "decimal"
                         onPicked: (id) => win.exact = id === "exact"

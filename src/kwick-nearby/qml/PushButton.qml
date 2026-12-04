@@ -5,13 +5,14 @@ Rectangle {
     property string text
     property bool primary: false
     property bool destructive: false
+    property bool touch: false
     property string glyph: ""
     property Look pal
     signal clicked()
 
-    implicitWidth: Math.max(72, row.implicitWidth + 26)
-    implicitHeight: 28
-    radius: Math.round(pal.small)
+    implicitWidth: Math.max(touch ? 88 : 72, row.implicitWidth + (touch ? 32 : 26))
+    implicitHeight: touch ? 44 : 32
+    radius: Math.round(touch ? pal.small + 3 : pal.small)
     color: primary ? (area.pressed ? Qt.darker(pal.accent, 1.18) : area.containsMouse ? Qt.lighter(pal.accent, 1.08) : pal.accent)
                    : (area.pressed ? pal.controlPressed : area.containsMouse ? pal.controlHover : pal.control)
     border.width: !primary && !pal.dark ? 1 : 0
@@ -36,8 +37,8 @@ Rectangle {
             visible: button.glyph !== ""
             anchors.verticalCenter: parent.verticalCenter
             name: button.glyph
-            width: 14
-            height: 14
+            width: button.touch ? 16 : 14
+            height: button.touch ? 16 : 14
             tint: button.primary ? "#ffffff" : button.pal.label
         }
         Text {
@@ -45,14 +46,16 @@ Rectangle {
             text: button.text
             color: button.primary ? "#ffffff" : button.destructive ? button.pal.bad : button.pal.label
             font.family: button.pal.sans
-            font.pixelSize: 13
+            font.pixelSize: button.touch ? 14 : 13
             font.weight: Font.Medium
         }
     }
 
     MouseArea {
         id: area
-        anchors.fill: parent
+        anchors.centerIn: parent
+        width: Math.max(parent.width, 44)
+        height: Math.max(parent.height, 44)
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: button.clicked()

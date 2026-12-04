@@ -356,11 +356,108 @@ class Wiring(unittest.TestCase):
         for needle in ("apps.reduceMotion", "Qt.Key_Escape", "Qt.Key_Return", "Qt.Key_PageDown", "Qt.Key_Tab", "onPressAndHold",
                        "SnapOneItem", "onWheel", "TapHandler", "apps.finishHide()", "Keep in Dock", "Show in Files", "Uninstall",
                        "apps.setPinned", "apps.reveal", "apps.uninstall", "apps.wallpaper", "Touch.hit", 'apps.style === "window"',
-                       "apps.setPanel(", "clip: root.windowed", "enabled: !root.windowed"):
+                       "apps.setPanel(", "clip: root.windowed", "enabled: !root.windowed",
+                       "apps.homeMode", "id: dotsPill", "id: scrubBadge", "maxSlots"):
             self.assertIn(needle, q)
+        self.assertNotIn("id: homeTray", q)
         a11y = read(SRC, "apps", "appsview.cpp")
         self.assertIn('QStringLiteral("a11y")', a11y)
         self.assertIn('"AnimationDurationFactor"', a11y)
+        self.assertIn("LayerShellQt::Window::LayerBottom", a11y)
+        self.assertIn("tabletModeChanged", a11y)
+        self.assertIn("void AppsView::Home()", a11y)
+
+    def test_homescreen_folders_and_layout(self):
+        h = read(SRC, "apps", "appsview.h")
+        cpp = read(SRC, "apps", "appsview.cpp")
+        q = read(QML)
+        for decl in (
+            "struct HomeItem",
+            "Q_PROPERTY(QVariantList folders READ folders NOTIFY foldersChanged)",
+            "Q_PROPERTY(bool homeLayoutActive READ homeLayoutActive NOTIFY itemsChanged)",
+            "Q_INVOKABLE void moveItem(const QString &id, int delta);",
+            "Q_INVOKABLE void moveItemTo(const QString &id, int toIndex);",
+            "Q_INVOKABLE QString createFolder(const QString &name, const QString &firstAppId);",
+            "Q_INVOKABLE QString createFolderWith(const QString &name, const QString &firstAppId, const QString &secondAppId);",
+            "Q_INVOKABLE void addToFolder(const QString &appId, const QString &folderId);",
+            "Q_INVOKABLE void removeFromFolder(const QString &appId, const QString &folderId);",
+            "Q_INVOKABLE void moveInFolder(const QString &folderId, const QString &appId, int delta);",
+            "Q_INVOKABLE void renameFolder(const QString &folderId, const QString &name);",
+            "Q_INVOKABLE void dissolveFolder(const QString &folderId);",
+        ):
+            self.assertIn(decl, h)
+        for impl in (
+            '"/kwick/homescreen.json"',
+            'dir + QStringLiteral("/homescreen.json")',
+            "void AppsView::loadHomeLayout()",
+            "void AppsView::saveHomeLayout()",
+            "void AppsView::reconcileHomeLayout()",
+            "void AppsView::moveItem(",
+            "void AppsView::moveItemTo(",
+            "QString AppsView::createFolder(",
+            "QString AppsView::createFolderWith(",
+            "void AppsView::addToFolder(",
+            "void AppsView::removeFromFolder(",
+            "void AppsView::moveInFolder(",
+            "void AppsView::renameFolder(",
+            "void AppsView::dissolveFolder(",
+            "QSaveFile file(path);",
+            "m_entryIndex.constFind(id)",
+            'QStringLiteral("previewIcons")',
+        ):
+            self.assertIn(impl, cpp)
+        for ui in (
+            "id: heroHeader",
+            "id: heroClockTimer",
+            "interval: 30000",
+            "id: folderTile",
+            "id: folderOverlay",
+            "id: folderTitleInput",
+            "id: folderPicker",
+            "id: alphaRail",
+            "id: alphaBubble",
+            "pages >= 5",
+            "property bool editMode: false",
+            "id: donePill",
+            "id: dragGhost",
+            "id: mergeRing",
+            "id: insertBar",
+            "id: wiggleAnim",
+            "Edit Home Screen",
+            "focus: !root.home",
+            "stage.forceActiveFocus()",
+            "function stageKey(",
+            "Move Left",
+            "Move Right",
+            "New Folder",
+            "Add to Folder",
+            "Remove from Folder",
+            "Rename Folder",
+            "Ungroup Folder",
+            "apps.moveItem(",
+            "apps.moveItemTo(",
+            "apps.createFolder(",
+            "apps.createFolderWith(",
+            "apps.addToFolder(",
+            "apps.removeFromFolder(",
+            "apps.moveInFolder(",
+            "apps.renameFolder(",
+            "apps.dissolveFolder(",
+            "jumpToAlpha(",
+            "pageStart(",
+            "pageForItem(",
+        ):
+            self.assertIn(ui, q)
+
+    def test_mobile_status_bar_appname(self):
+        appname = read(ROOT, "usr", "share", "plasma", "plasmoids", "org.kwickos.appname", "contents", "ui", "main.qml")
+        for needle in (
+            "Screen.width > 0 && Screen.width < 600",
+            "Touch.tablet && (phoneScreen || !hasWindow)",
+            "PlasmaCore.Types.HiddenStatus",
+            "visible: !root.hiddenInMobile",
+        ):
+            self.assertIn(needle, appname)
 
     def test_script_is_posix_sh(self):
         self.assertTrue(read(SCRIPT).startswith("#!/bin/sh\n"))
@@ -373,6 +470,9 @@ class Wiring(unittest.TestCase):
             self.assertNotRegex(text, r"(?m)^\s*//", path)
             self.assertNotIn("/*", text, path)
         self.assertNotRegex(read(QML), r"(?m)^\s*//")
+        appname = read(ROOT, "usr", "share", "plasma", "plasmoids", "org.kwickos.appname", "contents", "ui", "main.qml")
+        self.assertNotRegex(appname, r"(?m)^\s*//")
+        self.assertNotIn("/*", appname)
         self.assertNotRegex(read(SCRIPT), r"(?m)^\s*#(?!!/bin/sh)")
 
 

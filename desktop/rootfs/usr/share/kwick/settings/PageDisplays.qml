@@ -196,10 +196,13 @@ ColumnLayout {
             title: "Color temperature"
             opacity: page.schedule === "off" ? 0.5 : 1
             RowLayout {
+                Layout.fillWidth: page.width < 520
                 spacing: 10
                 Text { text: "Less Warm"; color: Theme.sub; font.family: Theme.sans; font.pixelSize: 12 }
                 Sld {
-                    Layout.preferredWidth: 200
+                    Layout.fillWidth: page.width < 520
+                    Layout.minimumWidth: 100
+                    Layout.preferredWidth: page.width < 520 ? 160 : 200
                     from: 0
                     to: 100
                     step: 5
@@ -217,6 +220,7 @@ ColumnLayout {
             title: "Keep this computer awake"
             subtitle: page.awakeLine()
             Seg {
+                Layout.maximumWidth: Math.max(180, page.width - 32)
                 options: [
                     { id: "off", label: "Off" },
                     { id: "30m", label: "30 min" },

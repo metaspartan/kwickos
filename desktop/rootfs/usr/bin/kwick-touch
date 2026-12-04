@@ -12,6 +12,7 @@ usage: kwick-touch [status]                   current settings, devices and gest
        kwick-touch tap on|off                 tap the touchpad to click
        kwick-touch apps on|off                apps fill the screen without a title bar in tablet mode
        kwick-touch swipes on|off              tablet swipes: home, app switcher, switch apps, quick settings
+       kwick-touch homescreen on|off          swipeable app pages as the desktop and hide the dock in tablet mode
        kwick-touch large                      yes when larger touch targets are in effect now
        kwick-touch keyboard show|hide|toggle  show or hide the on-screen keyboard now
        kwick-touch apply                      apply the settings to the running session
@@ -39,6 +40,7 @@ edges_on=$(get edges on)
 tap=$(get tap on)
 apps=$(get apps on)
 swipes=$(get swipes on)
+homescreen=$(get homescreen on)
 layout=$(kwick-layout 2>/dev/null || echo macos)
 
 session() {
@@ -199,7 +201,12 @@ widget() {
 do_action() {
   case $1 in
     overview) swipesnow || kwq org.kde.kglobalaccel /component/kwin org.kde.kglobalaccel.Component.invokeShortcut Overview ;;
-    home) command -v kwick-apps >/dev/null 2>&1 && kwick-apps show >/dev/null 2>&1 ;;
+    home)
+      if command -v gdbus >/dev/null 2>&1 && gdbus call --session --timeout 3 --dest org.kwickos.Apps --object-path /Apps --method org.kwickos.Apps.Home >/dev/null 2>&1; then
+        true
+      elif command -v kwick-apps >/dev/null 2>&1; then
+        kwick-apps show >/dev/null 2>&1
+      fi ;;
     quicksettings) widget quick ;;
     notifications) widget notes ;;
     exposeclass) kwq org.kde.kglobalaccel /component/kwin org.kde.kglobalaccel.Component.invokeShortcut ExposeClass ;;
@@ -232,14 +239,58 @@ deco_kde() {
   kwq org.kde.KWin /KWin reconfigure
 }
 
+dock_kde() {
+  hide=$1
+  saved=$cfg/kwick/tablet-dock-hiding
+  if [ "$hide" = yes ] && [ "$homescreen" = on ]; then
+    if [ ! -f "$saved" ]; then
+      prev=none
+      [ "$layout" = macos ] && command -v kwick-dock >/dev/null 2>&1 && [ "$(kwick-dock autohide 2>/dev/null)" = on ] && prev=autohide
+      mkdir -p "${saved%/*}"
+      printf '%s\n' "$prev" > "$saved"
+    fi
+    kwq org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript 'panels().forEach(function (p) { if (p.location !== "top") { p.hiding = "autohide"; } });'
+  elif [ -f "$saved" ]; then
+    prev=$(cat "$saved" 2>/dev/null)
+    case $prev in autohide|dodgewindows|windowsgobelow) ;; *) prev=none ;; esac
+    rm -f "$saved"
+    kwq org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "panels().forEach(function (p) { if (p.location !== \"top\") { p.hiding = \"$prev\"; } });"
+  fi
+}
+
+borderless_kde() {
+  on=$1
+  saved=$cfg/kwick/tablet-borderless
+  if [ "$on" = yes ] && [ "$apps" = on ]; then
+    if [ ! -f "$saved" ]; then
+      prev=$(kreadconfig6 --file kwinrc --group Windows --key BorderlessMaximizedWindows 2>/dev/null)
+      mkdir -p "${saved%/*}"
+      printf '%s\n' "${prev:-unset}" > "$saved"
+    fi
+    if [ "$(kreadconfig6 --file kwinrc --group Windows --key BorderlessMaximizedWindows 2>/dev/null)" != true ]; then
+      kw Windows BorderlessMaximizedWindows true
+      kwq org.kde.KWin /KWin reconfigure
+    fi
+  elif [ -f "$saved" ]; then
+    prev=$(cat "$saved" 2>/dev/null)
+    rm -f "$saved"
+    if [ "$prev" = true ] || [ "$prev" = false ]; then
+      kw Windows BorderlessMaximizedWindows "$prev"
+    else
+      kwriteconfig6 --notify --file kwinrc --group Windows --key BorderlessMaximizedWindows --delete
+    fi
+    kwq org.kde.KWin /KWin reconfigure
+  fi
+}
+
 tabletd() {
   echo $$ > "$(pidf tabletd)"
   command -v dbus-monitor >/dev/null 2>&1 || exit 0
   watch_session
   dbus-monitor --session "type='signal',interface='org.kde.KWin.TabletModeManager',member='tabletModeChanged'" 2>/dev/null | while read -r l; do
     case $l in
-      *boolean\ true*) [ "$targets" = auto ] && deco_kde yes; mark_tablet yes; swipesd ;;
-      *boolean\ false*) [ "$targets" = auto ] && deco_kde no; mark_tablet no; swipesd ;;
+      *boolean\ true*) [ "$targets" = auto ] && deco_kde yes; mark_tablet yes; dock_kde yes; borderless_kde yes; swipesd ;;
+      *boolean\ false*) [ "$targets" = auto ] && deco_kde no; mark_tablet no; dock_kde no; borderless_kde no; swipesd ;;
     esac
   done
 }
@@ -448,9 +499,20 @@ apply_kde() {
   command -v libinput >/dev/null 2>&1 || g=off
   daemon gestured "$g"
   { [ "$targets" != auto ] || [ "$how" != session ] || hasdev TOUCHSCREEN; } && deco_kde "$(yn large)"
+  if [ "$tablet" = on ]; then
+    dock_kde yes
+    borderless_kde yes
+  elif [ "$tablet" = off ]; then
+    dock_kde no
+    borderless_kde no
+  elif [ "$how" != session ] || hasdev TOUCHSCREEN || [ -f "$cfg/kwick/tablet-dock-hiding" ] || [ -f "$cfg/kwick/tablet-borderless" ]; then
+    ta=$(yn tabletactive)
+    dock_kde "$ta"
+    borderless_kde "$ta"
+  fi
   t=off
   [ "$targets" = auto ] && hasdev TOUCHSCREEN && command -v dbus-monitor >/dev/null 2>&1 && t=on
-  [ "$tablet" = auto ] && [ "$swipes" = on ] && hasdev TOUCHSCREEN && command -v dbus-monitor >/dev/null 2>&1 && tabletplugin && t=on
+  [ "$tablet" = auto ] && hasdev TOUCHSCREEN && command -v dbus-monitor >/dev/null 2>&1 && { [ "$homescreen" = on ] || { [ "$swipes" = on ] && tabletplugin; }; } && t=on
   daemon tabletd "$t"
 }
 
@@ -522,6 +584,7 @@ status() {
   echo "tap|$tap"
   echo "apps|$apps"
   echo "swipes|$swipes"
+  echo "homescreen|$homescreen"
   echo "tabletapps|$(yn tabletplugin)"
   echo "touchscreen|$(yn hasdev TOUCHSCREEN)"
   echo "touchpad|$(yn hasdev TOUCHPAD)"
@@ -548,6 +611,7 @@ case ${1:-status} in
   tap) case ${2:-} in on|off) put tap "$2"; tap=$2; apply ;; *) usage >&2; exit 1 ;; esac ;;
   apps) case ${2:-} in on|off) put apps "$2"; apps=$2; apply ;; *) usage >&2; exit 1 ;; esac ;;
   swipes) case ${2:-} in on|off) put swipes "$2"; swipes=$2; apply ;; *) usage >&2; exit 1 ;; esac ;;
+  homescreen) case ${2:-} in on|off) put homescreen "$2"; homescreen=$2; apply ;; *) usage >&2; exit 1 ;; esac ;;
   large) if large; then echo yes; else echo no; exit 1; fi ;;
   apply) apply ;;
   session) apply session ;;

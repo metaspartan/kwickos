@@ -10,6 +10,7 @@ Rectangle {
     property bool flat: false
     property bool busy: false
     property bool enabled: true
+    property bool touch: false
     property real iconSize: 16
     property string tip
     readonly property bool hovered: area.containsMouse
@@ -18,9 +19,9 @@ Rectangle {
     Look { id: look }
 
     readonly property color ink: primary ? look.accentInk : destructive ? look.bad : look.text
-    implicitWidth: Math.max(look.controlHeight, row.implicitWidth + (text !== "" ? (look.win ? 24 : 22) : 12))
-    implicitHeight: look.controlHeight
-    radius: look.controlRadius
+    implicitWidth: Math.max(touch ? 44 : look.controlHeight, row.implicitWidth + (text !== "" ? (touch ? 28 : look.win ? 24 : 22) : 12))
+    implicitHeight: touch ? 44 : look.controlHeight
+    radius: touch ? look.controlRadius + 2 : look.controlRadius
     opacity: enabled ? 1 : 0.45
     color: primary ? (area.pressed ? Qt.darker(look.accent, 1.18) : area.containsMouse ? Qt.lighter(look.accent, 1.08) : look.accent)
          : flat ? (area.pressed ? look.pressed : area.containsMouse ? look.hover : "transparent")
@@ -64,8 +65,9 @@ Rectangle {
 
     MouseArea {
         id: area
-        anchors.fill: parent
-        anchors.margins: -Math.max(0, (40 - button.height) / 2)
+        anchors.centerIn: parent
+        width: button.width
+        height: Math.max(button.height, 44)
         hoverEnabled: true
         enabled: button.enabled && !button.busy
         cursorShape: Qt.PointingHandCursor

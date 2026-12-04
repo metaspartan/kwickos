@@ -69,7 +69,9 @@ Rectangle {
 
     MouseArea {
         id: area
-        anchors.fill: parent
+        anchors.centerIn: parent
+        width: button.width
+        height: Math.max(button.height, 44)
         hoverEnabled: true
         enabled: button.enabled
         onClicked: button.clicked()

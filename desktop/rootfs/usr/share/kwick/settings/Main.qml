@@ -11,14 +11,18 @@ ApplicationWindow {
     visible: false
     width: 1000
     height: 760
-    minimumWidth: 640
-    minimumHeight: 480
+    minimumWidth: 320
+    minimumHeight: 420
     title: "Settings"
-    color: Theme.tint ? "transparent" : Theme.bg
+    color: Theme.tint && !Touch.tablet ? "transparent" : Theme.bg
 
+    readonly property bool phone: width < 600
     readonly property bool narrow: width < 860
+    readonly property int pageMargin: phone ? 16 : 36
     property bool navOpen: false
+    property bool detailShown: false
     onNarrowChanged: navOpen = false
+    onPhoneChanged: if (!phone) detailShown = false
 
     readonly property int availW: Screen.desktopAvailableWidth
     readonly property int availH: Screen.desktopAvailableHeight
@@ -108,11 +112,12 @@ ApplicationWindow {
 
     function openKcm(id) {
         for (var i = 0; i < pages.length; i++)
-            if (pages[i].kcm === id && pageShown(pages[i])) { sub = ""; kcmOpen = ""; current = i; return }
+            if (pages[i].kcm === id && pageShown(pages[i])) { sub = ""; kcmOpen = ""; current = i; detailShown = true; return }
         if (!hasKcm(id))
             return
         sub = ""
         kcmOpen = id
+        detailShown = true
     }
 
     function openModule(id) {
@@ -181,7 +186,7 @@ ApplicationWindow {
     Component.onCompleted: {
         Qt.application.domain = "settings.kwickos.org"
         var maxed = fitWindow()
-        if (maxed)
+        if (maxed || Touch.tablet)
             showMaximized()
         else
             visible = true
@@ -258,6 +263,7 @@ ApplicationWindow {
             for (var k = 0; k < pages.length; k++)
                 if (pages[k].name === "Agents") current = k
             sub = "PageLocalModels.qml"
+            detailShown = true
             return
         }
         if (/^(agent activity|agent logs|agents activity|agents logs|agent sessions)$/.test(want)) {
@@ -265,12 +271,13 @@ ApplicationWindow {
                 if (pages[a].name === "Agents") current = a
             subArg = ""
             sub = "PageAgentActivity.qml"
+            detailShown = true
             return
         }
         for (var i = 0; i < pages.length; i++)
-            if (pages[i].name.toLowerCase() === want) { current = i; return }
+            if (pages[i].name.toLowerCase() === want) { current = i; detailShown = true; return }
         for (var j = 0; j < pages.length; j++)
-            if (matches(pages[j], want)) { current = j; return }
+            if (matches(pages[j], want)) { current = j; detailShown = true; return }
     }
 
     Timer {
@@ -305,13 +312,13 @@ ApplicationWindow {
 
             RowLayout {
                 Layout.fillWidth: true
-                Layout.leftMargin: 36
-                Layout.rightMargin: 36
-                Layout.topMargin: 28
-                Layout.bottomMargin: 14
+                Layout.leftMargin: win.pageMargin
+                Layout.rightMargin: win.pageMargin
+                Layout.topMargin: win.phone ? 14 : 28
+                Layout.bottomMargin: win.phone ? 10 : 14
                 spacing: 12
                 Rectangle {
-                    visible: win.narrow
+                    visible: win.narrow && !win.phone
                     Layout.preferredWidth: Touch.hit(32)
                     Layout.preferredHeight: Touch.hit(32)
                     radius: 9
@@ -331,7 +338,7 @@ ApplicationWindow {
                     MouseArea { id: navArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.navOpen = !win.navOpen }
                 }
                 Rectangle {
-                    visible: win.sub !== "" || win.kcmOpen !== ""
+                    visible: win.sub !== "" || win.kcmOpen !== "" || (win.phone && win.detailShown)
                     Layout.preferredWidth: Touch.hit(32)
                     Layout.preferredHeight: Touch.hit(32)
                     radius: 9
@@ -339,7 +346,18 @@ ApplicationWindow {
                     border.width: Theme.light ? 1 : 0
                     border.color: Theme.lineStrong
                     Text { anchors.centerIn: parent; anchors.verticalCenterOffset: -1; text: "‹"; color: Theme.controlText; font.family: Theme.sans; font.pixelSize: 24 }
-                    MouseArea { id: backArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.leave(function () { win.sub = ""; win.kcmOpen = "" }) }
+                    MouseArea {
+                        id: backArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (win.sub !== "" || win.kcmOpen !== "")
+                                win.leave(function () { win.sub = ""; win.kcmOpen = "" })
+                            else if (win.phone)
+                                win.leave(function () { win.detailShown = false })
+                        }
+                    }
                 }
                 Text {
                     Layout.fillWidth: true
@@ -347,7 +365,7 @@ ApplicationWindow {
                     text: win.kcmOpen !== "" ? (Platform.kcmInfo(win.kcmOpen).name || win.kcmOpen) : win.sub !== "" ? win.subs[win.sub].name : win.pages[win.current].name
                     color: Theme.text
                     font.family: Theme.sans
-                    font.pixelSize: 26
+                    font.pixelSize: win.phone ? 22 : 26
                     font.weight: Font.DemiBold
                 }
             }
@@ -359,14 +377,14 @@ ApplicationWindow {
                 Layout.fillHeight: true
                 clip: true
                 contentWidth: width
-                contentHeight: loader.implicitHeight + 40
+                contentHeight: loader.implicitHeight + 40 + Touch.homeInset
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar { }
 
                 Loader {
                     id: loader
-                    x: 36
-                    width: flick.width - 72
+                    x: win.pageMargin
+                    width: flick.width - win.pageMargin * 2
                     source: win.activeKcm !== "" ? "" : win.sub !== "" ? win.sub : win.pages[win.current].page
                     onLoaded: flick.contentY = 0
                 }
@@ -386,18 +404,39 @@ ApplicationWindow {
 
     Rectangle {
         anchors.fill: parent
-        visible: win.narrow && opacity > 0
+        visible: win.narrow && !win.phone && opacity > 0
         color: Qt.rgba(0, 0, 0, Theme.light ? 0.18 : 0.32)
-        opacity: win.narrow && win.navOpen ? 1 : 0
+        opacity: win.narrow && !win.phone && win.navOpen ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
         MouseArea { anchors.fill: parent; onClicked: win.navOpen = false }
     }
 
+    Item {
+        visible: win.phone && win.detailShown
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: 24
+        z: 4
+        DragHandler {
+            target: null
+            yAxis.enabled: false
+            onActiveChanged: {
+                if (!active && translation.x > 64) {
+                    if (win.sub !== "" || win.kcmOpen !== "")
+                        win.leave(function () { win.sub = ""; win.kcmOpen = "" })
+                    else
+                        win.leave(function () { win.detailShown = false })
+                }
+            }
+        }
+    }
+
     Rectangle {
         id: sidebar
-        width: 252
+        width: win.phone ? parent.width : 252
         height: parent.height
-        x: !win.narrow || win.navOpen ? 0 : -width - 1
+        x: win.phone ? (win.detailShown ? -width - 1 : 0) : (!win.narrow || win.navOpen ? 0 : -width - 1)
         visible: !win.narrow || x > -width - 1
         color: Theme.tint && !win.narrow ? Qt.rgba(Theme.sidebar.r, Theme.sidebar.g, Theme.sidebar.b, Theme.light ? 0.84 : 0.82) : Theme.sidebar
         Behavior on x { enabled: win.narrow; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
@@ -412,6 +451,7 @@ ApplicationWindow {
         ColumnLayout {
             anchors.fill: parent
             anchors.margins: 14
+            anchors.bottomMargin: 14 + Touch.homeInset
             spacing: 4
 
             RowLayout {
@@ -522,7 +562,7 @@ ApplicationWindow {
                                     elide: Text.ElideRight
                                 }
                             }
-                            MouseArea { id: hover; anchors.fill: parent; hoverEnabled: true; onClicked: { win.navOpen = false; win.leave(function () { win.sub = ""; win.kcmOpen = ""; win.current = item.index }) } }
+                            MouseArea { id: hover; anchors.fill: parent; hoverEnabled: true; onClicked: { win.navOpen = false; win.leave(function () { win.sub = ""; win.kcmOpen = ""; win.current = item.index; if (win.phone) win.detailShown = true }) } }
                         }
                     }
                 }

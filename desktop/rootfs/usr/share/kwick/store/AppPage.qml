@@ -98,15 +98,19 @@ ColumnLayout {
         }
     }
 
-    RowLayout {
+    GridLayout {
         Layout.fillWidth: true
-        spacing: Look.mac ? 22 : 20
+        columns: 2
+        columnSpacing: page.width < 480 ? 14 : (Look.mac ? 22 : 20)
+        rowSpacing: page.width < 480 ? 12 : 4
 
         AppIcon {
-            Layout.preferredWidth: Look.win ? 96 : 128
-            Layout.preferredHeight: Look.win ? 96 : 128
+            readonly property int iconDim: page.width < 500 ? 72 : (Look.win ? 96 : 128)
+            Layout.rowSpan: page.width < 480 ? 1 : 2
+            Layout.preferredWidth: iconDim
+            Layout.preferredHeight: iconDim
             Layout.alignment: Qt.AlignTop
-            size: Look.win ? 96 : 128
+            size: iconDim
             source: page.a.icon || ""
             name: page.a.name || ""
         }
@@ -119,17 +123,20 @@ ColumnLayout {
                 spacing: 8
                 Layout.fillWidth: true
                 Text {
-                    Layout.preferredWidth: implicitWidth
+                    Layout.fillWidth: page.width < 480
+                    Layout.preferredWidth: page.width < 480 ? -1 : implicitWidth
                     Layout.minimumWidth: Math.min(implicitWidth, 120)
                     text: page.a.name || ""
                     color: Look.text
                     font.family: Look.display
-                    font.pixelSize: Look.mac ? 28 : Look.win ? 28 : 26
+                    font.pixelSize: page.width < 480 ? 22 : (Look.mac ? 28 : Look.win ? 28 : 26)
                     font.weight: Look.win ? Font.DemiBold : Font.Bold
+                    wrapMode: page.width < 480 ? Text.WordWrap : Text.NoWrap
+                    maximumLineCount: 2
                     elide: Text.ElideRight
                 }
                 Glyph { visible: !!page.a.verified; name: "verified"; size: 20; stroke: 1.6; color: Look.accentText }
-                Item { Layout.fillWidth: true }
+                Item { visible: page.width >= 480; Layout.fillWidth: true }
             }
             Text {
                 Layout.fillWidth: true
@@ -137,18 +144,23 @@ ColumnLayout {
                 text: page.a.summary || ""
                 color: Look.sub
                 font.family: Look.sans
-                font.pixelSize: Look.mac ? 15 : 14
+                font.pixelSize: page.width < 480 ? 13 : (Look.mac ? 15 : 14)
+                wrapMode: page.width < 480 ? Text.WordWrap : Text.NoWrap
+                maximumLineCount: page.width < 480 ? 2 : 1
                 elide: Text.ElideRight
             }
             Text {
+                Layout.fillWidth: true
                 visible: text !== "" && !page.vendor
                 text: page.a.dev || ""
                 color: Look.mac ? Look.accentText : Look.sub
                 font.family: Look.sans
                 font.pixelSize: 13
+                elide: Text.ElideRight
             }
-            RowLayout {
+            Flow {
                 visible: page.vendor
+                Layout.fillWidth: true
                 spacing: 6
                 Glyph { name: "verified"; size: 15; stroke: 1.7; color: Look.sourceTint("vendor") }
                 Text {
@@ -166,52 +178,63 @@ ColumnLayout {
                 }
             }
             Text {
+                Layout.fillWidth: true
                 visible: Look.win && text !== ""
                 text: [Look.sourceLabel(page.a.src, page.a), page.sizeText, page.version, page.sandbox ? page.sandbox.rating : ""].filter(function (x) { return x }).join("   ·   ")
                 color: Look.faint
                 font.family: Look.sans
                 font.pixelSize: 12
+                wrapMode: Text.WordWrap
             }
-            RowLayout {
-                Layout.topMargin: Look.mac ? 10 : 8
-                spacing: 10
-                GetButton { app: page.a; big: true }
-                Btn {
-                    visible: Store.isInstalled(page.a) && !Store.ops[page.key] && !page.d.system
-                    text: "Remove…"
-                    danger: !Look.mac
-                    flat: Look.mac
-                    onClicked: page.ApplicationWindow.window.confirmRemove(page.a)
-                }
-                Btn {
-                    visible: !!page.d.update && !Store.ops[page.key]
-                    text: "Update"
-                    primary: true
-                    onClicked: Store.update(page.a)
-                }
-                Text {
-                    visible: !!page.d.system
-                    text: "Included with KwickOS"
-                    color: Look.sub
-                    font.family: Look.sans
-                    font.pixelSize: 12
-                }
-                Text {
-                    visible: page.vendor && !Store.isInstalled(page.a) && !Store.ops[page.key] && !!page.d.packages
-                    text: page.d.repoOn ? "The " + (page.a.vendor || "") + " repository is on" : "Adds the " + (page.a.vendor || "") + " repository"
-                    color: Look.sub
-                    font.family: Look.sans
-                    font.pixelSize: 12
-                }
-                Text {
-                    visible: !!Store.ops[page.key]
-                    text: Store.ops[page.key] ? Store.ops[page.key].message || "" : ""
-                    color: Look.sub
-                    font.family: Look.sans
-                    font.pixelSize: 12
-                    Layout.maximumWidth: 320
-                    elide: Text.ElideRight
-                }
+        }
+
+        Flow {
+            Layout.fillWidth: true
+            Layout.columnSpan: page.width < 480 ? 2 : 1
+            Layout.topMargin: page.width < 480 ? 2 : (Look.mac ? 6 : 4)
+            spacing: 10
+            GetButton { app: page.a; big: true }
+            Btn {
+                visible: Store.isInstalled(page.a) && !Store.ops[page.key] && !page.d.system
+                text: "Remove…"
+                danger: !Look.mac
+                flat: Look.mac
+                onClicked: page.ApplicationWindow.window.confirmRemove(page.a)
+            }
+            Btn {
+                visible: !!page.d.update && !Store.ops[page.key]
+                text: "Update"
+                primary: true
+                onClicked: Store.update(page.a)
+            }
+            Text {
+                visible: !!page.d.system
+                height: Touch.hit(30)
+                verticalAlignment: Text.AlignVCenter
+                text: "Included with KwickOS"
+                color: Look.sub
+                font.family: Look.sans
+                font.pixelSize: 12
+            }
+            Text {
+                visible: page.vendor && !Store.isInstalled(page.a) && !Store.ops[page.key] && !!page.d.packages
+                height: Touch.hit(30)
+                verticalAlignment: Text.AlignVCenter
+                text: page.d.repoOn ? "The " + (page.a.vendor || "") + " repository is on" : "Adds the " + (page.a.vendor || "") + " repository"
+                color: Look.sub
+                font.family: Look.sans
+                font.pixelSize: 12
+            }
+            Text {
+                visible: !!Store.ops[page.key]
+                height: Touch.hit(30)
+                verticalAlignment: Text.AlignVCenter
+                text: Store.ops[page.key] ? Store.ops[page.key].message || "" : ""
+                color: Look.sub
+                font.family: Look.sans
+                font.pixelSize: 12
+                width: Math.min(implicitWidth, Math.max(120, page.width - 140))
+                elide: Text.ElideRight
             }
         }
     }
@@ -265,11 +288,13 @@ ColumnLayout {
 
     Rectangle { visible: Look.mac; Layout.fillWidth: true; height: 1; color: Look.line }
 
-    RowLayout {
+    Item {
         id: strip
         visible: !Look.win
         Layout.fillWidth: true
-        spacing: 0
+        readonly property bool scroll: width > 0 && width < 520
+        readonly property real cellH: Look.mac ? 64 : 96
+        implicitHeight: cellH + (scroll ? 10 : 0)
         readonly property var cells: [
             { label: "SIZE", value: page.sizeText || "—", sub: page.d.download ? "download" : page.d.installedSize ? "installed" : "", glyph: "size" },
             { label: "VERSION", value: page.version || "—", sub: page.d.update ? "update available" : "", glyph: "tag" },
@@ -277,48 +302,60 @@ ColumnLayout {
             { label: "SANDBOX", value: !page.sandbox ? "—" : page.a.src !== "flathub" ? "None" : page.sandbox.level >= 2 ? "Weak" : page.sandbox.level === 1 ? "Partial" : "Strict", sub: !page.sandbox ? "" : (page.d.permissions || []).length ? page.d.permissions.length + (page.d.permissions.length === 1 ? " permission" : " permissions") : page.sandbox.rating, glyph: "shield" },
             { label: page.archLike ? "RISK" : "LICENSE", value: page.archLike ? (page.d.risk || page.a.risk || "—") : (page.niceLicense(page.d.license || page.a.license) || "—").split(" ")[0], sub: page.archLike ? (page.d.cve || []).length + " known CVEs" : "", glyph: "lock" }
         ]
-        Repeater {
-            model: strip.cells
-            delegate: Item {
-                id: cell
-                required property var modelData
-                required property int index
-                Layout.fillWidth: true
-                Layout.preferredWidth: 1
-                implicitHeight: Look.mac ? 64 : 96
-                Rectangle {
-                    visible: Look.mac && cell.index > 0
-                    width: 1
-                    height: 40
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: Look.line
-                }
-                Rectangle {
-                    visible: Look.gnu
-                    anchors.fill: parent
-                    anchors.leftMargin: cell.index > 0 ? 5 : 0
-                    anchors.rightMargin: cell.index < strip.cells.length - 1 ? 5 : 0
-                    radius: 12
-                    color: Look.card
-                    border.width: 1
-                    border.color: Look.cardStroke
-                }
-                ColumnLayout {
-                    anchors.centerIn: parent
-                    width: parent.width - 20
-                    spacing: Look.mac ? 3 : 4
-                    Text { visible: Look.mac; Layout.alignment: Qt.AlignHCenter; text: cell.modelData.label; color: Look.faint; font.family: Look.sans; font.pixelSize: 10; font.weight: Font.Bold; font.letterSpacing: 0.5 }
-                    Rectangle {
-                        visible: Look.gnu
-                        Layout.alignment: Qt.AlignHCenter
-                        implicitWidth: 32
-                        implicitHeight: 32
-                        radius: 16
-                        color: cell.modelData.label === "SANDBOX" && page.sandbox ? (page.sandbox.level >= 2 ? Look.badBg : page.sandbox.level === 1 ? Look.warnBg : Look.goodBg) : Qt.rgba(Look.accent.r, Look.accent.g, Look.accent.b, 0.15)
-                        Glyph { anchors.centerIn: parent; name: cell.modelData.glyph; size: 17; stroke: 1.8; color: cell.modelData.label === "SANDBOX" && page.sandbox ? (page.sandbox.level >= 2 ? Look.bad : page.sandbox.level === 1 ? Look.warn : Look.good) : Look.accentText }
+        Flickable {
+            anchors.fill: parent
+            contentWidth: Math.max(width, stripRow.implicitWidth)
+            contentHeight: strip.cellH
+            interactive: strip.scroll
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.horizontal: ScrollBar { policy: strip.scroll ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+            Row {
+                id: stripRow
+                spacing: 0
+                Repeater {
+                    model: strip.cells
+                    delegate: Item {
+                        id: cell
+                        required property var modelData
+                        required property int index
+                        width: strip.scroll ? Math.max(104, Math.round(strip.width / 3.4)) : strip.width / strip.cells.length
+                        height: strip.cellH
+                        Rectangle {
+                            visible: Look.mac && cell.index > 0
+                            width: 1
+                            height: 40
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: Look.line
+                        }
+                        Rectangle {
+                            visible: Look.gnu
+                            anchors.fill: parent
+                            anchors.leftMargin: cell.index > 0 ? 5 : 0
+                            anchors.rightMargin: cell.index < strip.cells.length - 1 ? 5 : 0
+                            radius: 12
+                            color: Look.card
+                            border.width: 1
+                            border.color: Look.cardStroke
+                        }
+                        ColumnLayout {
+                            anchors.centerIn: parent
+                            width: parent.width - 16
+                            spacing: Look.mac ? 3 : 4
+                            Text { visible: Look.mac; Layout.alignment: Qt.AlignHCenter; text: cell.modelData.label; color: Look.faint; font.family: Look.sans; font.pixelSize: 10; font.weight: Font.Bold; font.letterSpacing: 0.5 }
+                            Rectangle {
+                                visible: Look.gnu
+                                Layout.alignment: Qt.AlignHCenter
+                                implicitWidth: 32
+                                implicitHeight: 32
+                                radius: 16
+                                color: cell.modelData.label === "SANDBOX" && page.sandbox ? (page.sandbox.level >= 2 ? Look.badBg : page.sandbox.level === 1 ? Look.warnBg : Look.goodBg) : Qt.rgba(Look.accent.r, Look.accent.g, Look.accent.b, 0.15)
+                                Glyph { anchors.centerIn: parent; name: cell.modelData.glyph; size: 17; stroke: 1.8; color: cell.modelData.label === "SANDBOX" && page.sandbox ? (page.sandbox.level >= 2 ? Look.bad : page.sandbox.level === 1 ? Look.warn : Look.good) : Look.accentText }
+                            }
+                            Text { Layout.alignment: Qt.AlignHCenter; Layout.maximumWidth: parent.width; text: cell.modelData.value; color: Look.mac ? Look.sub : Look.text; font.family: Look.sans; font.pixelSize: Look.mac ? 17 : 14; font.weight: Font.Bold; elide: Text.ElideRight; font.capitalization: cell.modelData.label === "RISK" ? Font.Capitalize : Font.MixedCase }
+                            Text { Layout.alignment: Qt.AlignHCenter; Layout.maximumWidth: parent.width; text: Look.gnu ? cell.modelData.label.charAt(0) + cell.modelData.label.slice(1).toLowerCase() + (cell.modelData.sub ? " · " + cell.modelData.sub : "") : cell.modelData.sub; visible: Look.mac || text !== ""; color: Look.faint; font.family: Look.sans; font.pixelSize: 11; elide: Text.ElideRight }
+                        }
                     }
-                    Text { Layout.alignment: Qt.AlignHCenter; Layout.maximumWidth: parent.width; text: cell.modelData.value; color: Look.mac ? Look.sub : Look.text; font.family: Look.sans; font.pixelSize: Look.mac ? 17 : 14; font.weight: Font.Bold; elide: Text.ElideRight; font.capitalization: cell.modelData.label === "RISK" ? Font.Capitalize : Font.MixedCase }
-                    Text { Layout.alignment: Qt.AlignHCenter; Layout.maximumWidth: parent.width; text: Look.gnu ? cell.modelData.label.charAt(0) + cell.modelData.label.slice(1).toLowerCase() + (cell.modelData.sub ? " · " + cell.modelData.sub : "") : cell.modelData.sub; visible: Look.mac || text !== ""; color: Look.faint; font.family: Look.sans; font.pixelSize: 11; elide: Text.ElideRight }
                 }
             }
         }
@@ -348,10 +385,11 @@ ColumnLayout {
         id: shots
         visible: (page.a.shots || []).length > 0
         Layout.fillWidth: true
-        Layout.preferredHeight: Look.gnu ? 360 : 300
+        Layout.preferredHeight: page.width < 480 ? 216 : (Look.gnu ? 360 : 300)
         orientation: ListView.Horizontal
-        spacing: 14
+        spacing: page.width < 480 ? 10 : 14
         clip: true
+        flickDeceleration: 1500
         boundsBehavior: Flickable.StopAtBounds
         model: page.a.shots || []
         ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
@@ -359,7 +397,7 @@ ColumnLayout {
             id: sh
             required property var modelData
             height: shots.height - 14
-            width: img.status === Image.Ready && img.implicitHeight > 0 ? Math.min(shots.width * 0.9, height * img.implicitWidth / img.implicitHeight) : height * 16 / 10
+            width: img.status === Image.Ready && img.implicitHeight > 0 ? Math.min(shots.width * 0.88, height * img.implicitWidth / img.implicitHeight) : Math.min(shots.width * 0.88, height * 16 / 10)
             radius: Look.mac ? 10 : 8
             color: Look.card
             Image {
@@ -595,8 +633,8 @@ ColumnLayout {
         GridLayout {
             id: info
             Layout.fillWidth: true
-            columns: page.width > 760 ? 3 : 2
-            columnSpacing: 24
+            columns: page.width > 760 ? 3 : page.width < 360 ? 1 : 2
+            columnSpacing: page.width < 480 ? 14 : 24
             rowSpacing: 14
             readonly property var rows: [
                 ["Source", page.vendor ? (page.a.vendor || "Vendor") + " repository" + (page.d.source ? " (" + page.d.source.uri.replace(/^https?:\/\//, "") + " " + page.d.source.suite + ")" : "") : Look.sourceName(page.a.src) + (page.a.repo && page.a.repo !== page.a.src ? " (" + page.a.repo + ")" : page.d.remote && page.d.remote !== "flathub" ? " (" + page.d.remote + ")" : "")],

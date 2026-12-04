@@ -138,7 +138,7 @@ Item {
             source: view.theme.glyph(player.playbackState === MediaPlayer.PlayingState ? "pause" : "play", controls.fg)
             MouseArea {
                 anchors.fill: parent
-                anchors.margins: -8
+                anchors.margins: -12
                 cursorShape: Qt.PointingHandCursor
                 onClicked: player.playbackState === MediaPlayer.PlayingState ? player.pause() : player.play()
             }
@@ -164,7 +164,7 @@ Item {
             anchors.right: total.left
             anchors.rightMargin: 10
             anchors.verticalCenter: parent.verticalCenter
-            height: 16
+            height: 44
             Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width

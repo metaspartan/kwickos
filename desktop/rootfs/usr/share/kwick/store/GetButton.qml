@@ -23,8 +23,8 @@ Item {
         return "Get"
     }
     readonly property bool filled: Look.mac ? (big && !installed) : Look.win ? !installed || updateMode : !installed || updateMode
-    implicitWidth: op ? (Look.mac ? (big ? 80 : 30) : Look.win ? (big ? 200 : 96) : (big ? 150 : 100)) : Math.max(Look.mac ? (big ? 80 : 68) : Look.win ? (big ? 200 : 72) : (big ? 112 : 84), lbl.implicitWidth + 32)
-    implicitHeight: Look.mac ? (big ? 30 : 26) : Look.win ? (big ? 34 : 30) : (big ? 36 : 32)
+    implicitWidth: op ? (Look.mac ? (big ? 80 : 30) : Look.win ? (big ? (Touch.active ? 150 : 200) : 96) : (big ? 150 : 100)) : Math.max(Look.mac ? (big ? 88 : 68) : Look.win ? (big ? (Touch.active ? 140 : 200) : 72) : (big ? 112 : 84), lbl.implicitWidth + 32)
+    implicitHeight: Touch.hit(Look.mac ? (big ? 30 : 26) : Look.win ? (big ? 34 : 30) : (big ? 36 : 32))
 
     Rectangle {
         id: face

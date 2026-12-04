@@ -10,8 +10,8 @@ ApplicationWindow {
     visible: false
     width: 1200
     height: 800
-    minimumWidth: 640
-    minimumHeight: 480
+    minimumWidth: 320
+    minimumHeight: 420
     title: "Software"
     color: Look.window
 
@@ -19,7 +19,8 @@ ApplicationWindow {
     readonly property int availH: Screen.desktopAvailableHeight
     readonly property string screenKey: availW + "x" + availH
     property bool sized: false
-    readonly property bool sideDocked: width >= 780
+    readonly property bool compact: width < 680
+    readonly property bool sideDocked: width >= 780 && !compact
     property bool sideOpen: false
     readonly property bool railCompact: height < 560
     onSideDockedChanged: sideOpen = false
@@ -257,7 +258,7 @@ ApplicationWindow {
     Component.onCompleted: {
         Qt.application.domain = "store.kwickos.org"
         var maxed = win.fitWindow()
-        if (maxed) win.showMaximized()
+        if (maxed || Touch.tablet) win.showMaximized()
         else win.visible = true
         win.sized = true
         Store.workerUp()
@@ -436,7 +437,7 @@ ApplicationWindow {
         }
 
         ColumnLayout {
-            visible: Look.win
+            visible: Look.win && !win.compact
             Layout.fillHeight: true
             Layout.preferredWidth: 72
             Layout.topMargin: 56
@@ -459,8 +460,38 @@ ApplicationWindow {
             Layout.fillHeight: true
             spacing: 0
 
+            Rectangle {
+                visible: win.compact
+                Layout.fillWidth: true
+                Layout.preferredHeight: Touch.hit(52)
+                color: Look.sidebar
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Look.line }
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 12
+                    spacing: 8
+                    Rectangle {
+                        visible: win.stack.length > 1
+                        implicitWidth: Touch.hit(36)
+                        implicitHeight: Touch.hit(36)
+                        radius: 8
+                        color: mobBack.pressed ? Look.pressed : mobBack.containsMouse ? Look.hover : "transparent"
+                        Glyph { anchors.centerIn: parent; name: "back"; size: 17; stroke: 2; color: Look.text }
+                        MouseArea { id: mobBack; anchors.fill: parent; hoverEnabled: true; onClicked: win.back() }
+                    }
+                    SearchField {
+                        id: mobileSearch
+                        Layout.fillWidth: true
+                        placeholder: "Search apps and games"
+                        onAccepted: function (t) { win.search(t) }
+                        onCleared: if (win.root === "search") win.go("home")
+                    }
+                }
+            }
+
             Item {
-                visible: Look.win
+                visible: Look.win && !win.compact
                 Layout.fillWidth: true
                 Layout.preferredHeight: 56
                 RowLayout {
@@ -490,7 +521,7 @@ ApplicationWindow {
             }
 
             Rectangle {
-                visible: Look.gnu
+                visible: Look.gnu && !win.compact
                 Layout.fillWidth: true
                 Layout.preferredHeight: 47
                 color: Look.sidebar
@@ -558,7 +589,7 @@ ApplicationWindow {
             Rectangle {
                 id: gnuSearch
                 property bool shown: false
-                visible: Look.gnu && (shown || win.root === "search") && win.stack.length <= 1
+                visible: Look.gnu && !win.compact && (shown || win.root === "search") && win.stack.length <= 1
                 Layout.fillWidth: true
                 Layout.preferredHeight: 52
                 color: Look.sidebar
@@ -585,7 +616,7 @@ ApplicationWindow {
                 Rectangle { visible: Look.win; anchors.left: parent.left; anchors.bottom: parent.bottom; height: 10; width: parent.width; color: parent.color }
 
                 Rectangle {
-                    visible: Look.mac && !win.sideDocked
+                    visible: Look.mac && !win.sideDocked && !win.compact
                     z: 2
                     x: 20
                     y: 14
@@ -598,7 +629,7 @@ ApplicationWindow {
                 }
 
                 Rectangle {
-                    visible: Look.mac && win.stack.length > 1
+                    visible: Look.mac && !win.compact && win.stack.length > 1
                     z: 2
                     x: win.sideDocked ? 20 : 56
                     y: 14
@@ -610,22 +641,36 @@ ApplicationWindow {
                     MouseArea { id: mb; anchors.fill: parent; anchors.leftMargin: (parent.width - Touch.hit(parent.width)) / 2; anchors.rightMargin: (parent.width - Touch.hit(parent.width)) / 2; anchors.topMargin: (parent.height - Touch.hit(parent.height)) / 2; anchors.bottomMargin: (parent.height - Touch.hit(parent.height)) / 2; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.back() }
                 }
 
+                Item {
+                    visible: win.stack.length > 1 && (win.compact || Touch.tablet)
+                    anchors.left: parent.left
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    width: 22
+                    z: 4
+                    DragHandler {
+                        target: null
+                        yAxis.enabled: false
+                        onActiveChanged: if (!active && translation.x > 64) win.back()
+                    }
+                }
+
                 Flickable {
                     id: flick
                     visible: !win.catalogWait
                     anchors.fill: parent
-                    anchors.topMargin: Look.mac && (win.stack.length > 1 || !win.sideDocked) ? 40 : 0
+                    anchors.topMargin: !win.compact && Look.mac && (win.stack.length > 1 || !win.sideDocked) ? 40 : 0
                     clip: true
                     contentWidth: width
-                    contentHeight: pageLoader.implicitHeight + 64
+                    contentHeight: pageLoader.y + pageLoader.implicitHeight + 40 + (win.compact ? 0 : Touch.homeInset)
                     boundsBehavior: Flickable.StopAtBounds
                     ScrollBar.vertical: ScrollBar { }
 
                     Loader {
                         id: pageLoader
-                        readonly property real side: Look.gnu ? Math.max(24, (flick.width - 1000) / 2) : Look.win ? 32 : 30
+                        readonly property real side: win.compact ? 14 : Look.gnu ? Math.max(24, (flick.width - 1000) / 2) : Look.win ? 32 : 30
                         x: side
-                        y: Look.mac ? (win.stack.length > 1 || !win.sideDocked ? 4 : 26) : 24
+                        y: win.compact ? 14 : Look.mac ? (win.stack.length > 1 || !win.sideDocked ? 4 : 26) : 24
                         width: flick.width - side * 2
                         sourceComponent: {
                             var v = win.cur.view
@@ -646,6 +691,66 @@ ApplicationWindow {
                     spacing: 12
                     BusyIndicator { Layout.alignment: Qt.AlignHCenter; running: parent.visible }
                     Text { Layout.alignment: Qt.AlignHCenter; text: win.catalogWait ? "Updating the app catalog…" : "Loading the catalog…"; color: Look.sub; font.family: Look.sans; font.pixelSize: 13 }
+                }
+            }
+
+            Rectangle {
+                id: mobileTabs
+                visible: win.compact
+                Layout.fillWidth: true
+                Layout.preferredHeight: Touch.hit(54) + Touch.homeInset
+                color: Look.sidebar
+                Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: Look.line }
+                RowLayout {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    height: Touch.hit(54)
+                    spacing: 0
+                    Repeater {
+                        model: [
+                            { id: "home", label: "Discover", glyph: "discover" },
+                            { id: "categories", label: "Categories", glyph: "categories" },
+                            { id: "updates", label: "Updates", glyph: "updates" },
+                            { id: "installed", label: "Installed", glyph: "installed" }
+                        ]
+                        delegate: Item {
+                            id: mt
+                            required property var modelData
+                            readonly property bool on: win.root === modelData.id || (modelData.id === "categories" && win.root.indexOf("cat:") === 0)
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            Column {
+                                anchors.centerIn: parent
+                                spacing: 3
+                                Item {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    width: 24
+                                    height: 22
+                                    Glyph { anchors.centerIn: parent; name: mt.modelData.glyph; size: 20; stroke: mt.on ? 2.1 : 1.6; color: mt.on ? Look.accent : Look.sub }
+                                    Rectangle {
+                                        visible: mt.modelData.id === "updates" && Store.updateCount > 0
+                                        x: parent.width - 6
+                                        y: -3
+                                        width: Math.max(16, mub.implicitWidth + 6)
+                                        height: 16
+                                        radius: 8
+                                        color: Look.accent
+                                        Text { id: mub; anchors.centerIn: parent; text: Store.updateCount; color: "#ffffff"; font.family: Look.sans; font.pixelSize: 10; font.weight: Font.Bold }
+                                    }
+                                }
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: mt.modelData.label
+                                    color: mt.on ? Look.accent : Look.sub
+                                    font.family: Look.sans
+                                    font.pixelSize: 11
+                                    font.weight: mt.on ? Font.DemiBold : Font.Normal
+                                }
+                            }
+                            MouseArea { anchors.fill: parent; onClicked: win.pick(mt.modelData.id) }
+                        }
+                    }
                 }
             }
         }
@@ -730,7 +835,7 @@ ApplicationWindow {
 
     Item {
         id: searchBox
-        readonly property var input: Look.mac ? macSearch.input : Look.win ? winSearch.input : gnuField.input
+        readonly property var input: win.compact ? mobileSearch.input : Look.mac ? macSearch.input : Look.win ? winSearch.input : gnuField.input
     }
 
     Component { id: homeComp; HomePage { home: win.home; title: "Discover" } }
@@ -782,7 +887,7 @@ ApplicationWindow {
         readonly property var cves: rd.cve || ra.cve || []
         readonly property bool isAur: ra.src === "aur"
         readonly property string risk: rd.risk || ra.risk || ""
-        width: isAur ? Math.min(win.width - 80, 760) : 480
+        width: isAur ? Math.min(win.width - 32, 760) : Math.min(win.width - 32, 480)
         app: ra
         title: isAur ? "Review " + (ra.name || "") + " before installing" : "Install " + (ra.name || "") + " with known vulnerabilities?"
         body: isAur ? "AUR packages are built on this computer from a script anyone can submit. Read what it downloads and runs." : "The Arch package has published security issues that are not fixed in this version."
@@ -933,7 +1038,7 @@ ApplicationWindow {
         z: 10
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: shown ? 24 : -height
+        anchors.bottomMargin: shown ? (win.compact ? mobileTabs.height + 12 : 24 + Touch.homeInset) : -height
         property bool shown: false
         width: Math.min(win.width - 80, tt.implicitWidth + 40)
         height: 40

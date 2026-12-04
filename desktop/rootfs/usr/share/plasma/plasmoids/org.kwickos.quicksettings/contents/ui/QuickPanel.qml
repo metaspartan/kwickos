@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import org.kde.kirigami as Kirigami
 import "file:///usr/share/kwick/qml/fluent"
 import "file:///usr/share/kwick/qml/touch"
@@ -11,9 +12,11 @@ FocusScope {
     required property var battery
     property string page: ""
     readonly property bool hasBattery: battery.hasInternalBatteries
+    readonly property int sidePad: panel.width < 340 ? 12 : panel.width < 360 ? 16 : 24
+    readonly property int colGap: panel.width < 340 ? 8 : 12
 
-    width: 360
-    height: page === "" ? main.implicitHeight : 420
+    width: Math.min(360, Math.max(280, Screen.width - 16))
+    height: page === "" ? main.implicitHeight : Math.min(420, Math.max(280, Screen.height - 96))
     Keys.onEscapePressed: page !== "" ? page = "" : qs.close()
 
     ColumnLayout {
@@ -28,12 +31,14 @@ FocusScope {
             visible: !!panel.qs.media && panel.qs.media.active
         }
 
-        Grid {
-            Layout.leftMargin: 24
-            Layout.topMargin: 24
+        GridLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: panel.sidePad
+            Layout.rightMargin: panel.sidePad
+            Layout.topMargin: panel.sidePad
             columns: 3
-            columnSpacing: 12
-            rowSpacing: 8
+            columnSpacing: panel.colGap
+            rowSpacing: Touch.pick(8, 10)
 
             QuickTile {
                 label: panel.qs.net && panel.qs.net.wifiName ? panel.qs.net.wifiName : "Wi-Fi"
@@ -84,58 +89,116 @@ FocusScope {
                 on: !!panel.qs.display && panel.qs.display.nightOn
                 onToggled: panel.qs.toggleNight()
             }
+
+            QuickTile {
+                visible: Touch.tablet
+                label: panel.qs.rotationLocked ? "Rotation locked" : "Auto-rotate"
+                icon: panel.qs.rotationLocked ? "rotation-locked-symbolic" : "rotation-allowed-symbolic"
+                fallbackIcon: panel.qs.rotationLocked ? "object-locked-symbolic" : "object-unlocked-symbolic"
+                on: panel.qs.rotationLocked
+                onToggled: panel.qs.toggleRotation()
+            }
+
+            QuickTile {
+                visible: Touch.tablet
+                label: "Screenshot"
+                icon: "transform-crop-symbolic"
+                fallbackIcon: "view-preview-symbolic"
+                on: false
+                onToggled: panel.qs.takeScreenshot()
+            }
+
+            QuickTile {
+                visible: Touch.tablet
+                label: "Tablet mode"
+                icon: "view-fullscreen-symbolic"
+                fallbackIcon: "window-maximize-symbolic"
+                on: Touch.tablet
+                onToggled: panel.qs.open("kwick-touch tablet off")
+            }
         }
 
-        Item {
+        RowLayout {
             Layout.fillWidth: true
-            Layout.topMargin: 12
-            Layout.preferredHeight: Touch.hit(40)
+            Layout.leftMargin: panel.sidePad
+            Layout.rightMargin: panel.sidePad
+            Layout.topMargin: Touch.pick(12, 16)
+            Layout.preferredHeight: Touch.active ? Touch.hit(44) : 40
+            spacing: 8
             visible: !!panel.qs.display && panel.qs.display.available
 
-            Kirigami.Icon {
-                x: 32
-                anchors.verticalCenter: parent.verticalCenter
-                width: 16
-                height: 16
-                source: "brightness-high-symbolic"
-                isMask: true
-                color: Fluent.text
+            Item {
+                visible: !Touch.active
+                Layout.preferredWidth: 32
+                Layout.preferredHeight: 32
+
+                Kirigami.Icon {
+                    anchors.centerIn: parent
+                    width: 16
+                    height: 16
+                    source: "brightness-high-symbolic"
+                    isMask: true
+                    color: Fluent.text
+                }
             }
 
             FluentSlider {
-                x: 60
-                width: parent.width - 60 - 64
-                anchors.verticalCenter: parent.verticalCenter
+                visible: !Touch.active
+                Layout.fillWidth: true
+                value: panel.qs.display ? panel.qs.display.value : 0
+                onMoved: v => panel.qs.display.setValue(Math.max(0.05, v))
+            }
+
+            Item {
+                visible: !Touch.active
+                Layout.preferredWidth: 32
+                Layout.preferredHeight: 32
+            }
+
+            PillSlider {
+                visible: Touch.active
+                Layout.fillWidth: true
+                Layout.preferredHeight: Touch.hit(44)
+                icon: "brightness-high-symbolic"
                 value: panel.qs.display ? panel.qs.display.value : 0
                 onMoved: v => panel.qs.display.setValue(Math.max(0.05, v))
             }
         }
 
-        Item {
+        RowLayout {
             Layout.fillWidth: true
-            Layout.topMargin: 4
-            Layout.preferredHeight: Touch.hit(40)
+            Layout.leftMargin: panel.sidePad
+            Layout.rightMargin: panel.sidePad
+            Layout.topMargin: Touch.pick(4, 10)
+            Layout.preferredHeight: Touch.active ? Touch.hit(44) : 40
+            spacing: 8
             visible: !!panel.qs.sound && panel.qs.sound.available
 
             IconButton {
-                x: 24
-                anchors.verticalCenter: parent.verticalCenter
+                visible: !Touch.active
                 icon: panel.qs.sound ? panel.qs.sound.icon : ""
                 onClicked: panel.qs.sound.toggleMute()
             }
 
             FluentSlider {
-                x: 60
-                width: parent.width - 60 - 64
-                anchors.verticalCenter: parent.verticalCenter
+                visible: !Touch.active
+                Layout.fillWidth: true
                 value: panel.qs.sound && !panel.qs.sound.muted ? panel.qs.sound.value : 0
                 onMoved: v => panel.qs.sound.setValue(v)
             }
 
+            PillSlider {
+                visible: Touch.active
+                Layout.fillWidth: true
+                Layout.preferredHeight: Touch.hit(44)
+                icon: panel.qs.sound ? panel.qs.sound.icon : "audio-volume-muted-symbolic"
+                iconAction: true
+                value: panel.qs.sound && !panel.qs.sound.muted ? panel.qs.sound.value : 0
+                onMoved: v => panel.qs.sound.setValue(v)
+                onIconClicked: panel.qs.sound.toggleMute()
+            }
+
             IconButton {
-                anchors.right: parent.right
-                anchors.rightMargin: 24
-                anchors.verticalCenter: parent.verticalCenter
                 icon: "arrow-right"
                 iconSize: 12
                 onClicked: panel.page = "sound"
@@ -145,7 +208,7 @@ FocusScope {
         Rectangle {
             Layout.fillWidth: true
             Layout.topMargin: 16
-            Layout.preferredHeight: 48
+            Layout.preferredHeight: Touch.hit(48)
             color: Fluent.footer
             radius: Fluent.overlayRadius - 1
 
@@ -162,7 +225,7 @@ FocusScope {
             }
 
             Row {
-                x: 24
+                x: panel.sidePad
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 8
                 visible: panel.hasBattery
@@ -181,12 +244,22 @@ FocusScope {
                 }
             }
 
-            IconButton {
+            Row {
                 anchors.right: parent.right
-                anchors.rightMargin: 16
+                anchors.rightMargin: Math.max(12, panel.sidePad - 4)
                 anchors.verticalCenter: parent.verticalCenter
-                icon: "configure-symbolic"
-                onClicked: panel.qs.open("kwick-settings")
+                spacing: 4
+
+                IconButton {
+                    visible: Touch.tablet
+                    icon: "input-keyboard-virtual-show-symbolic"
+                    onClicked: panel.qs.open("kwick-touch keyboard toggle")
+                }
+
+                IconButton {
+                    icon: "configure-symbolic"
+                    onClicked: panel.qs.open("kwick-settings")
+                }
             }
         }
     }

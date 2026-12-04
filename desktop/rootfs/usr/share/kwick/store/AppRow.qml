@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
+import "file:///usr/share/kwick/qml/touch"
 
 Item {
     id: r
@@ -12,10 +13,10 @@ Item {
     property bool removable: false
     property bool last: false
     property bool first: false
-    property real iconSize: Look.mac ? 52 : Look.win ? 44 : 48
+    property real iconSize: width > 0 && width < 440 ? 44 : (Look.mac ? 52 : Look.win ? 44 : 48)
     signal removeClicked()
     Layout.fillWidth: true
-    implicitHeight: Look.mac ? 76 : Look.win ? 72 : 72
+    implicitHeight: Math.max(Touch.hit(Look.mac ? 76 : 72), 72)
 
     Rectangle {
         anchors.fill: parent

@@ -8,26 +8,29 @@ Rectangle {
     property bool enabled: true
     property bool tipAbove: false
     property bool active: false
+    property bool touch: theme && theme.compact === true
     signal clicked()
 
-    width: 30
-    height: 28
-    radius: theme.small
+    width: touch ? 44 : 30
+    height: touch ? 44 : 28
+    radius: touch ? Math.round(theme.small + 3) : theme.small
     opacity: enabled ? 1 : 0.35
     color: area.pressed || active ? theme.pressed : area.containsMouse ? theme.hover : "transparent"
 
     Image {
         anchors.centerIn: parent
-        width: 18
-        height: 18
-        sourceSize: Qt.size(36, 36)
+        width: button.touch ? 20 : 18
+        height: button.touch ? 20 : 18
+        sourceSize: Qt.size(40, 40)
         source: button.theme.glyph(button.icon, button.theme.label)
         smooth: true
     }
 
     MouseArea {
         id: area
-        anchors.fill: parent
+        anchors.centerIn: parent
+        width: button.width
+        height: Math.max(button.height, 44)
         hoverEnabled: true
         enabled: button.enabled
         cursorShape: Qt.PointingHandCursor

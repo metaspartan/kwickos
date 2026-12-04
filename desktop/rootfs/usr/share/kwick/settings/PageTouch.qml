@@ -67,6 +67,7 @@ ColumnLayout {
                       ? "Automatic turns it on when the keyboard is folded away or detached and off when it comes back. Controls get larger and the keyboard shows up for touch."
                       : "GNOME and the tiling session follow touch input on their own."
             Seg {
+                Layout.maximumWidth: Math.max(180, page.width - 32)
                 opacity: page.kde ? 1 : 0.4
                 enabled: page.kde
                 options: [{ id: "auto", label: "Automatic" }, { id: "on", label: "On" }, { id: "off", label: "Off" }]
@@ -104,6 +105,14 @@ ColumnLayout {
         id: tabletApps
         visible: page.kde && page.found("tabletapps")
         Cell {
+            title: "Home screen in tablet mode"
+            subtitle: "Shows swipeable pages of all your apps as the desktop and hides the dock while in tablet mode."
+            Toggle {
+                checked: page.st.homescreen !== "off"
+                onToggled: (v) => page.set("homescreen", v ? "on" : "off")
+            }
+        }
+        Cell {
             title: "Full-screen apps in tablet mode"
             subtitle: "Apps fill the screen without a title bar and keep rounded corners. Dialogs float on top. Leaving tablet mode brings back the title bars and window sizes."
             Toggle {
@@ -133,6 +142,7 @@ ColumnLayout {
             title: "Larger touch targets"
             subtitle: "Menus, buttons, switches, sliders and scroll bars in KwickOS apps, the panels and Qt apps grow to at least " + (page.st.size === "large" ? "52" : "44") + " pixels. Automatic follows tablet mode."
             Seg {
+                Layout.maximumWidth: Math.max(180, page.width - 32)
                 options: [{ id: "auto", label: "Automatic" }, { id: "on", label: "Always" }, { id: "off", label: "Off" }]
                 current: page.st.targets || "auto"
                 onPicked: (id) => page.set("targets", id)
@@ -282,10 +292,12 @@ ColumnLayout {
                         last: index === grp.rows.length - 1
                         title: modelData.motion
                         Text {
+                            Layout.fillWidth: true
                             text: modelData.action
                             color: Theme.sub
                             font.family: Theme.sans
                             font.pixelSize: 13
+                            wrapMode: Text.WordWrap
                         }
                     }
                 }

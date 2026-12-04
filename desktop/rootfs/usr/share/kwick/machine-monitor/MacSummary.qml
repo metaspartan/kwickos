@@ -13,6 +13,7 @@ Item {
         return s
     }
     readonly property color pressureColor: m.level === "critical" ? Look.bad : m.level === "warning" ? Look.warn : Look.memColor
+    readonly property bool narrow: width < 580
 
     component Caption: Text {
         color: Look.sub
@@ -29,19 +30,19 @@ Item {
 
     RowLayout {
         anchors.fill: parent
-        anchors.margins: 14
-        spacing: 22
+        anchors.margins: sum.narrow ? 10 : 14
+        spacing: sum.narrow ? 12 : 22
 
         Pane {
             visible: sum.tab === "cpu"
-            Layout.preferredWidth: 170
+            Layout.preferredWidth: sum.narrow ? Math.max(150, Math.round(sum.width * 0.44)) : 170
             Layout.fillHeight: true
             Item { Layout.fillHeight: true }
             Stat { Layout.fillWidth: true; label: "System"; value: Mon.pct(sum.c.system, 2); swatch: Look.sysColor }
             Stat { Layout.fillWidth: true; label: "User"; value: Mon.pct(sum.c.user, 2); swatch: Look.cpuColor }
             Stat { Layout.fillWidth: true; label: "Idle"; value: Mon.pct(sum.c.idle, 2) }
-            Stat { Layout.fillWidth: true; label: "Speed"; value: Mon.mhz(sum.c.freq) }
-            Stat { Layout.fillWidth: true; label: "Temperature"; value: sum.c.temp !== null && sum.c.temp !== undefined ? Math.round(sum.c.temp) + " °C" : "—" }
+            Stat { visible: !sum.narrow; Layout.fillWidth: true; label: "Speed"; value: Mon.mhz(sum.c.freq) }
+            Stat { Layout.fillWidth: true; label: sum.narrow ? "Temp" : "Temperature"; value: sum.c.temp !== null && sum.c.temp !== undefined ? Math.round(sum.c.temp) + " °C" : "—" }
             Item { Layout.fillHeight: true }
         }
         Pane {
@@ -59,7 +60,7 @@ Item {
         }
         Pane {
             id: coresPane
-            visible: sum.tab === "cpu" && (sum.c.cores || []).length > 1
+            visible: sum.tab === "cpu" && !sum.narrow && (sum.c.cores || []).length > 1
             Layout.fillWidth: true
             Layout.fillHeight: true
             readonly property int n: (sum.c.cores || []).length
@@ -73,7 +74,7 @@ Item {
                 columns: coresPane.colsN
                 spacing: 3
                 Repeater {
-                    model: sum.tab === "cpu" ? coresPane.n : 0
+                    model: sum.tab === "cpu" && !sum.narrow ? coresPane.n : 0
                     delegate: Chart {
                         required property int index
                         width: (coreGrid.width - (coresPane.colsN - 1) * 3) / coresPane.colsN
@@ -89,7 +90,7 @@ Item {
             }
         }
         Pane {
-            visible: sum.tab === "cpu"
+            visible: sum.tab === "cpu" && !sum.narrow
             Layout.preferredWidth: 170
             Layout.fillHeight: true
             Item { Layout.fillHeight: true }
@@ -102,13 +103,13 @@ Item {
 
         Pane {
             visible: sum.tab === "memory"
-            Layout.preferredWidth: 220
+            Layout.preferredWidth: sum.narrow ? Math.max(168, Math.round(sum.width * 0.48)) : 220
             Layout.fillHeight: true
             Item { Layout.fillHeight: true }
-            Stat { Layout.fillWidth: true; label: "Physical Memory"; value: Mon.bytes(sum.m.total, 2) }
-            Stat { Layout.fillWidth: true; label: "Memory Used"; value: Mon.bytes(sum.m.used, 2) }
-            Stat { Layout.fillWidth: true; label: "Cached Files"; value: Mon.bytes(sum.m.cached, 2) }
-            Stat { Layout.fillWidth: true; label: "Swap Used"; value: Mon.bytes(sum.m.swap_used, 2) }
+            Stat { Layout.fillWidth: true; label: sum.narrow ? "Physical" : "Physical Memory"; value: Mon.bytes(sum.m.total, 2) }
+            Stat { Layout.fillWidth: true; label: sum.narrow ? "Used" : "Memory Used"; value: Mon.bytes(sum.m.used, 2) }
+            Stat { Layout.fillWidth: true; label: sum.narrow ? "Cached" : "Cached Files"; value: Mon.bytes(sum.m.cached, 2) }
+            Stat { Layout.fillWidth: true; label: sum.narrow ? "Swap" : "Swap Used"; value: Mon.bytes(sum.m.swap_used, 2) }
             Item { Layout.fillHeight: true }
         }
         Pane {
@@ -124,7 +125,7 @@ Item {
             }
         }
         Pane {
-            visible: sum.tab === "memory"
+            visible: sum.tab === "memory" && !sum.narrow
             Layout.preferredWidth: 220
             Layout.fillHeight: true
             Item { Layout.fillHeight: true }
@@ -155,7 +156,7 @@ Item {
             }
         }
         Pane {
-            visible: sum.tab === "energy" && !!Mon.battery
+            visible: sum.tab === "energy" && !sum.narrow && !!Mon.battery
             Layout.fillWidth: true
             Layout.fillHeight: true
             Caption { Layout.fillWidth: true; text: "BATTERY" }
@@ -168,31 +169,31 @@ Item {
         }
         Pane {
             visible: sum.tab === "energy"
-            Layout.preferredWidth: 230
+            Layout.preferredWidth: sum.narrow ? Math.max(168, Math.round(sum.width * 0.48)) : 230
             Layout.fillHeight: true
             Item { Layout.fillHeight: true }
-            Stat { Layout.fillWidth: true; label: "Energy Impact"; value: Mon.energyTotal.toFixed(1) }
-            Stat { visible: !!Mon.battery; Layout.fillWidth: true; label: "Remaining charge"; value: Mon.battery ? Mon.battery.level + "%" : "" }
+            Stat { Layout.fillWidth: true; label: sum.narrow ? "Impact" : "Energy Impact"; value: Mon.energyTotal.toFixed(1) }
+            Stat { visible: !!Mon.battery; Layout.fillWidth: true; label: sum.narrow ? "Charge" : "Remaining charge"; value: Mon.battery ? Mon.battery.level + "%" : "" }
             Stat {
                 visible: !!Mon.battery
                 Layout.fillWidth: true
-                label: Mon.battery && Mon.battery.status === "Charging" ? "Time until full" : "Time remaining"
+                label: sum.narrow ? (Mon.battery && Mon.battery.status === "Charging" ? "Until full" : "Remaining") : (Mon.battery && Mon.battery.status === "Charging" ? "Time until full" : "Time remaining")
                 value: Mon.battery && Mon.battery.remaining ? Mon.remaining(Mon.battery.remaining) : Mon.battery && Mon.battery.plugged ? "Plugged in" : "Calculating"
             }
-            Stat { visible: !!Mon.battery && !!Mon.battery.power; Layout.fillWidth: true; label: "Power draw"; value: Mon.battery && Mon.battery.power ? Mon.battery.power.toFixed(1) + " W" : "" }
-            Stat { visible: !Mon.battery; Layout.fillWidth: true; label: "Power source"; value: "AC power" }
+            Stat { visible: !!Mon.battery && !!Mon.battery.power; Layout.fillWidth: true; label: sum.narrow ? "Power" : "Power draw"; value: Mon.battery && Mon.battery.power ? Mon.battery.power.toFixed(1) + " W" : "" }
+            Stat { visible: !Mon.battery; Layout.fillWidth: true; label: sum.narrow ? "Source" : "Power source"; value: "AC power" }
             Item { Layout.fillHeight: true }
         }
 
         Pane {
             visible: sum.tab === "disk"
-            Layout.preferredWidth: 210
+            Layout.preferredWidth: sum.narrow ? Math.max(162, Math.round(sum.width * 0.46)) : 210
             Layout.fillHeight: true
             Item { Layout.fillHeight: true }
-            Stat { Layout.fillWidth: true; label: "Data read"; value: Mon.bytes(sum.total(Mon.disks, "rt"), 2) }
-            Stat { Layout.fillWidth: true; label: "Data written"; value: Mon.bytes(sum.total(Mon.disks, "wt"), 2) }
-            Stat { Layout.fillWidth: true; label: "Data read/sec"; value: Mon.bytes(sum.total(Mon.disks, "r"), 1); swatch: Look.diskColor }
-            Stat { Layout.fillWidth: true; label: "Data written/sec"; value: Mon.bytes(sum.total(Mon.disks, "w"), 1); swatch: Look.diskWriteColor }
+            Stat { Layout.fillWidth: true; label: sum.narrow ? "Read" : "Data read"; value: Mon.bytes(sum.total(Mon.disks, "rt"), 2) }
+            Stat { Layout.fillWidth: true; label: sum.narrow ? "Written" : "Data written"; value: Mon.bytes(sum.total(Mon.disks, "wt"), 2) }
+            Stat { Layout.fillWidth: true; label: sum.narrow ? "Read/s" : "Data read/sec"; value: Mon.bytes(sum.total(Mon.disks, "r"), 1); swatch: Look.diskColor }
+            Stat { Layout.fillWidth: true; label: sum.narrow ? "Write/s" : "Data written/sec"; value: Mon.bytes(sum.total(Mon.disks, "w"), 1); swatch: Look.diskWriteColor }
             Item { Layout.fillHeight: true }
         }
         Pane {
@@ -209,7 +210,7 @@ Item {
             }
         }
         Pane {
-            visible: sum.tab === "disk"
+            visible: sum.tab === "disk" && !sum.narrow
             Layout.preferredWidth: 260
             Layout.fillHeight: true
             Caption { Layout.fillWidth: true; text: "VOLUMES" }
@@ -248,7 +249,7 @@ Item {
         }
 
         Pane {
-            visible: sum.tab === "network"
+            visible: sum.tab === "network" && !sum.narrow
             Layout.preferredWidth: 210
             Layout.fillHeight: true
             Item { Layout.fillHeight: true }
@@ -273,13 +274,13 @@ Item {
         }
         Pane {
             visible: sum.tab === "network"
-            Layout.preferredWidth: 210
+            Layout.preferredWidth: sum.narrow ? Math.max(162, Math.round(sum.width * 0.48)) : 210
             Layout.fillHeight: true
             Item { Layout.fillHeight: true }
-            Stat { Layout.fillWidth: true; label: "Data received"; value: Mon.bytes(sum.total(sum.phys, "rxt"), 2) }
-            Stat { Layout.fillWidth: true; label: "Data sent"; value: Mon.bytes(sum.total(sum.phys, "txt"), 2) }
-            Stat { Layout.fillWidth: true; label: "Data received/sec"; value: Mon.bytes(sum.total(sum.phys, "rx"), 1) }
-            Stat { Layout.fillWidth: true; label: "Data sent/sec"; value: Mon.bytes(sum.total(sum.phys, "tx"), 1) }
+            Stat { Layout.fillWidth: true; label: sum.narrow ? "Received" : "Data received"; value: Mon.bytes(sum.total(sum.phys, "rxt"), 2) }
+            Stat { Layout.fillWidth: true; label: sum.narrow ? "Sent" : "Data sent"; value: Mon.bytes(sum.total(sum.phys, "txt"), 2) }
+            Stat { Layout.fillWidth: true; label: sum.narrow ? "Recv/s" : "Data received/sec"; value: Mon.bytes(sum.total(sum.phys, "rx"), 1); swatch: sum.narrow ? Look.netColor : "transparent" }
+            Stat { Layout.fillWidth: true; label: sum.narrow ? "Sent/s" : "Data sent/sec"; value: Mon.bytes(sum.total(sum.phys, "tx"), 1); swatch: sum.narrow ? Look.netSendColor : "transparent" }
             Item { Layout.fillHeight: true }
         }
 

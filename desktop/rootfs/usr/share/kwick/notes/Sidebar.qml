@@ -25,7 +25,7 @@ Rectangle {
 
         Item {
             Layout.fillWidth: true
-            Layout.preferredHeight: Look.headerHeight
+            Layout.preferredHeight: Math.max(Look.headerHeight, Touch.hit(44) + 8)
             Rectangle {
                 visible: Look.gnu
                 anchors.fill: parent
@@ -78,6 +78,7 @@ Rectangle {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             model: side.app.sideItems
+            footer: Item { width: lv.width; height: Look.gnu ? Touch.homeInset + 8 : 8 }
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
             header: Item {
                 width: lv.width
@@ -215,6 +216,7 @@ Rectangle {
             visible: !Look.gnu
             Layout.fillWidth: true
             Layout.preferredHeight: Touch.hit(Look.mac ? 40 : 46)
+            Layout.bottomMargin: Touch.homeInset
             color: "transparent"
             RowLayout {
                 anchors.fill: parent

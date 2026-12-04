@@ -6,9 +6,12 @@ Rectangle {
     property string selected: ""
     property int rev: 0
     property string flashText: ""
+    property bool detailOpen: false
     readonly property var detail: { root.rev; return root.selected !== "" ? Capture.history.get(root.selected) : ({}) }
     readonly property bool hasDetail: detail.entryId !== undefined
     readonly property bool narrow: width < 820
+    readonly property bool singlePane: width < 600
+    readonly property bool showFullDetail: singlePane && detailOpen && hasDetail
     readonly property var filters: [
         { value: "all", label: "All" },
         { value: "image", label: "Screenshots" },
@@ -32,8 +35,11 @@ Rectangle {
         target: Capture.history
         function onChanged() { root.rev++ }
         function onCountChanged() {
-            if (root.selected !== "" && Capture.history.indexOf(root.selected) < 0)
+            if (root.selected !== "" && Capture.history.indexOf(root.selected) < 0) {
                 root.selected = grid.count > 0 ? Capture.history.idAt(Math.min(grid.currentIndex, grid.count - 1)) : ""
+                if (root.selected === "")
+                    root.detailOpen = false
+            }
         }
     }
     Connections {
@@ -105,7 +111,9 @@ Rectangle {
     }
 
     Keys.onPressed: event => {
-        if (event.matches(StandardKey.Find)) {
+        if ((event.key === Qt.Key_Escape || event.key === Qt.Key_Back) && root.showFullDetail) {
+            root.detailOpen = false
+        } else if (event.matches(StandardKey.Find)) {
             search.focusField()
         } else if (event.matches(StandardKey.Copy) && root.selected !== "") {
             Capture.copyEntry(root.selected)
@@ -124,7 +132,7 @@ Rectangle {
     Rectangle {
         id: header
         width: parent.width
-        height: look.headerHeight + (root.narrow ? 44 : 0)
+        height: look.headerHeight + (root.narrow ? 48 : 0)
         color: look.header
         z: 3
 
@@ -136,7 +144,7 @@ Rectangle {
         }
 
         Column {
-            x: 18
+            x: root.singlePane ? 14 : 18
             y: (look.headerHeight - height) / 2
             spacing: 0
             Text {
@@ -154,48 +162,64 @@ Rectangle {
             }
         }
 
-        Row {
-            id: filterRow
-            x: root.narrow ? 16 : Math.round((parent.width - width) / 2)
-            y: root.narrow ? look.headerHeight + 2 : (look.headerHeight - height) / 2
-            spacing: look.mac ? 0 : 4
-            Repeater {
-                model: root.filters
-                Rectangle {
-                    id: seg
-                    required property var modelData
-                    required property int index
-                    readonly property bool on: Capture.history.filter === modelData.value
-                    width: segText.implicitWidth + 22
-                    height: look.mac ? 24 : 30
-                    radius: look.mac ? 6 : look.win ? 4 : 15
-                    color: on ? (look.mac ? look.control : look.win ? look.hover : look.sideSelected) : segArea.containsMouse ? look.hover : "transparent"
-                    border.width: on && look.mac ? 1 : 0
-                    border.color: look.controlStroke
+        Flickable {
+            id: filterFlick
+            x: root.narrow ? 0 : Math.round((parent.width - filterRow.implicitWidth) / 2)
+            y: root.narrow ? look.headerHeight : Math.round((look.headerHeight - height) / 2)
+            width: root.narrow ? parent.width : filterRow.implicitWidth
+            height: root.narrow ? 46 : Math.max(30, filterRow.implicitHeight)
+            contentWidth: filterRow.implicitWidth + (root.narrow ? 28 : 0)
+            contentHeight: height
+            interactive: root.narrow && contentWidth > width
+            flickableDirection: Flickable.HorizontalFlick
+            boundsBehavior: Flickable.StopAtBounds
+            clip: true
+
+            Row {
+                id: filterRow
+                x: root.narrow ? 14 : 0
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: look.mac && !root.narrow ? 0 : 6
+                Repeater {
+                    model: root.filters
                     Rectangle {
-                        visible: look.win && seg.on
-                        anchors.bottom: parent.bottom
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        width: 16
-                        height: 3
-                        radius: 1.5
-                        color: look.accent
-                    }
-                    Text {
-                        id: segText
-                        anchors.centerIn: parent
-                        text: seg.modelData.label
-                        color: seg.on ? look.text : look.sub
-                        font.family: look.sans
-                        font.pixelSize: look.uiSize - 1
-                        font.weight: seg.on ? Font.DemiBold : Font.Normal
-                    }
-                    MouseArea {
-                        id: segArea
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: Capture.history.filter = seg.modelData.value
+                        id: seg
+                        required property var modelData
+                        required property int index
+                        readonly property bool on: Capture.history.filter === modelData.value
+                        width: segText.implicitWidth + (root.narrow ? 26 : 22)
+                        height: root.narrow ? 34 : (look.mac ? 24 : 30)
+                        radius: root.narrow ? 17 : (look.mac ? 6 : look.win ? 4 : 15)
+                        color: on ? (look.mac ? look.control : look.win ? look.hover : look.sideSelected) : segArea.containsMouse ? look.hover : "transparent"
+                        border.width: on && look.mac ? 1 : 0
+                        border.color: look.controlStroke
+                        Rectangle {
+                            visible: look.win && seg.on
+                            anchors.bottom: parent.bottom
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: 16
+                            height: 3
+                            radius: 1.5
+                            color: look.accent
+                        }
+                        Text {
+                            id: segText
+                            anchors.centerIn: parent
+                            text: seg.modelData.label
+                            color: seg.on ? look.text : look.sub
+                            font.family: look.sans
+                            font.pixelSize: root.narrow ? look.uiSize : look.uiSize - 1
+                            font.weight: seg.on ? Font.DemiBold : Font.Normal
+                        }
+                        MouseArea {
+                            id: segArea
+                            anchors.centerIn: parent
+                            width: parent.width
+                            height: Math.max(parent.height, 44)
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: Capture.history.filter = seg.modelData.value
+                        }
                     }
                 }
             }
@@ -203,12 +227,13 @@ Rectangle {
 
         Row {
             anchors.right: parent.right
-            anchors.rightMargin: 14
+            anchors.rightMargin: root.singlePane ? 10 : 14
             y: (look.headerHeight - height) / 2
-            spacing: 8
+            spacing: 6
             Field {
                 id: search
-                width: root.narrow ? 170 : 220
+                anchors.verticalCenter: parent.verticalCenter
+                width: root.singlePane ? Math.max(100, Math.min(180, root.width - 170)) : (root.narrow ? 170 : 220)
                 icon: "search"
                 placeholder: "Search"
                 clearable: true
@@ -216,10 +241,12 @@ Rectangle {
                 Component.onCompleted: setValue(Capture.history.query)
             }
             Btn {
+                anchors.verticalCenter: parent.verticalCenter
                 icon: "gear"
-                iconSize: 17
+                iconSize: 18
                 flat: true
-                width: look.controlHeight + 4
+                touch: root.narrow
+                width: root.narrow ? 44 : look.controlHeight + 4
                 onClicked: Capture.openSettings("history")
             }
         }
@@ -227,17 +254,19 @@ Rectangle {
 
     GridView {
         id: grid
+        visible: !root.showFullDetail
         anchors.top: header.bottom
         anchors.left: parent.left
         anchors.bottom: activity.top
-        width: parent.width - (detailPane.visible ? detailPane.width : 0)
+        width: parent.width - (detailPane.visible && !root.singlePane ? detailPane.width : 0)
         clip: true
-        leftMargin: 14
-        rightMargin: 14
-        topMargin: 14
+        leftMargin: root.singlePane ? 10 : 14
+        rightMargin: root.singlePane ? 10 : 14
+        topMargin: 12
         bottomMargin: 14
-        readonly property int columns: Math.max(1, Math.floor((width - 28) / 214))
-        cellWidth: Math.floor((width - 28) / columns)
+        readonly property int padX: leftMargin + rightMargin
+        readonly property int columns: root.singlePane ? (width >= 320 ? 2 : 1) : Math.max(1, Math.floor((width - padX) / 214))
+        cellWidth: Math.floor((width - padX) / columns)
         cellHeight: Math.round(cellWidth * 0.625) + 58
         model: Capture.history
         boundsBehavior: Flickable.StopAtBounds
@@ -398,13 +427,20 @@ Rectangle {
                     }
                 }
                 onPositionChanged: mouse => {
-                    if (pressed && !dragging && (mouse.buttons & Qt.LeftButton) && Math.abs(mouse.x - start.x) + Math.abs(mouse.y - start.y) > 10) {
+                    if (pressed && !dragging && !root.singlePane && (mouse.buttons & Qt.LeftButton) && Math.abs(mouse.x - start.x) + Math.abs(mouse.y - start.y) > 10) {
                         if (cell.kind !== "text" || cell.text !== "")
                             dragging = true
                     }
                 }
+                onClicked: mouse => {
+                    if (mouse.button === Qt.LeftButton && root.singlePane) {
+                        root.selected = cell.entryId
+                        grid.currentIndex = cell.index
+                        root.detailOpen = true
+                    }
+                }
                 onDoubleClicked: mouse => {
-                    if (mouse.button === Qt.LeftButton)
+                    if (mouse.button === Qt.LeftButton && !root.singlePane)
                         Capture.openEntry(cell.entryId)
                 }
             }
@@ -457,32 +493,130 @@ Rectangle {
 
     Rectangle {
         id: detailPane
-        visible: root.hasDetail && !root.narrow
-        anchors.top: header.bottom
-        anchors.right: parent.right
-        anchors.bottom: activity.top
-        width: 352
+        visible: root.hasDetail && (!root.singlePane || root.detailOpen)
+        property real swipeOffset: 0
+        x: root.singlePane ? swipeOffset : parent.width - width
+        y: root.singlePane ? 0 : header.height
+        width: root.singlePane ? parent.width : (root.narrow ? Math.min(300, Math.round(parent.width * 0.42)) : 352)
+        height: activity.y - y
+        z: root.singlePane ? 5 : 1
         color: look.mac ? look.sidebar : look.header
 
+        Behavior on swipeOffset {
+            enabled: !backDrag.active
+            NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+        }
+
         Rectangle {
+            visible: !root.singlePane
             width: 1
             height: parent.height
             color: look.line
         }
 
+        Rectangle {
+            id: detailBar
+            visible: root.singlePane
+            width: parent.width
+            height: visible ? 54 : 0
+            color: look.header
+            z: 2
+
+            Rectangle {
+                anchors.bottom: parent.bottom
+                width: parent.width
+                height: 1
+                color: look.line
+            }
+
+            Rectangle {
+                id: backButton
+                x: 8
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.max(76, backRow.implicitWidth + 20)
+                height: 44
+                radius: look.controlRadius + 2
+                color: backArea.pressed ? look.pressed : backArea.containsMouse ? look.hover : "transparent"
+
+                Row {
+                    id: backRow
+                    anchors.centerIn: parent
+                    spacing: 4
+                    Glyph {
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "chevron"
+                        rotation: 90
+                        width: 14
+                        height: 14
+                        tint: look.accentText
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Back"
+                        color: look.accentText
+                        font.family: look.sans
+                        font.pixelSize: 15
+                        font.weight: Font.Medium
+                    }
+                }
+
+                MouseArea {
+                    id: backArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.detailOpen = false
+                }
+            }
+
+            Text {
+                anchors.left: backButton.right
+                anchors.leftMargin: 8
+                anchors.right: topMoreButton.left
+                anchors.rightMargin: 8
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.detail.name || ""
+                color: look.text
+                font.family: look.sans
+                font.pixelSize: 14
+                font.weight: Font.DemiBold
+                elide: Text.ElideMiddle
+                horizontalAlignment: Text.AlignHCenter
+            }
+
+            Btn {
+                id: topMoreButton
+                anchors.right: parent.right
+                anchors.rightMargin: 8
+                anchors.verticalCenter: parent.verticalCenter
+                icon: "more"
+                iconSize: 18
+                flat: true
+                touch: true
+                width: 44
+                onClicked: {
+                    const p = topMoreButton.mapToItem(root, 0, topMoreButton.height + 4)
+                    root.entryMenu(root.selected, p.x, p.y)
+                }
+            }
+        }
+
         Flickable {
             id: detailFlick
-            anchors.fill: parent
-            anchors.leftMargin: 1
+            anchors.top: detailBar.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.leftMargin: root.singlePane ? 0 : 1
             contentHeight: detailColumn.implicitHeight + 32
             clip: true
             boundsBehavior: Flickable.StopAtBounds
 
             Column {
                 id: detailColumn
-                x: 18
-                y: 18
-                width: parent.width - 36
+                x: root.singlePane ? 14 : 18
+                y: 16
+                width: parent.width - x * 2
                 spacing: 14
 
                 Rectangle {
@@ -544,11 +678,13 @@ Rectangle {
                 Row {
                     id: actionRow
                     readonly property int count: root.detail.kind === "text" ? 2 : 3
-                    readonly property real cell: Math.floor((width - moreButton.width - count * spacing) / count)
+                    readonly property int moreW: moreButton.visible ? moreButton.width + spacing : 0
+                    readonly property real cell: Math.floor((width - moreW - (count - 1) * spacing) / count)
                     width: parent.width
                     spacing: 6
                     Btn {
                         width: actionRow.cell
+                        touch: root.narrow
                         text: "Copy"
                         icon: "copy"
                         onClicked: Capture.copyEntry(root.selected)
@@ -556,6 +692,7 @@ Rectangle {
                     Btn {
                         visible: root.detail.kind === "image"
                         width: actionRow.cell
+                        touch: root.narrow
                         text: "Markup"
                         icon: "markup"
                         onClicked: Capture.markupEntry(root.selected)
@@ -563,6 +700,7 @@ Rectangle {
                     Btn {
                         visible: root.detail.kind === "video"
                         width: actionRow.cell
+                        touch: root.narrow
                         text: "Play"
                         icon: "play"
                         onClicked: Capture.openEntry(root.selected)
@@ -570,6 +708,7 @@ Rectangle {
                     Btn {
                         id: uploadButton
                         width: actionRow.cell
+                        touch: root.narrow
                         text: "Upload"
                         icon: "upload"
                         primary: true
@@ -583,9 +722,11 @@ Rectangle {
                     }
                     Btn {
                         id: moreButton
+                        visible: !root.singlePane
                         icon: "more"
                         iconSize: 18
-                        width: look.controlHeight + 6
+                        touch: root.narrow
+                        width: root.narrow ? 44 : look.controlHeight + 6
                         onClicked: {
                             const p = moreButton.mapToItem(root, 0, moreButton.height + 4)
                             root.entryMenu(root.selected, p.x, p.y)
@@ -700,15 +841,38 @@ Rectangle {
                         }
                         Btn {
                             anchors.right: parent.right
-                            anchors.rightMargin: 8
+                            anchors.rightMargin: 6
                             anchors.verticalCenter: parent.verticalCenter
                             icon: "copy"
                             flat: true
-                            width: 32
+                            touch: root.narrow
+                            width: root.narrow ? 44 : 32
                             onClicked: Capture.copyLink(parent.modelData.url)
                         }
                     }
                 }
+            }
+        }
+
+        DragHandler {
+            id: backDrag
+            target: null
+            enabled: root.singlePane && root.detailOpen
+            yAxis.enabled: false
+            property bool fromEdge: false
+            onActiveChanged: {
+                if (active) {
+                    fromEdge = centroid.pressPosition.x <= 48
+                } else {
+                    if (fromEdge && detailPane.swipeOffset >= Math.min(96, detailPane.width * 0.28))
+                        root.detailOpen = false
+                    detailPane.swipeOffset = 0
+                    fromEdge = false
+                }
+            }
+            onActiveTranslationChanged: {
+                if (active && fromEdge)
+                    detailPane.swipeOffset = Math.max(0, activeTranslation.x)
             }
         }
     }
@@ -743,12 +907,12 @@ Rectangle {
                 color: look.text
                 font.family: look.sans
                 font.pixelSize: 12
-                width: Math.min(implicitWidth, root.width - 260)
+                width: Math.max(80, Math.min(implicitWidth, root.width - (root.singlePane ? 150 : 260)))
                 elide: Text.ElideMiddle
             }
             Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
-                width: 160
+                width: root.singlePane ? 80 : 160
                 height: 5
                 radius: 2.5
                 color: look.line
@@ -765,7 +929,8 @@ Rectangle {
 
     Rectangle {
         visible: root.flashText !== ""
-        anchors.horizontalCenter: grid.horizontalCenter
+        z: 10
+        anchors.horizontalCenter: root.showFullDetail ? root.horizontalCenter : grid.horizontalCenter
         anchors.bottom: activity.top
         anchors.bottomMargin: 18
         width: flashLabel.implicitWidth + 32
@@ -786,5 +951,6 @@ Rectangle {
     Popup {
         id: menu
         anchors.fill: parent
+        z: 20
     }
 }

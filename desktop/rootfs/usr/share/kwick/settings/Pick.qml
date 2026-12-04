@@ -26,7 +26,7 @@ Rectangle {
         })
         return out
     }
-    implicitWidth: Math.max(170, label.implicitWidth + (dot.visible ? 61 : 44))
+    implicitWidth: Math.min(Math.max(170, label.implicitWidth + (dot.visible ? 61 : 44)), pick.Overlay.overlay ? Math.max(120, pick.Overlay.overlay.width - 64) : 320)
     implicitHeight: Touch.pick(26, 34)
     radius: Touch.pick(7, 9)
     color: area.pressed ? Theme.controlPressed : area.containsMouse ? Theme.controlHover : Theme.control
@@ -103,7 +103,7 @@ Rectangle {
         id: menu
         y: pick.height + 4
         x: pick.width - width
-        width: pick.menuWidth
+        width: pick.Overlay.overlay ? Math.min(pick.menuWidth, pick.Overlay.overlay.width - 24) : pick.menuWidth
         height: Math.min(list.contentHeight + 12, 460)
         padding: 6
         margins: 12

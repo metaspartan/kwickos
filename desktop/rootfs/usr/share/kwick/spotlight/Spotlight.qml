@@ -20,8 +20,8 @@ Item {
     readonly property int topHeight: 50
     readonly property int sectionHeight: 26
     readonly property int pad: 8
-    readonly property int panelWidth: 680
-    readonly property int maxBody: 412
+    readonly property int panelWidth: Math.min(680, Math.max(280, root.width - 24))
+    readonly property int maxBody: Math.min(412, Math.max(200, Math.round(root.height * (Touch.tablet ? 0.44 : 0.56))))
     readonly property bool glass: spotlight.material === "glass"
     readonly property bool empty: input.text.trim() === "" && spotlight.mode === ""
     readonly property bool noResults: !empty && results.count === 0 && !spotlight.querying && settled
@@ -188,7 +188,7 @@ Item {
     Item {
         id: panel
         x: Math.round((root.width - width) / 2)
-        y: Math.round(root.height * 0.2)
+        y: Math.round(root.height * (Touch.tablet ? 0.08 : 0.2))
         width: root.panelWidth
         height: root.fieldHeight + (root.expanded ? body.height + 1 : 0)
         onHeightChanged: root.syncPanel()
@@ -228,7 +228,7 @@ Item {
             TextInput {
                 id: input
                 x: 52
-                width: chips.x - x - 10
+                width: chips.visible ? Math.max(80, chips.x - x - 10) : field.width - x - 16
                 anchors.verticalCenter: parent.verticalCenter
                 font.pixelSize: 21
                 color: root.label
@@ -300,7 +300,7 @@ Item {
                 anchors.right: parent.right
                 anchors.rightMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: Touch.pick(4, Touch.target - 32)
+                spacing: root.panelWidth < 460 ? 2 : Touch.pick(4, Touch.target - 32)
                 opacity: root.empty || spotlight.mode !== "" ? 1 : 0
                 visible: opacity > 0
                 Behavior on opacity { NumberAnimation { duration: 120 } }

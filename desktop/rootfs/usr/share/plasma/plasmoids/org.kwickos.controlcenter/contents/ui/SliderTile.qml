@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import org.kde.plasma.components as PlasmaComponents3
+import "file:///usr/share/kwick/qml/touch"
 
 Tile {
     id: tile
@@ -13,6 +14,8 @@ Tile {
 
     signal moved(real value)
     signal iconClicked()
+
+    padding: Touch.pick(10, 12)
 
     PlasmaComponents3.Label {
         id: label
@@ -27,6 +30,8 @@ Tile {
         Bar {
             id: bar
             Layout.fillWidth: true
+            Layout.minimumHeight: Touch.active ? Touch.hit(44) : 24
+            Layout.preferredHeight: Touch.active ? Touch.hit(44) : 24
             onMoved: v => tile.moved(v)
             onIconClicked: tile.iconClicked()
         }

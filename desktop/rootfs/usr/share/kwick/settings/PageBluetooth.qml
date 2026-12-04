@@ -257,82 +257,93 @@ ColumnLayout {
         property bool last: false
         readonly property string state: page.busy[dev.address] || ""
         readonly property string error: page.errors[dev.address] || ""
+        readonly property bool stacked: width > 0 && width < 500 && slot.implicitWidth > width * 0.36
         Layout.fillWidth: true
-        implicitHeight: Math.max(Touch.hit(52) + Touch.gap, texts.implicitHeight + 20)
-        Tile {
-            id: tile
-            x: 14
-            anchors.verticalCenter: parent.verticalCenter
-            width: 32
-            height: 32
-            round: true
-            glyph: page.glyphs[dr.dev.kind] || "bluetooth"
-            glyphScale: 0.66
-            color: dr.dev.connected ? "#0a84ff" : page.idleTile
-            SequentialAnimation on opacity {
-                running: dr.state !== ""
-                loops: Animation.Infinite
-                alwaysRunToEnd: true
-                NumberAnimation { to: 0.45; duration: 600; easing.type: Easing.InOutSine }
-                NumberAnimation { to: 1; duration: 600; easing.type: Easing.InOutSine }
-            }
-        }
-        ColumnLayout {
-            id: texts
-            anchors.left: tile.right
-            anchors.leftMargin: 14
-            anchors.right: slot.left
-            anchors.rightMargin: 12
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 2
-            Text { Layout.fillWidth: true; text: dr.dev.name; color: Theme.text; font.family: Theme.sans; font.pixelSize: 13; elide: Text.ElideRight }
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 6
-                Text {
-                    Layout.fillWidth: !battery.visible
-                    text: dr.paired ? page.devSub(dr.dev) : dr.error !== "" ? dr.error : dr.state === "pairing" ? "Pairing…" : dr.dev.kind_label
-                    color: dr.error !== "" ? Theme.bad : Theme.sub
-                    font.family: Theme.sans
-                    font.pixelSize: 12
-                    elide: Text.ElideRight
-                    wrapMode: dr.error !== "" ? Text.WordWrap : Text.NoWrap
-                }
-                RowLayout {
-                    id: battery
-                    visible: dr.paired && dr.dev.connected && dr.dev.battery >= 0 && dr.state === "" && dr.error === ""
-                    spacing: 4
-                    Text { text: "·"; color: Theme.sub; font.family: Theme.sans; font.pixelSize: 12 }
-                    BatteryGlyph { level: dr.dev.battery }
-                    Text { text: page.batteryText(dr.dev); color: Theme.sub; font.family: Theme.sans; font.pixelSize: 12 }
-                }
-                Item { Layout.fillWidth: battery.visible }
-            }
-        }
-        RowLayout {
-            id: slot
+        implicitHeight: Math.max(Touch.hit(stacked ? 78 : 52) + Touch.gap, drGrid.implicitHeight + 20)
+        GridLayout {
+            id: drGrid
+            anchors.left: parent.left
             anchors.right: parent.right
+            anchors.leftMargin: 14
             anchors.rightMargin: 16
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 8
-            Spinner { visible: dr.state !== ""; Layout.preferredWidth: 14; Layout.preferredHeight: 14 }
-            Btn {
-                visible: dr.paired
-                enabled: dr.state === "" && page.powered
-                text: dr.dev.connected ? "Disconnect" : "Connect"
-                onClicked: page.act(dr.dev.address, dr.dev.connected ? "disconnecting" : "connecting", "kwick-bluetooth " + (dr.dev.connected ? "disconnect " : "connect ") + dr.dev.address)
+            columns: dr.stacked ? 1 : 2
+            columnSpacing: 12
+            rowSpacing: 8
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 14
+                Tile {
+                    id: tile
+                    Layout.preferredWidth: 32
+                    Layout.preferredHeight: 32
+                    Layout.alignment: Qt.AlignVCenter
+                    round: true
+                    glyph: page.glyphs[dr.dev.kind] || "bluetooth"
+                    glyphScale: 0.66
+                    color: dr.dev.connected ? "#0a84ff" : page.idleTile
+                    SequentialAnimation on opacity {
+                        running: dr.state !== ""
+                        loops: Animation.Infinite
+                        alwaysRunToEnd: true
+                        NumberAnimation { to: 0.45; duration: 600; easing.type: Easing.InOutSine }
+                        NumberAnimation { to: 1; duration: 600; easing.type: Easing.InOutSine }
+                    }
+                }
+                ColumnLayout {
+                    id: texts
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignVCenter
+                    spacing: 2
+                    Text { Layout.fillWidth: true; text: dr.dev.name; color: Theme.text; font.family: Theme.sans; font.pixelSize: 13; elide: Text.ElideRight }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        Text {
+                            Layout.fillWidth: !battery.visible
+                            text: dr.paired ? page.devSub(dr.dev) : dr.error !== "" ? dr.error : dr.state === "pairing" ? "Pairing…" : dr.dev.kind_label
+                            color: dr.error !== "" ? Theme.bad : Theme.sub
+                            font.family: Theme.sans
+                            font.pixelSize: 12
+                            elide: Text.ElideRight
+                            wrapMode: dr.error !== "" ? Text.WordWrap : Text.NoWrap
+                        }
+                        RowLayout {
+                            id: battery
+                            visible: dr.paired && dr.dev.connected && dr.dev.battery >= 0 && dr.state === "" && dr.error === ""
+                            spacing: 4
+                            Text { text: "·"; color: Theme.sub; font.family: Theme.sans; font.pixelSize: 12 }
+                            BatteryGlyph { level: dr.dev.battery }
+                            Text { text: page.batteryText(dr.dev); color: Theme.sub; font.family: Theme.sans; font.pixelSize: 12 }
+                        }
+                        Item { Layout.fillWidth: battery.visible }
+                    }
+                }
             }
-            Btn {
-                visible: dr.paired
-                text: page.mac ? "Details…" : "Options…"
-                onClicked: details.openFor(dr.dev.address)
-            }
-            Btn {
-                visible: !dr.paired
-                enabled: dr.state === "" && page.pairing === null
-                text: page.windows ? "Pair" : "Connect"
-                primary: false
-                onClicked: page.pair(dr.dev)
+            RowLayout {
+                id: slot
+                Layout.alignment: dr.stacked ? Qt.AlignLeft : (Qt.AlignRight | Qt.AlignVCenter)
+                Layout.leftMargin: dr.stacked ? 46 : 0
+                spacing: 8
+                Spinner { visible: dr.state !== ""; Layout.preferredWidth: 14; Layout.preferredHeight: 14 }
+                Btn {
+                    visible: dr.paired
+                    enabled: dr.state === "" && page.powered
+                    text: dr.dev.connected ? "Disconnect" : "Connect"
+                    onClicked: page.act(dr.dev.address, dr.dev.connected ? "disconnecting" : "connecting", "kwick-bluetooth " + (dr.dev.connected ? "disconnect " : "connect ") + dr.dev.address)
+                }
+                Btn {
+                    visible: dr.paired
+                    text: page.mac ? "Details…" : "Options…"
+                    onClicked: details.openFor(dr.dev.address)
+                }
+                Btn {
+                    visible: !dr.paired
+                    enabled: dr.state === "" && page.pairing === null
+                    text: page.windows ? "Pair" : "Connect"
+                    primary: false
+                    onClicked: page.pair(dr.dev)
+                }
             }
         }
         Rectangle {
@@ -453,8 +464,8 @@ ColumnLayout {
             last: true
             Field {
                 id: nameField
-                Layout.fillWidth: false
-                Layout.preferredWidth: 220
+                Layout.fillWidth: page.width < 460
+                Layout.preferredWidth: page.width < 460 ? Math.max(160, page.width - 64) : 220
                 maximumLength: 64
                 onAccepted: input.focus = false
                 onEditingFinished: if (text.trim() !== "" && text.trim() !== page.st.name) page.act("adapter", "name", "kwick-bluetooth name " + page.quote(text.trim()))
@@ -602,29 +613,32 @@ ColumnLayout {
         ]
         buttons: [Btn { text: "Done"; primary: true; onClicked: details.close() }]
 
-        RowLayout {
+        GridLayout {
             Layout.fillWidth: true
-            spacing: 12
-            Text { Layout.preferredWidth: 140; text: "Name"; color: Theme.text; font.family: Theme.sans; font.pixelSize: 13; horizontalAlignment: Text.AlignRight }
+            columns: details.width < 440 ? 1 : 2
+            columnSpacing: 12
+            rowSpacing: 4
+            Text { Layout.preferredWidth: details.width < 440 ? -1 : 140; Layout.fillWidth: details.width < 440; text: "Name"; color: Theme.text; font.family: Theme.sans; font.pixelSize: 13; horizontalAlignment: details.width < 440 ? Text.AlignLeft : Text.AlignRight }
             Field { id: renameField; maximumLength: 64; placeholder: details.dev ? details.dev.system_name : ""; onAccepted: details.close() }
         }
-        RowLayout {
+        GridLayout {
             visible: details.dev !== null && details.dev.profiles.length > 1
             Layout.fillWidth: true
-            spacing: 12
-            Text { Layout.preferredWidth: 140; text: "Audio"; color: Theme.text; font.family: Theme.sans; font.pixelSize: 13; horizontalAlignment: Text.AlignRight }
+            columns: details.width < 440 ? 1 : 2
+            columnSpacing: 12
+            rowSpacing: 4
+            Text { Layout.preferredWidth: details.width < 440 ? -1 : 140; Layout.fillWidth: details.width < 440; text: "Audio"; color: Theme.text; font.family: Theme.sans; font.pixelSize: 13; horizontalAlignment: details.width < 440 ? Text.AlignLeft : Text.AlignRight }
             Pick {
                 menuWidth: 340
                 current: details.dev ? details.dev.profile : ""
                 options: details.dev ? details.dev.profiles.map(function (p) { return { id: p.name, label: p.label } }) : []
                 onPicked: id => page.act(details.dev.address, "", "kwick-bluetooth profile " + details.dev.address + " " + page.quote(id))
             }
-            Item { Layout.fillWidth: true }
         }
         Text {
             visible: details.dev !== null && details.dev.profiles.length > 1
             Layout.fillWidth: true
-            Layout.leftMargin: 152
+            Layout.leftMargin: details.width < 440 ? 0 : 152
             text: "High Quality is best for music and video. Headset turns the microphone on for calls, with lower sound quality."
             color: Theme.sub
             font.family: Theme.sans
@@ -635,7 +649,7 @@ ColumnLayout {
             visible: details.dev !== null
             Layout.fillWidth: true
             spacing: 12
-            Item { Layout.preferredWidth: 140 }
+            Item { visible: details.width >= 440; Layout.preferredWidth: 140 }
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 2

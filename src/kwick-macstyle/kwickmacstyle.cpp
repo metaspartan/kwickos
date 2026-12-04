@@ -1432,7 +1432,12 @@ public:
     {
         const QFontMetrics fm(option.font);
         const int text = fm.horizontalAdvance(index.data(Qt::DisplayRole).toString());
-        return QSize(2 * Inset + 2 * Pad + IconSize + Gap + text + 6, RowHeight);
+        return QSize(2 * Inset + 2 * Pad + IconSize + Gap + text + 6, touchPick(RowHeight, touchTarget()));
+    }
+
+    void relayout()
+    {
+        Q_EMIT sizeHintChanged(QModelIndex());
     }
 
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
@@ -1504,6 +1509,13 @@ public:
             }
             updateFlick(widget);
             updateSidebarRows(widget);
+            if (isPageList(widget)) {
+                if (auto view = qobject_cast<QListView *>(widget)) {
+                    if (auto delegate = dynamic_cast<PageDelegate *>(view->itemDelegate())) {
+                        delegate->relayout();
+                    }
+                }
+            }
             QEvent change(QEvent::StyleChange);
             QApplication::sendEvent(widget, &change);
             widget->updateGeometry();
@@ -1627,6 +1639,10 @@ public:
 
     void unpolish(QWidget *widget) override
     {
+        if (widget && widget->property("_kwick_flick").toBool()) {
+            widget->setProperty("_kwick_flick", false);
+            QScroller::ungrabGesture(widget);
+        }
         if (isSidebarView(widget)) {
             widget->removeEventFilter(m_sidebar);
         }

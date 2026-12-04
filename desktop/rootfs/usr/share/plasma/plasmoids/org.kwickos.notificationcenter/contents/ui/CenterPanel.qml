@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
+import QtQuick.Window
 import org.kde.plasma.plasmoid
 import org.kde.notificationmanager as NotificationManager
 import org.kde.kirigami as Kirigami
@@ -14,13 +15,14 @@ FocusScope {
     required property var history
     property bool collapsed: false
     property int focusMinutes: Plasmoid.configuration.focusMinutes
+    readonly property int sidePad: panel.width < 340 ? 12 : 16
 
     function reset() {
         calendar.month = new Date(nc.now.getFullYear(), nc.now.getMonth(), 1)
         forceActiveFocus()
     }
 
-    width: 360
+    width: Math.min(360, Math.max(280, Screen.width - 16))
     height: column.implicitHeight
     Keys.onEscapePressed: Window.window.visible = false
 
@@ -31,26 +33,29 @@ FocusScope {
 
         Item {
             Layout.fillWidth: true
-            Layout.preferredHeight: 52
+            Layout.preferredHeight: Touch.hit(52)
 
             FluentText {
-                x: 20
+                x: panel.sidePad + 4
+                width: Math.max(0, headerActions.x - x - 8)
                 anchors.verticalCenter: parent.verticalCenter
                 text: "Notifications"
                 strong: true
+                elide: Text.ElideRight
             }
 
             Row {
+                id: headerActions
                 anchors.right: parent.right
-                anchors.rightMargin: 12
+                anchors.rightMargin: panel.sidePad - 4
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 4
 
                 MouseArea {
                     id: clear
                     visible: panel.history.count > 0
-                    width: clearLabel.implicitWidth + 20
-                    height: Touch.hit(32)
+                    width: Math.max(Touch.hit(44), clearLabel.implicitWidth + Touch.pick(20, 28))
+                    height: Touch.hit(36)
                     hoverEnabled: true
                     onClicked: panel.history.clear(NotificationManager.Notifications.ClearExpired)
 
@@ -78,7 +83,7 @@ FocusScope {
 
         Flickable {
             Layout.fillWidth: true
-            Layout.preferredHeight: Math.min(list.implicitHeight, 360)
+            Layout.preferredHeight: Math.min(list.implicitHeight, Math.max(180, Math.round(Screen.height * 0.45)), 360)
             Layout.leftMargin: 12
             Layout.rightMargin: 12
             contentHeight: list.implicitHeight
@@ -135,18 +140,21 @@ FocusScope {
 
         Item {
             Layout.fillWidth: true
-            Layout.preferredHeight: 48
+            Layout.preferredHeight: Touch.hit(48)
 
             FluentText {
-                x: 20
+                x: panel.sidePad + 4
+                width: Math.max(0, collapseBtn.x - x - 8)
                 anchors.verticalCenter: parent.verticalCenter
                 text: Qt.formatDate(panel.nc.now, "dddd, MMMM d")
                 strong: true
+                elide: Text.ElideRight
             }
 
             IconButton {
+                id: collapseBtn
                 anchors.right: parent.right
-                anchors.rightMargin: 12
+                anchors.rightMargin: panel.sidePad - 4
                 anchors.verticalCenter: parent.verticalCenter
                 icon: panel.collapsed ? "arrow-up" : "arrow-down"
                 iconSize: 12
@@ -170,7 +178,7 @@ FocusScope {
 
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 64
+            Layout.preferredHeight: Touch.hit(64)
             color: Fluent.footer
             radius: Fluent.overlayRadius - 1
 
@@ -187,9 +195,9 @@ FocusScope {
             }
 
             Row {
-                x: 16
+                x: panel.sidePad
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 4
+                spacing: panel.width < 340 ? 2 : 4
                 visible: !panel.nc.quiet
 
                 IconButton {
@@ -199,7 +207,7 @@ FocusScope {
                 }
 
                 FluentText {
-                    width: 64
+                    width: panel.width < 340 ? 52 : 64
                     height: Touch.hit(32)
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
@@ -214,18 +222,20 @@ FocusScope {
             }
 
             FluentText {
-                x: 20
+                x: panel.sidePad + 4
+                width: Math.max(0, start.x - x - 8)
                 anchors.verticalCenter: parent.verticalCenter
                 visible: panel.nc.quiet
                 text: "Focus session in progress"
+                elide: Text.ElideRight
             }
 
             MouseArea {
                 id: start
                 anchors.right: parent.right
-                anchors.rightMargin: 16
+                anchors.rightMargin: panel.sidePad
                 anchors.verticalCenter: parent.verticalCenter
-                width: startRow.implicitWidth + 24
+                width: Math.max(Touch.hit(44), startRow.implicitWidth + Touch.pick(24, 20))
                 height: Touch.hit(32)
                 hoverEnabled: true
                 onClicked: panel.nc.setQuiet(panel.nc.quiet ? 0 : panel.focusMinutes)

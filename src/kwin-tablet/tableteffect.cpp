@@ -62,13 +62,35 @@ static QString readKwickFile(const QString &name)
     return QString::fromUtf8(file.readAll());
 }
 
+static bool isShellOrHome(Window *window)
+{
+    if (!window || window->isDeleted()) {
+        return true;
+    }
+    if (window->isDesktop() || window->isDock() || window->isSplash() || window->isSpecialWindow() || window->isInputMethod() || window->isPopupWindow() || window->isLockScreen() || window->isLockScreenOverlay()) {
+        return true;
+    }
+    if (window->inherits("KWin::LayerShellV1Window") || window->layer() == DesktopLayer) {
+        return true;
+    }
+    const QString desktop = window->desktopFileName().toLower();
+    const QString klass = window->resourceClass().toLower();
+    const QString name = window->resourceName().toLower();
+    if (desktop == QLatin1String("kwick-apps") || desktop == QLatin1String("kwick-apps-view")
+        || klass == QLatin1String("kwick-apps") || klass == QLatin1String("kwick-apps-view")
+        || name == QLatin1String("kwick-apps") || name == QLatin1String("kwick-apps-view")) {
+        return true;
+    }
+    return false;
+}
+
 TabletEffect::TabletEffect()
 {
     setSource(QUrl(QStringLiteral("qrc:/effects/kwick_tablet/qml/main.qml")));
     m_clock.start();
 
     m_hold.setSingleShot(true);
-    m_hold.setInterval(280);
+    m_hold.setInterval(190);
     connect(&m_hold, &QTimer::timeout, this, &TabletEffect::held);
 
     m_session.setSingleShot(true);
@@ -97,7 +119,7 @@ TabletEffect::TabletEffect()
 
     const QList<Window *> stack = workspace()->stackingOrder();
     for (auto it = stack.crbegin(); it != stack.crend(); ++it) {
-        if ((*it)->isClient() && (*it)->isNormalWindow()) {
+        if (!isShellOrHome(*it) && (*it)->isClient() && (*it)->isNormalWindow() && !(*it)->skipSwitcher() && !(*it)->skipTaskbar()) {
             m_order.append(QPointer<Window>(*it));
         }
     }
@@ -154,11 +176,18 @@ void TabletEffect::reconfigure(ReconfigureFlags flags)
 
     m_lean = readKwickFile(QStringLiteral("performance")).contains(QLatin1String("efficient=true"));
 
-    const KConfigGroup colors = KSharedConfig::openConfig(QStringLiteral("kdeglobals"))->group(QStringLiteral("Colors:Window"));
+    KSharedConfigPtr globals = KSharedConfig::openConfig(QStringLiteral("kdeglobals"));
+    globals->reparseConfiguration();
+    const KConfigGroup colors = globals->group(QStringLiteral("Colors:Window"));
     const QColor window = colors.readEntry("BackgroundNormal", QColor(32, 32, 34));
     m_dark = window.lightnessF() < 0.5;
 
-    m_duration = int(std::max(1.0, animationTime(std::chrono::milliseconds(group.readEntry("Duration", 280)))));
+    const QString factor = globals->group(QStringLiteral("KDE")).readEntry("AnimationDurationFactor", QString()).trimmed();
+    bool numeric = false;
+    const double animFactor = factor.toDouble(&numeric);
+    m_reduceMotion = readKwickFile(QStringLiteral("a11y")).contains(QLatin1String("motion=reduced")) || (numeric && animFactor <= 0.0);
+
+    m_duration = m_reduceMotion ? 1 : int(std::max(1.0, animationTime(std::chrono::milliseconds(group.readEntry("Duration", 280)))));
 
     Q_EMIT configChanged();
     updateTablet();
@@ -261,24 +290,23 @@ void TabletEffect::updateBorders()
 
 bool TabletEffect::fillable(Window *window) const
 {
-    if (!window || window->isDeleted() || !window->isClient() || !window->isNormalWindow() || window->isSpecialWindow()) {
+    if (isShellOrHome(window) || !window->isClient() || !window->isNormalWindow()) {
         return false;
     }
-    if (window->skipTaskbar() || window->keepAbove() || !window->isMaximizable() || !window->isResizable()) {
+    if (window->skipTaskbar() || window->skipSwitcher() || window->keepAbove() || window->keepBelow() || !window->isPlaceable() || !window->isMaximizable() || !window->isResizable()) {
         return false;
     }
     const QRectF area = workspace()->clientArea(MaximizeArea, window);
     const QSizeF most = window->maxSize();
-    const QSizeF least = window->minSize();
-    if (most.width() < area.width() - 1.0 || most.height() < area.height() - 1.0) {
+    if (most.width() < area.width() - 1.0 && most.height() < area.height() - 1.0) {
         return false;
     }
-    return least.width() <= area.width() + 1.0 && least.height() <= area.height() + 1.0;
+    return true;
 }
 
 bool TabletEffect::switchable(Window *window) const
 {
-    return window && !window->isDeleted() && window->isClient() && window->isNormalWindow() && !window->isSpecialWindow()
+    return !isShellOrHome(window) && window->isClient() && window->isNormalWindow()
         && !window->skipSwitcher() && !window->skipTaskbar() && window->isOnCurrentDesktop() && window->isOnCurrentActivity();
 }
 
@@ -418,7 +446,7 @@ bool TabletEffect::framed(EffectWindow *w) const
 
 void TabletEffect::windowAdded(Window *window)
 {
-    if (window->isClient() && window->isNormalWindow()) {
+    if (!isShellOrHome(window) && window->isClient() && window->isNormalWindow() && !window->skipSwitcher() && !window->skipTaskbar()) {
         const QPointer<Window> guard(window);
         if (!m_order.contains(guard)) {
             m_order.prepend(guard);
@@ -459,12 +487,15 @@ void TabletEffect::windowRemoved(Window *window)
     }
     if (isRunning()) {
         rebuildOrder();
+        if (m_phase == QLatin1String("switcher") && m_visible == 0) {
+            home();
+        }
     }
 }
 
 void TabletEffect::windowActivated(Window *window)
 {
-    if (window && window->isClient() && window->isNormalWindow() && !isRunning()) {
+    if (window && !isShellOrHome(window) && window->isClient() && window->isNormalWindow() && !window->skipSwitcher() && !window->skipTaskbar() && !isRunning()) {
         const QPointer<Window> guard(window);
         const int at = m_order.indexOf(guard);
         if (!m_session.isActive()) {
@@ -592,6 +623,11 @@ bool TabletEffect::dark() const
     return m_dark;
 }
 
+bool TabletEffect::reduceMotion() const
+{
+    return m_reduceMotion;
+}
+
 int TabletEffect::radius() const
 {
     return m_radius;
@@ -684,7 +720,19 @@ void TabletEffect::begin(Source source)
     m_velocity = QPointF();
     m_holdAnchor = QPointF();
     m_lastTime = m_clock.elapsed();
+    m_samples.clear();
+    m_samples.append({QPointF(), m_lastTime});
     m_axis.clear();
+    if (source == Source::Edge || source == Source::Zone) {
+        if (m_homeBarPainted.isValid()) {
+            m_trackBar = m_homeBarPainted;
+        } else {
+            Output *output = effects->activeScreen();
+            m_trackBar = output ? homeBarRect(output, output->geometry().bottom()) : QRectF();
+        }
+    } else {
+        m_trackBar = QRectF();
+    }
     setTouching(true);
     if (!m_fromScene) {
         rebuildOrder();
@@ -705,20 +753,32 @@ void TabletEffect::begin(Source source)
 void TabletEffect::track(const QPointF &delta)
 {
     const qint64 now = m_clock.elapsed();
-    const qreal dt = std::max<qint64>(1, now - m_lastTime);
-    const QPointF instant = (delta - m_lastDrag) * 1000.0 / dt;
-    m_velocity = dt > 80 ? instant : m_velocity * 0.45 + instant * 0.55;
+    m_samples.append({delta, now});
+    while (m_samples.size() > 2 && now - m_samples.first().time > 85) {
+        m_samples.removeFirst();
+    }
+    const qint64 span = now - m_samples.first().time;
+    if (span >= 8) {
+        m_velocity = (delta - m_samples.first().pos) * 1000.0 / qreal(span);
+    } else {
+        const qreal dt = std::max<qint64>(1, now - m_lastTime);
+        const QPointF instant = (delta - m_lastDrag) * 1000.0 / dt;
+        m_velocity = dt > 80 ? instant : m_velocity * 0.45 + instant * 0.55;
+    }
     m_lastDrag = delta;
     m_lastTime = now;
     m_drag = delta;
-    if (!m_fromScene && m_axis.isEmpty() && (std::abs(delta.x()) > 12.0 || std::abs(delta.y()) > 12.0)) {
-        const bool sideways = (m_source == Source::Edge || m_source == Source::Zone) && m_cursor >= 0 && std::abs(delta.x()) > std::abs(delta.y()) * 1.2;
+    if (!m_fromScene && m_axis.isEmpty() && std::hypot(delta.x(), delta.y()) > 14.0) {
+        const bool sideways = (m_source == Source::Edge || m_source == Source::Zone) && m_cursor >= 0 && std::abs(delta.x()) > std::abs(delta.y()) * 1.15;
         m_axis = sideways ? QStringLiteral("x") : QStringLiteral("y");
         if (sideways && m_phase == QLatin1String("drag")) {
+            m_hold.stop();
             setPhase(QStringLiteral("slide"));
         }
     }
-    if (std::abs(m_drag.x() - m_holdAnchor.x()) + std::abs(m_drag.y() - m_holdAnchor.y()) > 10.0) {
+    const qreal moved = std::hypot(m_drag.x() - m_holdAnchor.x(), m_drag.y() - m_holdAnchor.y());
+    const qreal speed = std::hypot(m_velocity.x(), m_velocity.y());
+    if (moved > 18.0 && speed > 120.0) {
         m_holdAnchor = m_drag;
         if (m_phase == QLatin1String("drag")) {
             m_hold.start();
@@ -732,7 +792,10 @@ void TabletEffect::held()
     if (m_source == Source::None || m_fromScene || m_phase != QLatin1String("drag")) {
         return;
     }
-    if (-m_drag.y() > 48.0 && m_visible > 0) {
+    Output *output = effects->activeScreen();
+    const qreal height = output ? output->geometry().height() : 800.0;
+    const qreal holdLift = std::clamp(height * 0.06, 44.0, 72.0);
+    if (-m_drag.y() > holdLift && m_visible > 0) {
         setPhase(QStringLiteral("switcher"));
     }
 }
@@ -746,11 +809,24 @@ void TabletEffect::release()
     }
     m_hold.stop();
     m_source = Source::None;
+    m_trackBar = QRectF();
     setTouching(false);
-    if (m_lastTime && m_clock.elapsed() - m_lastTime > 90) {
+    const qint64 now = m_clock.elapsed();
+    if (m_lastTime && now - m_lastTime > 65) {
         m_velocity = QPointF();
         Q_EMIT dragChanged();
+    } else if (m_samples.size() >= 2) {
+        int recent = m_samples.size() - 1;
+        while (recent > 0 && now - m_samples.at(recent - 1).time <= 75) {
+            --recent;
+        }
+        const qint64 span = now - m_samples.at(recent).time;
+        if (span >= 35 && std::hypot(m_drag.x() - m_samples.at(recent).pos.x(), m_drag.y() - m_samples.at(recent).pos.y()) < 10.0) {
+            m_velocity = QPointF();
+            Q_EMIT dragChanged();
+        }
     }
+    m_samples.clear();
     if (!isRunning()) {
         setPhase(QStringLiteral("idle"));
         return;
@@ -759,8 +835,9 @@ void TabletEffect::release()
     const QRectF screen = output ? output->geometry() : QRectF(0, 0, 1280, 800);
     const qreal up = -m_drag.y();
     const qreal vy = m_velocity.y();
+    const qreal switcherDist = std::clamp(screen.height() * 0.12, 84.0, 150.0);
     if (m_fromScene) {
-        if (m_phase == QLatin1String("switcher") && (up > 40.0 || vy < -400.0)) {
+        if (m_phase == QLatin1String("switcher") && (up > 48.0 || (up > 24.0 && vy < -380.0))) {
             home();
         }
         return;
@@ -770,9 +847,12 @@ void TabletEffect::release()
     }
     if (m_phase == QLatin1String("slide")) {
         int next = m_cursor;
-        if (m_drag.x() > screen.width() * 0.2 || m_velocity.x() > 650.0) {
+        const qreal slideDist = std::clamp(screen.width() * 0.16, 68.0, 180.0);
+        const qreal flickDist = 28.0;
+        const qreal flickSpeed = 460.0;
+        if (m_drag.x() > slideDist || (m_drag.x() > flickDist && m_velocity.x() > flickSpeed)) {
             next = m_cursor + 1;
-        } else if (m_drag.x() < -screen.width() * 0.2 || m_velocity.x() < -650.0) {
+        } else if (m_drag.x() < -slideDist || (m_drag.x() < -flickDist && m_velocity.x() < -flickSpeed)) {
             next = m_cursor - 1;
         }
         next = std::clamp(next, 0, std::max(0, m_visible - 1));
@@ -784,14 +864,15 @@ void TabletEffect::release()
         return;
     }
     if (m_cursor < 0) {
-        setPhase(up > screen.height() * 0.2 && m_visible > 0 ? QStringLiteral("switcher") : QStringLiteral("back"));
+        setPhase((up > switcherDist || (up > 32.0 && vy < -380.0)) && m_visible > 0 ? QStringLiteral("switcher") : QStringLiteral("back"));
         return;
     }
-    if (up > screen.height() * 0.1 && (vy < -350.0 || up > screen.height() * 0.4)) {
+    const qreal homeFlickDist = std::clamp(screen.height() * 0.08, 56.0, 96.0);
+    if ((up > homeFlickDist && vy < -420.0) || (up > screen.height() * 0.48 && vy <= 40.0)) {
         home();
         return;
     }
-    if (up > screen.height() * 0.18 && m_visible > 0) {
+    if (up > switcherDist && vy < 240.0 && m_visible > 0) {
         setPhase(QStringLiteral("switcher"));
         return;
     }
@@ -948,6 +1029,18 @@ QString TabletEffect::appName(Window *window)
     return window->caption();
 }
 
+QRectF TabletEffect::homeBarRect(Output *output, qreal bottom) const
+{
+    if (!output) {
+        return QRectF();
+    }
+    const QRectF screen = output->geometry();
+    const qreal ratio = screen.width() < 600.0 ? 0.34 : 0.13;
+    const qreal width = std::round(std::clamp(screen.width() * ratio, 100.0, 156.0));
+    const qreal height = 5.0;
+    return QRectF(std::round(screen.center().x() - width / 2.0), std::round(bottom - 8.0 - height), width, height);
+}
+
 QRectF TabletEffect::homeBarRect(Window *window) const
 {
     Output *output = window ? window->output() : nullptr;
@@ -957,9 +1050,7 @@ QRectF TabletEffect::homeBarRect(Window *window) const
     const QRectF screen = output->geometry();
     const QRectF frame = window->frameGeometry();
     const qreal bottom = frame.bottom() < screen.bottom() - 24.0 ? frame.bottom() : screen.bottom();
-    const qreal width = std::round(std::clamp(screen.width() * 0.11, 96.0, 150.0));
-    const qreal height = 5.0;
-    return QRectF(std::round(screen.center().x() - width / 2.0), std::round(bottom - 8.0 - height), width, height);
+    return homeBarRect(output, bottom);
 }
 
 QRectF TabletEffect::homeBarZone() const
@@ -967,9 +1058,19 @@ QRectF TabletEffect::homeBarZone() const
     if (!m_homeBarWindow || !m_homeBarPainted.isValid()) {
         return QRectF();
     }
+    Output *output = m_homeBarWindow->output();
+    const qreal screenW = output ? output->geometry().width() : 1280.0;
     const QRectF bar = m_homeBarPainted;
-    const qreal width = std::max(bar.width() + 80.0, 220.0);
-    return QRectF(bar.center().x() - width / 2.0, bar.top() - 18.0, width, bar.height() + 26.0);
+    const qreal width = std::min(screenW * 0.72, std::clamp(std::max(bar.width() + 96.0, screenW * 0.24), 240.0, 380.0));
+    return QRectF(bar.center().x() - width / 2.0, bar.top() - 22.0, width, bar.height() + 30.0);
+}
+
+bool TabletEffect::homeBarTracking() const
+{
+    return m_tablet && m_gestures && m_touching
+        && (m_source == Source::Edge || m_source == Source::Zone)
+        && (m_phase == QLatin1String("drag") || m_phase == QLatin1String("slide"))
+        && !effects->isScreenLocked();
 }
 
 bool TabletEffect::touchDown(qint32 id, const QPointF &pos, std::chrono::microseconds time)
@@ -1105,11 +1206,17 @@ void TabletEffect::paintScreen(const RenderTarget &renderTarget, const RenderVie
 {
     if (isRunning()) {
         QuickSceneEffect::paintScreen(renderTarget, viewport, mask, region, screen);
+        if (homeBarTracking() && screen) {
+            const QRectF base = m_trackBar.isValid() ? m_trackBar : homeBarRect(screen, screen->geometry().bottom());
+            if (base.isValid() && screen->geometry().intersects(base.toAlignedRect())) {
+                drawHomeBar(renderTarget, viewport, screen, base);
+            }
+        }
         return;
     }
     effects->paintScreen(renderTarget, viewport, mask, region, screen);
     if (m_homeBarWindow && m_homeBarPainted.isValid() && screen && screen->geometry().intersects(m_homeBarPainted.toAlignedRect())) {
-        drawHomeBar(renderTarget, viewport, screen);
+        drawHomeBar(renderTarget, viewport, screen, m_homeBarPainted);
     }
 }
 
@@ -1250,7 +1357,7 @@ void TabletEffect::drawCorners(const RenderTarget &renderTarget, const RenderVie
     glDisable(GL_BLEND);
 }
 
-void TabletEffect::drawHomeBar(const RenderTarget &renderTarget, const RenderViewport &viewport, Output *screen)
+void TabletEffect::drawHomeBar(const RenderTarget &renderTarget, const RenderViewport &viewport, Output *screen, const QRectF &baseBar)
 {
     Q_UNUSED(renderTarget)
     Q_UNUSED(screen)
@@ -1258,7 +1365,17 @@ void TabletEffect::drawHomeBar(const RenderTarget &renderTarget, const RenderVie
         return;
     }
     const double scale = viewport.scale();
-    const QRectF bar = m_homeBarPainted;
+    const bool active = homeBarTracking();
+    const qreal pull = active ? std::clamp(std::hypot(m_drag.x(), std::min(0.0, m_drag.y())) / 96.0, 0.0, 1.0) : 0.0;
+    QRectF bar = baseBar;
+    if (active) {
+        const qreal widen = m_reduceMotion ? 1.04 : (1.08 + 0.10 * pull);
+        const qreal w = baseBar.width() * widen;
+        const qreal h = baseBar.height() + (m_reduceMotion ? 0.3 : 0.6);
+        const qreal dx = m_reduceMotion ? 0.0 : std::clamp(m_drag.x() * 0.14, -24.0, 24.0);
+        const qreal dy = m_reduceMotion ? 0.0 : std::clamp(m_drag.y() * 0.10, -14.0, 2.0);
+        bar = QRectF(baseBar.center().x() + dx - w / 2.0, baseBar.center().y() + dy - h / 2.0, w, h);
+    }
     const QRectF quad = bar.adjusted(-3, -3, 3, 3);
     GLVertexBuffer *vbo = GLVertexBuffer::streamingBuffer();
     vbo->reset();
@@ -1289,11 +1406,15 @@ void TabletEffect::drawHomeBar(const RenderTarget &renderTarget, const RenderVie
     shader->setUniform("uRadius", float(bar.height() * scale / 2.0));
     shader->setUniform("uScale", float(scale));
     if (m_dark) {
-        shader->setUniform("uColor", QVector4D(1.0f, 1.0f, 1.0f, 0.86f));
-        shader->setUniform("uEdge", QVector4D(0.0f, 0.0f, 0.0f, 0.28f));
+        const float alpha = active ? float(0.94 + 0.06 * pull) : 0.86f;
+        const float halo = active ? 0.38f : 0.28f;
+        shader->setUniform("uColor", QVector4D(1.0f, 1.0f, 1.0f, alpha));
+        shader->setUniform("uEdge", QVector4D(0.0f, 0.0f, 0.0f, halo));
     } else {
-        shader->setUniform("uColor", QVector4D(0.07f, 0.07f, 0.08f, 0.78f));
-        shader->setUniform("uEdge", QVector4D(1.0f, 1.0f, 1.0f, 0.45f));
+        const float alpha = active ? float(0.90 + 0.08 * pull) : 0.78f;
+        const float halo = active ? 0.58f : 0.45f;
+        shader->setUniform("uColor", QVector4D(0.07f, 0.07f, 0.08f, alpha));
+        shader->setUniform("uEdge", QVector4D(1.0f, 1.0f, 1.0f, halo));
     }
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);

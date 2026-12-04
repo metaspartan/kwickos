@@ -17,7 +17,7 @@ Popup {
 
     parent: Overlay.overlay
     anchors.centerIn: parent
-    width: 440
+    width: Math.min(440, (parent ? parent.width : 440) - 32)
     height: Math.min(implicitHeight, Math.max(200, (parent ? parent.height : implicitHeight + 40) - 40))
     modal: true
     focus: true
@@ -124,7 +124,7 @@ Popup {
                 visible: dlg.cancelText !== ""
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
-                implicitHeight: 28
+                implicitHeight: Touch.hit(28)
                 radius: 7
                 color: ca.pressed ? Look.pressed : Look.light ? "#e3e3e6" : "#4a4a4d"
                 Text { anchors.centerIn: parent; text: dlg.cancelText; color: Look.text; font.family: Look.sans; font.pixelSize: 13; font.weight: Font.Medium }
@@ -133,7 +133,7 @@ Popup {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
-                implicitHeight: 28
+                implicitHeight: Touch.hit(28)
                 radius: 7
                 opacity: dlg.confirmEnabled ? 1 : 0.45
                 color: dlg.danger ? (oa.pressed ? Qt.darker(Look.bad, 1.1) : Look.bad) : (oa.pressed ? Qt.darker(Look.fill, 1.1) : Look.fill)
@@ -156,7 +156,7 @@ Popup {
                     visible: dlg.cancelText !== ""
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
-                    implicitHeight: 40
+                    implicitHeight: Touch.hit(40)
                     radius: 20
                     color: ga.pressed ? Look.pressed : Look.openBg
                     Text { anchors.centerIn: parent; text: dlg.cancelText; color: Look.text; font.family: Look.sans; font.pixelSize: 14; font.weight: Font.Bold }
@@ -165,7 +165,7 @@ Popup {
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
-                    implicitHeight: 40
+                    implicitHeight: Touch.hit(40)
                     radius: 20
                     opacity: dlg.confirmEnabled ? 1 : 0.45
                     color: dlg.danger ? (gb.pressed ? Qt.darker("#e01b24", 1.1) : "#e01b24") : (gb.pressed ? Qt.darker(Look.fill, 1.1) : Look.fill)

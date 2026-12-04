@@ -380,22 +380,29 @@ ColumnLayout {
         Item {
             Layout.fillWidth: true
             implicitHeight: banner.implicitHeight + 28
-            RowLayout {
+            GridLayout {
                 id: banner
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.leftMargin: 16
                 anchors.rightMargin: 16
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 12
-                DeviceGlyph { width: 26; height: 26; kind: "speakers"; ink: Theme.warn }
-                ColumnLayout {
+                columns: page.width < 460 ? 1 : 2
+                columnSpacing: 12
+                rowSpacing: 10
+                RowLayout {
                     Layout.fillWidth: true
-                    spacing: 2
-                    Text { text: "Sound isn't running"; color: Theme.text; font.family: Theme.sans; font.pixelSize: 13; font.weight: Font.DemiBold }
-                    Text { Layout.fillWidth: true; text: "PipeWire, the service that plays and records audio, has stopped. Restarting it usually brings your speakers and microphones back."; color: Theme.sub; font.family: Theme.sans; font.pixelSize: 12; wrapMode: Text.WordWrap }
+                    spacing: 12
+                    DeviceGlyph { Layout.preferredWidth: 26; Layout.preferredHeight: 26; kind: "speakers"; ink: Theme.warn }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+                        Text { text: "Sound isn't running"; color: Theme.text; font.family: Theme.sans; font.pixelSize: 13; font.weight: Font.DemiBold }
+                        Text { Layout.fillWidth: true; text: "PipeWire, the service that plays and records audio, has stopped. Restarting it usually brings your speakers and microphones back."; color: Theme.sub; font.family: Theme.sans; font.pixelSize: 12; wrapMode: Text.WordWrap }
+                    }
                 }
                 Btn {
+                    Layout.alignment: page.width < 460 ? Qt.AlignRight : (Qt.AlignRight | Qt.AlignVCenter)
                     text: page.restarting ? "Restarting…" : "Restart Sound"
                     primary: true
                     enabled: !page.restarting
@@ -603,6 +610,7 @@ ColumnLayout {
                 title: page.mac ? "Output volume" : "Volume"
                 subtitle: page.out && page.out.mute ? "Muted" : ""
                 RowLayout {
+                    Layout.fillWidth: page.width < 500
                     spacing: 8
                     IconButton {
                         visible: !page.mac
@@ -612,7 +620,9 @@ ColumnLayout {
                     }
                     VolumeGlyph { visible: page.mac; width: 14; height: 14; waves: 0 }
                     LiveSld {
-                        Layout.preferredWidth: page.mac ? 220 : 240
+                        Layout.fillWidth: page.width < 500
+                        Layout.minimumWidth: 100
+                        Layout.preferredWidth: page.width < 500 ? 150 : (page.mac ? 220 : 240)
                         from: 0
                         to: page.maxVolume
                         step: 1
@@ -646,10 +656,13 @@ ColumnLayout {
                 title: "Balance"
                 subtitle: page.out && page.out.balance !== 0 ? (page.out.balance < 0 ? "More to the left (" + (-page.out.balance) + "%)" : "More to the right (" + page.out.balance + "%)") : ""
                 RowLayout {
+                    Layout.fillWidth: page.width < 500
                     spacing: 10
                     Text { text: "Left"; color: Theme.sub; font.family: Theme.sans; font.pixelSize: 12 }
                     Item {
-                        Layout.preferredWidth: page.mac ? 220 : 240
+                        Layout.fillWidth: page.width < 500
+                        Layout.minimumWidth: 100
+                        Layout.preferredWidth: page.width < 500 ? 160 : (page.mac ? 220 : 240)
                         implicitHeight: bal.implicitHeight
                         Rectangle { anchors.horizontalCenter: parent.horizontalCenter; anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: -9; width: 1; height: 4; color: Theme.faint }
                         Rectangle { anchors.horizontalCenter: parent.horizontalCenter; anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: 9; width: 1; height: 4; color: Theme.faint }
@@ -682,6 +695,7 @@ ColumnLayout {
                 title: page.mac ? "Input volume" : "Volume"
                 subtitle: page.inp && page.inp.mute ? "Muted, apps hear silence" : ""
                 RowLayout {
+                    Layout.fillWidth: page.width < 500
                     spacing: 8
                     IconButton {
                         visible: !page.mac
@@ -691,7 +705,9 @@ ColumnLayout {
                     }
                     VolumeGlyph { visible: page.mac; mic: true; width: 13; height: 13 }
                     LiveSld {
-                        Layout.preferredWidth: page.mac ? 220 : 240
+                        Layout.fillWidth: page.width < 500
+                        Layout.minimumWidth: 100
+                        Layout.preferredWidth: page.width < 500 ? 150 : (page.mac ? 220 : 240)
                         from: 0
                         to: 100
                         step: 1
@@ -721,10 +737,12 @@ ColumnLayout {
             Cell {
                 title: "Input level"
                 RowLayout {
+                    Layout.fillWidth: page.width < 500 && page.win11
                     spacing: 0
                     Item {
                         visible: page.win11
-                        Layout.preferredWidth: 282
+                        Layout.fillWidth: page.width < 500
+                        Layout.preferredWidth: page.width < 500 ? 180 : 282
                         implicitHeight: 6
                         Rectangle {
                             anchors.fill: parent
@@ -1004,10 +1022,13 @@ ColumnLayout {
                 Cell {
                     title: "Alert volume"
                     RowLayout {
+                        Layout.fillWidth: page.width < 500
                         spacing: 8
                         VolumeGlyph { width: 14; height: 14; waves: 0 }
                         LiveSld {
-                            Layout.preferredWidth: 220
+                            Layout.fillWidth: page.width < 500
+                            Layout.minimumWidth: 100
+                            Layout.preferredWidth: page.width < 500 ? 160 : 220
                             from: 0
                             to: 100
                             live: page.se.alert_volume !== undefined ? page.se.alert_volume : 100
@@ -1099,41 +1120,64 @@ ColumnLayout {
                         id: app
                         required property var modelData
                         required property int index
+                        readonly property bool stacked: width > 0 && width < 560
                         Layout.fillWidth: true
-                        implicitHeight: Math.max(Touch.hit(56), 58)
-                        RowLayout {
-                            anchors.fill: parent
+                        implicitHeight: Math.max(Touch.hit(56), appGrid.implicitHeight + 18)
+                        GridLayout {
+                            id: appGrid
+                            anchors.left: parent.left
+                            anchors.right: parent.right
                             anchors.leftMargin: 14
                             anchors.rightMargin: 14
-                            spacing: 10
-                            AppIcon { name: page.appTitle(app.modelData); icon: app.modelData.icon }
-                            ColumnLayout {
+                            anchors.verticalCenter: parent.verticalCenter
+                            columns: app.stacked ? 1 : 2
+                            columnSpacing: 10
+                            rowSpacing: 8
+                            RowLayout {
                                 Layout.fillWidth: true
-                                Layout.minimumWidth: 80
-                                spacing: 1
-                                Text { Layout.fillWidth: true; text: page.appTitle(app.modelData); color: Theme.text; font.family: Theme.sans; font.pixelSize: 13; font.weight: Font.Medium; elide: Text.ElideRight }
-                                Text { Layout.fillWidth: true; visible: text !== ""; text: app.modelData.media; color: Theme.sub; font.family: Theme.sans; font.pixelSize: 12; elide: Text.ElideRight }
+                                spacing: 10
+                                AppIcon { name: page.appTitle(app.modelData); icon: app.modelData.icon }
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 80
+                                    spacing: 1
+                                    Text { Layout.fillWidth: true; text: page.appTitle(app.modelData); color: Theme.text; font.family: Theme.sans; font.pixelSize: 13; font.weight: Font.Medium; elide: Text.ElideRight }
+                                    Text { Layout.fillWidth: true; visible: text !== ""; text: app.modelData.media; color: Theme.sub; font.family: Theme.sans; font.pixelSize: 12; elide: Text.ElideRight }
+                                }
                             }
-                            IconButton {
-                                muted: app.modelData.mute
-                                waves: app.modelData.volume > 66 ? 3 : app.modelData.volume > 33 ? 2 : 1
-                                onClicked: { page.patchApp(app.modelData.id, "mute", !app.modelData.mute); page.ks("app-mute " + app.modelData.id + " " + (app.modelData.mute ? "off" : "on")) }
-                            }
-                            LiveSld {
-                                Layout.preferredWidth: 140
-                                from: 0
-                                to: 100
-                                live: Math.min(100, app.modelData.volume)
-                                opacity: app.modelData.mute ? 0.55 : 1
-                                onMoved: (v) => { page.patchApp(app.modelData.id, "volume", Math.round(v)); Sys.run("wpctl set-volume " + app.modelData.id + " " + (Math.round(v) / 100).toFixed(2)) }
-                            }
-                            Text { Layout.preferredWidth: 28; text: app.modelData.volume; color: Theme.sub; font.family: Theme.sans; font.pixelSize: 12; horizontalAlignment: Text.AlignRight }
-                            Pick {
-                                implicitWidth: 170
-                                menuWidth: 260
-                                options: [{ id: "", label: "Default", sub: page.out ? page.out.label : "" }].concat(page.outputs.map(function (d) { return { id: d.name, label: d.label, sub: page.devSub(d) } }))
-                                current: app.modelData.target
-                                onPicked: (id) => { page.patchApp(app.modelData.id, "target", id); page.ks("app-move " + app.modelData.id + " " + (id === "" ? "default" : page.q(id))) }
+                            GridLayout {
+                                Layout.fillWidth: app.stacked
+                                columns: app.width > 0 && app.width < 460 ? 1 : 2
+                                columnSpacing: 10
+                                rowSpacing: 8
+                                RowLayout {
+                                    Layout.fillWidth: app.stacked
+                                    spacing: 8
+                                    IconButton {
+                                        muted: app.modelData.mute
+                                        waves: app.modelData.volume > 66 ? 3 : app.modelData.volume > 33 ? 2 : 1
+                                        onClicked: { page.patchApp(app.modelData.id, "mute", !app.modelData.mute); page.ks("app-mute " + app.modelData.id + " " + (app.modelData.mute ? "off" : "on")) }
+                                    }
+                                    LiveSld {
+                                        Layout.fillWidth: app.stacked
+                                        Layout.minimumWidth: 90
+                                        Layout.preferredWidth: 140
+                                        from: 0
+                                        to: 100
+                                        live: Math.min(100, app.modelData.volume)
+                                        opacity: app.modelData.mute ? 0.55 : 1
+                                        onMoved: (v) => { page.patchApp(app.modelData.id, "volume", Math.round(v)); Sys.run("wpctl set-volume " + app.modelData.id + " " + (Math.round(v) / 100).toFixed(2)) }
+                                    }
+                                    Text { Layout.preferredWidth: 28; text: app.modelData.volume; color: Theme.sub; font.family: Theme.sans; font.pixelSize: 12; horizontalAlignment: Text.AlignRight }
+                                }
+                                Pick {
+                                    Layout.fillWidth: app.width > 0 && app.width < 460
+                                    implicitWidth: 170
+                                    menuWidth: 260
+                                    options: [{ id: "", label: "Default", sub: page.out ? page.out.label : "" }].concat(page.outputs.map(function (d) { return { id: d.name, label: d.label, sub: page.devSub(d) } }))
+                                    current: app.modelData.target
+                                    onPicked: (id) => { page.patchApp(app.modelData.id, "target", id); page.ks("app-move " + app.modelData.id + " " + (id === "" ? "default" : page.q(id))) }
+                                }
                             }
                         }
                         Rectangle { visible: app.index < page.apps.length - 1; anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right; anchors.leftMargin: 58; height: 1; color: Theme.line }
@@ -1149,43 +1193,58 @@ ColumnLayout {
                         id: recApp
                         required property var modelData
                         required property int index
+                        readonly property bool stacked: width > 0 && width < 480
                         Layout.fillWidth: true
-                        implicitHeight: Math.max(Touch.hit(52), 54)
-                        RowLayout {
-                            anchors.fill: parent
+                        implicitHeight: Math.max(Touch.hit(52), recGrid.implicitHeight + 18)
+                        GridLayout {
+                            id: recGrid
+                            anchors.left: parent.left
+                            anchors.right: parent.right
                             anchors.leftMargin: 14
                             anchors.rightMargin: 14
-                            spacing: 10
-                            AppIcon { name: page.appTitle(recApp.modelData); icon: recApp.modelData.icon }
-                            ColumnLayout {
+                            anchors.verticalCenter: parent.verticalCenter
+                            columns: recApp.stacked ? 1 : 2
+                            columnSpacing: 10
+                            rowSpacing: 8
+                            RowLayout {
                                 Layout.fillWidth: true
-                                spacing: 1
-                                Text { Layout.fillWidth: true; text: page.appTitle(recApp.modelData); color: Theme.text; font.family: Theme.sans; font.pixelSize: 13; font.weight: Font.Medium; elide: Text.ElideRight }
-                                Text {
+                                spacing: 10
+                                AppIcon { name: page.appTitle(recApp.modelData); icon: recApp.modelData.icon }
+                                ColumnLayout {
                                     Layout.fillWidth: true
-                                    text: {
-                                        var m = recApp.modelData
-                                        var d = page.byName(page.inputs, m.device)
-                                        var o = page.byName(page.outputs, m.device)
-                                        return m.mute ? "Muted for this app" : d ? "Listening to " + d.label : o ? "Recording what plays on " + o.label : "Listening"
+                                    spacing: 1
+                                    Text { Layout.fillWidth: true; text: page.appTitle(recApp.modelData); color: Theme.text; font.family: Theme.sans; font.pixelSize: 13; font.weight: Font.Medium; elide: Text.ElideRight }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: {
+                                            var m = recApp.modelData
+                                            var d = page.byName(page.inputs, m.device)
+                                            var o = page.byName(page.outputs, m.device)
+                                            return m.mute ? "Muted for this app" : d ? "Listening to " + d.label : o ? "Recording what plays on " + o.label : "Listening"
+                                        }
+                                        color: recApp.modelData.mute ? Theme.bad : Theme.sub
+                                        font.family: Theme.sans
+                                        font.pixelSize: 12
+                                        elide: Text.ElideRight
                                     }
-                                    color: recApp.modelData.mute ? Theme.bad : Theme.sub
-                                    font.family: Theme.sans
-                                    font.pixelSize: 12
-                                    elide: Text.ElideRight
                                 }
                             }
-                            IconButton {
-                                mic: true
-                                muted: recApp.modelData.mute
-                                onClicked: { page.patchApp(recApp.modelData.id, "mute", !recApp.modelData.mute); page.ks("app-mute " + recApp.modelData.id + " " + (recApp.modelData.mute ? "off" : "on")) }
-                            }
-                            Pick {
-                                implicitWidth: 170
-                                menuWidth: 260
-                                options: [{ id: "", label: "Default", sub: page.inp ? page.inp.label : "" }].concat(page.inputs.map(function (d) { return { id: d.name, label: d.label, sub: page.devSub(d) } }))
-                                current: recApp.modelData.target
-                                onPicked: (id) => { page.patchApp(recApp.modelData.id, "target", id); page.ks("app-move " + recApp.modelData.id + " " + (id === "" ? "default" : page.q(id))) }
+                            RowLayout {
+                                Layout.fillWidth: recApp.stacked
+                                spacing: 8
+                                IconButton {
+                                    mic: true
+                                    muted: recApp.modelData.mute
+                                    onClicked: { page.patchApp(recApp.modelData.id, "mute", !recApp.modelData.mute); page.ks("app-mute " + recApp.modelData.id + " " + (recApp.modelData.mute ? "off" : "on")) }
+                                }
+                                Pick {
+                                    Layout.fillWidth: recApp.stacked
+                                    implicitWidth: 170
+                                    menuWidth: 260
+                                    options: [{ id: "", label: "Default", sub: page.inp ? page.inp.label : "" }].concat(page.inputs.map(function (d) { return { id: d.name, label: d.label, sub: page.devSub(d) } }))
+                                    current: recApp.modelData.target
+                                    onPicked: (id) => { page.patchApp(recApp.modelData.id, "target", id); page.ks("app-move " + recApp.modelData.id + " " + (id === "" ? "default" : page.q(id))) }
+                                }
                             }
                         }
                         Rectangle { visible: recApp.index < page.recording.length - 1; anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right; anchors.leftMargin: 58; height: 1; color: Theme.line }

@@ -26,9 +26,11 @@ ColumnLayout {
     }
 
     SectionTitle { text: "DESKTOP LAYOUT" }
-    RowLayout {
+    GridLayout {
         Layout.fillWidth: true
-        spacing: 14
+        columns: page.width < 520 ? 1 : 3
+        columnSpacing: 14
+        rowSpacing: 12
         Repeater {
             model: [
                 { id: "macos", name: "Cupertino", sub: "Menu bar and dock" },
@@ -41,7 +43,7 @@ ColumnLayout {
                 readonly property bool on: Sys.layout === modelData.id
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
-                implicitHeight: 250
+                implicitHeight: page.width < 520 ? 186 : 250
                 radius: 14
                 color: Theme.card
                 border.width: on ? 2 : 1
@@ -92,8 +94,8 @@ ColumnLayout {
                         id: swatchRow
                         required property var modelData
                         required property int index
-                        Layout.alignment: Qt.AlignRight
-                        spacing: Touch.grow(8, 8)
+                        Layout.alignment: page.width < 520 ? Qt.AlignLeft : Qt.AlignRight
+                        spacing: page.width < 460 ? Touch.grow(7, 4) : Touch.grow(8, 8)
                         Repeater {
                             model: swatchRow.modelData
                             delegate: Swatch {
@@ -165,7 +167,7 @@ ColumnLayout {
                 spacing: 14
                 Sld {
                     anchors.verticalCenter: parent.verticalCenter
-                    implicitWidth: 220
+                    implicitWidth: page.width < 460 ? Math.max(140, page.width - 110) : 220
                     from: 0
                     to: 24
                     step: 1

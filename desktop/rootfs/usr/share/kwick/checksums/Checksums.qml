@@ -84,7 +84,7 @@ Window {
     color: bg
     width: mac ? 620 : 660
     height: mac ? 470 : 520
-    minimumWidth: mac ? 480 : 520
+    minimumWidth: 320
     minimumHeight: 300
     visible: true
 

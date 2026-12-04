@@ -11,8 +11,8 @@ Rectangle {
     property bool flat: false
     property bool enabled: true
     signal clicked()
-    implicitWidth: row.implicitWidth + (Look.win ? 24 : 26)
-    implicitHeight: Look.mac ? 28 : Look.win ? 32 : 34
+    implicitWidth: Touch.hit(row.implicitWidth + (Look.win ? 24 : 26))
+    implicitHeight: Touch.hit(Look.mac ? 28 : Look.win ? 32 : 34)
     radius: Look.mac && primary ? height / 2 : Look.controlRadius
     readonly property bool macOff: Look.mac && !enabled
     opacity: enabled || macOff ? 1 : 0.45

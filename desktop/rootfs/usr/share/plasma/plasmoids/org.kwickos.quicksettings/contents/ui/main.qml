@@ -25,6 +25,8 @@ PlasmoidItem {
     readonly property var vpnUp: vpnProfiles.filter(p => p.state === "connected" || p.state === "connecting")
     readonly property bool airplane: PlasmaNM.Configuration.airplaneModeEnabled
     readonly property bool saver: profiles.activeProfile === "power-saver"
+    property bool rotationLocked: false
+    readonly property string rotationCmd: "sh -c 'sed -n \"s/^rotation=//p\" \"${XDG_CONFIG_HOME:-$HOME/.config}/kwick/touch\" 2>/dev/null | tail -n 1'"
     readonly property string netIcon: airplane ? "network-flightmode-on"
         : net && net.wifiName ? "network-wireless-connected-100"
         : net && net.wiredName ? "network-wired-activated"
@@ -41,6 +43,21 @@ PlasmoidItem {
 
     function run(cmd) {
         exec.connectSource(cmd)
+    }
+
+    function readRotation() {
+        touchState.connectSource(rotationCmd)
+    }
+
+    function toggleRotation() {
+        const next = !rotationLocked
+        rotationLocked = next
+        run("kwick-touch rotation " + (next ? "locked" : "auto"))
+    }
+
+    function takeScreenshot() {
+        close()
+        run("sh -c 'sleep 0.25; kwick-capture || spectacle'")
     }
 
     function close() {
@@ -97,10 +114,21 @@ PlasmoidItem {
     toolTipMainText: flyout.visible ? "" : net && net.wifiName ? net.wifiName : net && net.wiredName ? "Ethernet" : "Not connected"
     toolTipSubText: sound && sound.available ? "Volume " + Math.round(sound.value * 100) + "%" : ""
 
+    Component.onCompleted: readRotation()
+
     P5Support.DataSource {
         id: exec
         engine: "executable"
         onNewData: source => disconnectSource(source)
+    }
+
+    P5Support.DataSource {
+        id: touchState
+        engine: "executable"
+        onNewData: (source, data) => {
+            root.rotationLocked = ((data["stdout"] || "").trim() === "locked")
+            disconnectSource(source)
+        }
     }
 
     PlasmaNM.Handler {
@@ -160,7 +188,12 @@ PlasmoidItem {
 
     Flyout {
         id: flyout
-        onVisibleChanged: if (visible) panel.page = ""
+        onVisibleChanged: {
+            if (visible) {
+                panel.page = ""
+                root.readRotation()
+            }
+        }
         mainItem: QuickPanel {
             id: panel
             qs: root

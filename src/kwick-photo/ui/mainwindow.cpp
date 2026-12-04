@@ -38,6 +38,10 @@
 #include <QMimeData>
 #include <QPainter>
 #include <QPushButton>
+#include <QResizeEvent>
+#include <QScreen>
+#include <QScrollArea>
+#include <QScroller>
 #include <QSettings>
 #include <QShortcut>
 #include <QSplitter>
@@ -243,9 +247,11 @@ MainWindow::MainWindow(QWidget *parent)
     body->addWidget(m_rail);
 
     auto *split = new QSplitter(Qt::Horizontal, central);
+    m_mainSplit = split;
     split->setChildrenCollapsible(false);
     split->setHandleWidth(1);
     auto *docArea = new QWidget(split);
+    docArea->setMinimumWidth(260);
     auto *docLayout = new QVBoxLayout(docArea);
     docLayout->setContentsMargins(0, 0, 0, 0);
     docLayout->setSpacing(0);
@@ -274,11 +280,14 @@ MainWindow::MainWindow(QWidget *parent)
     split->addWidget(docArea);
     buildSidebar();
     split->addWidget(m_sidebar);
+    split->setCollapsible(0, false);
+    split->setCollapsible(1, true);
     split->setStretchFactor(0, 1);
     split->setStretchFactor(1, 0);
     body->addWidget(split, 1);
     outer->addLayout(body, 1);
     setCentralWidget(central);
+    setMinimumSize(520, 420);
 
     buildActions();
     buildMenus();
@@ -309,13 +318,21 @@ MainWindow::MainWindow(QWidget *parent)
 
     QSettings s = appSettings();
     if (!restoreGeometry(s.value(QStringLiteral("window/geometry")).toByteArray())) {
-        resize(1440, 900);
+        QSize initial(1440, 900);
+        if (QScreen *scr = QGuiApplication::primaryScreen()) {
+            const QSize avail = scr->availableSize();
+            if (avail.isValid()) {
+                initial = initial.boundedTo(avail);
+            }
+        }
+        resize(initial);
     }
     m_sideSplit->restoreState(s.value(QStringLiteral("window/sidebar")).toByteArray());
     m_rulers = s.value(QStringLiteral("view/rulers"), false).toBool();
     action(QStringLiteral("view.rulers"))->setChecked(m_rulers);
     updateActions();
     updateTitle();
+    updateResponsiveLayout();
 }
 
 MainWindow::~MainWindow() = default;
@@ -469,7 +486,14 @@ void MainWindow::buildActions()
             Q_EMIT d->guidesChanged();
         }
     });
-    QAction *side = makeAction(QStringLiteral("view.sidebar"), tr("Sidebar"), QString(), QKeySequence(QStringLiteral("Ctrl+Shift+H")), [this] { m_sidebar->setVisible(action(QStringLiteral("view.sidebar"))->isChecked()); });
+    QAction *side = makeAction(QStringLiteral("view.sidebar"), tr("Sidebar"), QString(), QKeySequence(QStringLiteral("Ctrl+Shift+H")), [this] {
+        const bool on = action(QStringLiteral("view.sidebar"))->isChecked();
+        m_autoCollapsed = false;
+        m_sidebar->setVisible(on);
+        if (m_sidebarBtn) {
+            m_sidebarBtn->setChecked(on);
+        }
+    });
     side->setCheckable(true);
     side->setChecked(true);
     makeAction(QStringLiteral("view.fullscreen"), tr("Full Screen"), QString(), QKeySequence::FullScreen, [this] { setWindowState(windowState() ^ Qt::WindowFullScreen); });
@@ -621,7 +645,7 @@ void MainWindow::buildHeader()
     l->addWidget(separatorLine(m_header));
     m_toolLabel = new QLabel(m_header);
     m_toolLabel->setObjectName(QStringLiteral("PanelTitle"));
-    m_toolLabel->setMinimumWidth(t->touch() ? 110 : 92);
+    m_toolLabel->setMinimumWidth(0);
     l->addWidget(m_toolLabel);
     m_options = new QStackedWidget(m_header);
     m_options->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
@@ -643,12 +667,23 @@ void MainWindow::buildHeader()
     l->addWidget(m_zoomLabel);
     l->addWidget(zoomIn);
     l->addWidget(fit);
-    auto *exportBtn = new QPushButton(Theme::instance()->icon(QStringLiteral("export")), tr("Export"), m_header);
-    exportBtn->setToolTip(tr("Export a flattened copy (Ctrl+Shift+E)"));
-    connect(exportBtn, &QPushButton::clicked, this, [this] { exportDocument(false); });
-    exportBtn->setProperty("kpNeedsDoc", true);
+    m_sidebarBtn = new IconButton(QStringLiteral("layers"), tr("Toggle Panels (Ctrl+Shift+H)"), m_header);
+    m_sidebarBtn->setCheckable(true);
+    m_sidebarBtn->setChecked(true);
+    connect(m_sidebarBtn, &QToolButton::clicked, this, [this](bool on) {
+        if (QAction *a = action(QStringLiteral("view.sidebar"))) {
+            if (a->isChecked() != on) {
+                a->trigger();
+            }
+        }
+    });
+    l->addWidget(m_sidebarBtn);
+    m_exportBtn = new QPushButton(Theme::instance()->icon(QStringLiteral("export")), tr("Export"), m_header);
+    m_exportBtn->setToolTip(tr("Export a flattened copy (Ctrl+Shift+E)"));
+    connect(m_exportBtn, &QPushButton::clicked, this, [this] { exportDocument(false); });
+    m_exportBtn->setProperty("kpNeedsDoc", true);
     l->addSpacing(4);
-    l->addWidget(exportBtn);
+    l->addWidget(m_exportBtn);
 }
 
 void MainWindow::buildToolRail()
@@ -658,8 +693,21 @@ void MainWindow::buildToolRail()
     m_rail->setAttribute(Qt::WA_StyledBackground);
     Theme *t = Theme::instance();
     const int bs = t->toolButton();
-    auto *l = new QGridLayout(m_rail);
-    l->setContentsMargins(6, 8, 6, 10);
+    auto *railOuter = new QVBoxLayout(m_rail);
+    railOuter->setContentsMargins(0, 0, 0, 8);
+    railOuter->setSpacing(4);
+    auto *railScroll = new QScrollArea(m_rail);
+    railScroll->setFrameShape(QFrame::NoFrame);
+    railScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    railScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    railScroll->setWidgetResizable(true);
+    railScroll->setMinimumHeight(0);
+    railScroll->viewport()->setAutoFillBackground(false);
+    QScroller::grabGesture(railScroll->viewport(), QScroller::TouchGesture);
+    auto *railInner = new QWidget(railScroll);
+    railInner->setAutoFillBackground(false);
+    auto *l = new QGridLayout(railInner);
+    l->setContentsMargins(6, 8, 6, 4);
     l->setSpacing(t->touch() ? 4 : 2);
     const int cols = t->touch() ? 2 : 1;
     int row = 0;
@@ -678,7 +726,7 @@ void MainWindow::buildToolRail()
     bool first = true;
     for (const QStringList &section : sections) {
         if (!first) {
-            auto *sep = new QFrame(m_rail);
+            auto *sep = new QFrame(railInner);
             sep->setFixedHeight(t->touch() ? 13 : 9);
             sep->setFrameShape(QFrame::NoFrame);
             sep->setObjectName(QStringLiteral("RailSeparator"));
@@ -694,7 +742,7 @@ void MainWindow::buildToolRail()
             if (tools.isEmpty()) {
                 continue;
             }
-            auto *b = new RailButton(m_rail, tools.size() > 1);
+            auto *b = new RailButton(railInner, tools.size() > 1);
             b->setCheckable(true);
             b->setFixedSize(bs, bs);
             b->setIconSize(QSize(t->iconSize() + 2, t->iconSize() + 2));
@@ -730,9 +778,11 @@ void MainWindow::buildToolRail()
     if (col != 0) {
         ++row;
     }
-    l->setRowStretch(row++, 1);
+    l->setRowStretch(row, 1);
+    railScroll->setWidget(railInner);
+    railOuter->addWidget(railScroll, 1);
     m_colorWell = new ColorWell(m_editor, m_rail);
-    l->addWidget(m_colorWell, row, 0, 1, cols, Qt::AlignHCenter);
+    railOuter->addWidget(m_colorWell, 0, Qt::AlignHCenter);
     m_rail->setFixedWidth(cols * bs + (cols - 1) * l->spacing() + 12);
 }
 
@@ -758,7 +808,7 @@ void MainWindow::buildSidebar()
     m_sidebar->setObjectName(QStringLiteral("Sidebar"));
     m_sidebar->setAttribute(Qt::WA_StyledBackground);
     Theme *t = Theme::instance();
-    m_sidebar->setMinimumWidth(t->touch() ? 320 : 272);
+    m_sidebar->setMinimumWidth(t->touch() ? 260 : 240);
     m_sidebar->setMaximumWidth(520);
     auto *l = new QVBoxLayout(m_sidebar);
     l->setContentsMargins(0, 0, 0, 0);
@@ -789,7 +839,7 @@ void MainWindow::buildSidebar()
     m_sideSplit->addWidget(top);
 
     QWidget *bottom = section(m_bottomSwitch, m_bottomStack, {tr("Layers"), tr("History")}, {createLayersPanel(m_editor, m_sidebar), createHistoryPanel(m_editor, m_sidebar)});
-    bottom->setMinimumHeight(220);
+    bottom->setMinimumHeight(140);
     m_sideSplit->addWidget(bottom);
     m_sideSplit->setStretchFactor(0, 0);
     m_sideSplit->setStretchFactor(1, 1);
@@ -845,7 +895,7 @@ void MainWindow::buildWelcome()
     m_welcome = new QWidget(this);
     m_welcome->setObjectName(QStringLiteral("Welcome"));
     auto *outer = new QVBoxLayout(m_welcome);
-    outer->setContentsMargins(40, 40, 40, 40);
+    outer->setContentsMargins(20, 24, 20, 24);
     outer->addStretch(2);
     auto *icon = new QLabel(m_welcome);
     const QIcon app = QIcon::fromTheme(QStringLiteral("kwick-photo"));
@@ -861,6 +911,7 @@ void MainWindow::buildWelcome()
     outer->addWidget(title);
     auto *sub = caption(tr("Open a photo or start with a blank canvas. Drop images here to open them."), m_welcome);
     sub->setAlignment(Qt::AlignCenter);
+    sub->setWordWrap(true);
     outer->addWidget(sub);
     outer->addSpacing(18);
     auto *buttons = new QHBoxLayout;
@@ -870,7 +921,7 @@ void MainWindow::buildWelcome()
     auto *pasteBtn = new QPushButton(Theme::instance()->icon(QStringLiteral("image")), tr("From Clipboard"), m_welcome);
     for (QPushButton *b : {newBtn, openBtn, pasteBtn}) {
         b->setMinimumHeight(Theme::instance()->touch() ? Theme::instance()->target() : 32);
-        b->setMinimumWidth(140);
+        b->setMinimumWidth(96);
         buttons->addWidget(b);
     }
     openBtn->setDefault(true);
@@ -884,10 +935,22 @@ void MainWindow::buildWelcome()
     recentTitle->setAlignment(Qt::AlignCenter);
     recentTitle->setObjectName(QStringLiteral("RecentTitle"));
     outer->addWidget(recentTitle);
-    m_recentBox = new QWidget(m_welcome);
-    new QHBoxLayout(m_recentBox);
-    m_recentBox->layout()->setContentsMargins(0, 0, 0, 0);
-    outer->addWidget(m_recentBox, 0, Qt::AlignHCenter);
+    auto *recentScroll = new QScrollArea(m_welcome);
+    recentScroll->setFrameShape(QFrame::NoFrame);
+    recentScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    recentScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    recentScroll->setWidgetResizable(true);
+    recentScroll->setFixedHeight(164);
+    recentScroll->setMinimumWidth(0);
+    recentScroll->viewport()->setAutoFillBackground(false);
+    QScroller::grabGesture(recentScroll->viewport(), QScroller::TouchGesture);
+    m_recentBox = new QWidget(recentScroll);
+    m_recentBox->setAutoFillBackground(false);
+    auto *recentLayout = new QHBoxLayout(m_recentBox);
+    recentLayout->setContentsMargins(0, 0, 0, 0);
+    recentLayout->setAlignment(Qt::AlignHCenter);
+    recentScroll->setWidget(m_recentBox);
+    outer->addWidget(recentScroll);
     outer->addStretch(3);
 }
 
@@ -1444,6 +1507,58 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 void MainWindow::changeEvent(QEvent *event)
 {
     QMainWindow::changeEvent(event);
+}
+
+void MainWindow::resizeEvent(QResizeEvent *event)
+{
+    QMainWindow::resizeEvent(event);
+    updateResponsiveLayout();
+}
+
+void MainWindow::updateResponsiveLayout()
+{
+    const int w = width();
+    const bool narrow = w < 960;
+    QAction *sideAction = action(QStringLiteral("view.sidebar"));
+    if (narrow && !m_wasNarrow) {
+        if (m_sidebar && !m_sidebar->isHidden()) {
+            m_sidebar->setVisible(false);
+            m_autoCollapsed = true;
+            if (sideAction) {
+                sideAction->setChecked(false);
+            }
+            if (m_sidebarBtn) {
+                m_sidebarBtn->setChecked(false);
+            }
+        }
+    } else if (!narrow && m_wasNarrow && m_autoCollapsed) {
+        if (m_sidebar) {
+            m_sidebar->setVisible(true);
+        }
+        m_autoCollapsed = false;
+        if (sideAction) {
+            sideAction->setChecked(true);
+        }
+        if (m_sidebarBtn) {
+            m_sidebarBtn->setChecked(true);
+        }
+    }
+    m_wasNarrow = narrow;
+    if (m_toolLabel) {
+        m_toolLabel->setVisible(w >= 720);
+    }
+    if (m_zoomLabel) {
+        m_zoomLabel->setVisible(w >= 640);
+    }
+    if (m_exportBtn) {
+        m_exportBtn->setText(w >= 680 ? tr("Export") : QString());
+    }
+    if (m_posLabel) {
+        m_posLabel->setVisible(w >= 760);
+    }
+    if (m_colorLabel) {
+        m_colorLabel->setVisible(w >= 860);
+    }
 }
 
 void MainWindow::setRulers(bool on)

@@ -9,8 +9,8 @@ ApplicationWindow {
     title: "Install KwickOS"
     width: Math.round(Math.min(1060, Screen.desktopAvailableWidth * 0.9))
     height: Math.round(Math.min(740, Math.max(Screen.desktopAvailableHeight * 0.78, Math.min(560, Screen.desktopAvailableHeight))))
-    minimumWidth: Math.min(640, Screen.desktopAvailableWidth)
-    minimumHeight: Math.min(480, Screen.desktopAvailableHeight)
+    minimumWidth: Math.min(320, Screen.desktopAvailableWidth)
+    minimumHeight: Math.min(420, Screen.desktopAvailableHeight)
     color: Theme.bg
 
     property int page: 0

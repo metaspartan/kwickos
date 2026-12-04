@@ -1,11 +1,15 @@
 import QtQuick
+import QtQuick.Window
 
 Item {
     id: root
     readonly property var info: Nearby.incoming
     readonly property string phase: info.state || ""
-    readonly property int pad: 14
-    width: 380 + pad * 2
+    readonly property int maxScreenWidth: Screen.desktopAvailableWidth > 0 ? Screen.desktopAvailableWidth : (Screen.width > 0 ? Screen.width : 1280)
+    readonly property bool compact: maxScreenWidth < 480
+    readonly property int pad: compact ? 8 : 14
+    readonly property int cardWidth: Math.max(280, Math.min(380, maxScreenWidth - pad * 2 - 12))
+    width: cardWidth + pad * 2
     height: card.height + pad * 2
 
     Look { id: look }
@@ -34,7 +38,7 @@ Item {
         id: card
         x: root.pad
         y: root.pad
-        width: 380
+        width: root.cardWidth
         height: content.implicitHeight + 28
         radius: Math.round(look.radius + 4)
         color: look.panel
@@ -92,6 +96,7 @@ Item {
                         elide: Text.ElideMiddle
                     }
                     Row {
+                        width: parent.width
                         visible: root.phase === "ask" || root.phase === "message"
                         spacing: 4
                         Glyph {
@@ -102,11 +107,13 @@ Item {
                             tint: root.info.known ? look.good : look.tertiary
                         }
                         Text {
+                            width: Math.max(20, parent.width - 14)
                             anchors.verticalCenter: parent.verticalCenter
                             text: (root.info.known ? "Known device" : "New device") + "  ·  " + (root.info.model || "") + "  ·  " + (root.info.ip || "")
                             color: look.tertiary
                             font.family: look.sans
                             font.pixelSize: 11
+                            elide: Text.ElideRight
                         }
                     }
                 }
@@ -152,19 +159,15 @@ Item {
                 }
             }
 
-            Row {
-                anchors.right: parent.right
+            Flow {
+                width: parent.width
+                layoutDirection: Qt.RightToLeft
                 spacing: 8
                 visible: root.phase !== "copied" && root.phase !== "cancelled"
 
                 PushButton {
                     pal: look
-                    visible: root.phase === "ask" || root.phase === "message"
-                    text: "Decline"
-                    onClicked: Nearby.decline()
-                }
-                PushButton {
-                    pal: look
+                    touch: root.compact
                     visible: root.phase === "ask"
                     primary: true
                     text: "Accept"
@@ -172,13 +175,7 @@ Item {
                 }
                 PushButton {
                     pal: look
-                    visible: root.phase === "message"
-                    primary: !root.info.link
-                    text: "Copy"
-                    onClicked: Nearby.copyMessage()
-                }
-                PushButton {
-                    pal: look
+                    touch: root.compact
                     visible: root.phase === "message" && !!root.info.link
                     primary: true
                     text: "Open Link"
@@ -186,28 +183,47 @@ Item {
                 }
                 PushButton {
                     pal: look
+                    touch: root.compact
+                    visible: root.phase === "message"
+                    primary: !root.info.link
+                    text: "Copy"
+                    onClicked: Nearby.copyMessage()
+                }
+                PushButton {
+                    pal: look
+                    touch: root.compact
+                    visible: root.phase === "ask" || root.phase === "message"
+                    text: "Decline"
+                    onClicked: Nearby.decline()
+                }
+                PushButton {
+                    pal: look
+                    touch: root.compact
                     visible: root.phase === "receiving"
                     text: "Stop"
                     onClicked: Nearby.cancelIncoming()
                 }
                 PushButton {
                     pal: look
-                    visible: root.phase === "done" || root.phase === "failed"
-                    text: "Close"
-                    onClicked: Nearby.closeIncoming()
+                    touch: root.compact
+                    visible: root.phase === "done" && (root.info.saved || []).length === 1
+                    primary: true
+                    text: "Open"
+                    onClicked: Nearby.openReceived()
                 }
                 PushButton {
                     pal: look
+                    touch: root.compact
                     visible: root.phase === "done"
                     text: "Show in Files"
                     onClicked: Nearby.revealReceived()
                 }
                 PushButton {
                     pal: look
-                    visible: root.phase === "done" && (root.info.saved || []).length === 1
-                    primary: true
-                    text: "Open"
-                    onClicked: Nearby.openReceived()
+                    touch: root.compact
+                    visible: root.phase === "done" || root.phase === "failed"
+                    text: "Close"
+                    onClicked: Nearby.closeIncoming()
                 }
             }
         }

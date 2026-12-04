@@ -42,6 +42,7 @@ ColumnLayout {
 
     Seg {
         visible: page.search && Object.keys(page.present).length > 1
+        Layout.maximumWidth: page.width
         options: [{ id: "all", label: "All" }].concat(["flathub", "vendor", "apt", "nix", "arch", "aur", "agent", "model"].filter(function (s) { return page.present[s] }).map(function (s) { return { id: s, label: Look.sourceName(s) } }))
         current: page.filter
         onPicked: function (id) { page.filter = id; page.limit = 60 }

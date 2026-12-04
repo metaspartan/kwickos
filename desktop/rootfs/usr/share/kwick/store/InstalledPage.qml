@@ -24,18 +24,25 @@ ColumnLayout {
 
     Component.onCompleted: if (!Store.installedLoaded) Store.loadInstalled()
 
-    RowLayout {
+    GridLayout {
         Layout.fillWidth: true
-        spacing: 12
-        ColumnLayout {
+        columns: page.width < 480 ? 1 : 2
+        columnSpacing: 12
+        rowSpacing: 10
+        RowLayout {
             Layout.fillWidth: true
-            spacing: 2
-            Text { Layout.fillWidth: true; text: Look.win ? "Library" : "Installed"; color: Look.text; font.family: Look.display; font.pixelSize: Look.titleSize; font.weight: Look.win ? Font.DemiBold : Font.Bold }
-            Text { text: page.shown.length + " app" + (page.shown.length === 1 ? "" : "s"); color: Look.sub; font.family: Look.sans; font.pixelSize: 13 }
+            spacing: 12
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                Text { Layout.fillWidth: true; text: Look.win ? "Library" : "Installed"; color: Look.text; font.family: Look.display; font.pixelSize: Look.titleSize; font.weight: Look.win ? Font.DemiBold : Font.Bold }
+                Text { text: page.shown.length + " app" + (page.shown.length === 1 ? "" : "s"); color: Look.sub; font.family: Look.sans; font.pixelSize: 13 }
+            }
+            BusyIndicator { running: Store.installedLoading; visible: running; implicitWidth: 24; implicitHeight: 24 }
         }
-        BusyIndicator { running: Store.installedLoading; visible: running; implicitWidth: 24; implicitHeight: 24 }
         SearchField {
-            Layout.preferredWidth: 220
+            Layout.fillWidth: page.width < 480
+            Layout.preferredWidth: page.width < 480 ? -1 : 220
             placeholder: "Filter"
             onTextChanged: page.query = text.toLowerCase()
         }
@@ -45,6 +52,7 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: 12
         Seg {
+            Layout.maximumWidth: page.width
             options: [{ id: "all", label: "All" }].concat(["flathub", "vendor", "apt", "nix", "arch", "aur", "agent", "model"].filter(function (s) { return page.present[s] }).map(function (s) { return { id: s, label: Look.sourceName(s) } })).concat([{ id: "system", label: "Included with KwickOS" }])
             current: page.filter
             onPicked: function (id) { page.filter = id }

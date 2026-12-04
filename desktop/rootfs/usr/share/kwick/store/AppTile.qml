@@ -1,12 +1,13 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
+import "file:///usr/share/kwick/qml/touch"
 
 Item {
     id: t
     property var app
     property bool separator: true
-    implicitHeight: Look.mac ? 84 : Look.win ? 236 : 96
+    implicitHeight: Look.mac ? Touch.pick(84, 98) : Look.win ? 236 : 96
 
     MouseArea {
         id: area

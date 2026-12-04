@@ -13,6 +13,8 @@ MouseArea {
     property var image
     property date time
     property date now
+    property bool swiped: false
+    property bool dismissing: false
     signal activated()
     signal dismissed()
 
@@ -27,27 +29,54 @@ MouseArea {
         return Qt.formatDate(time, "M/d")
     }
 
-    height: content.implicitHeight + 28
+    height: Math.max(Touch.hit(48), content.implicitHeight + 28)
     hoverEnabled: true
-    drag.target: Touch.active ? toast : null
+    drag.target: toast
     drag.axis: Drag.XAxis
-    onClicked: toast.activated()
+    preventStealing: Math.abs(toast.x) > 8
+    opacity: dismissing ? 0 : Math.max(0.15, 1 - Math.abs(x) / Math.max(1, width * 0.75))
+    onPressed: swiped = false
+    onPositionChanged: {
+        if (Math.abs(toast.x) > 6)
+            swiped = true
+    }
+    onClicked: {
+        if (!swiped && !dismissing)
+            toast.activated()
+    }
     onReleased: {
-        if (!Touch.active)
-            return
-        if (Math.abs(toast.x) > toast.width / 3)
-            toast.dismissed()
-        toast.x = 0
+        if (Math.abs(toast.x) > toast.width * 0.3) {
+            toast.dismissing = true
+            toast.x = toast.x > 0 ? toast.width : -toast.width
+            dismissTimer.start()
+        } else {
+            toast.x = 0
+        }
+    }
+    onCanceled: {
+        if (!dismissing)
+            toast.x = 0
+    }
+
+    Timer {
+        id: dismissTimer
+        interval: 160
+        onTriggered: toast.dismissed()
     }
 
     Behavior on x {
-        enabled: Touch.active && !toast.drag.active
-        NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+        enabled: !toast.drag.active
+        NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+    }
+
+    Behavior on opacity {
+        enabled: !toast.drag.active
+        NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
     }
 
     Rectangle {
         anchors.fill: parent
-        radius: Fluent.overlayRadius
+        radius: Touch.pick(Fluent.overlayRadius, 14)
         color: toast.containsMouse ? Fluent.controlHover : Fluent.card
         border.width: 1
         border.color: Fluent.controlStroke
@@ -71,10 +100,11 @@ MouseArea {
             }
 
             FluentText {
-                width: parent.width - 16 - 8 - stamp.width - 8
+                width: Math.max(0, parent.width - 16 - 8 - Math.max(stamp.width, dismissBtn.visible ? dismissBtn.width : 0) - 8)
                 text: toast.appName
                 font.pixelSize: Fluent.caption
                 level: 1
+                elide: Text.ElideRight
             }
 
             FluentText {
@@ -106,6 +136,7 @@ MouseArea {
                     width: parent.width
                     text: toast.summary
                     strong: true
+                    elide: Text.ElideRight
                 }
 
                 FluentText {
@@ -122,12 +153,14 @@ MouseArea {
     }
 
     IconButton {
+        id: dismissBtn
+        z: 2
         anchors.right: parent.right
-        anchors.rightMargin: Touch.pick(6, 0)
-        y: Touch.pick(6, 0)
+        anchors.rightMargin: Touch.pick(6, 2)
+        y: Touch.pick(6, 2)
         width: Touch.hit(28)
         height: Touch.hit(28)
-        iconSize: 12
+        iconSize: Touch.pick(12, 16)
         visible: toast.containsMouse || Touch.active
         icon: "window-close-symbolic"
         onClicked: toast.dismissed()

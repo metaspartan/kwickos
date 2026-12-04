@@ -11,7 +11,7 @@ RowLayout {
     visible: value !== ""
     spacing: 12
     Text {
-        Layout.preferredWidth: r.labelWidth
+        Layout.preferredWidth: r.width > 0 ? Math.min(r.labelWidth, Math.max(84, Math.round(r.width * 0.36))) : r.labelWidth
         Layout.alignment: Qt.AlignTop
         text: r.label
         color: Theme.sub

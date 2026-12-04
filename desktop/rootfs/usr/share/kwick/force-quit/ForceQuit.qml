@@ -65,8 +65,8 @@ Window {
     color: bg
     width: 430
     height: mac ? 440 : 480
-    minimumWidth: 360
-    minimumHeight: 320
+    minimumWidth: 300
+    minimumHeight: 300
     visible: true
 
     function sh(s) {

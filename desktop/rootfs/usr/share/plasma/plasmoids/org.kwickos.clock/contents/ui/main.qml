@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasma5support as P5Support
@@ -12,7 +13,7 @@ PlasmoidItem {
 
     property date now: new Date()
     readonly property bool use24h: Plasmoid.configuration.use24h === true || Plasmoid.configuration.use24h === "true"
-    readonly property bool showDate: !(Plasmoid.configuration.showDate === false || Plasmoid.configuration.showDate === "false")
+    readonly property bool showDate: !(Plasmoid.configuration.showDate === false || Plasmoid.configuration.showDate === "false") && Screen.width >= 600
     readonly property string text: (showDate ? Qt.formatDate(now, "ddd MMM d") + "  " : "")
                                    + Qt.formatTime(now, use24h ? "H:mm" : "h:mm AP")
 
@@ -28,7 +29,7 @@ PlasmoidItem {
     }
 
     compactRepresentation: MouseArea {
-        Layout.minimumWidth: label.implicitWidth + Kirigami.Units.smallSpacing * 2
+        Layout.minimumWidth: Math.max(label.implicitWidth + Kirigami.Units.smallSpacing * 2, Touch.hit(36))
         Layout.preferredWidth: Layout.minimumWidth
         Layout.maximumWidth: Layout.minimumWidth
         Layout.fillHeight: true
@@ -48,7 +49,9 @@ PlasmoidItem {
 
         property date month: new Date(root.now.getFullYear(), root.now.getMonth(), 1)
         readonly property date first: new Date(month.getFullYear(), month.getMonth(), 1 - month.getDay())
-        readonly property int cell: Touch.pick(32, 40)
+        readonly property int popupWidth: Math.min(Touch.pick(32, 44) * 7 + 24, Math.max(220, Screen.width - 16))
+        readonly property int cell: Math.floor((popupWidth - 24) / 7)
+        readonly property int gridX: Math.floor((popupWidth - cell * 7) / 2)
         readonly property color ink: Kirigami.Theme.textColor
         readonly property color accent: Kirigami.Theme.focusColor
 
@@ -56,7 +59,7 @@ PlasmoidItem {
             month = new Date(month.getFullYear(), month.getMonth() + n, 1)
         }
 
-        Layout.minimumWidth: cell * 7 + 24
+        Layout.minimumWidth: popupWidth
         Layout.minimumHeight: Touch.grow(44, 16) + 24 + cell * 6 + 12
         Layout.preferredWidth: Layout.minimumWidth
         Layout.preferredHeight: Layout.minimumHeight
@@ -78,15 +81,18 @@ PlasmoidItem {
         PlasmaComponents3.Label {
             x: 14
             y: Touch.pick(10, 14)
+            width: Math.max(0, navRow.x - x - 6)
             height: 24
             verticalAlignment: Text.AlignVCenter
             text: Qt.formatDate(cal.month, "MMMM") + " <font color=\"" + Qt.rgba(cal.ink.r, cal.ink.g, cal.ink.b, 0.55) + "\">" + Qt.formatDate(cal.month, "yyyy") + "</font>"
             textFormat: Text.StyledText
             font.weight: Font.Bold
             font.pixelSize: 15
+            elide: Text.ElideRight
         }
 
         Row {
+            id: navRow
             anchors.right: parent.right
             anchors.rightMargin: 8
             y: Touch.pick(10, 4)
@@ -133,7 +139,7 @@ PlasmoidItem {
         }
 
         Row {
-            x: 12
+            x: cal.gridX
             y: Touch.grow(44, 16)
             Repeater {
                 model: 7
@@ -152,7 +158,7 @@ PlasmoidItem {
         }
 
         Grid {
-            x: 12
+            x: cal.gridX
             y: Touch.grow(68, 16)
             columns: 7
             Repeater {
@@ -167,9 +173,9 @@ PlasmoidItem {
                     height: cal.cell
                     Rectangle {
                         anchors.centerIn: parent
-                        width: 26
-                        height: 26
-                        radius: 13
+                        width: Touch.pick(26, Math.min(34, cal.cell - 6))
+                        height: width
+                        radius: width / 2
                         color: cal.accent
                         visible: day.isToday
                     }

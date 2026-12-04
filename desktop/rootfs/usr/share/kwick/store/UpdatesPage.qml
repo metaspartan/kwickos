@@ -36,28 +36,41 @@ ColumnLayout {
 
     Component.onCompleted: Store.loadUpdates()
 
-    RowLayout {
+    GridLayout {
         Layout.fillWidth: true
-        spacing: 10
-        ColumnLayout {
+        columns: page.width < 520 ? 1 : 2
+        columnSpacing: 10
+        rowSpacing: 10
+        RowLayout {
             Layout.fillWidth: true
-            spacing: 2
-            Text { Layout.fillWidth: true; text: "Updates"; color: Look.text; font.family: Look.display; font.pixelSize: Look.titleSize; font.weight: Look.win ? Font.DemiBold : Font.Bold }
-            Text {
-                text: Store.checking ? "Checking for updates…" : page.u.available === false ? "The Updates app is not installed" : "Last checked " + page.when(page.u.checked)
-                color: Look.sub
-                font.family: Look.sans
-                font.pixelSize: 13
+            spacing: 10
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                Text { Layout.fillWidth: true; text: "Updates"; color: Look.text; font.family: Look.display; font.pixelSize: Look.titleSize; font.weight: Look.win ? Font.DemiBold : Font.Bold }
+                Text {
+                    Layout.fillWidth: true
+                    text: Store.checking ? "Checking for updates…" : page.u.available === false ? "The Updates app is not installed" : "Last checked " + page.when(page.u.checked)
+                    color: Look.sub
+                    font.family: Look.sans
+                    font.pixelSize: 13
+                    elide: Text.ElideRight
+                }
             }
+            BusyIndicator { running: Store.updatesLoading || Store.checking; visible: running; implicitWidth: 24; implicitHeight: 24 }
         }
-        BusyIndicator { running: Store.updatesLoading || Store.checking; visible: running; implicitWidth: 24; implicitHeight: 24 }
-        Btn { text: "Check for Updates"; glyph: Look.win ? "refresh" : ""; enabled: !page.working; onClicked: Store.checkUpdates() }
-        Btn {
-            visible: page.total > 0
-            primary: true
-            enabled: !page.working
-            text: Store.ops["__all__"] ? (Store.ops["__all__"].progress >= 0 ? "Updating " + Store.ops["__all__"].progress + "%" : "Updating…") : "Update All"
-            onClicked: Store.updateAll()
+        Flow {
+            Layout.fillWidth: page.width < 520
+            Layout.alignment: page.width < 520 ? Qt.AlignLeft : (Qt.AlignRight | Qt.AlignVCenter)
+            spacing: 10
+            Btn { text: "Check for Updates"; glyph: Look.win ? "refresh" : ""; enabled: !page.working; onClicked: Store.checkUpdates() }
+            Btn {
+                visible: page.total > 0
+                primary: true
+                enabled: !page.working
+                text: Store.ops["__all__"] ? (Store.ops["__all__"].progress >= 0 ? "Updating " + Store.ops["__all__"].progress + "%" : "Updating…") : "Update All"
+                onClicked: Store.updateAll()
+            }
         }
     }
 
@@ -106,8 +119,8 @@ ColumnLayout {
             color: Look.goodBg
             Glyph { anchors.centerIn: parent; name: "check"; size: 36; stroke: 2.6; color: Look.good }
         }
-        Text { Layout.alignment: Qt.AlignHCenter; text: "Your apps are up to date"; color: Look.text; font.family: Look.display; font.pixelSize: 20; font.weight: Font.DemiBold }
-        Text { Layout.alignment: Qt.AlignHCenter; text: "Apps from Flathub, Debian" + (Store.nixOn ? ", Nix" : "") + (Store.archOn ? ", Arch Linux" : "") + " and KwickOS are checked together."; color: Look.sub; font.family: Look.sans; font.pixelSize: 13 }
+        Text { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; text: "Your apps are up to date"; color: Look.text; font.family: Look.display; font.pixelSize: 20; font.weight: Font.DemiBold; wrapMode: Text.WordWrap }
+        Text { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; text: "Apps from Flathub, Debian" + (Store.nixOn ? ", Nix" : "") + (Store.archOn ? ", Arch Linux" : "") + " and KwickOS are checked together."; color: Look.sub; font.family: Look.sans; font.pixelSize: 13; wrapMode: Text.WordWrap }
     }
 
     component Section: Text {
@@ -194,36 +207,48 @@ ColumnLayout {
         color: Look.card
         border.width: Look.mac ? 0 : 1
         border.color: Look.cardStroke
-        RowLayout {
+        GridLayout {
             id: sysRow
-            anchors.fill: parent
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
             anchors.margins: 14
-            spacing: 14
-            Image { Layout.preferredWidth: 48; Layout.preferredHeight: 48; source: "/usr/share/kwick/settings/icons/obj-update.svg"; sourceSize.width: 96; sourceSize.height: 96 }
-            ColumnLayout {
+            columns: page.width < 500 ? 1 : 2
+            columnSpacing: 14
+            rowSpacing: 10
+            RowLayout {
                 Layout.fillWidth: true
-                spacing: 3
-                RowLayout {
-                    spacing: 6
-                    Text { text: page.u.release_available ? "KwickOS " + (page.u.release_latest || "") : "System Updates"; color: Look.text; font.family: Look.sans; font.pixelSize: 14; font.weight: Font.DemiBold }
-                    Badge { visible: page.security > 0; label: page.security + " security"; tint: Look.warn }
-                }
-                Text {
+                spacing: 14
+                Image { Layout.preferredWidth: 48; Layout.preferredHeight: 48; source: "/usr/share/kwick/settings/icons/obj-update.svg"; sourceSize.width: 96; sourceSize.height: 96 }
+                ColumnLayout {
                     Layout.fillWidth: true
-                    text: [page.system.length + " package" + (page.system.length === 1 ? "" : "s"), page.bytes(page.system.reduce(function (a, s) { return a + (s.size || 0) }, 0))].filter(function (x) { return x !== "" }).join("  ·  ") + ".  Kernels, restarts and automatic updates are in the Updates app."
-                    color: Look.sub
-                    font.family: Look.sans
-                    font.pixelSize: 12
-                    wrapMode: Text.WordWrap
+                    spacing: 3
+                    RowLayout {
+                        spacing: 6
+                        Text { text: page.u.release_available ? "KwickOS " + (page.u.release_latest || "") : "System Updates"; color: Look.text; font.family: Look.sans; font.pixelSize: 14; font.weight: Font.DemiBold }
+                        Badge { visible: page.security > 0; label: page.security + " security"; tint: Look.warn }
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: [page.system.length + " package" + (page.system.length === 1 ? "" : "s"), page.bytes(page.system.reduce(function (a, s) { return a + (s.size || 0) }, 0))].filter(function (x) { return x !== "" }).join("  ·  ") + ".  Kernels, restarts and automatic updates are in the Updates app."
+                        color: Look.sub
+                        font.family: Look.sans
+                        font.pixelSize: 12
+                        wrapMode: Text.WordWrap
+                    }
                 }
             }
-            Btn { text: "Updates…"; flat: Look.mac; onClicked: Store.run("setsid kwick-software-update >/dev/null 2>&1 &") }
-            Btn {
-                visible: page.system.length > 0
-                primary: true
-                enabled: !page.working && !Store.ops["__sys__"]
-                text: Store.ops["__sys__"] ? (Store.ops["__sys__"].progress >= 0 ? Store.ops["__sys__"].progress + "%" : "Updating…") : "Update"
-                onClicked: Store.enqueue("updatesys", { key: "__sys__", src: "system", name: "System updates" })
+            RowLayout {
+                Layout.alignment: page.width < 500 ? Qt.AlignRight : (Qt.AlignRight | Qt.AlignVCenter)
+                spacing: 10
+                Btn { text: "Updates…"; flat: Look.mac; onClicked: Store.run("setsid kwick-software-update >/dev/null 2>&1 &") }
+                Btn {
+                    visible: page.system.length > 0
+                    primary: true
+                    enabled: !page.working && !Store.ops["__sys__"]
+                    text: Store.ops["__sys__"] ? (Store.ops["__sys__"].progress >= 0 ? Store.ops["__sys__"].progress + "%" : "Updating…") : "Update"
+                    onClicked: Store.enqueue("updatesys", { key: "__sys__", src: "system", name: "System updates" })
+                }
             }
         }
     }

@@ -23,6 +23,13 @@ namespace LayerShellQt
 class Window;
 }
 
+struct HomeItem {
+    bool isFolder = false;
+    QString id;
+    QString name;
+    QStringList apps;
+};
+
 class Backdrop : public QQuickImageProvider
 {
 public:
@@ -51,6 +58,10 @@ class AppsView : public QObject
     Q_PROPERTY(QString group READ group WRITE setGroup NOTIFY groupChanged)
     Q_PROPERTY(QVariantList items READ items NOTIFY itemsChanged)
     Q_PROPERTY(QVariantList groups READ groups NOTIFY groupsChanged)
+    Q_PROPERTY(QVariantList favorites READ favorites NOTIFY favoritesChanged)
+    Q_PROPERTY(QVariantList folders READ folders NOTIFY foldersChanged)
+    Q_PROPERTY(bool homeLayoutActive READ homeLayoutActive NOTIFY itemsChanged)
+    Q_PROPERTY(bool homeMode READ homeMode NOTIFY homeModeChanged)
     Q_PROPERTY(bool loaded READ loaded NOTIFY itemsChanged)
     Q_PROPERTY(QSizeF stage READ stage NOTIFY stageChanged)
 
@@ -72,6 +83,10 @@ public:
     void setGroup(const QString &group);
     QVariantList items() const;
     QVariantList groups() const;
+    QVariantList favorites() const;
+    QVariantList folders() const;
+    bool homeLayoutActive() const;
+    bool homeMode() const;
     bool loaded() const;
     QSizeF stage() const;
 
@@ -85,11 +100,22 @@ public:
     Q_INVOKABLE void reveal(const QString &id);
     Q_INVOKABLE void uninstall(const QString &id);
     Q_INVOKABLE void setPanel(qreal x, qreal y, qreal width, qreal height, qreal radius);
+    Q_INVOKABLE void moveItem(const QString &id, int delta);
+    Q_INVOKABLE void moveItemTo(const QString &id, int toIndex);
+    Q_INVOKABLE QString createFolder(const QString &name, const QString &firstAppId);
+    Q_INVOKABLE QString createFolderWith(const QString &name, const QString &firstAppId, const QString &secondAppId);
+    Q_INVOKABLE void addToFolder(const QString &appId, const QString &folderId);
+    Q_INVOKABLE void removeFromFolder(const QString &appId, const QString &folderId);
+    Q_INVOKABLE void moveInFolder(const QString &folderId, const QString &appId, int delta);
+    Q_INVOKABLE void renameFolder(const QString &folderId, const QString &name);
+    Q_INVOKABLE void dissolveFolder(const QString &folderId);
 
 public Q_SLOTS:
     Q_SCRIPTABLE void Toggle();
     Q_SCRIPTABLE void Show();
     Q_SCRIPTABLE void Hide();
+    Q_SCRIPTABLE void Home();
+    void onTabletModeChanged(bool tablet);
 
 Q_SIGNALS:
     void shownChanged();
@@ -99,6 +125,9 @@ Q_SIGNALS:
     void groupChanged();
     void itemsChanged();
     void groupsChanged();
+    void favoritesChanged();
+    void foldersChanged();
+    void homeModeChanged();
     void stageChanged();
 
 private:
@@ -107,6 +136,16 @@ private:
     void commit();
     void reload();
     void rebuild();
+    void rebuildFavorites();
+    void rebuildFolders();
+    QString homeLayoutPath() const;
+    void loadHomeLayout();
+    void saveHomeLayout();
+    void reconcileHomeLayout();
+    int homeItemIndex(const QString &id) const;
+    QString nextFolderId() const;
+    void updateHomeMode();
+    void queryTabletMode();
     void checkSources();
     void refreshLook();
     void refreshWallpaper();
@@ -119,8 +158,13 @@ private:
     void trace(const char *what) const;
 
     QList<AppEntry> m_entries;
+    QHash<QString, int> m_entryIndex;
+    QList<HomeItem> m_homeLayout;
     QVariantList m_items;
     QVariantList m_groups;
+    QVariantList m_favorites;
+    QVariantList m_folders;
+    QByteArray m_lastHomeJson;
     QHash<QString, bool> m_pinOverride;
     QPointer<QQuickView> m_view;
     LayerShellQt::Window *m_layer = nullptr;
@@ -154,4 +198,8 @@ private:
     bool m_wasActive = false;
     bool m_tracing = false;
     bool m_traceFrame = false;
+    bool m_tabletMode = false;
+    bool m_tabletFile = false;
+    bool m_homeEnabled = true;
+    bool m_homeMode = false;
 };

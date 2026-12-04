@@ -111,6 +111,9 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: device.bottom
         anchors.topMargin: 8
+        width: parent.width - 24
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.WordWrap
         text: hint.caption
         color: Theme.sub
         font.family: Theme.sans

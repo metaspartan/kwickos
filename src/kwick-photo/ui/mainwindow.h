@@ -10,6 +10,8 @@ class QAction;
 class QActionGroup;
 class QLabel;
 class QMenu;
+class QPushButton;
+class QResizeEvent;
 class QStackedWidget;
 class QTabBar;
 class QToolButton;
@@ -49,6 +51,7 @@ protected:
     void dropEvent(QDropEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
     void changeEvent(QEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
 
 private:
     void buildActions();
@@ -59,6 +62,7 @@ private:
     void buildStatus();
     void buildWelcome();
     void applyTheme();
+    void updateResponsiveLayout();
     void updateActions();
     void updateTitle();
     void updateStatus();
@@ -94,6 +98,9 @@ private:
     QWidget *m_header = nullptr;
     QStackedWidget *m_options = nullptr;
     QLabel *m_toolLabel = nullptr;
+    QToolButton *m_sidebarBtn = nullptr;
+    QPushButton *m_exportBtn = nullptr;
+    QSplitter *m_mainSplit = nullptr;
     QSplitter *m_sideSplit = nullptr;
     QWidget *m_sidebar = nullptr;
     Segmented *m_topSwitch = nullptr;
@@ -112,6 +119,8 @@ private:
     bool m_rulers = false;
     int m_untitled = 0;
     bool m_loading = false;
+    bool m_autoCollapsed = false;
+    bool m_wasNarrow = false;
 };
 
 }

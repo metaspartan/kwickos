@@ -10,14 +10,20 @@ Item {
     property QtObject window: null
     property bool animate: false
     property int duration: 260
+    property bool reduceMotion: false
     property real radius: 12
     property real chrome: 0
+    property real depthScale: 1
+    property real depthOpacity: 1
     property bool lean: false
     property bool dark: true
     property bool switcher: false
     property string name: ""
     property real pull: 0
     property bool closing: false
+    readonly property bool narrow: width < 260
+    readonly property real dismissProgress: Math.max(0, Math.min(1, -pull / Math.max(1, height * 0.75)))
+    readonly property real pullScale: reduceMotion ? 1 : (1 - dismissProgress * 0.14)
 
     signal tapped()
     signal dismissed()
@@ -63,7 +69,7 @@ Item {
         target: card
         property: "pull"
         to: 0
-        duration: 220
+        duration: card.reduceMotion ? 80 : 220
         easing.type: Easing.OutCubic
     }
 
@@ -71,7 +77,7 @@ Item {
         id: fling
         target: card
         property: "pull"
-        duration: 200
+        duration: card.reduceMotion ? 80 : 200
         easing.type: Easing.InCubic
         onFinished: card.dismissed()
     }
@@ -96,35 +102,90 @@ Item {
         width: card.width
         height: card.height
         y: card.pull
-        opacity: Math.max(0, 1 + card.pull / Math.max(1, card.height * 1.2))
+        transformOrigin: Item.Center
+        scale: card.depthScale * card.pullScale
+        opacity: Math.max(0, 1 - Math.pow(card.dismissProgress, 1.35)) * card.depthOpacity
 
-        Row {
+        Item {
             id: header
+            z: 5
             anchors.left: parent.left
+            anchors.right: parent.right
             anchors.bottom: parent.top
             anchors.bottomMargin: 12
-            spacing: 9
+            height: 30
             opacity: card.chrome
             visible: opacity > 0.01
 
             Kirigami.Icon {
-                width: 30
-                height: 30
+                id: appIcon
+                anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
+                width: card.narrow ? 24 : 28
+                height: width
                 source: card.window ? card.window.icon : ""
             }
 
             Text {
+                anchors.left: appIcon.right
+                anchors.leftMargin: card.narrow ? 7 : 9
+                anchors.right: closeBtn.visible ? closeBtn.left : parent.right
+                anchors.rightMargin: closeBtn.visible ? 10 : 0
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(implicitWidth, card.width - 40)
                 text: card.name
                 elide: Text.ElideRight
+                maximumLineCount: 1
                 color: "#ffffff"
                 font.family: Kirigami.Theme.defaultFont.family
-                font.pixelSize: 15
+                font.pixelSize: card.narrow ? 14 : 15
                 font.weight: Font.DemiBold
                 style: Text.Raised
                 styleColor: Qt.rgba(0, 0, 0, 0.28)
+            }
+
+            Rectangle {
+                id: closeBtn
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                width: 28
+                height: 28
+                radius: 14
+                visible: card.switcher && !card.closing
+                color: cardCloseTap.pressed ? Qt.rgba(1, 1, 1, 0.4) : Qt.rgba(1, 1, 1, 0.22)
+                border.width: 1
+                border.color: Qt.rgba(1, 1, 1, 0.16)
+
+                Repeater {
+                    model: [45, -45]
+                    delegate: Rectangle {
+                        required property int modelData
+                        anchors.centerIn: parent
+                        width: 1.8
+                        height: 11
+                        radius: 0.9
+                        rotation: modelData
+                        color: "#ffffff"
+                    }
+                }
+
+                Item {
+                    anchors.centerIn: parent
+                    width: 44
+                    height: 44
+                    TapHandler {
+                        id: cardCloseTap
+                        enabled: closeBtn.visible
+                        gesturePolicy: TapHandler.ReleaseWithinBounds
+                        grabPermissions: PointerHandler.CanTakeOverFromAnything
+                        onTapped: {
+                            card.closing = true
+                            fling.to = -(card.y + card.height + 120)
+                            fling.duration = card.reduceMotion ? 80 : 190
+                            fling.restart()
+                            comeBack.restart()
+                        }
+                    }
+                }
             }
         }
 
@@ -205,10 +266,11 @@ Item {
                     return
                 }
                 const v = centroid.velocity.y
-                if (card.pull < -card.height * 0.3 || (v < -700 && card.pull < -24)) {
+                const threshold = Math.min(card.height * 0.28, 130)
+                if (card.pull < -threshold || (v < -650 && card.pull < -24)) {
                     card.closing = true
                     fling.to = -(card.y + card.height + 120)
-                    fling.duration = Math.max(110, Math.min(240, 240 * (1 - Math.min(1, -v / 4000))))
+                    fling.duration = card.reduceMotion ? 80 : Math.max(110, Math.min(240, 240 * (1 - Math.min(1, -v / 4000))))
                     fling.restart()
                     comeBack.restart()
                 } else {

@@ -7,7 +7,8 @@ MouseArea {
 
     property bool on: false
     property string icon
-    property int size: 28
+    property string fallback: ""
+    property int size: Touch.pick(28, 32)
 
     implicitWidth: size
     implicitHeight: size
@@ -25,6 +26,7 @@ MouseArea {
         width: Math.round(glyph.size * 0.6)
         height: width
         source: glyph.icon
+        fallback: glyph.fallback
         isMask: true
         color: glyph.on ? "#ffffff" : Kirigami.Theme.textColor
     }

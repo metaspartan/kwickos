@@ -560,7 +560,7 @@ void Nearby::openSheet(const QStringList &paths, const QString &text, bool compo
     m_sheet->setColor(m_dark ? QColor(30, 30, 30) : QColor(246, 246, 246));
     m_sheet->setResizeMode(QQuickView::SizeRootObjectToView);
     const QSize size(600, 452);
-    m_sheet->setMinimumSize(QSize(520, 400));
+    m_sheet->setMinimumSize(QSize(320, 400));
     m_sheet->resize(size);
     connect(m_sheet, &QWindow::visibleChanged, this, [this](bool visible) {
         if (!visible) {

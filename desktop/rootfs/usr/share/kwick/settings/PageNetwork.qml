@@ -321,8 +321,9 @@ ColumnLayout {
         property int indent: 58
         default property alias trailing: slot.data
         signal clicked()
+        readonly property bool stacked: width > 0 && width < 500 && slot.implicitWidth > width * 0.36
         Layout.fillWidth: true
-        implicitHeight: Math.max(Touch.hit(52) + Touch.gap, texts.implicitHeight + 20)
+        implicitHeight: Math.max(Touch.hit(stacked ? 78 : 52) + Touch.gap, irGrid.implicitHeight + 20)
         Rectangle {
             anchors.fill: parent
             anchors.margins: 1
@@ -338,38 +339,48 @@ ColumnLayout {
             cursorShape: ir.clickable ? Qt.PointingHandCursor : Qt.ArrowCursor
             onClicked: ir.clicked()
         }
-        Tile {
-            id: tile
-            x: 14
-            anchors.verticalCenter: parent.verticalCenter
-            width: 30
-            height: 30
-            glyph: ir.glyph
-            color: ir.glyph === "" ? "transparent" : ir.tint
-        }
-        ColumnLayout {
-            id: texts
-            anchors.left: tile.right
-            anchors.leftMargin: 14
-            anchors.right: slot.left
-            anchors.rightMargin: 12
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 2
-            Text { Layout.fillWidth: true; text: ir.title; color: Theme.text; font.family: Theme.sans; font.pixelSize: 13; font.weight: ir.bold ? Font.DemiBold : Font.Normal; elide: Text.ElideRight }
-            RowLayout {
-                visible: ir.subtitle !== ""
-                Layout.fillWidth: true
-                spacing: 6
-                Rectangle { visible: ir.dot.a > 0; Layout.preferredWidth: 7; Layout.preferredHeight: 7; radius: 3.5; color: ir.dot }
-                Text { Layout.fillWidth: true; text: ir.subtitle; color: Theme.sub; font.family: Theme.sans; font.pixelSize: 12; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight }
-            }
-        }
-        RowLayout {
-            id: slot
+        GridLayout {
+            id: irGrid
+            anchors.left: parent.left
             anchors.right: parent.right
-            anchors.rightMargin: 16
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 10
+            anchors.leftMargin: 14
+            anchors.rightMargin: 16
+            columns: ir.stacked ? 1 : 2
+            columnSpacing: 12
+            rowSpacing: 8
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 14
+                Tile {
+                    id: tile
+                    Layout.preferredWidth: 30
+                    Layout.preferredHeight: 30
+                    Layout.alignment: Qt.AlignVCenter
+                    glyph: ir.glyph
+                    color: ir.glyph === "" ? "transparent" : ir.tint
+                }
+                ColumnLayout {
+                    id: texts
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignVCenter
+                    spacing: 2
+                    Text { Layout.fillWidth: true; text: ir.title; color: Theme.text; font.family: Theme.sans; font.pixelSize: 13; font.weight: ir.bold ? Font.DemiBold : Font.Normal; elide: Text.ElideRight }
+                    RowLayout {
+                        visible: ir.subtitle !== ""
+                        Layout.fillWidth: true
+                        spacing: 6
+                        Rectangle { visible: ir.dot.a > 0; Layout.preferredWidth: 7; Layout.preferredHeight: 7; radius: 3.5; color: ir.dot }
+                        Text { Layout.fillWidth: true; text: ir.subtitle; color: Theme.sub; font.family: Theme.sans; font.pixelSize: 12; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight }
+                    }
+                }
+            }
+            RowLayout {
+                id: slot
+                Layout.alignment: ir.stacked ? Qt.AlignLeft : (Qt.AlignRight | Qt.AlignVCenter)
+                Layout.leftMargin: ir.stacked ? 44 : 0
+                spacing: 10
+            }
         }
         Rectangle {
             visible: !ir.last
@@ -472,19 +483,23 @@ ColumnLayout {
         font.weight: Font.DemiBold
     }
 
-    component FormRow: RowLayout {
+    component FormRow: GridLayout {
         id: fr
         property string label
         default property alias field: holder.data
+        readonly property bool stacked: width > 0 && width < 380
         Layout.fillWidth: true
-        spacing: 12
+        columns: stacked ? 1 : 2
+        columnSpacing: 12
+        rowSpacing: 4
         Text {
-            Layout.preferredWidth: 140
+            Layout.preferredWidth: fr.stacked ? -1 : 140
+            Layout.fillWidth: fr.stacked
             text: fr.label
             color: Theme.text
             font.family: Theme.sans
             font.pixelSize: 13
-            horizontalAlignment: Text.AlignRight
+            horizontalAlignment: fr.stacked ? Text.AlignLeft : Text.AlignRight
         }
         RowLayout { id: holder; Layout.fillWidth: true; spacing: 8 }
     }
@@ -497,61 +512,72 @@ ColumnLayout {
         border.width: 1
         border.color: Theme.line
 
-        RowLayout {
+        GridLayout {
             id: hero
+            readonly property bool stacked: page.width < 480
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             anchors.leftMargin: 18
             anchors.rightMargin: 20
-            spacing: 16
-            Tile {
-                Layout.preferredWidth: 52
-                Layout.preferredHeight: 52
-                round: true
-                glyph: page.primary ? page.kindGlyphs[page.primary.kind] || "globe" : "globe"
-                color: page.primary ? page.kindColors[page.primary.kind] || "#0a84ff" : page.idleTile
-                glyphScale: 0.56
-            }
-            ColumnLayout {
+            columns: stacked ? 1 : 2
+            columnSpacing: 16
+            rowSpacing: 10
+            RowLayout {
                 Layout.fillWidth: true
-                spacing: 3
-                Text {
-                    Layout.fillWidth: true
-                    text: !page.loaded ? "Network" : page.st.nm === false ? (page.st.installed === false ? "NetworkManager is not installed" : "NetworkManager is not running") : page.primary ? page.primary.name : "Not Connected"
-                    color: Theme.text
-                    font.family: Theme.sans
-                    font.pixelSize: 17
-                    font.weight: Font.DemiBold
-                    elide: Text.ElideRight
+                spacing: 16
+                Tile {
+                    Layout.preferredWidth: 52
+                    Layout.preferredHeight: 52
+                    round: true
+                    glyph: page.primary ? page.kindGlyphs[page.primary.kind] || "globe" : "globe"
+                    color: page.primary ? page.kindColors[page.primary.kind] || "#0a84ff" : page.idleTile
+                    glyphScale: 0.56
                 }
-                RowLayout {
-                    spacing: 6
-                    Rectangle {
-                        Layout.preferredWidth: 8
-                        Layout.preferredHeight: 8
-                        radius: 4
-                        color: (page.st.connectivity || "") === "full" ? Theme.good : page.primary ? Theme.warn : Theme.faint
-                    }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 3
                     Text {
-                        text: page.st.nm === false ? "Network settings need NetworkManager. Wired connections set up elsewhere keep working." : page.connectivityText()
-                        color: Theme.sub
+                        Layout.fillWidth: true
+                        text: !page.loaded ? "Network" : page.st.nm === false ? (page.st.installed === false ? "NetworkManager is not installed" : "NetworkManager is not running") : page.primary ? page.primary.name : "Not Connected"
+                        color: Theme.text
                         font.family: Theme.sans
-                        font.pixelSize: 12
+                        font.pixelSize: 17
+                        font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        Rectangle {
+                            Layout.preferredWidth: 8
+                            Layout.preferredHeight: 8
+                            radius: 4
+                            color: (page.st.connectivity || "") === "full" ? Theme.good : page.primary ? Theme.warn : Theme.faint
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: page.st.nm === false ? "Network settings need NetworkManager. Wired connections set up elsewhere keep working." : page.connectivityText()
+                            color: Theme.sub
+                            font.family: Theme.sans
+                            font.pixelSize: 12
+                            wrapMode: Text.WordWrap
+                        }
                     }
                 }
             }
             ColumnLayout {
                 visible: page.primary !== null && page.primary.device !== null
+                Layout.leftMargin: hero.stacked ? 68 : 0
                 spacing: 2
                 Text {
-                    Layout.alignment: Qt.AlignRight
+                    Layout.alignment: hero.stacked ? Qt.AlignLeft : Qt.AlignRight
                     text: page.primary && page.primary.device ? "↓ " + page.bytes(page.primary.device.rx) + "   ↑ " + page.bytes(page.primary.device.tx) : ""
                     color: Theme.text
                     font.family: Theme.sans
                     font.pixelSize: 13
                 }
-                Text { Layout.alignment: Qt.AlignRight; text: "used since startup"; color: Theme.sub; font.family: Theme.sans; font.pixelSize: 11 }
+                Text { Layout.alignment: hero.stacked ? Qt.AlignLeft : Qt.AlignRight; text: "used since startup"; color: Theme.sub; font.family: Theme.sans; font.pixelSize: 11 }
             }
         }
     }
@@ -673,34 +699,40 @@ ColumnLayout {
                 id: kr
                 required property var modelData
                 required property int index
+                readonly property bool stacked: width > 0 && width < 480
                 Layout.fillWidth: true
-                implicitHeight: Math.max(Touch.hit(52) + Touch.gap, kcol.implicitHeight + 20)
-                ColumnLayout {
-                    id: kcol
+                implicitHeight: Math.max(Touch.hit(stacked ? 78 : 52) + Touch.gap, kgrid.implicitHeight + 20)
+                GridLayout {
+                    id: kgrid
                     anchors.left: parent.left
-                    anchors.leftMargin: 16
-                    anchors.right: kact.left
-                    anchors.rightMargin: 12
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 2
-                    RowLayout {
-                        spacing: 6
-                        Layout.fillWidth: true
-                        Text { text: kr.modelData.ssid; color: Theme.text; font.family: Theme.sans; font.pixelSize: 13; font.weight: kr.modelData.active ? Font.DemiBold : Font.Normal; elide: Text.ElideRight; Layout.maximumWidth: kcol.width - 30 }
-                        LockGlyph { visible: kr.modelData.security_kind !== "open" && kr.modelData.security_kind !== "owe"; Layout.preferredWidth: 10; Layout.preferredHeight: 13 }
-                    }
-                    Text { Layout.fillWidth: true; text: page.knownSub(kr.modelData); color: Theme.sub; font.family: Theme.sans; font.pixelSize: 12; elide: Text.ElideRight }
-                }
-                RowLayout {
-                    id: kact
                     anchors.right: parent.right
+                    anchors.leftMargin: 16
                     anchors.rightMargin: 16
                     anchors.verticalCenter: parent.verticalCenter
-                    spacing: 6
-                    Btn { chevron: "up"; implicitWidth: Touch.hit(28); enabled: kr.index > 0 && page.busyKey !== "priority"; onClicked: page.movePriority(kr.index, -1) }
-                    Btn { chevron: "down"; implicitWidth: Touch.hit(28); enabled: kr.index < page.wifi.known.length - 1 && page.busyKey !== "priority"; onClicked: page.movePriority(kr.index, 1) }
-                    Item { implicitWidth: 4 }
-                    Btn { text: "Details…"; onClicked: details.openWifi(kr.modelData.uuid) }
+                    columns: kr.stacked ? 1 : 2
+                    columnSpacing: 12
+                    rowSpacing: 8
+                    ColumnLayout {
+                        id: kcol
+                        Layout.fillWidth: true
+                        spacing: 2
+                        RowLayout {
+                            spacing: 6
+                            Layout.fillWidth: true
+                            Text { text: kr.modelData.ssid; color: Theme.text; font.family: Theme.sans; font.pixelSize: 13; font.weight: kr.modelData.active ? Font.DemiBold : Font.Normal; elide: Text.ElideRight; Layout.maximumWidth: Math.max(80, kcol.width - 30) }
+                            LockGlyph { visible: kr.modelData.security_kind !== "open" && kr.modelData.security_kind !== "owe"; Layout.preferredWidth: 10; Layout.preferredHeight: 13 }
+                        }
+                        Text { Layout.fillWidth: true; text: page.knownSub(kr.modelData); color: Theme.sub; font.family: Theme.sans; font.pixelSize: 12; elide: Text.ElideRight }
+                    }
+                    RowLayout {
+                        id: kact
+                        Layout.alignment: kr.stacked ? Qt.AlignLeft : (Qt.AlignRight | Qt.AlignVCenter)
+                        spacing: 6
+                        Btn { chevron: "up"; implicitWidth: Touch.hit(28); enabled: kr.index > 0 && page.busyKey !== "priority"; onClicked: page.movePriority(kr.index, -1) }
+                        Btn { chevron: "down"; implicitWidth: Touch.hit(28); enabled: kr.index < page.wifi.known.length - 1 && page.busyKey !== "priority"; onClicked: page.movePriority(kr.index, 1) }
+                        Item { implicitWidth: 4 }
+                        Btn { text: "Details…"; onClicked: details.openWifi(kr.modelData.uuid) }
+                    }
                 }
                 Rectangle {
                     visible: kr.index < page.wifi.known.length - 1
@@ -732,12 +764,14 @@ ColumnLayout {
                 onToggled: v => page.act("hotspot", "kwick-network hotspot " + (v ? "on" : "off"), page.loadHotspot)
             }
         }
-        RowLayout {
+        GridLayout {
             visible: page.hotspot.active === true && (page.hotspotInfo.rows || []).length > 0
             Layout.fillWidth: true
             Layout.margins: 16
-            spacing: 20
-            QrCode { Layout.preferredWidth: 132; Layout.preferredHeight: 132; rows: page.hotspotInfo.rows || [] }
+            columns: page.width < 500 ? 1 : 2
+            columnSpacing: 20
+            rowSpacing: 14
+            QrCode { Layout.preferredWidth: 132; Layout.preferredHeight: 132; Layout.alignment: page.width < 500 ? Qt.AlignHCenter : Qt.AlignTop; rows: page.hotspotInfo.rows || [] }
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 6
@@ -1275,11 +1309,11 @@ ColumnLayout {
                 text: details.ed.dns !== undefined ? details.ed.dns : details.prof ? details.prof.ipv4.dns.concat(details.prof.ipv6.dns).join(", ") : ""
                 onEdited: details.edit("dns", text)
             }
-            RowLayout {
+            Flow {
                 visible: dnsField.visible
                 Layout.fillWidth: true
                 spacing: 6
-                Text { text: "Quick picks:"; color: Theme.sub; font.family: Theme.sans; font.pixelSize: 12 }
+                Text { height: Touch.hit(30); verticalAlignment: Text.AlignVCenter; text: "Quick picks:"; color: Theme.sub; font.family: Theme.sans; font.pixelSize: 12 }
                 Repeater {
                     model: [{ n: "Cloudflare", v: "1.1.1.1, 1.0.0.1" }, { n: "Quad9", v: "9.9.9.9, 149.112.112.112" }, { n: "Google", v: "8.8.8.8, 8.8.4.4" }, { n: "Mullvad", v: "194.242.2.2" }]
                     delegate: Btn { required property var modelData; text: modelData.n; onClicked: details.edit("dns", modelData.v) }
@@ -1528,7 +1562,7 @@ ColumnLayout {
         Text {
             visible: joinPanel.error !== ""
             Layout.fillWidth: true
-            Layout.leftMargin: 152
+            Layout.leftMargin: joinPanel.width < 440 ? 0 : 152
             text: joinPanel.error
             color: Theme.bad
             font.family: Theme.sans
@@ -1538,7 +1572,7 @@ ColumnLayout {
         Text {
             visible: joinPanel.security === "wep"
             Layout.fillWidth: true
-            Layout.leftMargin: 152
+            Layout.leftMargin: joinPanel.width < 440 ? 0 : 152
             text: "WEP is not secure. Others nearby can read what you send."
             color: Theme.warn
             font.family: Theme.sans

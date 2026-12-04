@@ -366,7 +366,17 @@ QList<AppEntry> AppIndex::load(const QStringList &extra, const QStringList &skip
         seen.insert(e.id);
         out << e;
     }
-    for (const QString &dir : extra) {
+    QStringList dirs = extra;
+    const bool fallback = services.isEmpty();
+    if (fallback) {
+        const QStringList stdDirs = QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation);
+        for (const QString &d : stdDirs) {
+            if (!dirs.contains(d)) {
+                dirs << d;
+            }
+        }
+    }
+    for (const QString &dir : std::as_const(dirs)) {
         QDirIterator it(dir, {QStringLiteral("*.desktop")}, QDir::Files | QDir::Readable, QDirIterator::Subdirectories | QDirIterator::FollowSymlinks);
         QStringList files;
         while (it.hasNext()) {
@@ -380,7 +390,7 @@ QList<AppEntry> AppIndex::load(const QStringList &extra, const QStringList &skip
                 continue;
             }
             KService::Ptr s(new KService(file));
-            if (!s->isValid() || !s->isApplication() || s->noDisplay() || !s->showInCurrentDesktop() || !s->showOnCurrentPlatform() || s->name().trimmed().isEmpty()) {
+            if (!s->isValid() || !s->isApplication() || s->noDisplay() || (fallback && s->terminal()) || !s->showInCurrentDesktop() || !s->showOnCurrentPlatform() || s->name().trimmed().isEmpty()) {
                 continue;
             }
             seen.insert(id);

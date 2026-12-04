@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls.Basic
 import "file:///usr/share/kwick/qml/touch"
 
 ColumnLayout {
@@ -968,26 +969,42 @@ ColumnLayout {
             visible: !box.selShowAll && box.selLooks.length > 1
             Layout.fillWidth: true
             readonly property int n: box.selLooks.length
-            readonly property real gap: width < 520 ? 6 : 12
-            readonly property real tile: Math.min(132, (width - 32 - gap * (n - 1)) / Math.max(1, n))
-            implicitHeight: lookRow.implicitHeight + 16
-            Row {
-                id: lookRow
-                anchors.horizontalCenter: parent.horizontalCenter
-                spacing: looksRow.gap
-                Repeater {
-                    model: box.selLooks
-                    delegate: DisplayLook {
-                        required property var modelData
-                        required property int index
-                        width: looksRow.tile
-                        lw: modelData.lw
-                        lh: modelData.lh
-                        wallpaper: box.wallpaper
-                        on: modelData.id === box.selCurrent
-                        caption: index === 0 ? box.words.larger : index === box.selLooks.length - 1 ? box.words.more : ""
-                        onClicked: if (!box.busy) box.pickOption(panel.o, modelData)
-                        onHovered: (inside) => box.hoverLook = inside ? modelData.id : (box.hoverLook === modelData.id ? "" : box.hoverLook)
+            readonly property real gap: width < 520 ? 8 : 12
+            readonly property real minTile: 104
+            readonly property real fitTile: (width - 32 - gap * (n - 1)) / Math.max(1, n)
+            readonly property bool scroll: width > 0 && fitTile < minTile
+            readonly property real tile: scroll ? minTile : Math.min(132, fitTile)
+            implicitHeight: lookRow.implicitHeight + (scroll ? 24 : 16)
+            Flickable {
+                id: looksFlick
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                height: lookRow.implicitHeight + (looksRow.scroll ? 10 : 0)
+                contentWidth: Math.max(width, lookRow.implicitWidth + 32)
+                contentHeight: lookRow.implicitHeight
+                interactive: looksRow.scroll
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.horizontal: ScrollBar { policy: looksRow.scroll ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+                Row {
+                    id: lookRow
+                    x: looksRow.scroll ? 16 : Math.round((looksFlick.width - implicitWidth) / 2)
+                    spacing: looksRow.gap
+                    Repeater {
+                        model: box.selLooks
+                        delegate: DisplayLook {
+                            required property var modelData
+                            required property int index
+                            width: looksRow.tile
+                            lw: modelData.lw
+                            lh: modelData.lh
+                            wallpaper: box.wallpaper
+                            on: modelData.id === box.selCurrent
+                            caption: index === 0 ? box.words.larger : index === box.selLooks.length - 1 ? box.words.more : ""
+                            onClicked: if (!box.busy) box.pickOption(panel.o, modelData)
+                            onHovered: (inside) => box.hoverLook = inside ? modelData.id : (box.hoverLook === modelData.id ? "" : box.hoverLook)
+                        }
                     }
                 }
             }
@@ -1101,7 +1118,8 @@ ColumnLayout {
             title: "Brightness"
             Sld {
                 id: brightSld
-                Layout.preferredWidth: Math.min(220, Math.max(120, panel.width * 0.32))
+                Layout.fillWidth: panel.width < 520
+                Layout.preferredWidth: panel.width < 520 ? Math.max(180, panel.width - 64) : Math.min(220, Math.max(120, panel.width * 0.32))
                 from: 0
                 to: 100
                 step: 1
@@ -1186,7 +1204,8 @@ ColumnLayout {
             subtitle: (panel.i.sdr || 200) + " nits for windows and text that are not HDR"
             Sld {
                 id: sdrSld
-                Layout.preferredWidth: Math.min(220, Math.max(120, panel.width * 0.32))
+                Layout.fillWidth: panel.width < 520
+                Layout.preferredWidth: panel.width < 520 ? Math.max(180, panel.width - 64) : Math.min(220, Math.max(120, panel.width * 0.32))
                 from: 80
                 to: 600
                 step: 10

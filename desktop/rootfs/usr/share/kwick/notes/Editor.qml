@@ -29,7 +29,8 @@ Item {
     property alias scrollY: flick.contentY
     readonly property bool hasNote: noteId !== ""
     readonly property bool canFormat: hasNote && rich && !readOnly
-    readonly property int margin: Look.mac ? 26 : 30
+    readonly property int margin: width < 460 ? 20 : (Look.mac ? 26 : 30)
+    readonly property int bottomSafe: Touch.homeInset + 16
     readonly property int maxText: 860
 
     signal edited()
@@ -242,10 +243,11 @@ Item {
     function ensureVisible() {
         const r = area.cursorRectangle
         const top = area.y + r.y
+        const pad = 24 + ed.bottomSafe
         if (top < flick.contentY + 8)
             flick.contentY = Math.max(0, top - 24)
-        else if (top + r.height > flick.contentY + flick.height - 24)
-            flick.contentY = Math.min(flick.contentHeight - flick.height, top + r.height - flick.height + 48)
+        else if (top + r.height > flick.contentY + flick.height - pad)
+            flick.contentY = Math.min(flick.contentHeight - flick.height + flick.bottomMargin, top + r.height - flick.height + pad + 24)
     }
 
     function applyPending() {
@@ -304,6 +306,7 @@ Item {
         id: flick
         anchors.fill: parent
         anchors.topMargin: bannerBox.visible ? bannerBox.height + 10 : 0
+        bottomMargin: ed.bottomSafe
         contentWidth: width
         contentHeight: column.height
         clip: true
@@ -315,20 +318,23 @@ Item {
             target: null
             onWheel: function (e) {
                 const dy = e.pixelDelta.y !== 0 ? e.pixelDelta.y : e.angleDelta.y / 120 * 60
-                flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, flick.contentY - dy))
+                flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height + flick.bottomMargin, flick.contentY - dy))
             }
         }
 
         Item {
             id: column
             width: flick.width
-            height: Math.max(flick.height, area.y + area.contentHeight + 160)
+            height: Math.max(flick.height, area.y + area.contentHeight + 160 + ed.bottomSafe)
 
             Text {
                 id: dateLabel
                 visible: ed.hasNote
                 anchors.horizontalCenter: parent.horizontalCenter
-                y: 14
+                y: ed.width < 460 ? 10 : 14
+                width: parent.width - ed.margin * 2
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
                 text: ed.dateText
                 color: Look.faint
                 font.family: Look.sans

@@ -11,7 +11,7 @@ ApplicationWindow {
     visible: false
     width: 1120
     height: 740
-    minimumWidth: 620
+    minimumWidth: 320
     minimumHeight: 420
     title: "Notes"
     color: Look.window
@@ -40,11 +40,14 @@ ApplicationWindow {
     property real lastPurge: 0
 
     readonly property bool wide: width >= 980
+    readonly property bool compact: width < 680
     readonly property bool sidebarDocked: width >= 800
     readonly property bool sidebarShown: sidebarWanted && sidebarDocked
     property bool sidebarDrawer: false
+    property bool editingMobile: false
     readonly property bool drawerOpen: sidebarDrawer && !sidebarDocked
     onSidebarDockedChanged: sidebarDrawer = false
+    onCompactChanged: if (!compact) editingMobile = false
 
     readonly property int availW: Screen.desktopAvailableWidth
     readonly property int availH: Screen.desktopAvailableHeight
@@ -381,10 +384,16 @@ ApplicationWindow {
         })
     }
 
+    function openNoteView(id) {
+        select(id)
+        if (compact)
+            editingMobile = true
+    }
+
     function openFirst() {
         const first = rows.find(function (r) { return r.kind === "note" })
         if (first) {
-            select(first.note.id)
+            openNoteView(first.note.id)
             focusEditor()
         }
     }
@@ -1225,7 +1234,7 @@ ApplicationWindow {
     Component.onCompleted: {
         Qt.application.domain = "notes.kwickos.org"
         const maxed = fitWindow()
-        if (maxed)
+        if (maxed || Touch.tablet)
             showMaximized()
         else
             visible = true
@@ -1299,12 +1308,15 @@ ApplicationWindow {
                     NoteList {
                         id: list
                         app: win
+                        visible: !win.compact || !win.editingMobile
+                        Layout.fillWidth: win.compact
                         Layout.fillHeight: true
-                        Layout.preferredWidth: Math.max(240, Math.min(Look.listWidth, card.width * 0.36))
+                        Layout.preferredWidth: win.compact ? card.width : Math.max(240, Math.min(Look.listWidth, card.width * 0.36))
                         color: Look.win ? Look.window : Look.listBg
                     }
 
                     ColumnLayout {
+                        visible: !win.compact || win.editingMobile
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         spacing: 0
@@ -1312,15 +1324,31 @@ ApplicationWindow {
                         HeaderBar {
                             id: editorHeader
                             readonly property real toolW: Touch.hit(Look.mac ? 32 : Look.win ? 36 : 34)
-                            readonly property bool tight: width < toolW * 8 + (Look.mac ? 10 : 0) + (Look.win ? 2 : 4) * 7 + 36
+                            readonly property bool tight: win.compact || width < toolW * 8 + (Look.mac ? 10 : 0) + (Look.win ? 2 : 4) * 7 + 36
                             Layout.fillWidth: true
-                            Layout.preferredHeight: Look.headerHeight
+                            Layout.preferredHeight: Math.max(Look.headerHeight, Touch.hit(44) + 8)
                             color: Look.gnu ? Look.header : Look.editorBg
                             RowLayout {
                                 anchors.fill: parent
-                                anchors.leftMargin: 10
-                                anchors.rightMargin: 10
-                                spacing: Look.win ? 2 : 4
+                                anchors.leftMargin: win.compact ? 6 : 10
+                                anchors.rightMargin: win.compact ? 8 : 10
+                                spacing: win.compact ? 2 : (Look.win ? 2 : 4)
+
+                                Rectangle {
+                                    visible: win.compact
+                                    implicitWidth: Math.max(Touch.hit(32), mobNotesRow.implicitWidth + 12)
+                                    implicitHeight: Touch.hit(32)
+                                    radius: 8
+                                    color: mobNotesBack.pressed ? Look.pressed : mobNotesBack.containsMouse ? Look.hover : "transparent"
+                                    RowLayout {
+                                        id: mobNotesRow
+                                        anchors.centerIn: parent
+                                        spacing: 2
+                                        Text { text: "‹"; color: Look.accentText; font.family: Look.sans; font.pixelSize: 22 }
+                                        Text { text: "Notes"; color: Look.accentText; font.family: Look.sans; font.pixelSize: 14; font.weight: Font.Medium }
+                                    }
+                                    MouseArea { id: mobNotesBack; anchors.fill: parent; hoverEnabled: true; onClicked: win.editingMobile = false }
+                                }
 
                                 ToolBtn {
                                     visible: Look.mac && win.wide
@@ -1331,6 +1359,7 @@ ApplicationWindow {
                                 Rectangle { visible: Look.mac && win.wide; implicitWidth: 1; implicitHeight: 18; color: Look.line; Layout.leftMargin: 4; Layout.rightMargin: 4 }
                                 ToolBtn {
                                     id: styleBtn
+                                    visible: !(win.compact && win.inTrash)
                                     glyph: "style"
                                     glyphSize: 20
                                     menu: true
@@ -1378,6 +1407,7 @@ ApplicationWindow {
                                     onClicked: editor.setStyle("number")
                                 }
                                 ToolBtn {
+                                    visible: !(win.compact && win.inTrash)
                                     glyph: "checklist"
                                     tip: "Checklist (Ctrl+Shift+L)"
                                     on: editor.fmt.style === "check"
@@ -1482,6 +1512,42 @@ ApplicationWindow {
                             }
                         }
                     }
+                }
+            }
+        }
+
+        Item {
+            visible: win.compact && win.editingMobile
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: 22
+            z: 4
+            DragHandler {
+                target: null
+                yAxis.enabled: false
+                onActiveChanged: if (!active && translation.x > 64) win.editingMobile = false
+            }
+        }
+
+        Rectangle {
+            visible: win.compact && !win.editingMobile && win.folder !== ".trash"
+            z: 4
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.rightMargin: 20
+            anchors.bottomMargin: 20 + Touch.homeInset
+            width: 54
+            height: 54
+            radius: 27
+            color: fabArea.pressed ? Look.accent : Look.accentText
+            Glyph { anchors.centerIn: parent; name: "compose"; size: 22; stroke: 2; color: "#ffffff" }
+            MouseArea {
+                id: fabArea
+                anchors.fill: parent
+                onClicked: {
+                    win.newNote()
+                    win.editingMobile = true
                 }
             }
         }
@@ -1608,7 +1674,7 @@ ApplicationWindow {
         z: 60
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: shown ? 22 : -height - 10
+        anchors.bottomMargin: shown ? 22 + Touch.homeInset : -height - 10
         width: Math.min(win.width - 60, toastRow.implicitWidth + 32)
         height: Touch.hit(38)
         radius: Look.win ? 6 : 19

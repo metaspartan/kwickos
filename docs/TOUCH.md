@@ -48,9 +48,16 @@ In tablet mode (KDE Plasma) apps behave like on a tablet. It is one native KWin 
 C++ with a QML scene, built like the other KWin plugins by `scripts/mktabletpkg.sh`), enabled by default and idle outside tablet
 mode. It follows KWin's tablet mode, so Settings > Touch & Tablet > Tablet mode Automatic and On both work, and it switches live.
 
+* **Home screen** (`kwick-touch homescreen on|off`, Settings > Home screen in tablet mode). In tablet mode the desktop dock hides
+  automatically so apps use the full height of the screen, and the desktop itself becomes a persistent swipeable Home Screen of all
+  installed apps (`kwick-apps-view` on `LayerBottom` directly over the wallpaper). Swipe left and right across arbitrarily many app
+  pages, scrub along the sliding page-indicator pill to jump quickly through large app libraries, pull down anywhere to search, or
+  launch pinned favorites from the home screen tray. Leaving tablet mode restores the dock and returns Apps to its desktop overlay.
 * **Full-screen apps** (`kwick-touch apps on|off`, Settings > Full-screen apps in tablet mode). Resizable normal windows are maximized
-  to the work area and lose their title bar. Fixed-size windows, dialogs, keep-above windows and picture-in-picture windows stay
-  floating with their frame. A window that opens in tablet mode is held back until it has drawn at full size, so it does not jump.
+  to the work area and lose their title bar, even on narrow portrait phone screens. Fixed-size windows, dialogs, keep-above windows
+  and picture-in-picture windows stay floating with their frame. A window that opens in tablet mode is held back until it has drawn
+  at full size, so it does not jump. Native KwickOS apps (Settings, Software, Notes, Machine Monitor, Math, Search and utilities)
+  adapt to phone and tablet widths with mobile navigation stacks, bottom tab bars, swipe-back gestures and home-bar clearance.
   The window corners stay rounded: before a full-screen app is drawn the effect copies the four small corner squares of what is
   behind it and draws them back through a rounded mask afterwards (4 blits of 16x16 pixels and one draw call per window, no
   offscreen window copy, so it costs the same with Efficient effects and works whether Round Corners or Clear Glass is on). The
@@ -171,6 +178,7 @@ kwick-touch edges on|off               edge swipes
 kwick-touch tap on|off                 tap the touchpad to click
 kwick-touch apps on|off                full-screen apps without title bars in tablet mode
 kwick-touch swipes on|off              tablet swipes: home, app switcher, switch apps, notifications and quick settings
+kwick-touch homescreen on|off          swipeable app pages as the desktop and hide the dock in tablet mode
 kwick-touch large                      prints yes when touch targets are in effect now
 kwick-touch keyboard show|hide|toggle
 kwick-touch apply                      apply to the running session

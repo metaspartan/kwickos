@@ -16,10 +16,14 @@
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCall>
+#include <QDBusPendingCallWatcher>
+#include <QDBusReply>
+#include <QDBusVariant>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeySequence>
@@ -33,7 +37,9 @@
 #include <QQuickItem>
 #include <QQuickView>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QScreen>
+#include <QSet>
 #include <QStandardPaths>
 #include <QThreadPool>
 #include <QUrl>
@@ -326,18 +332,34 @@ AppsView::AppsView(bool warm, QObject *parent)
     }
     QScreen *screen = QGuiApplication::primaryScreen();
     m_stage = screen ? QSizeF(screen->size()) : QSizeF(1920, 1080);
+    loadHomeLayout();
     refreshLook();
     m_watcher = new QFileSystemWatcher(this);
     watchConfig();
-    connect(m_watcher, &QFileSystemWatcher::directoryChanged, this, [this]() {
+    auto onConfigChanged = [this]() {
         watchConfig();
         refreshLook();
-    });
-    connect(m_watcher, &QFileSystemWatcher::fileChanged, this, [this]() {
-        watchConfig();
-        refreshLook();
-    });
+        rebuildFavorites();
+        const QByteArray raw = readFile(homeLayoutPath()).toUtf8();
+        if (raw != m_lastHomeJson) {
+            loadHomeLayout();
+            if (m_loaded) {
+                reconcileHomeLayout();
+                rebuild();
+            }
+        }
+    };
+    connect(m_watcher, &QFileSystemWatcher::directoryChanged, this, onConfigChanged);
+    connect(m_watcher, &QFileSystemWatcher::fileChanged, this, onConfigChanged);
     if (m_kde) {
+        QDBusConnection::sessionBus().connect(
+            QStringLiteral("org.kde.KWin"),
+            QStringLiteral("/org/kde/KWin"),
+            QStringLiteral("org.kde.KWin.TabletModeManager"),
+            QStringLiteral("tabletModeChanged"),
+            this,
+            SLOT(onTabletModeChanged(bool)));
+        queryTabletMode();
         m_action = new QAction(this);
         m_action->setObjectName(QStringLiteral("toggle"));
         m_action->setText(QStringLiteral("Apps"));
@@ -356,13 +378,16 @@ AppsView::AppsView(bool warm, QObject *parent)
             if (!m_loaded) {
                 reload();
             }
-            if (m_layout != QLatin1String("windows")) {
+            if (m_homeMode) {
+                updateHomeMode();
+            } else if (m_layout != QLatin1String("windows")) {
                 refreshWallpaper();
                 createView();
             }
             trace("warm");
         });
     }
+    updateHomeMode();
 }
 
 AppsView::~AppsView()
@@ -411,7 +436,16 @@ void AppsView::watchConfig()
 {
     const QString dir = configDir() + QStringLiteral("/kwick");
     QDir().mkpath(dir);
-    const QStringList paths = {dir, dir + QStringLiteral("/layout"), dir + QStringLiteral("/apps-style"), dir + QStringLiteral("/appearance"), dir + QStringLiteral("/performance")};
+    const QStringList paths = {
+        dir,
+        dir + QStringLiteral("/layout"),
+        dir + QStringLiteral("/apps-style"),
+        dir + QStringLiteral("/appearance"),
+        dir + QStringLiteral("/performance"),
+        dir + QStringLiteral("/touch"),
+        dir + QStringLiteral("/dock.conf"),
+        dir + QStringLiteral("/homescreen.json"),
+    };
     for (const QString &path : paths) {
         if (QFileInfo::exists(path) && !m_watcher->files().contains(path) && !m_watcher->directories().contains(path)) {
             m_watcher->addPath(path);
@@ -490,6 +524,26 @@ QVariantList AppsView::groups() const
     return m_groups;
 }
 
+QVariantList AppsView::favorites() const
+{
+    return m_favorites;
+}
+
+QVariantList AppsView::folders() const
+{
+    return m_folders;
+}
+
+bool AppsView::homeLayoutActive() const
+{
+    return m_homeMode && m_query.trimmed().isEmpty() && (m_group.isEmpty() || m_group == QLatin1String("all"));
+}
+
+bool AppsView::homeMode() const
+{
+    return m_homeMode;
+}
+
 bool AppsView::loaded() const
 {
     return m_loaded;
@@ -505,7 +559,13 @@ void AppsView::reload()
     const QStringList extra = AppIndex::extraDirs();
     m_fingerprint = AppIndex::fingerprint(extra);
     m_entries = AppIndex::load(extra, {SelfId});
+    m_entryIndex.clear();
+    m_entryIndex.reserve(m_entries.size());
+    for (int i = 0; i < m_entries.size(); ++i) {
+        m_entryIndex.insert(m_entries.at(i).id, i);
+    }
     m_loaded = true;
+    reconcileHomeLayout();
     QHash<QString, int> counts;
     for (const AppEntry &e : std::as_const(m_entries)) {
         counts[e.group] += 1;
@@ -527,23 +587,619 @@ void AppsView::reload()
         Q_EMIT groupChanged();
     }
     rebuild();
+    rebuildFavorites();
     trace("index loaded");
+}
+
+QString AppsView::homeLayoutPath() const
+{
+    return configDir() + QStringLiteral("/kwick/homescreen.json");
+}
+
+void AppsView::loadHomeLayout()
+{
+    const QByteArray raw = readFile(homeLayoutPath()).toUtf8();
+    m_lastHomeJson = raw;
+    m_homeLayout.clear();
+    if (raw.trimmed().isEmpty()) {
+        return;
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(raw);
+    if (!doc.isObject()) {
+        return;
+    }
+    const QJsonArray arr = doc.object().value(QStringLiteral("items")).toArray();
+    for (const QJsonValue &v : arr) {
+        if (v.isString()) {
+            const QString id = v.toString().trimmed();
+            if (!id.isEmpty()) {
+                m_homeLayout.append(HomeItem{false, id, QString(), {}});
+            }
+            continue;
+        }
+        if (!v.isObject()) {
+            continue;
+        }
+        const QJsonObject obj = v.toObject();
+        const QString type = obj.value(QStringLiteral("type")).toString();
+        const QString id = obj.value(QStringLiteral("id")).toString().trimmed();
+        if (id.isEmpty()) {
+            continue;
+        }
+        if (type == QLatin1String("folder")) {
+            QString name = obj.value(QStringLiteral("name")).toString().trimmed();
+            if (name.isEmpty()) {
+                name = QStringLiteral("Folder");
+            }
+            QStringList apps;
+            const QJsonArray appArr = obj.value(QStringLiteral("apps")).toArray();
+            for (const QJsonValue &av : appArr) {
+                const QString appId = av.toString().trimmed();
+                if (!appId.isEmpty() && !apps.contains(appId)) {
+                    apps << appId;
+                }
+            }
+            m_homeLayout.append(HomeItem{true, id, name, apps});
+        } else {
+            m_homeLayout.append(HomeItem{false, id, QString(), {}});
+        }
+    }
+}
+
+void AppsView::saveHomeLayout()
+{
+    QJsonArray arr;
+    for (const HomeItem &item : std::as_const(m_homeLayout)) {
+        if (item.isFolder) {
+            QJsonArray apps;
+            for (const QString &appId : item.apps) {
+                apps.append(appId);
+            }
+            arr.append(QJsonObject{
+                {QStringLiteral("type"), QStringLiteral("folder")},
+                {QStringLiteral("id"), item.id},
+                {QStringLiteral("name"), item.name},
+                {QStringLiteral("apps"), apps},
+            });
+        } else {
+            arr.append(QJsonObject{
+                {QStringLiteral("type"), QStringLiteral("app")},
+                {QStringLiteral("id"), item.id},
+            });
+        }
+    }
+    const QJsonObject root{
+        {QStringLiteral("version"), 1},
+        {QStringLiteral("items"), arr},
+    };
+    const QByteArray bytes = QJsonDocument(root).toJson(QJsonDocument::Indented);
+    const QString path = homeLayoutPath();
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    m_lastHomeJson = bytes;
+    QSaveFile file(path);
+    if (file.open(QIODevice::WriteOnly)) {
+        file.write(bytes);
+        file.commit();
+    }
+    watchConfig();
+}
+
+void AppsView::reconcileHomeLayout()
+{
+    if (!m_loaded) {
+        return;
+    }
+    QList<HomeItem> next;
+    next.reserve(std::max(m_homeLayout.size(), m_entries.size()));
+    QSet<QString> placed;
+    QSet<QString> seenFolders;
+    for (const HomeItem &item : std::as_const(m_homeLayout)) {
+        if (item.isFolder) {
+            if (item.id.isEmpty() || seenFolders.contains(item.id)) {
+                continue;
+            }
+            QStringList kept;
+            for (const QString &appId : item.apps) {
+                if (m_entryIndex.contains(appId) && !placed.contains(appId)) {
+                    kept << appId;
+                    placed.insert(appId);
+                }
+            }
+            if (!kept.isEmpty()) {
+                seenFolders.insert(item.id);
+                next.append(HomeItem{true, item.id, item.name.isEmpty() ? QStringLiteral("Folder") : item.name, kept});
+            }
+        } else {
+            if (m_entryIndex.contains(item.id) && !placed.contains(item.id)) {
+                placed.insert(item.id);
+                next.append(HomeItem{false, item.id, QString(), {}});
+            }
+        }
+    }
+    for (const AppEntry &e : std::as_const(m_entries)) {
+        if (!placed.contains(e.id)) {
+            placed.insert(e.id);
+            next.append(HomeItem{false, e.id, QString(), {}});
+        }
+    }
+    m_homeLayout = next;
+    rebuildFolders();
+}
+
+void AppsView::rebuildFolders()
+{
+    QVariantList out;
+    for (const HomeItem &item : std::as_const(m_homeLayout)) {
+        if (item.isFolder) {
+            out << QVariantMap{
+                {QStringLiteral("id"), item.id},
+                {QStringLiteral("name"), item.name},
+                {QStringLiteral("count"), int(item.apps.size())},
+            };
+        }
+    }
+    if (out != m_folders) {
+        m_folders = out;
+        Q_EMIT foldersChanged();
+    }
+}
+
+int AppsView::homeItemIndex(const QString &id) const
+{
+    for (int i = 0; i < m_homeLayout.size(); ++i) {
+        if (m_homeLayout.at(i).id == id) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+QString AppsView::nextFolderId() const
+{
+    QSet<QString> used;
+    for (const HomeItem &item : m_homeLayout) {
+        if (item.isFolder) {
+            used.insert(item.id);
+        }
+    }
+    for (int n = 1;; ++n) {
+        const QString id = QStringLiteral("folder-") + QString::number(n);
+        if (!used.contains(id)) {
+            return id;
+        }
+    }
+}
+
+void AppsView::moveItem(const QString &id, int delta)
+{
+    if (!m_loaded || delta == 0) {
+        return;
+    }
+    const int from = homeItemIndex(id);
+    if (from < 0) {
+        return;
+    }
+    const int to = std::clamp(from + delta, 0, int(m_homeLayout.size()) - 1);
+    if (to == from) {
+        return;
+    }
+    m_homeLayout.move(from, to);
+    saveHomeLayout();
+    rebuildFolders();
+    rebuild();
+}
+
+void AppsView::moveItemTo(const QString &id, int toIndex)
+{
+    if (!m_loaded || m_homeLayout.isEmpty()) {
+        return;
+    }
+    const int from = homeItemIndex(id);
+    if (from < 0) {
+        return;
+    }
+    const int to = std::clamp(toIndex, 0, int(m_homeLayout.size()) - 1);
+    if (to == from) {
+        return;
+    }
+    m_homeLayout.move(from, to);
+    saveHomeLayout();
+    rebuildFolders();
+    rebuild();
+}
+
+QString AppsView::createFolder(const QString &name, const QString &firstAppId)
+{
+    if (!m_loaded || !m_entryIndex.contains(firstAppId)) {
+        return QString();
+    }
+    QString clean = name.trimmed();
+    if (clean.isEmpty()) {
+        clean = QStringLiteral("Folder");
+    }
+    const QString folderId = nextFolderId();
+    int insertAt = -1;
+    for (int i = 0; i < m_homeLayout.size(); ++i) {
+        HomeItem &item = m_homeLayout[i];
+        if (!item.isFolder && item.id == firstAppId) {
+            item = HomeItem{true, folderId, clean, {firstAppId}};
+            insertAt = i;
+            break;
+        }
+        if (item.isFolder && item.apps.removeOne(firstAppId)) {
+            if (item.apps.isEmpty()) {
+                item = HomeItem{true, folderId, clean, {firstAppId}};
+                insertAt = i;
+            } else {
+                m_homeLayout.insert(i + 1, HomeItem{true, folderId, clean, {firstAppId}});
+                insertAt = i + 1;
+            }
+            break;
+        }
+    }
+    if (insertAt < 0) {
+        m_homeLayout.append(HomeItem{true, folderId, clean, {firstAppId}});
+    }
+    saveHomeLayout();
+    rebuildFolders();
+    rebuild();
+    return folderId;
+}
+
+QString AppsView::createFolderWith(const QString &name, const QString &firstAppId, const QString &secondAppId)
+{
+    if (!m_loaded || !m_entryIndex.contains(firstAppId) || !m_entryIndex.contains(secondAppId) || firstAppId == secondAppId) {
+        return QString();
+    }
+    QString clean = name.trimmed();
+    if (clean.isEmpty()) {
+        clean = QStringLiteral("Folder");
+    }
+    for (int i = m_homeLayout.size() - 1; i >= 0; --i) {
+        HomeItem &item = m_homeLayout[i];
+        if (!item.isFolder && item.id == secondAppId) {
+            m_homeLayout.removeAt(i);
+        } else if (item.isFolder && item.apps.removeOne(secondAppId)) {
+            if (item.apps.isEmpty()) {
+                m_homeLayout.removeAt(i);
+            }
+        }
+    }
+    const QString folderId = nextFolderId();
+    const QStringList members{firstAppId, secondAppId};
+    int insertAt = -1;
+    for (int i = 0; i < m_homeLayout.size(); ++i) {
+        HomeItem &item = m_homeLayout[i];
+        if (!item.isFolder && item.id == firstAppId) {
+            item = HomeItem{true, folderId, clean, members};
+            insertAt = i;
+            break;
+        }
+        if (item.isFolder && item.apps.removeOne(firstAppId)) {
+            if (item.apps.isEmpty()) {
+                item = HomeItem{true, folderId, clean, members};
+                insertAt = i;
+            } else {
+                m_homeLayout.insert(i + 1, HomeItem{true, folderId, clean, members});
+                insertAt = i + 1;
+            }
+            break;
+        }
+    }
+    if (insertAt < 0) {
+        m_homeLayout.append(HomeItem{true, folderId, clean, members});
+    }
+    saveHomeLayout();
+    rebuildFolders();
+    rebuild();
+    return folderId;
+}
+
+void AppsView::addToFolder(const QString &appId, const QString &folderId)
+{
+    if (!m_loaded || !m_entryIndex.contains(appId)) {
+        return;
+    }
+    int target = homeItemIndex(folderId);
+    if (target < 0 || !m_homeLayout.at(target).isFolder) {
+        return;
+    }
+    if (m_homeLayout.at(target).apps.contains(appId)) {
+        return;
+    }
+    for (int i = m_homeLayout.size() - 1; i >= 0; --i) {
+        HomeItem &item = m_homeLayout[i];
+        if (!item.isFolder && item.id == appId) {
+            m_homeLayout.removeAt(i);
+        } else if (item.isFolder && item.id != folderId && item.apps.removeOne(appId)) {
+            if (item.apps.isEmpty()) {
+                m_homeLayout.removeAt(i);
+            }
+        }
+    }
+    target = homeItemIndex(folderId);
+    if (target < 0) {
+        return;
+    }
+    m_homeLayout[target].apps << appId;
+    saveHomeLayout();
+    rebuildFolders();
+    rebuild();
+}
+
+void AppsView::removeFromFolder(const QString &appId, const QString &folderId)
+{
+    if (!m_loaded) {
+        return;
+    }
+    const int idx = homeItemIndex(folderId);
+    if (idx < 0 || !m_homeLayout.at(idx).isFolder) {
+        return;
+    }
+    if (!m_homeLayout[idx].apps.removeOne(appId)) {
+        return;
+    }
+    if (m_homeLayout.at(idx).apps.isEmpty()) {
+        m_homeLayout[idx] = HomeItem{false, appId, QString(), {}};
+    } else {
+        m_homeLayout.insert(idx + 1, HomeItem{false, appId, QString(), {}});
+    }
+    saveHomeLayout();
+    rebuildFolders();
+    rebuild();
+}
+
+void AppsView::moveInFolder(const QString &folderId, const QString &appId, int delta)
+{
+    if (!m_loaded || delta == 0) {
+        return;
+    }
+    const int idx = homeItemIndex(folderId);
+    if (idx < 0 || !m_homeLayout.at(idx).isFolder) {
+        return;
+    }
+    QStringList &apps = m_homeLayout[idx].apps;
+    const int from = apps.indexOf(appId);
+    if (from < 0) {
+        return;
+    }
+    const int to = std::clamp(from + delta, 0, int(apps.size()) - 1);
+    if (to == from) {
+        return;
+    }
+    apps.move(from, to);
+    saveHomeLayout();
+    rebuild();
+}
+
+void AppsView::renameFolder(const QString &folderId, const QString &name)
+{
+    if (!m_loaded) {
+        return;
+    }
+    const int idx = homeItemIndex(folderId);
+    if (idx < 0 || !m_homeLayout.at(idx).isFolder) {
+        return;
+    }
+    const QString clean = name.trimmed();
+    if (clean.isEmpty() || m_homeLayout.at(idx).name == clean) {
+        return;
+    }
+    m_homeLayout[idx].name = clean;
+    saveHomeLayout();
+    rebuildFolders();
+    rebuild();
+}
+
+void AppsView::dissolveFolder(const QString &folderId)
+{
+    if (!m_loaded) {
+        return;
+    }
+    const int idx = homeItemIndex(folderId);
+    if (idx < 0 || !m_homeLayout.at(idx).isFolder) {
+        return;
+    }
+    const QStringList apps = m_homeLayout.at(idx).apps;
+    m_homeLayout.removeAt(idx);
+    for (int i = 0; i < apps.size(); ++i) {
+        m_homeLayout.insert(idx + i, HomeItem{false, apps.at(i), QString(), {}});
+    }
+    saveHomeLayout();
+    rebuildFolders();
+    rebuild();
+}
+
+void AppsView::rebuildFavorites()
+{
+    QStringList ids;
+    const QString dockConf = readKwick(QStringLiteral("dock.conf"));
+    const QString rawPinned = keyValue(dockConf, QStringLiteral("pinned"));
+    const QStringList list = rawPinned.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    for (QString item : list) {
+        item = item.trimmed();
+        if (item.endsWith(QLatin1String(".desktop"))) {
+            item.chop(8);
+        }
+        if (!item.isEmpty() && item != SelfId && !ids.contains(item)) {
+            ids << item;
+        }
+    }
+    if (ids.isEmpty()) {
+        ids = {
+            QStringLiteral("org.kde.dolphin"),
+            QStringLiteral("firefox-esr"),
+            QStringLiteral("kwick-notes"),
+            QStringLiteral("kwick-store"),
+            QStringLiteral("kwick-settings"),
+        };
+    }
+    QVariantList favs;
+    for (const QString &id : std::as_const(ids)) {
+        const AppEntry *e = find(id);
+        if (!e) {
+            continue;
+        }
+        if (m_pinOverride.contains(e->id) && !m_pinOverride.value(e->id)) {
+            continue;
+        }
+        favs << QVariantMap{
+            {QStringLiteral("id"), e->id},
+            {QStringLiteral("name"), e->name},
+            {QStringLiteral("icon"), e->icon},
+            {QStringLiteral("comment"), e->comment.isEmpty() ? e->genericName : e->comment},
+            {QStringLiteral("group"), e->group},
+        };
+        if (favs.size() >= 6) {
+            break;
+        }
+    }
+    if (favs != m_favorites) {
+        m_favorites = favs;
+        Q_EMIT favoritesChanged();
+    }
+}
+
+void AppsView::queryTabletMode()
+{
+    QDBusMessage msg = QDBusMessage::createMethodCall(
+        QStringLiteral("org.kde.KWin"),
+        QStringLiteral("/org/kde/KWin"),
+        QStringLiteral("org.freedesktop.DBus.Properties"),
+        QStringLiteral("Get"));
+    msg << QStringLiteral("org.kde.KWin.TabletModeManager") << QStringLiteral("tabletMode");
+    auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(msg), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *w) {
+        QDBusPendingReply<QDBusVariant> reply = *w;
+        w->deleteLater();
+        if (reply.isValid()) {
+            onTabletModeChanged(reply.value().variant().toBool());
+        }
+    });
+}
+
+void AppsView::onTabletModeChanged(bool tablet)
+{
+    if (m_tabletMode == tablet) {
+        return;
+    }
+    m_tabletMode = tablet;
+    updateHomeMode();
+}
+
+void AppsView::updateHomeMode()
+{
+    const bool next = m_layered && (m_tabletMode || m_tabletFile) && m_homeEnabled;
+    if (next == m_homeMode) {
+        if (m_homeMode && m_view && !m_shown) {
+            m_shown = true;
+            placeLayer();
+            m_view->setFlag(Qt::WindowTransparentForInput, false);
+            commit();
+            Q_EMIT shownChanged();
+        }
+        return;
+    }
+    m_homeMode = next;
+    Q_EMIT homeModeChanged();
+    if (m_homeMode) {
+        if (!m_loaded) {
+            reload();
+        } else {
+            reconcileHomeLayout();
+            rebuild();
+            rebuildFavorites();
+        }
+        createView();
+        m_unmapTimer.stop();
+        m_pinOverride.clear();
+        m_shown = true;
+        placeLayer();
+        m_view->setFlag(Qt::WindowTransparentForInput, false);
+        commit();
+        Q_EMIT shownChanged();
+        m_view->update();
+    } else {
+        if (m_loaded) {
+            rebuild();
+        }
+        if (m_view) {
+            m_shown = false;
+            m_unmapTimer.stop();
+            Q_EMIT shownChanged();
+            unmap();
+        }
+    }
 }
 
 void AppsView::rebuild()
 {
     QVariantList items;
-    const QList<int> hits = AppIndex::filter(m_entries, m_query, m_group);
-    items.reserve(hits.size());
-    for (int i : hits) {
-        const AppEntry &e = m_entries.at(i);
-        items << QVariantMap{
-            {QStringLiteral("id"), e.id},
-            {QStringLiteral("name"), e.name},
-            {QStringLiteral("icon"), e.icon},
-            {QStringLiteral("comment"), e.comment.isEmpty() ? e.genericName : e.comment},
-            {QStringLiteral("group"), e.group},
-        };
+    if (homeLayoutActive()) {
+        items.reserve(m_homeLayout.size());
+        for (const HomeItem &item : std::as_const(m_homeLayout)) {
+            if (item.isFolder) {
+                QVariantList folderApps;
+                QStringList previewIcons;
+                folderApps.reserve(item.apps.size());
+                for (const QString &appId : item.apps) {
+                    const AppEntry *e = find(appId);
+                    if (!e) {
+                        continue;
+                    }
+                    folderApps << QVariantMap{
+                        {QStringLiteral("type"), QStringLiteral("app")},
+                        {QStringLiteral("id"), e->id},
+                        {QStringLiteral("name"), e->name},
+                        {QStringLiteral("icon"), e->icon},
+                        {QStringLiteral("comment"), e->comment.isEmpty() ? e->genericName : e->comment},
+                        {QStringLiteral("group"), e->group},
+                    };
+                    if (previewIcons.size() < 4) {
+                        previewIcons << e->icon;
+                    }
+                }
+                if (folderApps.isEmpty()) {
+                    continue;
+                }
+                items << QVariantMap{
+                    {QStringLiteral("type"), QStringLiteral("folder")},
+                    {QStringLiteral("id"), item.id},
+                    {QStringLiteral("name"), item.name},
+                    {QStringLiteral("icon"), previewIcons.isEmpty() ? QStringLiteral("folder") : previewIcons.first()},
+                    {QStringLiteral("apps"), folderApps},
+                    {QStringLiteral("previewIcons"), previewIcons},
+                    {QStringLiteral("count"), int(folderApps.size())},
+                };
+            } else {
+                const AppEntry *e = find(item.id);
+                if (!e) {
+                    continue;
+                }
+                items << QVariantMap{
+                    {QStringLiteral("type"), QStringLiteral("app")},
+                    {QStringLiteral("id"), e->id},
+                    {QStringLiteral("name"), e->name},
+                    {QStringLiteral("icon"), e->icon},
+                    {QStringLiteral("comment"), e->comment.isEmpty() ? e->genericName : e->comment},
+                    {QStringLiteral("group"), e->group},
+                };
+            }
+        }
+    } else {
+        const QList<int> hits = AppIndex::filter(m_entries, m_query, m_group);
+        items.reserve(hits.size());
+        for (int i : hits) {
+            const AppEntry &e = m_entries.at(i);
+            items << QVariantMap{
+                {QStringLiteral("type"), QStringLiteral("app")},
+                {QStringLiteral("id"), e.id},
+                {QStringLiteral("name"), e.name},
+                {QStringLiteral("icon"), e.icon},
+                {QStringLiteral("comment"), e.comment.isEmpty() ? e.genericName : e.comment},
+                {QStringLiteral("group"), e.group},
+            };
+        }
     }
     if (items != m_items || !m_loaded) {
         m_items = items;
@@ -577,6 +1233,9 @@ void AppsView::refreshLook()
         style = layout == QLatin1String("macos") ? QStringLiteral("window") : QStringLiteral("fullscreen");
     }
     const bool efficient = keyValue(readKwick(QStringLiteral("performance")), QStringLiteral("efficient")) == QLatin1String("true");
+    const QString touchText = readKwick(QStringLiteral("touch"));
+    const bool homeEnabled = keyValue(touchText, QStringLiteral("homescreen")) != QLatin1String("off");
+    const bool tabletFile = keyValue(touchText, QStringLiteral("tabletnow")) == QLatin1String("yes");
     const QColor accent = parseAccent(KConfigGroup(globals, QStringLiteral("General")).readEntry("AccentColor", QString()).trimmed());
     if (layout != m_layout || style != m_style || dark != m_dark || reduce != m_reduceMotion || accent != m_accent || efficient != m_efficient) {
         m_efficient = efficient;
@@ -586,6 +1245,11 @@ void AppsView::refreshLook()
         m_reduceMotion = reduce;
         m_accent = accent;
         Q_EMIT lookChanged();
+    }
+    if (homeEnabled != m_homeEnabled || tabletFile != m_tabletFile) {
+        m_homeEnabled = homeEnabled;
+        m_tabletFile = tabletFile;
+        updateHomeMode();
     }
     applyShortcut();
 }
@@ -667,7 +1331,7 @@ void AppsView::createView()
     connect(m_view, &QWindow::activeChanged, this, [this]() {
         if (m_view->isActive()) {
             m_wasActive = true;
-        } else if (m_shown && m_wasActive && (!m_layered || m_style == QLatin1String("window"))) {
+        } else if (m_shown && m_wasActive && !m_homeMode && (!m_layered || m_style == QLatin1String("window"))) {
             hide();
         }
     });
@@ -717,6 +1381,35 @@ void AppsView::show()
 {
     m_clock.restart();
     refreshLook();
+    if (m_homeMode) {
+        if (!m_loaded) {
+            reload();
+        } else {
+            rebuildFavorites();
+        }
+        createView();
+        m_unmapTimer.stop();
+        if (!m_query.isEmpty()) {
+            m_query.clear();
+            Q_EMIT queryChanged();
+            rebuild();
+        }
+        if (m_group != QLatin1String("all")) {
+            m_group = QStringLiteral("all");
+            Q_EMIT groupChanged();
+            rebuild();
+        }
+        if (!m_shown) {
+            m_shown = true;
+            placeLayer();
+            m_view->setFlag(Qt::WindowTransparentForInput, false);
+            commit();
+            Q_EMIT shownChanged();
+        }
+        m_view->update();
+        QTimer::singleShot(400, this, &AppsView::checkSources);
+        return;
+    }
     if (m_layout == QLatin1String("windows")) {
         openStartMenu();
         return;
@@ -763,6 +1456,16 @@ void AppsView::show()
 
 void AppsView::placeLayer()
 {
+    if (m_homeMode) {
+        m_layer->setLayer(LayerShellQt::Window::LayerBottom);
+        m_layer->setExclusiveZone(0);
+        m_layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityOnDemand);
+        m_layer->setAnchors({LayerShellQt::Window::AnchorTop, LayerShellQt::Window::AnchorBottom, LayerShellQt::Window::AnchorLeft, LayerShellQt::Window::AnchorRight});
+        if (m_kde) {
+            KWindowEffects::enableBlurBehind(m_view, false);
+        }
+        return;
+    }
     const bool window = m_style == QLatin1String("window");
     m_layer->setLayer(window ? LayerShellQt::Window::LayerTop : LayerShellQt::Window::LayerOverlay);
     m_layer->setExclusiveZone(window ? 0 : -1);
@@ -778,7 +1481,7 @@ void AppsView::setPanel(qreal x, qreal y, qreal width, qreal height, qreal radiu
     if (!m_view || !m_shown || !m_kde) {
         return;
     }
-    if (m_style != QLatin1String("window") || width < 2 || height < 2 || m_efficient) {
+    if (m_homeMode || m_style != QLatin1String("window") || width < 2 || height < 2 || m_efficient) {
         KWindowEffects::enableBlurBehind(m_view, false);
         return;
     }
@@ -789,6 +1492,14 @@ void AppsView::setPanel(qreal x, qreal y, qreal width, qreal height, qreal radiu
 
 void AppsView::hide()
 {
+    if (m_homeMode) {
+        if (!m_query.isEmpty()) {
+            m_query.clear();
+            Q_EMIT queryChanged();
+            rebuild();
+        }
+        return;
+    }
     if (!m_shown) {
         return;
     }
@@ -827,6 +1538,10 @@ void AppsView::unmap()
 
 void AppsView::toggle()
 {
+    if (m_homeMode) {
+        show();
+        return;
+    }
     if (m_shown) {
         hide();
     } else {
@@ -849,14 +1564,15 @@ void AppsView::Hide()
     hide();
 }
 
+void AppsView::Home()
+{
+    show();
+}
+
 const AppEntry *AppsView::find(const QString &id) const
 {
-    for (const AppEntry &e : m_entries) {
-        if (e.id == id) {
-            return &e;
-        }
-    }
-    return nullptr;
+    const auto it = m_entryIndex.constFind(id);
+    return it != m_entryIndex.constEnd() ? &m_entries.at(it.value()) : nullptr;
 }
 
 void AppsView::launch(const QString &id)
@@ -923,6 +1639,8 @@ void AppsView::setPinned(const QString &id, bool pin)
     }
     m_pinOverride.insert(id, pin);
     QProcess::startDetached(QStringLiteral("kwick-apps"), {pin ? QStringLiteral("pin") : QStringLiteral("unpin"), e->storageId});
+    rebuildFavorites();
+    QTimer::singleShot(600, this, &AppsView::rebuildFavorites);
 }
 
 void AppsView::reveal(const QString &id)

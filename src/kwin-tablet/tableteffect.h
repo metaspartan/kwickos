@@ -41,6 +41,7 @@ class TabletEffect : public QuickSceneEffect
     Q_PROPERTY(bool touching READ touching NOTIFY touchingChanged)
     Q_PROPERTY(bool lean READ lean NOTIFY configChanged)
     Q_PROPERTY(bool dark READ dark NOTIFY configChanged)
+    Q_PROPERTY(bool reduceMotion READ reduceMotion NOTIFY configChanged)
     Q_PROPERTY(int radius READ radius NOTIFY configChanged)
     Q_PROPERTY(QString layout READ layout NOTIFY configChanged)
     Q_PROPERTY(int duration READ duration NOTIFY configChanged)
@@ -76,6 +77,7 @@ public:
     bool touching() const;
     bool lean() const;
     bool dark() const;
+    bool reduceMotion() const;
     int radius() const;
     QString layout() const;
     int duration() const;
@@ -114,6 +116,11 @@ private:
         Zone,
     };
 
+    struct DragSample {
+        QPointF pos;
+        qint64 time = 0;
+    };
+
     void updateTablet();
     void setTablet(bool on);
     void updateBorders();
@@ -143,12 +150,14 @@ private:
     void preload();
     void run(const QString &action);
     void updateHomeBar();
+    bool homeBarTracking() const;
+    QRectF homeBarRect(Output *output, qreal bottom) const;
     QRectF homeBarRect(Window *window) const;
     QRectF homeBarZone() const;
     bool ensureShader();
     bool ensureCornerTexture(int size, uint format);
     void drawCorners(const RenderTarget &renderTarget, const RenderViewport &viewport, EffectWindow *w, const QList<QRect> &corners, int texel);
-    void drawHomeBar(const RenderTarget &renderTarget, const RenderViewport &viewport, Output *screen);
+    void drawHomeBar(const RenderTarget &renderTarget, const RenderViewport &viewport, Output *screen, const QRectF &baseBar);
 
     bool m_tablet = false;
     bool m_fullScreen = true;
@@ -156,6 +165,7 @@ private:
     bool m_homeApps = true;
     bool m_lean = false;
     bool m_dark = true;
+    bool m_reduceMotion = false;
     int m_radius = 12;
     QString m_layout;
     int m_duration = 260;
@@ -176,6 +186,7 @@ private:
     QPointF m_velocity;
     QPointF m_lastDrag;
     qint64 m_lastTime = 0;
+    QList<DragSample> m_samples;
     QPointF m_holdAnchor;
     QElapsedTimer m_clock;
     QTimer m_hold;
@@ -194,6 +205,7 @@ private:
 
     QPointer<Window> m_homeBarWindow;
     QRectF m_homeBarPainted;
+    QRectF m_trackBar;
 
     std::unique_ptr<GLShader> m_shader;
     bool m_shaderFailed = false;

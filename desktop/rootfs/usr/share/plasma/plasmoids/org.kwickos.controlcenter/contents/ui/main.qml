@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Layouts
+import QtQuick.Window
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.components as PlasmaComponents3
@@ -20,6 +21,8 @@ PlasmoidItem {
     readonly property var nearby: nearbySource.item
     property double now: Date.now()
     property string page: ""
+    property bool rotationLocked: false
+    readonly property string rotationCmd: "sh -c 'sed -n \"s/^rotation=//p\" \"${XDG_CONFIG_HOME:-$HOME/.config}/kwick/touch\" 2>/dev/null | tail -n 1'"
     readonly property bool focusOn: {
         const until = focusSettings.notificationsInhibitedUntil
         return (!isNaN(until.getTime()) && until.getTime() > now) || focusSettings.notificationsInhibitedByApplication
@@ -27,6 +30,21 @@ PlasmoidItem {
 
     function run(cmd) {
         exec.connectSource(cmd)
+    }
+
+    function readRotation() {
+        touchState.connectSource(rotationCmd)
+    }
+
+    function toggleRotation() {
+        const next = !rotationLocked
+        rotationLocked = next
+        run("kwick-touch rotation " + (next ? "locked" : "auto"))
+    }
+
+    function takeScreenshot() {
+        root.expanded = false
+        run("sh -c 'sleep 0.25; kwick-capture || spectacle'")
     }
 
     function settings(module) {
@@ -57,16 +75,30 @@ PlasmoidItem {
     toolTipSubText: ""
     onExpandedChanged: {
         now = Date.now()
-        if (!root.expanded)
+        if (!root.expanded) {
             page = ""
-        else if (root.nearby)
-            root.nearby.refresh()
+        } else {
+            readRotation()
+            if (root.nearby)
+                root.nearby.refresh()
+        }
     }
+
+    Component.onCompleted: readRotation()
 
     P5Support.DataSource {
         id: exec
         engine: "executable"
         onNewData: source => disconnectSource(source)
+    }
+
+    P5Support.DataSource {
+        id: touchState
+        engine: "executable"
+        onNewData: (source, data) => {
+            root.rotationLocked = ((data["stdout"] || "").trim() === "locked")
+            disconnectSource(source)
+        }
     }
 
     NotificationManager.Settings {
@@ -103,7 +135,7 @@ PlasmoidItem {
     }
 
     fullRepresentation: Item {
-        Layout.minimumWidth: Kirigami.Units.gridUnit * 17
+        Layout.minimumWidth: Math.min(Kirigami.Units.gridUnit * 17, Math.max(260, Screen.width - 16))
         Layout.preferredWidth: Layout.minimumWidth
         Layout.maximumWidth: Layout.minimumWidth
         Layout.minimumHeight: (root.page === "nearby" ? nearbyDetail : root.page ? detail : panel).implicitHeight
@@ -319,6 +351,100 @@ PlasmoidItem {
                                 width: 18
                                 height: 18
                                 source: parent.modelData.icon
+                            }
+                        }
+                    }
+                }
+            }
+
+            RowLayout {
+                visible: Touch.tablet
+                Layout.fillWidth: true
+                spacing: 8
+
+                Repeater {
+                    model: ["rotation", "screenshot", "keyboard", "tablet"]
+
+                    delegate: Rectangle {
+                        id: actionTile
+                        required property string modelData
+                        readonly property bool on: modelData === "rotation" ? root.rotationLocked : modelData === "tablet" ? Touch.tablet : false
+                        readonly property string iconName: modelData === "rotation"
+                            ? (root.rotationLocked ? "rotation-locked-symbolic" : "rotation-allowed-symbolic")
+                            : modelData === "screenshot" ? "transform-crop-symbolic"
+                            : modelData === "keyboard" ? "input-keyboard-virtual-show-symbolic"
+                            : "view-fullscreen-symbolic"
+                        readonly property string fallbackName: modelData === "rotation"
+                            ? (root.rotationLocked ? "object-locked-symbolic" : "object-rotate-right-symbolic")
+                            : modelData === "screenshot" ? "view-preview-symbolic"
+                            : modelData === "keyboard" ? "input-keyboard-virtual-hide-symbolic"
+                            : "window-maximize-symbolic"
+                        readonly property string labelText: modelData === "rotation"
+                            ? (root.rotationLocked ? "Locked" : "Rotate")
+                            : modelData === "screenshot" ? "Capture"
+                            : modelData === "keyboard" ? "Keyboard"
+                            : "Tablet"
+
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        Layout.minimumHeight: Touch.hit(54)
+                        Layout.preferredHeight: Touch.hit(54)
+                        radius: Touch.pick(14, 16)
+                        color: on ? Kirigami.Theme.focusColor
+                            : Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, tileArea.pressed ? 0.16 : 0.08)
+                        border.width: on ? 0 : 1
+                        border.color: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.06)
+
+                        Behavior on color { ColorAnimation { duration: Kirigami.Units.shortDuration } }
+
+                        ColumnLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 4
+                            anchors.rightMargin: 4
+                            anchors.topMargin: 6
+                            anchors.bottomMargin: 6
+                            spacing: 3
+
+                            Kirigami.Icon {
+                                Layout.alignment: Qt.AlignHCenter
+                                Layout.preferredWidth: 20
+                                Layout.preferredHeight: 20
+                                source: actionTile.iconName
+                                fallback: actionTile.fallbackName
+                                isMask: actionTile.on || actionTile.modelData === "rotation" || actionTile.modelData === "tablet"
+                                color: actionTile.on ? "#ffffff" : Kirigami.Theme.textColor
+                            }
+
+                            PlasmaComponents3.Label {
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignHCenter
+                                text: actionTile.labelText
+                                font.family: Kirigami.Theme.smallFont.family
+                                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                font.weight: actionTile.on ? Font.DemiBold : Font.Medium
+                                color: actionTile.on ? "#ffffff" : Kirigami.Theme.textColor
+                                opacity: actionTile.on ? 1 : 0.85
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        MouseArea {
+                            id: tileArea
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (actionTile.modelData === "rotation") {
+                                    root.toggleRotation()
+                                } else if (actionTile.modelData === "screenshot") {
+                                    root.takeScreenshot()
+                                } else if (actionTile.modelData === "keyboard") {
+                                    root.expanded = false
+                                    root.run("kwick-touch keyboard toggle")
+                                } else {
+                                    root.expanded = false
+                                    root.run("kwick-touch tablet off")
+                                }
                             }
                         }
                     }

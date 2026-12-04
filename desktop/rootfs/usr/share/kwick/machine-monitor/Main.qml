@@ -10,11 +10,13 @@ ApplicationWindow {
     visible: false
     width: Look.win ? 1080 : 1000
     height: Look.win ? 720 : 680
-    minimumWidth: 640
-    minimumHeight: 480
+    minimumWidth: 320
+    minimumHeight: 420
     title: "Machine Monitor"
     color: Look.window
     font.family: Look.sans
+
+    readonly property bool compact: width < 680
 
     property string macTab: Mon.prefs.macTab
     property string winPage: Mon.prefs.winPage
@@ -156,7 +158,7 @@ ApplicationWindow {
         Look.style = Mon.prefs.style || ""
         syncView()
         var maxed = fitWindow()
-        if (maxed)
+        if (maxed || Touch.tablet)
             showMaximized()
         else
             visible = true
@@ -429,6 +431,12 @@ ApplicationWindow {
         rowMenu.openAt(table, x, y)
     }
 
+    function fitCols(cols) {
+        if (!compact || !cols || cols.length <= 2)
+            return cols
+        return cols.slice(0, 2)
+    }
+
     Item {
         id: macRoot
         anchors.fill: parent
@@ -437,57 +445,82 @@ ApplicationWindow {
         Rectangle {
             id: macBar
             width: parent.width
-            height: Touch.hit(52)
+            height: win.compact ? Touch.hit(48) + Touch.hit(42) : Touch.hit(52)
             color: Look.toolbar
             readonly property real fixedW: 26 + macStop.implicitWidth + macMore.implicitWidth + macSeg.implicitWidth
-            readonly property bool titleShown: width - fixedW - 230 >= 140
-            readonly property real searchW: Math.max(60, Math.min(190, width - fixedW - (titleShown ? 230 : 50)))
+            readonly property bool titleShown: !win.compact && width - fixedW - 230 >= 140
+            readonly property real searchW: win.compact ? Math.max(120, width - 36 - macStop.implicitWidth - macMore.implicitWidth) : Math.max(60, Math.min(190, width - fixedW - (titleShown ? 230 : 50)))
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Look.line }
-            RowLayout {
+            ColumnLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 14
-                anchors.rightMargin: 12
-                spacing: 10
-                ColumnLayout {
-                    visible: macBar.titleShown
-                    spacing: 0
-                    Layout.preferredWidth: 170
-                    Text { text: "Machine Monitor"; color: Look.text; font.family: Look.sans; font.pixelSize: 13; font.weight: Font.Bold }
-                    Text {
-                        text: win.macTab === "network" ? "Network Interfaces" : win.filterLabel
-                        color: Look.sub
-                        elide: Text.ElideRight
-                        Layout.maximumWidth: 170
-                        font.family: Look.sans
-                        font.pixelSize: 11
-                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { optMenu.items = win.optionsMenu(true); optMenu.openAt(parent, 0, parent.height + 4) } }
+                spacing: 0
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: win.compact ? Touch.hit(48) : macBar.height
+                    Layout.leftMargin: 12
+                    Layout.rightMargin: 12
+                    spacing: 8
+                    ColumnLayout {
+                        visible: macBar.titleShown
+                        spacing: 0
+                        Layout.preferredWidth: 170
+                        Text { text: "Machine Monitor"; color: Look.text; font.family: Look.sans; font.pixelSize: 13; font.weight: Font.Bold }
+                        Text {
+                            text: win.macTab === "network" ? "Network Interfaces" : win.filterLabel
+                            color: Look.sub
+                            elide: Text.ElideRight
+                            Layout.maximumWidth: 170
+                            font.family: Look.sans
+                            font.pixelSize: 11
+                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { optMenu.items = win.optionsMenu(true); optMenu.openAt(parent, 0, parent.height + 4) } }
+                        }
+                    }
+                    Btn {
+                        id: macStop
+                        glyph: "stop"
+                        flat: true
+                        enabled: win.macTab !== "network" && !!macTable.selectedRow && macTable.selectedRow.kind !== "section"
+                        onClicked: win.endSelected(false)
+                    }
+                    Btn {
+                        id: macMore
+                        glyph: "more"
+                        flat: true
+                        onClicked: { optMenu.items = win.optionsMenu(win.macTab !== "network"); optMenu.openAt(macMore, 0, macMore.height + 4) }
+                    }
+                    Item { visible: !win.compact; Layout.fillWidth: true }
+                    Seg {
+                        id: macSeg
+                        visible: !win.compact
+                        options: win.macTabs
+                        current: win.macTab
+                        onPicked: function (id) { win.macTab = id }
+                    }
+                    Item { visible: !win.compact; Layout.fillWidth: true }
+                    SearchField {
+                        id: macSearch
+                        Layout.fillWidth: win.compact
+                        Layout.preferredWidth: macBar.searchW
+                        onTextChanged: win.query = text
                     }
                 }
-                Btn {
-                    id: macStop
-                    glyph: "stop"
-                    flat: true
-                    enabled: win.macTab !== "network" && !!macTable.selectedRow && macTable.selectedRow.kind !== "section"
-                    onClicked: win.endSelected(false)
-                }
-                Btn {
-                    id: macMore
-                    glyph: "more"
-                    flat: true
-                    onClicked: { optMenu.items = win.optionsMenu(win.macTab !== "network"); optMenu.openAt(macMore, 0, macMore.height + 4) }
-                }
-                Item { Layout.fillWidth: true }
-                Seg {
-                    id: macSeg
-                    options: win.macTabs
-                    current: win.macTab
-                    onPicked: function (id) { win.macTab = id }
-                }
-                Item { Layout.fillWidth: true }
-                SearchField {
-                    id: macSearch
-                    Layout.preferredWidth: macBar.searchW
-                    onTextChanged: win.query = text
+                Flickable {
+                    visible: win.compact
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Touch.hit(42)
+                    Layout.leftMargin: 10
+                    Layout.rightMargin: 10
+                    contentWidth: macSegCompact.implicitWidth
+                    contentHeight: height
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    Seg {
+                        id: macSegCompact
+                        anchors.verticalCenter: parent.verticalCenter
+                        options: win.macTabs
+                        current: win.macTab
+                        onPicked: function (id) { win.macTab = id }
+                    }
                 }
             }
         }
@@ -499,7 +532,7 @@ ApplicationWindow {
             anchors.right: parent.right
             anchors.bottom: macSplit.top
             visible: Look.mac && win.macTab !== "network"
-            columns: win.macColumns[win.macTab] || win.macColumns.cpu
+            columns: win.fitCols(win.macColumns[win.macTab] || win.macColumns.cpu)
             mode: win.macTab === "gpu" && win.filter === "all" ? "gpu" : win.filter
             query: win.query
             sortKey: win.macTab === "memory" ? "mem" : win.macTab === "energy" ? "energy" : win.macTab === "disk" ? "wtot" : win.macTab === "gpu" ? "gpu" : "cpu"
@@ -513,7 +546,7 @@ ApplicationWindow {
             anchors.right: parent.right
             anchors.bottom: macSplit.top
             visible: win.macTab === "network"
-            columns: win.ifaceColumns
+            columns: win.fitCols(win.ifaceColumns)
             rows: Mon.net.filter(n => !win.query || n.name.indexOf(win.query) >= 0)
             empty: "No network interfaces."
         }
@@ -543,10 +576,11 @@ ApplicationWindow {
             id: macPanel
             anchors.bottom: parent.bottom
             width: parent.width
-            height: Math.max(150, Math.min(macRoot.height - 220, Mon.prefs.panel))
+            height: Math.max(150, Math.min(macRoot.height - 220, Mon.prefs.panel)) + Touch.homeInset
             color: Look.toolbar
             MacSummary {
                 anchors.fill: parent
+                anchors.bottomMargin: Touch.homeInset
                 tab: win.macTab
             }
         }

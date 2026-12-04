@@ -214,7 +214,7 @@ Rectangle {
                     required property var modelData
                     readonly property bool on: root.page === modelData.id
                     width: parent.width
-                    height: look.win ? 40 : look.gnu ? 42 : 34
+                    height: root.narrow ? 44 : (look.win ? 40 : look.gnu ? 42 : 34)
                     radius: look.mac ? 7 : look.win ? 5 : 8
                     color: on ? look.sideSelected : navArea.containsMouse ? look.hover : "transparent"
 
@@ -297,11 +297,12 @@ Rectangle {
             Btn {
                 id: drawerButton
                 visible: root.narrow
-                x: 12
+                x: 10
                 anchors.verticalCenter: parent.verticalCenter
                 icon: "gear"
                 flat: true
-                width: look.controlHeight + 6
+                touch: true
+                width: 44
                 onClicked: root.drawer = !root.drawer
             }
             Text {
@@ -334,9 +335,10 @@ Rectangle {
 
             Loader {
                 id: pageLoader
-                x: Math.max(look.win ? 30 : 24, (flick.width - 760) / 2)
-                y: 22
-                width: Math.min(760, flick.width - 2 * (look.win ? 30 : 24))
+                readonly property int pad: root.narrow ? 14 : (look.win ? 30 : 24)
+                x: Math.max(pad, (flick.width - 760) / 2)
+                y: root.narrow ? 14 : 22
+                width: Math.min(760, flick.width - 2 * pad)
                 sourceComponent: root.page === "after" ? afterPage : root.page === "workflows" ? workflowsPage : root.page === "destinations" ? destinationsPage : root.page === "shortcuts" ? shortcutsPage : root.page === "history" ? historyPage : generalPage
             }
         }

@@ -2,11 +2,13 @@ import QtQuick
 
 Rectangle {
     id: root
-    width: 600
-    height: 452
+    implicitWidth: 600
+    implicitHeight: 452
     color: look.window
     focus: true
 
+    readonly property bool compact: width < 480
+    readonly property int pad: compact ? 14 : 20
     property string pinFor: ""
     property string pinAlias: ""
     readonly property var devices: Nearby.devices
@@ -39,49 +41,58 @@ Rectangle {
         id: header
         anchors.left: parent.left
         anchors.right: parent.right
-        height: 82
+        height: root.compact ? headerTop.height + addButton.height + root.pad * 2 + 10 : 82
 
-        ItemPreview {
-            id: preview
-            x: 22
-            anchors.verticalCenter: parent.verticalCenter
-            pal: look
-            items: Nearby.items
-            text: Nearby.items.length === 0 && Nearby.draft.trim() !== ""
-        }
+        Item {
+            id: headerTop
+            anchors.top: parent.top
+            anchors.topMargin: root.compact ? root.pad : 0
+            anchors.left: parent.left
+            anchors.right: parent.right
+            height: root.compact ? Math.max(preview.implicitHeight, titleColumn.implicitHeight) : parent.height
 
-        Column {
-            anchors.left: preview.right
-            anchors.leftMargin: 14
-            anchors.right: addButton.left
-            anchors.rightMargin: 12
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 3
-            Text {
-                width: parent.width
-                text: Nearby.itemsTitle
-                color: look.label
-                font.family: look.sans
-                font.pixelSize: 15
-                font.weight: Font.DemiBold
-                elide: Text.ElideMiddle
+            ItemPreview {
+                id: preview
+                x: root.pad
+                anchors.verticalCenter: parent.verticalCenter
+                pal: look
+                items: Nearby.items
+                text: Nearby.items.length === 0 && Nearby.draft.trim() !== ""
             }
-            Text {
-                width: parent.width
-                text: Nearby.itemsSubtitle
-                color: look.secondary
-                font.family: look.sans
-                font.pixelSize: 12
-                elide: Text.ElideRight
+
+            Column {
+                id: titleColumn
+                x: preview.x + preview.implicitWidth + 12
+                width: Math.max(40, (root.compact ? parent.width - root.pad : addButton.x - 12) - x)
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 3
+                Text {
+                    width: parent.width
+                    text: Nearby.itemsTitle
+                    color: look.label
+                    font.family: look.sans
+                    font.pixelSize: 15
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideMiddle
+                }
+                Text {
+                    width: parent.width
+                    text: Nearby.itemsSubtitle
+                    color: look.secondary
+                    font.family: look.sans
+                    font.pixelSize: 12
+                    elide: Text.ElideRight
+                }
             }
         }
 
         PushButton {
             id: addButton
             pal: look
-            anchors.right: parent.right
-            anchors.rightMargin: 20
-            anchors.verticalCenter: parent.verticalCenter
+            touch: root.compact
+            x: root.compact ? root.pad : parent.width - width - root.pad
+            y: root.compact ? headerTop.y + headerTop.height + 10 : Math.round((parent.height - height) / 2)
+            width: root.compact ? parent.width - root.pad * 2 : implicitWidth
             glyph: "plus"
             text: Nearby.items.length > 0 ? "Add" : "Choose Files…"
             onClicked: Nearby.chooseFiles()
@@ -101,12 +112,12 @@ Rectangle {
         id: composer
         visible: Nearby.composing && Nearby.items.length === 0
         anchors.top: rule.bottom
-        anchors.topMargin: 14
+        anchors.topMargin: root.compact ? 10 : 14
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.leftMargin: 20
-        anchors.rightMargin: 20
-        height: visible ? 70 : 0
+        anchors.leftMargin: root.pad
+        anchors.rightMargin: root.pad
+        height: visible ? (root.compact ? 74 : 70) : 0
         radius: Math.round(look.small + 1)
         color: look.field
         border.width: 1
@@ -129,7 +140,7 @@ Rectangle {
                 selectionColor: look.accent
                 selectedTextColor: "#ffffff"
                 font.family: look.sans
-                font.pixelSize: 13
+                font.pixelSize: root.compact ? 14 : 13
                 wrapMode: TextEdit.Wrap
                 onTextChanged: if (text !== Nearby.draft) Nearby.draft = text
                 onCursorRectangleChanged: {
@@ -138,11 +149,13 @@ Rectangle {
                 }
             }
             Text {
+                width: flick.width
                 visible: draftEdit.text === "" && !draftEdit.preeditText
                 text: "Type a message, or choose files to share"
                 color: look.tertiary
                 font.family: look.sans
-                font.pixelSize: 13
+                font.pixelSize: root.compact ? 14 : 13
+                wrapMode: Text.WordWrap
             }
         }
     }
@@ -156,7 +169,7 @@ Rectangle {
 
         Text {
             id: sectionLabel
-            x: 22
+            x: root.pad
             y: 12
             text: "Nearby"
             color: look.secondary
@@ -167,7 +180,7 @@ Rectangle {
 
         Text {
             anchors.right: parent.right
-            anchors.rightMargin: 22
+            anchors.rightMargin: root.pad
             anchors.verticalCenter: sectionLabel.verticalCenter
             visible: root.devices.length > 0
             text: Nearby.searching ? "Searching…" : ""
@@ -183,23 +196,29 @@ Rectangle {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
-            anchors.leftMargin: 14
-            anchors.rightMargin: 14
-            contentHeight: flow.implicitHeight + 8
+            anchors.leftMargin: root.compact ? 10 : 14
+            anchors.rightMargin: root.compact ? 10 : 14
+            contentHeight: flow.implicitHeight + 12
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             visible: root.devices.length > 0
 
+            readonly property int gap: root.compact ? 6 : 4
+            readonly property int cols: Math.max(1, Math.floor((width + gap) / (root.compact ? 108 : 122)))
+            readonly property int tileW: root.compact ? Math.max(96, Math.floor((width - (cols - 1) * gap) / cols)) : 118
+
             Flow {
                 id: flow
-                width: Math.min(grid.width, Math.max(1, root.devices.length) * 122)
+                readonly property int shownCols: Math.min(grid.cols, Math.max(1, root.devices.length))
+                width: Math.min(grid.width, shownCols * grid.tileW + Math.max(0, shownCols - 1) * grid.gap)
                 anchors.horizontalCenter: parent.horizontalCenter
-                spacing: 4
+                spacing: grid.gap
                 Repeater {
                     model: root.devices
                     DeviceTile {
                         id: tile
                         required property var modelData
+                        width: grid.tileW
                         device: modelData
                         pal: look
                         enabled: Nearby.canSend || tile.busy
@@ -221,17 +240,21 @@ Rectangle {
         Column {
             anchors.centerIn: parent
             anchors.verticalCenterOffset: 4
+            width: Math.max(40, body.width - root.pad * 2)
             visible: root.devices.length === 0
-            spacing: 10
+            spacing: root.compact ? 8 : 10
             Radar {
                 anchors.horizontalCenter: parent.horizontalCenter
                 pal: look
-                width: composer.visible ? 112 : 136
+                width: root.compact ? (composer.visible ? 84 : 104) : (composer.visible ? 112 : 136)
                 height: width
                 active: Nearby.searching || root.devices.length === 0
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
                 text: Nearby.networkProblem !== "" ? "Send Nearby Is Unavailable" : "Looking for Nearby Devices…"
                 color: look.label
                 font.family: look.sans
@@ -240,7 +263,7 @@ Rectangle {
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                width: 380
+                width: Math.min(380, parent.width)
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
                 text: Nearby.networkProblem !== "" ? Nearby.networkProblem : "Open LocalSend or Send Nearby on the other device. Both devices need to be on the same network."
@@ -257,7 +280,7 @@ Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        height: 50
+        height: root.compact ? 110 : 54
         color: look.toolbar
 
         Rectangle {
@@ -268,12 +291,15 @@ Rectangle {
         }
 
         Row {
-            x: 20
-            anchors.verticalCenter: parent.verticalCenter
+            id: discoverRow
+            x: root.pad
+            y: root.compact ? 8 : Math.round((parent.height - height) / 2)
+            width: root.compact ? parent.width - root.pad * 2 : Math.max(80, doneButton.x - root.pad - 12)
             spacing: 4
             Text {
+                id: discoverLabel
                 anchors.verticalCenter: parent.verticalCenter
-                text: "Allow me to be discovered by:"
+                text: root.compact ? "Discoverable by:" : "Allow me to be discovered by:"
                 color: look.secondary
                 font.family: look.sans
                 font.pixelSize: 12
@@ -281,21 +307,24 @@ Rectangle {
             Rectangle {
                 id: visibilityButton
                 anchors.verticalCenter: parent.verticalCenter
-                width: visRow.implicitWidth + 14
-                height: 24
+                width: Math.min(visRow.implicitWidth + 16, Math.max(60, discoverRow.width - discoverLabel.implicitWidth - 4))
+                height: root.compact ? 44 : 30
                 radius: 6
-                color: visArea.containsMouse || visibility.open ? look.hover : "transparent"
+                color: visArea.pressed ? look.pressed : visArea.containsMouse || visibility.open ? look.hover : "transparent"
                 Row {
                     id: visRow
                     anchors.centerIn: parent
+                    width: Math.min(implicitWidth, parent.width - 12)
                     spacing: 4
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(implicitWidth, Math.max(24, visRow.width - 14))
                         text: Nearby.visibilityText
                         color: look.accent
                         font.family: look.sans
-                        font.pixelSize: 12
+                        font.pixelSize: root.compact ? 13 : 12
                         font.weight: Font.Medium
+                        elide: Text.ElideRight
                     }
                     Glyph {
                         anchors.verticalCenter: parent.verticalCenter
@@ -307,7 +336,9 @@ Rectangle {
                 }
                 MouseArea {
                     id: visArea
-                    anchors.fill: parent
+                    anchors.centerIn: parent
+                    width: Math.max(parent.width, 44)
+                    height: Math.max(parent.height, 44)
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: visibility.open = !visibility.open
@@ -316,10 +347,12 @@ Rectangle {
         }
 
         PushButton {
+            id: doneButton
             pal: look
-            anchors.right: parent.right
-            anchors.rightMargin: 16
-            anchors.verticalCenter: parent.verticalCenter
+            touch: root.compact
+            x: root.compact ? root.pad : parent.width - width - 16
+            y: root.compact ? footer.height - height - 12 : Math.round((parent.height - height) / 2)
+            width: root.compact ? parent.width - root.pad * 2 : implicitWidth
             text: "Done"
             onClicked: Nearby.closeSheet()
         }
@@ -334,7 +367,7 @@ Rectangle {
 
         Rectangle {
             anchors.centerIn: parent
-            width: 320
+            width: Math.min(320, parent.width - root.pad * 2)
             height: pinColumn.implicitHeight + 36
             radius: look.radius
             color: look.panel
@@ -344,7 +377,7 @@ Rectangle {
             Column {
                 id: pinColumn
                 anchors.centerIn: parent
-                width: parent.width - 40
+                width: parent.width - 32
                 spacing: 12
                 Glyph {
                     anchors.horizontalCenter: parent.horizontalCenter
@@ -374,7 +407,7 @@ Rectangle {
                 }
                 Rectangle {
                     width: parent.width
-                    height: 32
+                    height: root.compact ? 44 : 34
                     radius: Math.round(look.small)
                     color: look.field
                     border.width: 1
@@ -400,6 +433,7 @@ Rectangle {
                     spacing: 8
                     PushButton {
                         pal: look
+                        touch: root.compact
                         text: "Cancel"
                         onClicked: {
                             Nearby.cancelSend(root.pinFor)
@@ -409,6 +443,7 @@ Rectangle {
                     PushButton {
                         id: sendPin
                         pal: look
+                        touch: root.compact
                         primary: true
                         text: "Send"
                         enabled: pinField.text.length >= 4

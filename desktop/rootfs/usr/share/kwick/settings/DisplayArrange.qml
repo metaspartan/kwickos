@@ -5,7 +5,7 @@ Item {
     id: arr
     property var box
     readonly property var rects: box ? box.layoutRects() : []
-    readonly property real margin: 30
+    readonly property real margin: width < 460 ? 18 : 30
     readonly property var bounds: {
         var b = { x: 0, y: 0, w: 1, h: 1 }
         if (!rects.length)

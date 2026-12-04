@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.components as PlasmaComponents3
@@ -17,11 +18,21 @@ PlasmoidItem {
     property var activeIndex: null
     property bool menuOpen: false
     property Item button: null
+    readonly property bool phoneScreen: Screen.width > 0 && Screen.width < 600
+    readonly property bool hiddenInMobile: Touch.tablet && (phoneScreen || !hasWindow)
+    readonly property string displayName: hasWindow ? appName : (Touch.tablet ? "" : "Files")
 
     preferredRepresentation: fullRepresentation
     Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
+    Plasmoid.status: hiddenInMobile ? PlasmaCore.Types.HiddenStatus : PlasmaCore.Types.ActiveStatus
     toolTipMainText: ""
     toolTipSubText: ""
+
+    onHiddenInMobileChanged: {
+        if (hiddenInMobile && menuOpen) {
+            menu.close();
+        }
+    }
 
     function refresh() {
         if (menuOpen) {
@@ -113,12 +124,19 @@ PlasmoidItem {
     fullRepresentation: MouseArea {
         id: area
 
-        Layout.minimumWidth: Touch.hit(label.implicitWidth + Kirigami.Units.largeSpacing * 2)
+        readonly property bool phoneCompact: Screen.width > 0 && Screen.width < 520
+        readonly property real wantedWidth: Touch.hit(label.implicitWidth + Kirigami.Units.largeSpacing * 2)
+        visible: !root.hiddenInMobile
+        enabled: !root.hiddenInMobile
+        Layout.minimumWidth: root.hiddenInMobile ? 0 : (phoneCompact ? Math.min(wantedWidth, 120) : wantedWidth)
         Layout.preferredWidth: Layout.minimumWidth
         Layout.maximumWidth: Layout.minimumWidth
         Layout.fillHeight: true
         Component.onCompleted: root.button = area
         onPressed: {
+            if (root.hiddenInMobile) {
+                return;
+            }
             if (root.menuOpen) {
                 menu.close();
             } else {
@@ -136,10 +154,11 @@ PlasmoidItem {
         PlasmaComponents3.Label {
             id: label
             anchors.centerIn: parent
-            text: root.appName
+            width: Math.min(implicitWidth, parent.width - Kirigami.Units.smallSpacing * 2)
+            text: root.displayName
             font.weight: Font.Bold
             textFormat: Text.PlainText
-            elide: Text.ElideNone
+            elide: Text.ElideRight
         }
     }
 }

@@ -10,10 +10,38 @@ Item {
     readonly property bool vector: ql.kind === "svg"
     readonly property real dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
     readonly property Item shown: animated ? moving : still
+    readonly property real imgRatio: shown.implicitWidth > 0 && shown.implicitHeight > 0 ? shown.implicitWidth / shown.implicitHeight : (flick.width / Math.max(1, flick.height))
+    readonly property real fitW: (flick.width / Math.max(1, flick.height)) > imgRatio ? flick.height * imgRatio : flick.width
+    readonly property real fitH: (flick.width / Math.max(1, flick.height)) > imgRatio ? flick.height : flick.width / Math.max(0.001, imgRatio)
 
     clip: true
 
     onZoomChanged: crispTimer.restart()
+
+    function zoomAt(targetZoom, focalX, focalY) {
+        const maxZ = view.vector ? 32 : 8
+        const next = Math.max(1, Math.min(maxZ, targetZoom))
+        if (Math.abs(next - view.zoom) < 0.0001)
+            return
+        const oldZoom = view.zoom
+        const oldW = view.fitW * oldZoom
+        const oldH = view.fitH * oldZoom
+        const oldCW = Math.max(flick.width, oldW)
+        const oldCH = Math.max(flick.height, oldH)
+        const oldImgX = Math.max(0, (oldCW - oldW) / 2)
+        const oldImgY = Math.max(0, (oldCH - oldH) / 2)
+        const relX = (flick.contentX + focalX - oldImgX) / Math.max(1, oldW)
+        const relY = (flick.contentY + focalY - oldImgY) / Math.max(1, oldH)
+        view.zoom = next
+        const newW = view.fitW * next
+        const newH = view.fitH * next
+        const newCW = Math.max(flick.width, newW)
+        const newCH = Math.max(flick.height, newH)
+        const newImgX = Math.max(0, (newCW - newW) / 2)
+        const newImgY = Math.max(0, (newCH - newH) / 2)
+        flick.contentX = Math.max(0, Math.min(newCW - flick.width, newImgX + relX * newW - focalX))
+        flick.contentY = Math.max(0, Math.min(newCH - flick.height, newImgY + relY * newH - focalY))
+    }
 
     Timer {
         id: crispTimer
@@ -24,16 +52,18 @@ Item {
     Flickable {
         id: flick
         anchors.fill: parent
-        contentWidth: Math.max(width, view.shown.paintedWidth * view.zoom)
-        contentHeight: Math.max(height, view.shown.paintedHeight * view.zoom)
-        interactive: view.zoom > 1
+        contentWidth: Math.max(width, view.fitW * view.zoom)
+        contentHeight: Math.max(height, view.fitH * view.zoom)
+        interactive: view.zoom > 1.01 && !pinch.active
         boundsBehavior: Flickable.StopAtBounds
 
         AnimatedImage {
             id: moving
             visible: view.animated
-            width: flick.width * view.zoom
-            height: flick.height * view.zoom
+            x: Math.max(0, (flick.contentWidth - width) / 2)
+            y: Math.max(0, (flick.contentHeight - height) / 2)
+            width: view.fitW * view.zoom
+            height: view.fitH * view.zoom
             source: view.animated ? ql.imageSource : ""
             fillMode: Image.PreserveAspectFit
             autoTransform: true
@@ -47,8 +77,10 @@ Item {
         Image {
             id: still
             visible: !view.animated
-            width: flick.width * view.zoom
-            height: flick.height * view.zoom
+            x: Math.max(0, (flick.contentWidth - width) / 2)
+            y: Math.max(0, (flick.contentHeight - height) / 2)
+            width: view.fitW * view.zoom
+            height: view.fitH * view.zoom
             source: view.animated ? "" : ql.imageSource
             fillMode: Image.PreserveAspectFit
             autoTransform: true
@@ -63,6 +95,8 @@ Item {
         Image {
             id: crisp
             visible: view.vector && view.crispZoom > 1 && status === Image.Ready
+            x: still.x
+            y: still.y
             width: still.width
             height: still.height
             source: view.vector && view.crispZoom > 1 ? ql.imageSource : ""
@@ -70,7 +104,7 @@ Item {
             asynchronous: true
             cache: false
             smooth: true
-            sourceSize: Qt.size(Math.min(16384, Math.ceil(flick.width * view.crispZoom * view.dpr)), Math.min(16384, Math.ceil(flick.height * view.crispZoom * view.dpr)))
+            sourceSize: Qt.size(Math.min(16384, Math.ceil(view.fitW * view.crispZoom * view.dpr)), Math.min(16384, Math.ceil(view.fitH * view.crispZoom * view.dpr)))
         }
     }
 
@@ -94,28 +128,59 @@ Item {
 
     WheelHandler {
         acceptedModifiers: Qt.ControlModifier
-        onWheel: event => view.zoom = Math.max(1, Math.min(view.vector ? 32 : 8, view.zoom * (event.angleDelta.y > 0 ? 1.15 : 1 / 1.15)))
+        onWheel: event => view.zoomAt(view.zoom * (event.angleDelta.y > 0 ? 1.15 : 1 / 1.15), event.x, event.y)
     }
 
     PinchHandler {
+        id: pinch
         target: null
-        onScaleChanged: delta => view.zoom = Math.max(1, Math.min(view.vector ? 32 : 8, view.zoom * delta))
+        property real startZoom: 1
+        onActiveChanged: {
+            if (active) {
+                startZoom = view.zoom
+            } else if (view.zoom < 1.03) {
+                view.zoom = 1
+                flick.contentX = 0
+                flick.contentY = 0
+            }
+        }
+        onActiveScaleChanged: {
+            if (active)
+                view.zoomAt(startZoom * activeScale, centroid.position.x, centroid.position.y)
+        }
     }
 
     TapHandler {
         acceptedButtons: Qt.LeftButton
-        onDoubleTapped: view.zoom = view.zoom > 1 ? 1 : (view.vector ? 4 : 2)
+        onDoubleTapped: eventPoint => {
+            if (view.zoom > 1.01) {
+                view.zoom = 1
+                flick.contentX = 0
+                flick.contentY = 0
+            } else {
+                view.zoomAt(view.vector ? 4 : 2, eventPoint.position.x, eventPoint.position.y)
+            }
+        }
     }
 
-    Shortcut { sequences: ["+", "=", "Ctrl++", "Ctrl+="]; onActivated: view.zoom = Math.min(view.vector ? 32 : 8, view.zoom * 1.25) }
-    Shortcut { sequences: ["-", "Ctrl+-"]; onActivated: view.zoom = Math.max(1, view.zoom / 1.25) }
-    Shortcut { sequences: ["0", "Ctrl+0"]; onActivated: view.zoom = 1 }
+    Shortcut { sequences: ["+", "=", "Ctrl++", "Ctrl+="]; onActivated: view.zoomAt(view.zoom * 1.25, flick.width / 2, flick.height / 2) }
+    Shortcut { sequences: ["-", "Ctrl+-"]; onActivated: view.zoomAt(view.zoom / 1.25, flick.width / 2, flick.height / 2) }
+    Shortcut {
+        sequences: ["0", "Ctrl+0"]
+        onActivated: {
+            view.zoom = 1
+            flick.contentX = 0
+            flick.contentY = 0
+        }
+    }
 
     Connections {
         target: ql
         function onCurrentChanged() {
             view.zoom = 1
             view.crispZoom = 1
+            flick.contentX = 0
+            flick.contentY = 0
         }
     }
 }

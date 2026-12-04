@@ -18,6 +18,7 @@ QtObject {
     readonly property int row: active ? target : 0
     readonly property int gap: active ? (size === "large" ? 12 : 8) : 0
     readonly property real knob: active ? (size === "large" ? 1.5 : 1.35) : 1
+    readonly property int homeInset: tablet ? 20 : 0
 
     function hit(n) {
         return active ? Math.max(n, target) : n

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.components as PlasmaComponents3
@@ -20,7 +21,7 @@ PlasmoidItem {
     readonly property int limit: battery.chargeStopThreshold > 0 && battery.chargeStopThreshold < 100 ? battery.chargeStopThreshold : 100
     readonly property bool onHold: battery.pluggedIn && !charging && !full && limit < 100 && percent >= limit - 5
     readonly property bool lowPower: profiles.activeProfile === "power-saver"
-    readonly property bool showPercentage: !(Plasmoid.configuration.showPercentage === false || Plasmoid.configuration.showPercentage === "false")
+    readonly property bool showPercentage: !(Plasmoid.configuration.showPercentage === false || Plasmoid.configuration.showPercentage === "false") && Screen.width >= 480
     property string lastProfile: "balanced"
 
     function duration(ms) {
@@ -80,7 +81,7 @@ PlasmoidItem {
 
     compactRepresentation: MouseArea {
         id: compact
-        readonly property real w: root.has ? Touch.hit(row.implicitWidth + Kirigami.Units.smallSpacing * 3) : 0
+        readonly property real w: root.has ? Touch.hit(row.implicitWidth + Kirigami.Units.smallSpacing * (Screen.width < 480 ? 2 : 3)) : 0
         Layout.minimumWidth: w
         Layout.preferredWidth: w
         Layout.maximumWidth: w
@@ -125,7 +126,7 @@ PlasmoidItem {
 
     fullRepresentation: ColumnLayout {
         id: menu
-        Layout.minimumWidth: Kirigami.Units.gridUnit * 15
+        Layout.minimumWidth: Math.min(Kirigami.Units.gridUnit * 15, Math.max(220, Screen.width - 16))
         Layout.preferredWidth: Layout.minimumWidth
         Layout.maximumWidth: Layout.minimumWidth
         spacing: 0
@@ -200,23 +201,27 @@ PlasmoidItem {
             PlasmaComponents3.Label {
                 anchors.left: parent.left
                 anchors.leftMargin: 8
+                anchors.right: lpmSwitch.left
+                anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
                 text: "Low Power Mode"
                 textFormat: Text.PlainText
+                elide: Text.ElideRight
             }
             Rectangle {
+                id: lpmSwitch
                 anchors.right: parent.right
                 anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
-                width: 30
-                height: 18
-                radius: 9
+                width: Touch.pick(30, 42)
+                height: Touch.pick(18, 26)
+                radius: height / 2
                 color: root.lowPower ? "#ffcc00" : Qt.rgba(menu.ink.r, menu.ink.g, menu.ink.b, 0.2)
                 Behavior on color { ColorAnimation { duration: Kirigami.Units.shortDuration } }
                 Rectangle {
-                    width: 14
-                    height: 14
-                    radius: 7
+                    width: parent.height - 4
+                    height: width
+                    radius: width / 2
                     y: 2
                     x: root.lowPower ? parent.width - width - 2 : 2
                     color: "white"

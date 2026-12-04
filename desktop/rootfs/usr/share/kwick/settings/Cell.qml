@@ -8,42 +8,51 @@ Item {
     property bool last: false
     property color titleColor: Theme.text
     default property alias trailing: slot.data
+    readonly property bool stacked: width > 0 && width < 520 && slot.implicitWidth > width * 0.36
     Layout.fillWidth: true
-    implicitHeight: Math.max(54, textCol.implicitHeight + 22, slot.implicitHeight + 22)
+    implicitHeight: Math.max(stacked ? 78 : 54, grid.implicitHeight + 24)
 
-    ColumnLayout {
-        id: textCol
+    GridLayout {
+        id: grid
         anchors.left: parent.left
-        anchors.leftMargin: 16
-        anchors.right: slot.left
-        anchors.rightMargin: 12
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: 2
-        Text {
-            Layout.fillWidth: true
-            text: cell.title
-            color: cell.titleColor
-            font.family: Theme.sans
-            font.pixelSize: 13
-            elide: Text.ElideRight
-        }
-        Text {
-            Layout.fillWidth: true
-            visible: cell.subtitle !== ""
-            text: cell.subtitle
-            color: Theme.sub
-            font.family: Theme.sans
-            font.pixelSize: 12
-            wrapMode: Text.WordWrap
-        }
-    }
-
-    RowLayout {
-        id: slot
         anchors.right: parent.right
-        anchors.rightMargin: 16
         anchors.verticalCenter: parent.verticalCenter
-        spacing: 8
+        anchors.leftMargin: 16
+        anchors.rightMargin: 16
+        columns: cell.stacked ? 1 : 2
+        columnSpacing: 12
+        rowSpacing: 10
+
+        Column {
+            id: textCol
+            Layout.fillWidth: true
+            Layout.alignment: Qt.AlignVCenter
+            spacing: 2
+            Text {
+                width: parent.width
+                text: cell.title
+                color: cell.titleColor
+                font.family: Theme.sans
+                font.pixelSize: 13
+                elide: Text.ElideRight
+            }
+            Text {
+                width: parent.width
+                visible: cell.subtitle !== ""
+                text: cell.subtitle
+                color: Theme.sub
+                font.family: Theme.sans
+                font.pixelSize: 12
+                wrapMode: Text.WordWrap
+            }
+        }
+
+        RowLayout {
+            id: slot
+            Layout.fillWidth: cell.stacked
+            Layout.alignment: cell.stacked ? Qt.AlignLeft : (Qt.AlignRight | Qt.AlignVCenter)
+            spacing: 8
+        }
     }
 
     Rectangle {

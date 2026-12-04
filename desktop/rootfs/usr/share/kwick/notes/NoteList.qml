@@ -57,7 +57,7 @@ Rectangle {
 
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: Look.headerHeight
+            Layout.preferredHeight: Math.max(Look.headerHeight, Touch.hit(44) + 8)
             color: Look.gnu ? Look.header : "transparent"
             Rectangle { visible: Look.gnu; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Look.headerStroke }
             RowLayout {
@@ -136,6 +136,7 @@ Rectangle {
             model: list.app.rows
             reuseItems: true
             cacheBuffer: 600
+            footer: Item { width: lv.width; height: Touch.homeInset + (list.app.compact ? 84 : 16) }
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
             Keys.onUpPressed: list.step(-1)
             Keys.onDownPressed: list.step(1)
@@ -327,27 +328,38 @@ Rectangle {
                     color: Look.line
                 }
 
+                Hold {
+                    id: rowHold
+                    enabled: Touch.hold && !row.section
+                    onHeld: function (p) { list.app.noteMenu(row.note, row, p.x, p.y) }
+                }
+
                 MouseArea {
                     id: rowArea
                     enabled: !row.section
                     anchors.fill: parent
                     hoverEnabled: true
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
-                    drag.target: list.app.dragProxy
+                    drag.target: Touch.tablet ? null : list.app.dragProxy
                     drag.threshold: 8
                     onPressed: function (m) {
                         lv.forceActiveFocus()
-                        if (m.button === Qt.LeftButton)
+                        if (!Touch.tablet && m.button === Qt.LeftButton)
                             list.app.prepareDrag(row.note, rowArea, m.x, m.y)
                     }
                     onClicked: function (m) {
-                        list.app.select(row.note.id)
-                        if (m.button === Qt.RightButton)
+                        if (rowHold.fired)
+                            return
+                        if (m.button === Qt.RightButton) {
+                            list.app.select(row.note.id)
                             list.app.noteMenu(row.note, rowArea, m.x, m.y)
+                        } else {
+                            list.app.openNoteView(row.note.id)
+                        }
                     }
-                    onReleased: list.app.endDrag()
+                    onReleased: if (!Touch.tablet) list.app.endDrag()
                     onDoubleClicked: list.app.focusEditor()
-                    drag.onActiveChanged: list.app.dragging(drag.active)
+                    drag.onActiveChanged: if (!Touch.tablet) list.app.dragging(drag.active)
                 }
             }
 

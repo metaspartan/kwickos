@@ -36,7 +36,7 @@ ColumnLayout {
     SectionTitle { text: "POSITION ON SCREEN" }
     RowLayout {
         Layout.fillWidth: true
-        spacing: 14
+        spacing: page.width < 460 ? 8 : 14
         Repeater {
             model: [{ id: "left", name: "Left" }, { id: "bottom", name: "Bottom" }, { id: "right", name: "Right" }]
             delegate: Rectangle {
@@ -45,15 +45,15 @@ ColumnLayout {
                 readonly property bool on: Sys.dockPosition === modelData.id
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
-                implicitHeight: 150
+                implicitHeight: page.width < 460 ? 116 : 150
                 radius: 14
                 color: Theme.card
                 border.width: on ? 2 : 1
                 border.color: on ? Theme.accent : Theme.line
                 ColumnLayout {
                     anchors.fill: parent
-                    anchors.margins: 12
-                    spacing: 8
+                    anchors.margins: page.width < 460 ? 8 : 12
+                    spacing: page.width < 460 ? 6 : 8
                     Rectangle {
                         id: scr
                         Layout.fillWidth: true
@@ -111,7 +111,8 @@ ColumnLayout {
             title: "Icon size"
             subtitle: Sys.dockSize + " px"
             Sld {
-                implicitWidth: 240
+                Layout.fillWidth: page.width < 460
+                implicitWidth: page.width < 460 ? Math.max(160, page.width - 64) : 240
                 from: 32
                 to: 96
                 step: 4
@@ -165,18 +166,32 @@ ColumnLayout {
                 required property string modelData
                 required property int index
                 readonly property var info: Sys.appInfo(modelData)
+                readonly property bool stacked: width > 0 && width < 460
                 Layout.fillWidth: true
-                implicitHeight: 52
-                RowLayout {
-                    anchors.fill: parent
+                implicitHeight: Math.max(Touch.hit(52), prowGrid.implicitHeight + 16)
+                GridLayout {
+                    id: prowGrid
+                    anchors.left: parent.left
+                    anchors.right: parent.right
                     anchors.leftMargin: 14
                     anchors.rightMargin: 12
-                    spacing: 12
-                    AppIcon { name: prow.info.name; icon: prow.info.icon }
-                    Text { Layout.fillWidth: true; text: prow.info.name; color: Theme.text; font.family: Theme.sans; font.pixelSize: 13; elide: Text.ElideRight }
-                    Btn { chevron: "up"; implicitWidth: Touch.hit(30); enabled: prow.index > 0; onClicked: Sys.movePinned(prow.index, -1) }
-                    Btn { chevron: "down"; implicitWidth: Touch.hit(30); enabled: prow.index < Sys.pinned.length - 1; onClicked: Sys.movePinned(prow.index, 1) }
-                    Btn { text: "Remove"; danger: true; onClicked: Sys.unpin(prow.modelData) }
+                    anchors.verticalCenter: parent.verticalCenter
+                    columns: prow.stacked ? 1 : 2
+                    columnSpacing: 12
+                    rowSpacing: 8
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 12
+                        AppIcon { name: prow.info.name; icon: prow.info.icon }
+                        Text { Layout.fillWidth: true; text: prow.info.name; color: Theme.text; font.family: Theme.sans; font.pixelSize: 13; elide: Text.ElideRight }
+                    }
+                    RowLayout {
+                        Layout.alignment: prow.stacked ? Qt.AlignRight : (Qt.AlignRight | Qt.AlignVCenter)
+                        spacing: 8
+                        Btn { chevron: "up"; implicitWidth: Touch.hit(30); enabled: prow.index > 0; onClicked: Sys.movePinned(prow.index, -1) }
+                        Btn { chevron: "down"; implicitWidth: Touch.hit(30); enabled: prow.index < Sys.pinned.length - 1; onClicked: Sys.movePinned(prow.index, 1) }
+                        Btn { text: "Remove"; danger: true; onClicked: Sys.unpin(prow.modelData) }
+                    }
                 }
                 Rectangle {
                     height: 1
@@ -211,13 +226,15 @@ ColumnLayout {
 
     Sheet {
         id: hotSheet
+        readonly property bool stacked: width < 580
         title: "Hot Corners"
         icon: ""
         cancelText: ""
         confirmText: "Done"
         compact: true
-        width: Math.min(660, (parent ? parent.width : 700) - 40)
+        width: Math.min(660, (parent ? parent.width : 700) - 32)
         RowLayout {
+            visible: !hotSheet.stacked
             Layout.alignment: Qt.AlignHCenter
             Layout.topMargin: 8
             Layout.bottomMargin: 4
@@ -296,6 +313,30 @@ ColumnLayout {
                 HotPick { corner: "bottom-right" }
             }
         }
+        GridLayout {
+            visible: hotSheet.stacked
+            Layout.fillWidth: true
+            Layout.topMargin: 8
+            Layout.bottomMargin: 4
+            columns: hotSheet.width < 360 ? 1 : 2
+            columnSpacing: 10
+            rowSpacing: 10
+            Repeater {
+                model: [
+                    { id: "top-left", label: "Top Left" },
+                    { id: "top-right", label: "Top Right" },
+                    { id: "bottom-left", label: "Bottom Left" },
+                    { id: "bottom-right", label: "Bottom Right" }
+                ]
+                delegate: ColumnLayout {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    spacing: 4
+                    Text { text: modelData.label; color: Theme.sub; font.family: Theme.sans; font.pixelSize: 11; font.weight: Font.DemiBold }
+                    HotPick { corner: parent.modelData.id; Layout.fillWidth: true; implicitWidth: 120 }
+                }
+            }
+        }
     }
 
     component HotPick: Pick {
@@ -327,7 +368,7 @@ ColumnLayout {
         parent: Overlay.overlay
         anchors.centerIn: parent
         modal: true
-        width: 460
+        width: Math.min(460, (parent ? parent.width : 460) - 32)
         height: Math.min(520, parent ? parent.height - 40 : 520)
         padding: 0
         onOpened: { search.text = ""; search.forceActiveFocus() }

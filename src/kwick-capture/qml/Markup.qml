@@ -7,6 +7,8 @@ Rectangle {
     property bool temporary: false
     property string popup: ""
     property string flashText: ""
+    readonly property bool compact: width < 820
+    readonly property int btnSize: compact ? 44 : 40
     readonly property var tools: [
         { id: "select", icon: "select", tip: "Select and Move" },
         { id: "pen", icon: "pen", tip: "Sketch" },
@@ -84,7 +86,7 @@ Rectangle {
     Rectangle {
         id: toolbar
         width: parent.width
-        height: 52
+        height: 54
         color: pal.toolbar
         z: 2
 
@@ -99,17 +101,17 @@ Rectangle {
             id: toolRow
             x: 10
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 1
+            spacing: 2
 
             Repeater {
-                model: root.tools
+                model: root.compact ? [] : root.tools
                 ToolButton {
                     id: toolButton
                     required property var modelData
                     icon: modelData.icon
                     iconSize: 20
-                    width: 36
-                    height: 32
+                    width: root.btnSize
+                    height: 40
                     checked: canvas.tool === modelData.id
                     onClicked: {
                         root.commitText()
@@ -123,14 +125,18 @@ Rectangle {
                 }
             }
 
-            Item { width: 10; height: 32
+            Item {
+                visible: !root.compact
+                width: 10
+                height: 36
                 Rectangle { anchors.centerIn: parent; width: 1; height: 20; color: pal.hairline }
             }
 
             ToolButton {
                 id: colorButton
+                visible: !root.compact
                 width: 44
-                height: 32
+                height: 40
                 checked: root.popup === "color"
                 onClicked: root.popup = root.popup === "color" ? "" : "color"
                 onHoveredChanged: {
@@ -150,8 +156,9 @@ Rectangle {
 
             ToolButton {
                 id: widthButton
+                visible: !root.compact
                 width: 44
-                height: 32
+                height: 40
                 checked: root.popup === "width"
                 onClicked: root.popup = root.popup === "width" ? "" : "width"
                 onHoveredChanged: {
@@ -174,7 +181,10 @@ Rectangle {
                 }
             }
 
-            Item { width: 10; height: 32
+            Item {
+                visible: !root.compact
+                width: 10
+                height: 36
                 Rectangle { anchors.centerIn: parent; width: 1; height: 20; color: pal.hairline }
             }
 
@@ -182,8 +192,8 @@ Rectangle {
                 id: undoButton
                 icon: "undo"
                 iconSize: 20
-                width: 36
-                height: 32
+                width: root.btnSize
+                height: root.btnSize
                 enabled: canvas.canUndo
                 onClicked: canvas.undo()
                 onHoveredChanged: {
@@ -195,8 +205,8 @@ Rectangle {
                 id: redoButton
                 icon: "redo"
                 iconSize: 20
-                width: 36
-                height: 32
+                width: root.btnSize
+                height: root.btnSize
                 enabled: canvas.canRedo
                 onClicked: canvas.redo()
                 onHoveredChanged: {
@@ -209,13 +219,13 @@ Rectangle {
         Row {
             id: actionRow
             anchors.right: parent.right
-            anchors.rightMargin: 12
+            anchors.rightMargin: 10
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 6
+            spacing: root.compact ? 4 : 6
 
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                visible: root.flashText !== ""
+                visible: root.flashText !== "" && (!root.compact || root.width >= 500)
                 text: root.flashText
                 color: pal.secondary
                 font.family: pal.sans
@@ -229,13 +239,13 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 ToolButton {
                     text: "Cancel"
-                    height: 30
+                    height: root.compact ? 40 : 34
                     onClicked: canvas.cancelCrop()
                 }
                 Rectangle {
-                    width: cropText.implicitWidth + 24
-                    height: 30
-                    radius: 7
+                    width: Math.max(64, cropText.implicitWidth + 24)
+                    height: root.compact ? 40 : 34
+                    radius: 8
                     color: cropArea.pressed ? Qt.darker(pal.accent, 1.15) : pal.accent
                     Text {
                         id: cropText
@@ -248,19 +258,22 @@ Rectangle {
                     }
                     MouseArea {
                         id: cropArea
-                        anchors.fill: parent
+                        anchors.centerIn: parent
+                        width: parent.width
+                        height: Math.max(parent.height, 44)
                         onClicked: canvas.applyCrop()
                     }
                 }
-                Item { width: 6; height: 30 }
+                Item { width: 4; height: 34 }
             }
 
             ToolButton {
                 id: shareButton
+                visible: !(root.compact && canvas.cropPending && root.width < 520)
                 icon: "share"
                 iconSize: 20
-                width: 36
-                height: 32
+                width: root.btnSize
+                height: root.btnSize
                 onClicked: {
                     root.commitText()
                     Capture.markupShare(canvas, root.path)
@@ -272,10 +285,11 @@ Rectangle {
             }
             ToolButton {
                 id: copyButton
+                visible: !(root.compact && canvas.cropPending && root.width < 460)
                 icon: "copy"
                 iconSize: 20
-                width: 36
-                height: 32
+                width: root.btnSize
+                height: root.btnSize
                 onClicked: {
                     root.commitText()
                     Capture.markupCopy(canvas)
@@ -287,10 +301,11 @@ Rectangle {
             }
             ToolButton {
                 id: saveAsButton
+                visible: !(root.compact && canvas.cropPending && root.width < 520)
                 icon: "save"
                 iconSize: 20
-                width: 36
-                height: 32
+                width: root.btnSize
+                height: root.btnSize
                 onClicked: {
                     root.commitText()
                     Capture.markupSaveAs(canvas, root.path)
@@ -301,9 +316,9 @@ Rectangle {
                 }
             }
             Rectangle {
-                width: doneText.implicitWidth + 28
-                height: 30
-                radius: 7
+                width: Math.max(root.compact ? 64 : 58, doneText.implicitWidth + 28)
+                height: root.compact ? 40 : 34
+                radius: 8
                 anchors.verticalCenter: parent.verticalCenter
                 color: doneArea.pressed ? Qt.darker(pal.accent, 1.15) : doneArea.containsMouse ? Qt.lighter(pal.accent, 1.08) : pal.accent
                 Text {
@@ -317,9 +332,108 @@ Rectangle {
                 }
                 MouseArea {
                     id: doneArea
-                    anchors.fill: parent
+                    anchors.centerIn: parent
+                    width: parent.width
+                    height: Math.max(parent.height, 44)
                     hoverEnabled: true
                     onClicked: root.save()
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        id: toolDock
+        visible: root.compact
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: visible ? 58 : 0
+        color: pal.toolbar
+        z: 2
+
+        Rectangle {
+            anchors.top: parent.top
+            width: parent.width
+            height: 1
+            color: pal.hairline
+        }
+
+        Flickable {
+            id: dockFlick
+            anchors.fill: parent
+            contentWidth: dockRow.implicitWidth + 20
+            contentHeight: height
+            flickableDirection: Flickable.HorizontalFlick
+            boundsBehavior: Flickable.StopAtBounds
+            clip: true
+
+            Row {
+                id: dockRow
+                x: Math.max(10, Math.round((dockFlick.width - implicitWidth) / 2))
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 4
+
+                Repeater {
+                    model: root.compact ? root.tools : []
+                    ToolButton {
+                        required property var modelData
+                        icon: modelData.icon
+                        iconSize: 22
+                        width: 44
+                        height: 44
+                        checked: canvas.tool === modelData.id
+                        onClicked: {
+                            root.commitText()
+                            root.popup = ""
+                            canvas.tool = modelData.id
+                        }
+                    }
+                }
+
+                Item {
+                    width: 8
+                    height: 36
+                    Rectangle { anchors.centerIn: parent; width: 1; height: 22; color: pal.hairline }
+                }
+
+                ToolButton {
+                    id: dockColorButton
+                    width: 44
+                    height: 44
+                    checked: root.popup === "color"
+                    onClicked: root.popup = root.popup === "color" ? "" : "color"
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: 22
+                        height: 22
+                        radius: 11
+                        color: canvas.color
+                        border.width: 1
+                        border.color: pal.border
+                    }
+                }
+
+                ToolButton {
+                    id: dockWidthButton
+                    width: 44
+                    height: 44
+                    checked: root.popup === "width"
+                    onClicked: root.popup = root.popup === "width" ? "" : "width"
+                    Column {
+                        anchors.centerIn: parent
+                        spacing: 3
+                        Repeater {
+                            model: [1, 2, 4]
+                            Rectangle {
+                                required property int modelData
+                                width: 20
+                                height: modelData
+                                radius: modelData / 2
+                                color: pal.label
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -330,7 +444,7 @@ Rectangle {
         anchors.top: toolbar.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.bottom: parent.bottom
+        anchors.bottom: toolDock.visible ? toolDock.top : parent.bottom
 
         Rectangle {
             readonly property rect r: canvas.imageRect
@@ -347,7 +461,7 @@ Rectangle {
             id: canvas
             objectName: "canvas"
             anchors.fill: parent
-            anchors.margins: 22
+            anchors.margins: root.compact ? 10 : 22
             accent: pal.accent
             focus: true
             onTextRequested: (x, y, size) => {
@@ -408,27 +522,30 @@ Rectangle {
             fill: pal.menu
             radius: 10
             rings: 4
-            x: colorButton.mapToItem(stage, 0, 0).x - 8
-            y: 6
-            width: swatchGrid.implicitWidth + 20
-            height: swatchGrid.implicitHeight + 20
+            readonly property Item anchorBtn: root.compact ? dockColorButton : colorButton
+            x: Math.max(8, Math.min(stage.width - width - 8, anchorBtn.mapToItem(stage, 0, 0).x - 8))
+            y: root.compact ? Math.max(8, stage.height - height - 8) : 6
+            width: swatchGrid.implicitWidth + 24
+            height: swatchGrid.implicitHeight + 24
             Grid {
                 id: swatchGrid
                 anchors.centerIn: parent
                 columns: 4
-                spacing: 8
+                spacing: root.compact ? 10 : 8
                 Repeater {
                     model: root.swatches
                     Rectangle {
                         required property string modelData
-                        width: 26
-                        height: 26
-                        radius: 13
+                        width: root.compact ? 38 : 28
+                        height: width
+                        radius: width / 2
                         color: modelData
                         border.width: canvas.color.toString() === modelData ? 2 : 1
                         border.color: canvas.color.toString() === modelData ? pal.accent : pal.border
                         MouseArea {
-                            anchors.fill: parent
+                            anchors.centerIn: parent
+                            width: Math.max(parent.width, 44)
+                            height: Math.max(parent.height, 44)
                             onClicked: {
                                 canvas.color = parent.modelData
                                 root.popup = ""
@@ -444,9 +561,10 @@ Rectangle {
             fill: pal.menu
             radius: 10
             rings: 4
-            x: widthButton.mapToItem(stage, 0, 0).x - 8
-            y: 6
-            width: 120
+            readonly property Item anchorBtn: root.compact ? dockWidthButton : widthButton
+            x: Math.max(8, Math.min(stage.width - width - 8, anchorBtn.mapToItem(stage, 0, 0).x - 8))
+            y: root.compact ? Math.max(8, stage.height - height - 8) : 6
+            width: root.compact ? 148 : 120
             height: widthColumn.implicitHeight + 12
             Column {
                 id: widthColumn
@@ -458,8 +576,8 @@ Rectangle {
                     Rectangle {
                         required property int modelData
                         width: widthColumn.width
-                        height: 28
-                        radius: 5
+                        height: root.compact ? 44 : 30
+                        radius: 6
                         color: widthArea.containsMouse ? pal.accent : "transparent"
                         Glyph {
                             name: "check"

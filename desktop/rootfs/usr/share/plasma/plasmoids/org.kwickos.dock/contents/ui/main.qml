@@ -36,7 +36,7 @@ PlasmoidItem {
     readonly property real dockLength: pad * 2 + tasksModel.count * cell + (showTrash ? sepSlot + cell : 0)
     readonly property real maxScale: Math.max(1.0, Math.min(1.3, (iconSize + gap - 1) / iconSize))
     readonly property bool efficient: performance.efficient === true || performance.efficient === "true"
-    readonly property bool magnify: Plasmoid.configuration.magnify && !efficient
+    readonly property bool magnify: Plasmoid.configuration.magnify && !efficient && !Touch.tablet
     property real pointer: -1
     property Item hoveredItem: null
     property string hoveredName: ""
@@ -361,7 +361,7 @@ PlasmoidItem {
         flags: Qt.WindowDoesNotAcceptFocus | Qt.WindowStaysOnTopHint
         location: Plasmoid.location
         visualParent: root.tipItem
-        visible: root.tipItem !== null && root.tipName.length > 0 && tipText.text.length > 0 && tipText.implicitWidth > 12 && !root.menuOpen
+        visible: !Touch.tablet && root.tipItem !== null && root.tipName.length > 0 && tipText.text.length > 0 && tipText.implicitWidth > 12 && !root.menuOpen
         mainItem: Item {
             width: tipText.implicitWidth
             height: tipText.implicitHeight
@@ -443,6 +443,7 @@ PlasmoidItem {
 
     fullRepresentation: Item {
         id: dock
+        visible: !Touch.tablet
 
         property real nudge: 0
         property int tries: 0

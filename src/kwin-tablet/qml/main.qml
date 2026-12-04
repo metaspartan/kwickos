@@ -20,20 +20,40 @@ FocusScope {
     readonly property int count: cards.count
     readonly property int focusIndex: Math.max(0, Math.min(count - 1, effect.cursor >= 0 ? effect.cursor : 0))
     readonly property int duration: Math.max(1, effect.duration)
+    readonly property bool reduceMotion: effect.reduceMotion
     readonly property string look: effect.layout
-    readonly property real cardH: Math.round(height * (look === "macos" ? 0.47 : 0.45))
-    readonly property real cardW: Math.round(cardH * workArea.width / Math.max(1, workArea.height))
-    readonly property real gap: Math.round(Math.max(28, cardW * 0.09))
+    readonly property bool compact: width < 520
+    readonly property bool portrait: height > width
+    readonly property real aspect: workArea.width / Math.max(1, workArea.height)
+    readonly property real topSafe: Math.max(workArea.y, 0) + (compact ? 10 : 14)
+    readonly property real closeAllH: 44
+    readonly property real headerReserve: 46
+    readonly property real topLimit: topSafe + closeAllH + (compact ? 14 : 18) + headerReserve
+    readonly property real bottomLimit: 38
+    readonly property real maxCardH: Math.max(120, height - topLimit - bottomLimit)
+    readonly property real rawCardH: Math.round(Math.min(maxCardH, height * (portrait ? 0.58 : (look === "macos" ? 0.52 : 0.50))))
+    readonly property real cardW: Math.round(Math.min(rawCardH * aspect, width * (portrait ? 0.74 : 0.72)))
+    readonly property real cardH: Math.round(cardW / Math.max(0.2, aspect))
+    readonly property real gap: Math.round(Math.max(compact ? 14 : 20, Math.min(40, cardW * 0.08)))
     readonly property real pitch: cardW + gap
     readonly property real cardRadius: look === "windows" ? 8 : look === "linux" ? 12 : 22
     readonly property real screenRadius: effect.radius
-    readonly property real cardY: Math.round((height - cardH) / 2 + height * 0.02)
+    readonly property real cardY: Math.round(topLimit + Math.max(0, (height - topLimit - bottomLimit - cardH) / 2))
+    readonly property real homeBarW: Math.round(Math.max(100, Math.min(width < 600 ? 148 : 156, width * (width < 600 ? 0.34 : 0.13))))
     readonly property real up: Math.max(0, -effect.dragY)
     readonly property real lift: Math.min(1, up / (height * 0.55))
     readonly property real shrink: 1 - 0.62 * (1 - (1 - lift) * (1 - lift))
     readonly property real away: width + 48
+    property real depthWeight: switcher && !reduceMotion ? 1 : 0
     property var lookup: ({})
     property real slideTo: 0
+
+    Behavior on depthWeight {
+        NumberAnimation {
+            duration: root.reduceMotion ? 1 : Math.round(root.duration * 0.75)
+            easing.type: Easing.OutCubic
+        }
+    }
 
     function sync() {
         const list = effect.windows
@@ -258,14 +278,18 @@ FocusScope {
                 window: root.lookup[wid] || null
                 readonly property rect spot: root.place(index, window)
                 readonly property rect full: root.base(window)
+                readonly property real visualDist: Math.min(1.5, Math.abs((x - flick.contentX + width / 2) - root.width / 2) / Math.max(1, root.pitch))
                 x: spot.x + flick.contentX
                 y: spot.y
                 width: spot.width
                 height: spot.height
-                z: index === root.focusIndex ? 2 : (root.effect.target === index ? 3 : 1)
+                z: root.switcher ? Math.round((2 - visualDist) * 10) : (index === root.focusIndex ? 2 : (root.effect.target === index ? 3 : 1))
                 opacity: root.opacityOf(index)
+                depthScale: 1 - root.depthWeight * Math.min(0.08, visualDist * 0.065)
+                depthOpacity: 1 - root.depthWeight * Math.min(0.28, visualDist * 0.22)
                 animate: !root.live
                 duration: root.duration
+                reduceMotion: root.reduceMotion
                 lean: root.effect.lean
                 dark: root.effect.dark
                 switcher: root.switcher
@@ -286,18 +310,19 @@ FocusScope {
         id: closeAll
         readonly property bool shown: root.switcher && root.count > 1
         anchors.horizontalCenter: parent.horizontalCenter
-        y: Math.round(root.cardY + root.cardH + Math.max(28, (root.height - root.cardY - root.cardH) * 0.28))
-        width: closeLabel.implicitWidth + 40
-        height: 40
-        radius: root.look === "windows" ? 6 : 20
+        y: Math.round(root.topSafe)
+        z: 10
+        width: Math.min(Math.max(96, root.width - 32), Math.max(112, closeLabel.implicitWidth + 36))
+        height: root.closeAllH
+        radius: root.look === "windows" ? 8 : 22
         color: closeTap.pressed ? Qt.rgba(1, 1, 1, 0.34) : Qt.rgba(1, 1, 1, 0.2)
         border.width: 1
-        border.color: Qt.rgba(1, 1, 1, 0.14)
+        border.color: Qt.rgba(1, 1, 1, 0.16)
         opacity: shown ? 1 : 0
         visible: opacity > 0
         Behavior on opacity {
             NumberAnimation {
-                duration: root.duration
+                duration: root.reduceMotion ? 1 : root.duration
                 easing.type: Easing.OutCubic
             }
         }
@@ -305,6 +330,10 @@ FocusScope {
         Text {
             id: closeLabel
             anchors.centerIn: parent
+            width: Math.min(implicitWidth, parent.width - 24)
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideRight
+            maximumLineCount: 1
             text: "Close All"
             color: "#ffffff"
             font.family: Kirigami.Theme.defaultFont.family
@@ -315,7 +344,50 @@ FocusScope {
         TapHandler {
             id: closeTap
             enabled: closeAll.shown
+            gesturePolicy: TapHandler.ReleaseWithinBounds
             onTapped: root.effect.closeAll()
+        }
+    }
+
+    Item {
+        id: homeHint
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        z: 10
+        width: Math.min(Math.max(120, root.width - 32), Math.max(root.homeBarW + 48, 180))
+        height: 44
+        opacity: root.switcher ? 1 : 0
+        visible: opacity > 0.01
+        Behavior on opacity {
+            NumberAnimation {
+                duration: root.reduceMotion ? 1 : root.duration
+                easing.type: Easing.OutCubic
+            }
+        }
+
+        Rectangle {
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 8
+            width: homeHintTap.pressed && !root.reduceMotion ? Math.round(root.homeBarW * 1.08) : root.homeBarW
+            height: 5
+            radius: 2.5
+            color: Qt.rgba(1, 1, 1, homeHintTap.pressed ? 0.98 : 0.86)
+            border.width: 1
+            border.color: Qt.rgba(0, 0, 0, 0.24)
+            Behavior on width {
+                NumberAnimation {
+                    duration: root.reduceMotion ? 1 : 120
+                    easing.type: Easing.OutCubic
+                }
+            }
+        }
+
+        TapHandler {
+            id: homeHintTap
+            enabled: root.switcher
+            gesturePolicy: TapHandler.ReleaseWithinBounds
+            onTapped: root.effect.home()
         }
     }
 }

@@ -34,6 +34,7 @@ printf 'kreadconfig6 %s\n' "$*" >> "$KWICK_TEST_LOG"
 case "$*" in
   *--key\ theme*) echo "${KWICK_TEST_THEME:-}" ;;
   *--key\ ButtonSize*) echo "${KWICK_TEST_BUTTONS:-}" ;;
+  *--key\ BorderlessMaximizedWindows*) echo "${KWICK_TEST_BORDERLESS:-}" ;;
 esac
 exit 0
 """
@@ -193,6 +194,66 @@ class TouchCli(unittest.TestCase):
         self.assertNotIn("--key theme", self.calls())
         self.assertNotIn("TabletModeManager", self.calls())
 
+    def test_homescreen_setting_hides_and_restores_dock(self):
+        self.assertEqual(self.status()["homescreen"], "on")
+        code, _, _ = self.run_touch("homescreen", "bogus")
+        self.assertNotEqual(code, 0)
+        code, _, err = self.run_touch("tablet", "on")
+        self.assertEqual(code, 0, err)
+        self.assertIn('p.hiding = "autohide"', self.calls())
+        self.assertTrue(os.path.exists(os.path.join(self.config, "kwick", "tablet-dock-hiding")))
+        open(self.log, "w").close()
+        code, _, err = self.run_touch("homescreen", "off")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.conf()["homescreen"], "off")
+        self.assertIn('p.hiding = "none"', self.calls())
+        self.assertFalse(os.path.exists(os.path.join(self.config, "kwick", "tablet-dock-hiding")))
+        open(self.log, "w").close()
+        self.run_touch("homescreen", "on")
+        self.assertIn('p.hiding = "autohide"', self.calls())
+        open(self.log, "w").close()
+        self.run_touch("tablet", "off")
+        self.assertIn('p.hiding = "none"', self.calls())
+
+    def test_borderless_maximized_windows_follows_tablet_and_apps(self):
+        saved = os.path.join(self.config, "kwick", "tablet-borderless")
+        code, _, err = self.run_touch("tablet", "on")
+        self.assertEqual(code, 0, err)
+        log = self.calls()
+        self.assertIn("kwriteconfig6 --notify --file kwinrc --group Windows --key BorderlessMaximizedWindows true", log)
+        self.assertIn("org.kde.KWin /KWin reconfigure", log)
+        self.assertEqual(read(saved).strip(), "unset")
+        open(self.log, "w").close()
+        code, _, err = self.run_touch("apps", "off")
+        self.assertEqual(code, 0, err)
+        log = self.calls()
+        self.assertIn("kwriteconfig6 --notify --file kwinrc --group Windows --key BorderlessMaximizedWindows --delete", log)
+        self.assertIn("org.kde.KWin /KWin reconfigure", log)
+        self.assertFalse(os.path.exists(saved))
+        open(self.log, "w").close()
+        code, _, err = self.run_touch("apps", "on", KWICK_TEST_BORDERLESS="false")
+        self.assertEqual(code, 0, err)
+        log = self.calls()
+        self.assertIn("kwriteconfig6 --notify --file kwinrc --group Windows --key BorderlessMaximizedWindows true", log)
+        self.assertEqual(read(saved).strip(), "false")
+        open(self.log, "w").close()
+        code, _, err = self.run_touch("tablet", "off", KWICK_TEST_BORDERLESS="true")
+        self.assertEqual(code, 0, err)
+        log = self.calls()
+        self.assertIn("kwriteconfig6 --notify --file kwinrc --group Windows --key BorderlessMaximizedWindows false", log)
+        self.assertIn("org.kde.KWin /KWin reconfigure", log)
+        self.assertFalse(os.path.exists(saved))
+        open(self.log, "w").close()
+        code, _, err = self.run_touch("tablet", "on", KWICK_TEST_BORDERLESS="true")
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("kwriteconfig6 --notify --file kwinrc --group Windows --key BorderlessMaximizedWindows true", self.calls())
+        self.assertEqual(read(saved).strip(), "true")
+        open(self.log, "w").close()
+        code, _, err = self.run_touch("tablet", "off", KWICK_TEST_BORDERLESS="true")
+        self.assertEqual(code, 0, err)
+        self.assertIn("kwriteconfig6 --notify --file kwinrc --group Windows --key BorderlessMaximizedWindows true", self.calls())
+        self.assertFalse(os.path.exists(saved))
+
 
 class TouchQml(unittest.TestCase):
     def qml_files(self):
@@ -234,8 +295,51 @@ class TouchQml(unittest.TestCase):
 
     def test_settings_page_has_controls(self):
         page = read(os.path.join(KWICK, "settings", "PageTouch.qml"))
-        for key in ('page.set("targets"', 'page.set("size"', 'page.set("hold"', 'page.set("edges"', 'page.set("tap"', "Touch.active"):
+        for key in ('page.set("targets"', 'page.set("size"', 'page.set("hold"', 'page.set("edges"', 'page.set("tap"', 'page.set("homescreen"', "Touch.active"):
             self.assertIn(key, page)
+
+    def test_native_apps_support_tablet_and_phone_widths(self):
+        touch = read(os.path.join(KWICK, "qml", "touch", "Touch.qml"))
+        self.assertIn("homeInset", touch)
+        for rel in (
+            os.path.join("settings", "Main.qml"),
+            os.path.join("store", "Main.qml"),
+            os.path.join("notes", "Main.qml"),
+            os.path.join("machine-monitor", "Main.qml"),
+            os.path.join("math", "Main.qml"),
+            os.path.join("force-quit", "ForceQuit.qml"),
+            os.path.join("checksums", "Checksums.qml"),
+            os.path.join("whats-using", "WhatsUsing.qml"),
+        ):
+            text = read(os.path.join(KWICK, rel))
+            m = re.search(r"minimumWidth:\s*(\d+)", text)
+            self.assertIsNotNone(m, rel)
+            self.assertLessEqual(int(m.group(1)), 360, rel)
+        self.assertIn("property bool phone:", read(os.path.join(KWICK, "settings", "Main.qml")))
+        self.assertIn("property bool stacked:", read(os.path.join(KWICK, "settings", "Cell.qml")))
+        self.assertIn("id: mobileTabs", read(os.path.join(KWICK, "store", "Main.qml")))
+        self.assertIn("property bool editingMobile:", read(os.path.join(KWICK, "notes", "Main.qml")))
+        self.assertIn("Math.min(680,", read(os.path.join(KWICK, "spotlight", "Spotlight.qml")))
+        tablet_src = os.path.abspath(os.path.join(ROOT, "..", "..", "src", "kwin-tablet"))
+        cpp = read(os.path.join(tablet_src, "tableteffect.cpp"))
+        self.assertIn("m_samples", cpp)
+        self.assertNotIn("least.width()", cpp)
+        self.assertIn("m_visible == 0", cpp)
+        self.assertIn("LayerShellV1Window", cpp)
+        self.assertIn("kwick-apps-view", cpp)
+        self.assertIn("homeBarTracking", cpp)
+        self.assertIn("m_reduceMotion", cpp)
+        main_qml = read(os.path.join(tablet_src, "qml", "main.qml"))
+        card_qml = read(os.path.join(tablet_src, "qml", "AppCard.qml"))
+        self.assertIn("topSafe", main_qml)
+        self.assertIn("depthScale", main_qml)
+        self.assertIn("homeHint", main_qml)
+        self.assertIn("dismissProgress", card_qml)
+        self.assertIn("pullScale", card_qml)
+        for name in ("tableteffect.h", "tableteffect.cpp", os.path.join("qml", "main.qml"), os.path.join("qml", "AppCard.qml")):
+            t = read(os.path.join(tablet_src, name))
+            self.assertNotRegex(t, r"(?m)^\s*//", name)
+            self.assertNotIn("/*", t, name)
 
 
 class TouchStyle(unittest.TestCase):

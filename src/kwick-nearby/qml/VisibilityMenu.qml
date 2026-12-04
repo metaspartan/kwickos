@@ -25,8 +25,8 @@ Item {
     Rectangle {
         id: box
         x: Math.max(8, Math.min(menu.width - width - 8, menu.origin.x - 6))
-        y: Math.max(8, menu.origin.y - height - 6)
-        width: 262
+        y: Math.max(8, Math.min(menu.height - height - 8, menu.origin.y - height - 6))
+        width: Math.min(262, menu.width - 16)
         height: column.implicitHeight + 10
         radius: Math.round(menu.pal.small + 3)
         color: menu.pal.menu
@@ -44,9 +44,9 @@ Item {
                     id: row
                     required property var modelData
                     width: column.width
-                    height: 44
+                    height: 46
                     radius: Math.round(menu.pal.small)
-                    color: rowArea.containsMouse ? menu.pal.accent : "transparent"
+                    color: rowArea.pressed ? Qt.darker(menu.pal.accent, 1.1) : rowArea.containsMouse ? menu.pal.accent : "transparent"
                     Glyph {
                         x: 8
                         anchors.verticalCenter: parent.verticalCenter
@@ -54,23 +54,28 @@ Item {
                         name: "check"
                         width: 13
                         height: 13
-                        tint: rowArea.containsMouse ? "#ffffff" : menu.pal.label
+                        tint: rowArea.containsMouse || rowArea.pressed ? "#ffffff" : menu.pal.label
                     }
                     Column {
                         x: 28
+                        width: parent.width - 36
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 1
                         Text {
+                            width: parent.width
                             text: row.modelData.label
-                            color: rowArea.containsMouse ? "#ffffff" : menu.pal.label
+                            color: rowArea.containsMouse || rowArea.pressed ? "#ffffff" : menu.pal.label
                             font.family: menu.pal.sans
                             font.pixelSize: 13
+                            elide: Text.ElideRight
                         }
                         Text {
+                            width: parent.width
                             text: row.modelData.hint
-                            color: rowArea.containsMouse ? Qt.rgba(1, 1, 1, 0.8) : menu.pal.secondary
+                            color: rowArea.containsMouse || rowArea.pressed ? Qt.rgba(1, 1, 1, 0.8) : menu.pal.secondary
                             font.family: menu.pal.sans
                             font.pixelSize: 11
+                            elide: Text.ElideRight
                         }
                     }
                     MouseArea {

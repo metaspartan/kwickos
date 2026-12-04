@@ -64,6 +64,7 @@ Popup {
         Seg {
             visible: panel.tabs.length > 1
             Layout.alignment: Qt.AlignHCenter
+            Layout.maximumWidth: panel.width - 32
             Layout.bottomMargin: 14
             options: panel.tabs
             current: panel.tab
