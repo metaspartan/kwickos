@@ -3,6 +3,8 @@ set -euo pipefail
 OUT=${OUT:-/out}; POOL="$OUT/repo/pool/main"
 JOBS=${JOBS:-$(nproc)}
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
+HOSTARCH=$(dpkg --print-architecture)
+A=${KWICK_CROSS:-$HOSTARCH}
 cat > /etc/apt/sources.list.d/kwick-curl-src.sources <<'EOF'
 Types: deb-src
 URIs: http://deb.debian.org/debian
@@ -14,14 +16,22 @@ URIs: http://deb.debian.org/debian-security
 Suites: trixie-security
 Components: main
 EOF
+if [ "$A" != "$HOSTARCH" ]; then
+  dpkg --print-foreign-architectures | grep -qx "$A" || dpkg --add-architecture "$A"
+fi
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends dpkg-dev ca-certificates >/dev/null
+[ "$A" = "$HOSTARCH" ] || apt-get install -y -qq --no-install-recommends "crossbuild-essential-$A" >/dev/null
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 cd "$W"
 apt-get source -qq curl >/dev/null
 cd curl-*/
-apt-get build-dep -y -qq -P nocheck . >/dev/null
+if [ "$A" = "$HOSTARCH" ]; then
+  apt-get build-dep -y -qq -P nocheck . >/dev/null
+else
+  apt-get build-dep -y -qq -a "$A" -P cross,nocheck . >/dev/null
+fi
 DEBVER=$(dpkg-parsechangelog -S Version)
 VER="$DEBVER+kwick1"
 sed -i -e 's|--with-gssapi=/usr|--without-gssapi|' \
@@ -36,8 +46,9 @@ grep -q -- '--without-gssapi' debian/rules && grep -q -- '--without-libssh2 --wi
   cat debian/changelog
 } > debian/changelog.new
 mv debian/changelog.new debian/changelog
-DEB_BUILD_OPTIONS="nocheck noautodbgsym parallel=$JOBS" DEB_BUILD_PROFILES=nocheck \
-  nice -n 19 dpkg-buildpackage -b -uc -us >"$W/build.log" 2>&1 || { tail -50 "$W/build.log"; exit 1; }
+if [ "$A" = "$HOSTARCH" ]; then XA=(); PROFILES=nocheck; else XA=(-a "$A"); PROFILES="cross nocheck"; fi
+DEB_BUILD_OPTIONS="nocheck noautodbgsym parallel=$JOBS" DEB_BUILD_PROFILES=$PROFILES \
+  nice -n 19 dpkg-buildpackage -b -uc -us "${XA[@]}" >"$W/build.log" 2>&1 || { tail -50 "$W/build.log"; exit 1; }
 cd "$W"
 for lib in libcurl4t64 libcurl3t64-gnutls; do
   dep=$(dpkg-deb -f ${lib}_*.deb Depends)

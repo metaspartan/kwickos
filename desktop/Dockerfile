@@ -35,7 +35,7 @@ COPY --from=nativesrc kwick-quicklook /native/src/kwick-quicklook
 COPY --from=nativesrc kwick-capture /native/src/kwick-capture
 COPY --from=nativesrc kwick-nearby /native/src/kwick-nearby
 COPY --from=nativesrc kwick-photo /native/src/kwick-photo
-COPY --from=kwickscripts mknativepkg.sh /native/scripts/
+COPY --from=kwickscripts mknativepkg.sh kwin-plugin.sh /native/scripts/
 RUN bash /native/scripts/mknativepkg.sh /native/out
 
 FROM debian:trixie AS osk
@@ -50,6 +50,16 @@ FROM debian:trixie AS livewalls
 COPY --from=wallsrc . /walls/wallpapers
 COPY --from=kwickscripts wallpaper-catalogue.py mkwallpapers.sh /walls/scripts/
 RUN WALLPAPERS_SRC=/walls/wallpapers bash /walls/scripts/mkwallpapers.sh /walls/out
+
+FROM scratch AS plugins
+COPY --from=kwinflip /flip/out/ /kwin-flip/
+COPY --from=kwinglass /glass/out/ /kwin-liquidglass/
+COPY --from=macstyle /style/out/ /kwin-macstyle/
+COPY --from=spotlight /spot/out/ /kwin-spotlight/
+COPY --from=settingsapp /sapp/out/ /kwin-settings/
+COPY --from=native /native/out/ /kwin-native/
+COPY --from=osk /osk/out/ /kwin-keyboard/
+COPY --from=polkit /polkit/out/ /kwin-polkit/
 
 FROM ${BASE}
 SHELL ["/bin/sh", "-c"]

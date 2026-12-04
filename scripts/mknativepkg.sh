@@ -4,15 +4,13 @@ export LC_ALL=C.UTF-8
 DEST=${1:?destdir}
 HERE=$(cd "$(dirname "$0")" && pwd)
 SRC=${NATIVE_SRC:-$HERE/../src}
+. "$HERE/kwin-plugin.sh"
 DEPS="build-essential cmake extra-cmake-modules pkg-config qt6-base-dev qt6-base-private-dev qt6-declarative-dev qt6-svg-dev libkf6config-dev libkf6coreaddons-dev libkf6dbusaddons-dev libkf6kio-dev liblayershellqtinterface-dev libpoppler-qt6-dev libarchive-dev libssl-dev libnautilus-extension-dev qtkeychain-qt6-dev libcurl4-openssl-dev libkf6statusnotifieritem-dev zlib1g-dev qt6-quick3d-dev libraw-dev libexiv2-dev"
-if ! dpkg -s $DEPS >/dev/null 2>&1; then
-  apt-get update -qq
-  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $DEPS
-fi
+kwick_apt $DEPS
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 for app in kwick-quicklook kwick-capture kwick-nearby kwick-photo; do
-  cmake -S "$SRC/$app" -B "$W/$app" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -Wno-dev >/dev/null
+  cmake -S "$SRC/$app" -B "$W/$app" $(kwick_cmake_toolchain) -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -Wno-dev >/dev/null
   cmake --build "$W/$app" -j"$(nproc)" >/dev/null
   DESTDIR="$DEST" cmake --install "$W/$app" --strip >/dev/null
 done

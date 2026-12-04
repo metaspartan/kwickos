@@ -7,8 +7,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 VER=${POLKIT_KDE_VERSION:-6.3.6}
 SUM=${POLKIT_KDE_SHA256:-d48dcca9df143da737a970c53641a3542e2d26528c6410ebbbcfef87e49d2678}
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
-apt-get install -y --no-install-recommends ca-certificates curl xz-utils patch binutils $KWIN_PLUGIN_DEPS \
+kwick_apt ca-certificates curl xz-utils patch binutils $KWIN_PLUGIN_DEPS \
   libpolkit-qt6-1-dev libkf6dbusaddons-dev libkf6i18n-dev libkf6crash-dev gettext
 S=$(mktemp -d)
 curl -fsSL "https://download.kde.org/stable/plasma/$VER/polkit-kde-agent-1-$VER.tar.xz" -o "$S/src.tar.xz"
@@ -98,7 +97,7 @@ O=$(mktemp -d)
 kwin_plugin_build "$S/src" "$O"
 mkdir -p "$DEST/usr/lib/kwick" "$DEST/etc/xdg/kwick-kde/autostart"
 install -m 0755 "$(find "$O/usr" -type f -name polkit-kde-authentication-agent-1 | head -1)" "$DEST/usr/lib/kwick/polkit-agent"
-strip --strip-unneeded "$DEST/usr/lib/kwick/polkit-agent" 2>/dev/null || true
+"$KWICK_STRIP" --strip-unneeded "$DEST/usr/lib/kwick/polkit-agent" 2>/dev/null || true
 sed -e 's|^Exec=.*|Exec=/usr/lib/kwick/polkit-agent|' -e '/^TryExec=/d' "$(find "$O" -path '*/autostart/polkit-kde-authentication-agent-1.desktop' | head -1)" \
   > "$DEST/etc/xdg/kwick-kde/autostart/polkit-kde-authentication-agent-1.desktop"
 grep -q '^Exec=/usr/lib/kwick/polkit-agent$' "$DEST/etc/xdg/kwick-kde/autostart/polkit-kde-authentication-agent-1.desktop"
