@@ -1,0 +1,43 @@
+#!/bin/sh
+set -u
+cfg=${XDG_CONFIG_HOME:-$HOME/.config}/kwick/auto-brightness
+pidf=${XDG_RUNTIME_DIR:-/tmp}/kwick-auto-brightness.pid
+on() { [ "$(cat "$cfg" 2>/dev/null)" = on ]; }
+on || exit 0
+ls /sys/bus/iio/devices/*/in_illuminance* >/dev/null 2>&1 || exit 0
+command -v monitor-sensor >/dev/null 2>&1 || exit 0
+q=$(command -v qdbus6 || command -v qdbus) || exit 0
+if [ -f "$pidf" ] && kill -0 "$(cat "$pidf")" 2>/dev/null; then
+  exit 0
+fi
+echo $$ > "$pidf"
+trap 'rm -f "$pidf"' EXIT
+svc=org.kde.ScreenBrightness
+
+panel() {
+  for d in $("$q" $svc /org/kde/ScreenBrightness $svc.DisplaysDBusNames 2>/dev/null); do
+    [ "$("$q" $svc "/org/kde/ScreenBrightness/$d" $svc.Display.IsInternal 2>/dev/null)" = true ] && { echo "$d"; return; }
+  done
+}
+
+while on; do
+  d=$(panel)
+  if [ -z "$d" ]; then
+    sleep 20
+    continue
+  fi
+  max=$("$q" $svc "/org/kde/ScreenBrightness/$d" $svc.Display.MaxBrightness 2>/dev/null)
+  case $max in ''|*[!0-9]*) sleep 20; continue ;; esac
+  last=-100
+  monitor-sensor --light 2>/dev/null | while IFS= read -r line; do
+    on || exit 0
+    lux=$(printf '%s\n' "$line" | sed -n 's/.*Light changed: *\([0-9.]*\).*/\1/p; s/.*ambient light sensor (value: *\([0-9.]*\).*/\1/p')
+    [ -n "$lux" ] || continue
+    pct=$(awk -v l="$lux" 'BEGIN { p = 12 + 88 * log(1 + l) / log(2001); if (p > 100) p = 100; printf "%d", p }')
+    diff=$((pct - last))
+    [ "$diff" -ge 4 ] || [ "$diff" -le -4 ] || continue
+    last=$pct
+    "$q" $svc "/org/kde/ScreenBrightness/$d" $svc.Display.SetBrightness $((pct * max / 100)) 1 >/dev/null 2>&1
+  done
+  on && sleep 5
+done

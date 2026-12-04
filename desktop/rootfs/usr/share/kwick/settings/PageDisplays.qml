@@ -120,7 +120,37 @@ ColumnLayout {
         onTriggered: page.load()
     }
 
-    SectionTitle { text: "NIGHT LIGHT" }
+    function showNight() {
+        var y = nightTitle.mapToItem(page, 0, 0).y - 8
+        if (typeof flick !== "undefined" && flick)
+            flick.contentY = Math.max(0, Math.min(y, flick.contentHeight - flick.height))
+    }
+
+    DisplayOutputs {
+        Layout.fillWidth: true
+        visible: page.session === "plasma" || page.session === "kde"
+        nightText: page.night.supported ? page.nightLine() : "Not available in this session."
+        onNightRequested: page.showNight()
+        onAdvancedRequested: win.openModule("kcm_kscreen")
+    }
+
+    SectionTitle {
+        visible: page.session === "gnome"
+        text: "ARRANGEMENT"
+    }
+    Card {
+        visible: page.session === "gnome"
+        Cell {
+            last: true
+            title: "Resolution, scale and arrangement"
+            Btn {
+                text: "Open…"
+                onClicked: Sys.run("gnome-control-center display")
+            }
+        }
+    }
+
+    SectionTitle { id: nightTitle; text: "NIGHT LIGHT" }
     Card {
         Cell {
             title: "Schedule"
@@ -223,27 +253,5 @@ ColumnLayout {
         font.family: Theme.sans
         font.pixelSize: 12
         wrapMode: Text.WordWrap
-    }
-
-    DisplayOutputs {
-        Layout.fillWidth: true
-        visible: page.session === "plasma" || page.session === "kde"
-    }
-
-    SectionTitle {
-        visible: !page.tiling && page.session !== "none"
-        text: "ARRANGEMENT"
-    }
-    Card {
-        visible: !page.tiling && page.session !== "none"
-        Cell {
-            last: true
-            title: "Resolution, scale and arrangement"
-            subtitle: "KwickOS picks the scale for each display when it is first connected."
-            Btn {
-                text: "Open…"
-                onClicked: page.session === "gnome" ? Sys.run("gnome-control-center display") : win.openModule("kcm_kscreen")
-            }
-        }
     }
 }
