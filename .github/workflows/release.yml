@@ -260,7 +260,18 @@ jobs:
             echo; echo '```'; (cd release && cat SHA256SUMS); echo '```'
           } > notes.md
 
+      - name: Keep release files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: |
+            release/*
+            notes.md
+          retention-days: 14
+
       - name: GitHub Release
+        id: ghrelease
+        continue-on-error: true
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: ${{ env.TAG }}
