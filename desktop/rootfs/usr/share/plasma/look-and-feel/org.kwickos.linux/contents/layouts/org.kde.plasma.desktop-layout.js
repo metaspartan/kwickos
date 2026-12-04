@@ -55,28 +55,30 @@ var edgeR = top.addWidget("org.kde.plasma.marginsseparator");
 edgeR.currentConfigGroup = ["General"];
 edgeR.writeConfig("margin", "12");
 
-var dock = new Panel;
-dock.location = "left";
-dock.height = 60;
-dock.alignment = "left";
-dock.lengthMode = "fill";
-dock.floating = false;
-dock.hiding = "none";
-dock.opacity = "translucent";
-var dv = dock.addWidget("org.kde.plasma.marginsseparator");
-dv.currentConfigGroup = ["General"];
-dv.writeConfig("margin", "4");
-var t = dock.addWidget("org.kde.plasma.icontasks");
-t.currentConfigGroup = ["General"];
-t.writeConfig("launchers", launchers);
-t.writeConfig("showOnlyCurrentDesktop", "false");
-t.writeConfig("iconSpacing", "2");
-t.writeConfig("maxStripes", "1");
-if (knownWidgetTypes.indexOf("org.kde.plasma.icon") >= 0) {
-    var showApps = dock.addWidget("org.kde.plasma.icon");
-    showApps.currentConfigGroup = [];
-    showApps.writeConfig("url", "file:///usr/share/applications/kwick-apps.desktop");
+if (typeof KWICK_TABLET_HIDE_DOCK === "undefined" || !KWICK_TABLET_HIDE_DOCK) {
+    var dock = new Panel;
+    dock.location = "left";
+    dock.height = 60;
+    dock.alignment = "left";
+    dock.lengthMode = "fill";
+    dock.floating = false;
+    dock.hiding = "none";
+    dock.opacity = "translucent";
+    var dv = dock.addWidget("org.kde.plasma.marginsseparator");
+    dv.currentConfigGroup = ["General"];
+    dv.writeConfig("margin", "4");
+    var t = dock.addWidget("org.kde.plasma.icontasks");
+    t.currentConfigGroup = ["General"];
+    t.writeConfig("launchers", launchers);
+    t.writeConfig("showOnlyCurrentDesktop", "false");
+    t.writeConfig("iconSpacing", "2");
+    t.writeConfig("maxStripes", "1");
+    if (knownWidgetTypes.indexOf("org.kde.plasma.icon") >= 0) {
+        var showApps = dock.addWidget("org.kde.plasma.icon");
+        showApps.currentConfigGroup = [];
+        showApps.writeConfig("url", "file:///usr/share/applications/kwick-apps.desktop");
+    }
+    var dw = dock.addWidget("org.kde.plasma.marginsseparator");
+    dw.currentConfigGroup = ["General"];
+    dw.writeConfig("margin", "4");
 }
-var dw = dock.addWidget("org.kde.plasma.marginsseparator");
-dw.currentConfigGroup = ["General"];
-dw.writeConfig("margin", "4");

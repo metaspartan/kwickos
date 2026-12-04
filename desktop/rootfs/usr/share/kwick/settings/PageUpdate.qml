@@ -191,10 +191,18 @@ ColumnLayout {
         Sys.run("sh " + Sys.dir + "helpers/update.sh kernel", page.parse)
     }
 
+    Connections {
+        target: Qt.application
+        function onStateChanged() {
+            if (page.visible && Qt.application.state === Qt.ApplicationActive)
+                page.load(false)
+        }
+    }
+
     Timer {
-        interval: page.busy || page.authWait ? 700 : 5000
+        interval: page.busy || page.authWait ? 1000 : 5000
         repeat: true
-        running: Qt.application.state === Qt.ApplicationActive || page.busy || page.authWait
+        running: page.visible && Qt.application.state === Qt.ApplicationActive
         onTriggered: { page.load(false); if (page.showLog) page.readLog() }
     }
 
@@ -318,7 +326,7 @@ ColumnLayout {
             width: parent.width * 0.28
             radius: 3
             color: Theme.accent
-            NumberAnimation on x { running: sweep.visible; loops: Animation.Infinite; from: -sweep.width; to: sweep.parent.width; duration: 1300; easing.type: Easing.InOutQuad }
+            NumberAnimation on x { running: sweep.visible && Qt.application.state === Qt.ApplicationActive; loops: Animation.Infinite; from: -sweep.width; to: sweep.parent.width; duration: 1300; easing.type: Easing.InOutQuad }
         }
     }
 

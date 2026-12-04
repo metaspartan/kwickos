@@ -50,7 +50,16 @@ QtObject {
         property real panel: 214
     }
 
-    onIntervalChanged: send({ cmd: "interval", value: interval })
+    onIntervalChanged: if (!hidden) send({ cmd: "interval", value: interval })
+    onHiddenChanged: {
+        if (hidden) {
+            send({ cmd: "view", procs: false, gpu: false, gpuprocs: false, io: false, detail: false, battery: false })
+            send({ cmd: "interval", value: 5.0 })
+        } else {
+            send({ cmd: "interval", value: interval })
+            send(Object.assign({ cmd: "view" }, view))
+        }
+    }
 
     function start() {
         if (typeof KwickWorkers === "undefined" || !KwickWorkers) {
@@ -69,7 +78,10 @@ QtObject {
         if (!worker.running && fails < 5) {
             if (!worker.start(backend, ["serve"]))
                 failed = true
-            else {
+            else if (hidden) {
+                send({ cmd: "interval", value: 5.0 })
+                send({ cmd: "view", procs: false, gpu: false, gpuprocs: false, io: false, detail: false, battery: false })
+            } else {
                 send({ cmd: "interval", value: interval })
                 send(Object.assign({ cmd: "view" }, view))
             }
@@ -100,7 +112,8 @@ QtObject {
         if (JSON.stringify(n) === JSON.stringify(view))
             return
         view = n
-        send(Object.assign({ cmd: "view" }, n))
+        if (!hidden)
+            send(Object.assign({ cmd: "view" }, n))
     }
 
     function series(key) {
@@ -205,7 +218,7 @@ QtObject {
             push("energy", e)
             procs = j.procs
             named = !!j.named
-        } else if (procs.length) {
+        } else if (!hidden && procs.length) {
             procs = []
         }
         cur = j

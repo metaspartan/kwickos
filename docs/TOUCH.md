@@ -48,11 +48,14 @@ In tablet mode (KDE Plasma) apps behave like on a tablet. It is one native KWin 
 C++ with a QML scene, built like the other KWin plugins by `scripts/mktabletpkg.sh`), enabled by default and idle outside tablet
 mode. It follows KWin's tablet mode, so Settings > Touch & Tablet > Tablet mode Automatic and On both work, and it switches live.
 
-* **Home screen** (`kwick-touch homescreen on|off`, Settings > Home screen in tablet mode). In tablet mode the desktop dock hides
-  automatically so apps use the full height of the screen, and the desktop itself becomes a persistent swipeable Home Screen of all
-  installed apps (`kwick-apps-view` on `LayerBottom` directly over the wallpaper). Swipe left and right across arbitrarily many app
-  pages, scrub along the sliding page-indicator pill to jump quickly through large app libraries, pull down anywhere to search, or
-  launch pinned favorites from the home screen tray. Leaving tablet mode restores the dock and returns Apps to its desktop overlay.
+* **Home screen** (`kwick-touch homescreen on|off`, Settings > Home screen in tablet mode). In tablet mode non-top Plasma panels
+  (the desktop dock or taskbar) are removed completely so apps use the full height of the screen and bottom-edge swipes never reveal
+  an empty panel bar. The desktop itself becomes a persistent swipeable Home Screen of all installed apps (`kwick-apps-view` on
+  `LayerBottom` directly over the wallpaper). Swipe left and right across arbitrarily many app pages, scrub along the sliding
+  page-indicator pill to jump quickly through large app libraries, pull down anywhere to search, or launch pinned favorites from the
+  home screen tray. Touch and hold an app icon to enter Edit Home Screen mode, where icons can be dragged to reorder across pages or
+  dropped onto one another to organize into app folders. Leaving tablet mode (or turning Home screen off) cleanly restores the
+  desktop dock or taskbar and returns Apps to its desktop overlay.
 * **Full-screen apps** (`kwick-touch apps on|off`, Settings > Full-screen apps in tablet mode). Resizable normal windows are maximized
   to the work area and lose their title bar, even on narrow portrait phone screens. Fixed-size windows, dialogs, keep-above windows
   and picture-in-picture windows stay floating with their frame. A window that opens in tablet mode is held back until it has drawn
@@ -66,22 +69,26 @@ mode. It follows KWin's tablet mode, so Settings > Touch & Tablet > Tablet mode 
 * **Home bar.** A slim bar sits at the bottom of the active full-screen app (above the dock when the dock is shown). It is white in
   dark mode and near-black in light mode, with a thin contrasting outline so it reads on any app.
 * **Swipes** (`kwick-touch swipes on|off`, Settings > Tablet swipes, also off when edge swipes are off). Start on the home bar or at
-  the bottom edge of the screen:
-  * swipe up: the app shrinks into a card that follows the finger; let go to go home (all apps on the desktop are minimized and
-    Apps opens),
-  * swipe up and hold, or let go slowly half way up: the app switcher,
-  * swipe left or right along the bottom: the previous or next app slides in. Swipes in a row walk through the apps in order; the
-    order settles 2.5 s after the last switch,
+  the bottom edge of the screen, or use multi-finger gestures anywhere on the touchscreen:
+  * swipe up from the bottom edge: the app shrinks into a card that follows the finger; let go to go home (all apps on the desktop
+    are minimized and Apps opens),
+  * swipe up from the bottom edge and hold, or let go slowly half way up: the app switcher,
+  * swipe left or right along the bottom edge, or swipe up and curve left or right from the bottom edge: the previous or next app
+    slides in. Swipes in a row walk through the apps in order; the order settles 2.5 s after the last switch,
+  * swipe up with four fingers anywhere: home or app switcher,
+  * swipe left or right with four fingers anywhere: previous or next app,
+  * pinch with four or five fingers anywhere: home,
   * swipe down from the top edge: notifications (the clock or notification center of the layout), from the right third: quick
-    settings (the layout's quick settings panel or the system tray).
+    settings (the layout's quick settings panel or the system tray),
   * three fingers up on a touchpad: the same as a swipe up from the bottom.
 
   While tablet swipes are on and tablet mode is active `kwick-touch` takes the top and bottom edge away from Overview, Search and the
   launcher (the left edge keeps its action) and gives them back when tablet mode ends (`tabletd` watches the KWin signal).
 * **App switcher.** The apps of the current desktop as cards, most recent first, each with a live window thumbnail, its icon and
-  name. Swipe the row sideways, it keeps its momentum. Tap a card to open the app, flick a card up to close the app (a normal close
-  request, so apps can still ask to save), Close All closes every app and goes home, tap the empty area or swipe up from the bottom
-  again to go home, Escape goes back to the app. A dialog that an app opens while it closes (unsaved changes) comes to the front.
+  name. Swipe the row sideways, it keeps its momentum. Tap a card or swipe down on a card to return to that app, flick a card up to
+  close the app (a normal close request, so apps can still ask to save), Close All closes every app and goes home, tap the empty area
+  or swipe up from the bottom again to go home, Escape goes back to the app. A dialog that an app opens while it closes (unsaved
+  changes) comes to the front.
 
 Thumbnails are KWin's own window textures, nothing is copied per frame and there is no blur: the background is the wallpaper dimmed.
 Card corners are a single mask pass, the card glow is dropped with Efficient effects. Tuning lives in `kwinrc` `[Effect-kwick_tablet]`:

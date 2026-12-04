@@ -1,8 +1,10 @@
 #pragma once
 
+#include <QFileSystemWatcher>
 #include <QObject>
 #include <QPointer>
 #include <QQmlEngine>
+#include <QTimer>
 #include <QVariantList>
 #include <QWindow>
 
@@ -12,6 +14,7 @@ class Platform : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(bool shown READ shown NOTIFY shownChanged)
+    Q_PROPERTY(bool efficient READ efficient NOTIFY configChanged)
     Q_PROPERTY(bool kcmSupport READ kcmSupport CONSTANT)
     Q_PROPERTY(QObject *kcm READ kcm NOTIFY kcmChanged)
     Q_PROPERTY(QString kcmError READ kcmError NOTIFY kcmChanged)
@@ -22,6 +25,7 @@ public:
 
     Q_INVOKABLE void setBlur(QWindow *window, bool enable) const;
     Q_INVOKABLE void activate(QWindow *window) const;
+    Q_INVOKABLE QString readConfig(const QString &name) const;
 
     Q_INVOKABLE bool hasKcm(const QString &id) const;
     Q_INVOKABLE bool isQuickKcm(const QString &id) const;
@@ -36,6 +40,7 @@ public:
     Q_INVOKABLE bool openKcmWindow(const QString &id) const;
 
     bool shown() const;
+    bool efficient() const;
     bool kcmSupport() const;
     QObject *kcm() const;
     QString kcmError() const;
@@ -45,16 +50,24 @@ public:
 
 Q_SIGNALS:
     void shownChanged();
+    void configChanged();
     void kcmChanged();
     void activated(const QString &page);
 
 private:
     QString kcmFile(const QString &id, const QString &space) const;
+    void syncConfigWatch();
+    void scheduleConfigReload();
+    bool readEfficient() const;
 
     std::shared_ptr<QQmlEngine> m_engine;
     QPointer<QObject> m_kcm;
     QString m_kcmError;
     QVariantList m_kcms;
+    QString m_configDir;
+    QFileSystemWatcher m_configWatcher;
+    QTimer m_configDebounce;
     bool m_kcmsLoaded = false;
     bool m_shown = false;
+    bool m_efficient = false;
 };

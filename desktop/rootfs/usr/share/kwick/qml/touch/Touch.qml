@@ -59,7 +59,7 @@ QtObject {
     readonly property Timer missing: Timer {
         interval: 15000
         repeat: true
-        running: touch.watch.count === 0
+        running: touch.watch.count === 0 && Qt.application.state === Qt.ApplicationActive
         onTriggered: {
             touch.watch.folder = ""
             touch.watch.folder = touch.dir

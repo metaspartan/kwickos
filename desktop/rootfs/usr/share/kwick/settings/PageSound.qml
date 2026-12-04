@@ -254,7 +254,7 @@ ColumnLayout {
     Timer {
         interval: 50
         repeat: true
-        running: page.meterRunning
+        running: page.visible && page.meterRunning && Qt.application.state === Qt.ApplicationActive
         onTriggered: {
             var req = new XMLHttpRequest()
             req.open("GET", page.levelUrl, false)

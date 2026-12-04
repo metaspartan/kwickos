@@ -283,7 +283,7 @@ ColumnLayout {
                     glyphScale: 0.66
                     color: dr.dev.connected ? "#0a84ff" : page.idleTile
                     SequentialAnimation on opacity {
-                        running: dr.state !== ""
+                        running: dr.visible && dr.state !== "" && Qt.application.state === Qt.ApplicationActive
                         loops: Animation.Infinite
                         alwaysRunToEnd: true
                         NumberAnimation { to: 0.45; duration: 600; easing.type: Easing.InOutSine }

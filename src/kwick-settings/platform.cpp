@@ -5,6 +5,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QProcess>
 #include <QStandardPaths>
@@ -24,12 +25,96 @@ const QString WidgetSpace = QStringLiteral("plasma/kcms/systemsettings_qwidgets"
 Platform::Platform(std::shared_ptr<QQmlEngine> engine, QObject *parent)
     : QObject(parent)
     , m_engine(std::move(engine))
+    , m_configDir(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/kwick"))
 {
+    m_efficient = readEfficient();
+    m_configDebounce.setSingleShot(true);
+    m_configDebounce.setInterval(80);
+    connect(&m_configDebounce, &QTimer::timeout, this, [this]() {
+        syncConfigWatch();
+        m_efficient = readEfficient();
+        Q_EMIT configChanged();
+    });
+    connect(&m_configWatcher, &QFileSystemWatcher::directoryChanged, this, [this](const QString &path) {
+        if (path != m_configDir && !QDir(m_configDir).exists()) {
+            return;
+        }
+        scheduleConfigReload();
+    });
+    connect(&m_configWatcher, &QFileSystemWatcher::fileChanged, this, [this](const QString &) {
+        scheduleConfigReload();
+    });
+    syncConfigWatch();
 }
 
 Platform::~Platform()
 {
     delete m_kcm.data();
+}
+
+QString Platform::readConfig(const QString &name) const
+{
+    if (name.isEmpty() || name.contains(QLatin1String("..")) || name.startsWith(QLatin1Char('/'))) {
+        return {};
+    }
+    QFile file(m_configDir + QLatin1Char('/') + name);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        return {};
+    }
+    return QString::fromUtf8(file.readAll());
+}
+
+bool Platform::efficient() const
+{
+    return m_efficient;
+}
+
+bool Platform::readEfficient() const
+{
+    const QString text = readConfig(QStringLiteral("performance"));
+    const QStringList lines = text.split(QLatin1Char('\n'));
+    for (const QString &line : lines) {
+        if (line.trimmed() == QLatin1String("efficient=true")) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void Platform::scheduleConfigReload()
+{
+    m_configDebounce.start();
+}
+
+void Platform::syncConfigWatch()
+{
+    const QString parentDir = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+    if (QDir(m_configDir).exists()) {
+        if (!parentDir.isEmpty() && parentDir != m_configDir && m_configWatcher.directories().contains(parentDir)) {
+            m_configWatcher.removePath(parentDir);
+        }
+        if (!m_configWatcher.directories().contains(m_configDir)) {
+            m_configWatcher.addPath(m_configDir);
+        }
+        const QStringList names = {
+            QStringLiteral("appearance"),
+            QStringLiteral("colors.json"),
+            QStringLiteral("layout"),
+            QStringLiteral("touch"),
+            QStringLiteral("performance"),
+            QStringLiteral("a11y"),
+            QStringLiteral("dock.conf"),
+        };
+        const QStringList watched = m_configWatcher.files();
+        for (const QString &name : names) {
+            const QString fp = m_configDir + QLatin1Char('/') + name;
+            if (QFileInfo::exists(fp) && !watched.contains(fp)) {
+                m_configWatcher.addPath(fp);
+            }
+        }
+    } else if (!parentDir.isEmpty() && QDir(parentDir).exists() && !m_configWatcher.directories().contains(parentDir)) {
+        m_configWatcher.addPath(parentDir);
+    }
 }
 
 void Platform::setBlur(QWindow *window, bool enable) const

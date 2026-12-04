@@ -67,13 +67,19 @@ QtObject {
     }
 
     readonly property bool appActive: Qt.application.state === Qt.ApplicationActive
-    onAppActiveChanged: if (s.appActive) s.pollState()
+    onAppActiveChanged: {
+        if (s.appActive) {
+            s.pollState()
+            if (s.agentsOn)
+                s.pollDownloads()
+        }
+    }
 
     readonly property QtObject statePoll: Timer {
-        interval: s.appActive ? 3000 : 10000
+        interval: 5000
         repeat: true
         triggeredOnStart: true
-        running: !!s.worker && s.worker.running
+        running: s.appActive && !!s.worker && s.worker.running
         onTriggered: s.pollState()
     }
 
@@ -99,7 +105,7 @@ QtObject {
     readonly property QtObject downloadPoll: Timer {
         interval: Object.keys(s.downloads).length > 0 ? 1000 : 5000
         repeat: true
-        running: s.agentsOn
+        running: s.appActive && s.agentsOn
         onTriggered: s.pollDownloads()
     }
 

@@ -70,14 +70,14 @@ ColumnLayout {
 
     Timer {
         interval: 5000
-        running: true
+        running: page.visible && Qt.application.state === Qt.ApplicationActive
         repeat: true
         onTriggered: page.load()
     }
 
     Timer {
         interval: 60000
-        running: true
+        running: page.visible && Qt.application.state === Qt.ApplicationActive
         repeat: true
         onTriggered: page.loadHistory()
     }

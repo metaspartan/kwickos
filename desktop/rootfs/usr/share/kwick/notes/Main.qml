@@ -1213,22 +1213,32 @@ ApplicationWindow {
             }
         }
     }
-    Timer {
-        interval: Qt.application.state === Qt.ApplicationActive ? 2000 : 8000
-        running: win.ready
-        repeat: true
-        onTriggered: {
-            if (win.saving || Backend.busy)
-                return
-            Backend.call("state", {}, function (j) {
-                if (j && j.stamp && j.stamp !== win.stamp && !win.saving)
-                    win.reload(win.afterExternal)
-            })
-            if (Date.now() - win.lastPurge > 6 * 3600 * 1000) {
-                win.lastPurge = Date.now()
-                Backend.call("purge", {}, null)
-            }
+    function checkExternal() {
+        if (!win.ready || win.saving || Backend.busy)
+            return
+        Backend.call("state", {}, function (j) {
+            if (j && j.stamp && j.stamp !== win.stamp && !win.saving)
+                win.reload(win.afterExternal)
+        })
+        if (Date.now() - win.lastPurge > 6 * 3600 * 1000) {
+            win.lastPurge = Date.now()
+            Backend.call("purge", {}, null)
         }
+    }
+
+    Connections {
+        target: Qt.application
+        function onStateChanged() {
+            if (Qt.application.state === Qt.ApplicationActive)
+                win.checkExternal()
+        }
+    }
+
+    Timer {
+        interval: 2000
+        running: win.ready && Qt.application.state === Qt.ApplicationActive
+        repeat: true
+        onTriggered: win.checkExternal()
     }
 
     Component.onCompleted: {

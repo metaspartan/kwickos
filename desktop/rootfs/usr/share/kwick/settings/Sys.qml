@@ -277,7 +277,7 @@ QtObject {
     property string stamp: ""
 
     function checkStale() {
-        run("c=${XDG_CONFIG_HOME:-$HOME/.config}; stat -L -c '%n %Y %s' \"$c\"/kwick/* \"$c\"/kwinrc \"$c\"/kdeglobals \"$c\"/kwinrulesrc /etc/passwd /usr/share/wayland-sessions /usr/share/xsessions 2>/dev/null; qdbus6 org.kde.KWin /Compositor org.kde.kwin.Compositing.active 2>/dev/null", function (out) {
+        run("c=${XDG_CONFIG_HOME:-$HOME/.config}; stat -L -c '%n %Y %s' \"$c\"/kwick/* \"$c\"/kwinrc \"$c\"/kdeglobals \"$c\"/kwinrulesrc /etc/passwd /usr/share/wayland-sessions /usr/share/xsessions 2>/dev/null", function (out) {
             if (out === sys.stamp)
                 return
             const first = sys.stamp === ""
@@ -290,6 +290,8 @@ QtObject {
     property string seenLayout: ""
 
     function layoutFile() {
+        if (typeof Platform !== "undefined")
+            return Platform.readConfig("layout").trim()
         const req = new XMLHttpRequest()
         req.open("GET", StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kwick/layout", false)
         try {
@@ -300,18 +302,16 @@ QtObject {
         }
     }
 
-    property Timer layoutWatcher: Timer {
-        interval: 1500
-        repeat: true
-        running: true
-        onTriggered: {
+    property Connections configWatcher: Connections {
+        target: typeof Platform !== "undefined" ? Platform : null
+        function onConfigChanged() {
             const l = sys.layoutFile()
-            if (l !== sys.seenLayout) {
-                const first = sys.seenLayout === ""
+            if (l !== "")
                 sys.seenLayout = l
-                if (!first && l !== sys.layout)
-                    sys.refresh()
-            }
+            if (sys.stamp !== "")
+                sys.checkStale()
+            else if (l !== "" && l !== sys.layout)
+                sys.refresh()
         }
     }
 

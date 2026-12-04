@@ -102,8 +102,8 @@ ColumnLayout {
     Component.onCompleted: refresh()
 
     Timer {
-        interval: 2500
-        running: true
+        interval: 5000
+        running: page.visible && Qt.application.state === Qt.ApplicationActive
         repeat: true
         onTriggered: page.refresh()
     }

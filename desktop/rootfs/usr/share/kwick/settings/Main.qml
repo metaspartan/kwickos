@@ -281,7 +281,7 @@ ApplicationWindow {
     }
 
     Timer {
-        interval: 6000
+        interval: 20000
         running: win.active
         repeat: true
         onTriggered: Sys.checkStale()

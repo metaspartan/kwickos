@@ -85,6 +85,8 @@ QtObject {
     }
 
     function readCfg(name) {
+        if (typeof Platform !== "undefined")
+            return Platform.readConfig(name).trim()
         const req = new XMLHttpRequest()
         req.open("GET", StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kwick/" + name, false)
         try {
@@ -105,11 +107,9 @@ QtObject {
             light = lt
     }
 
-    property Timer watcher: Timer {
-        interval: 1500
-        repeat: true
-        running: true
-        onTriggered: look.reload()
+    property Connections configWatcher: Connections {
+        target: typeof Platform !== "undefined" ? Platform : null
+        function onConfigChanged() { look.reload() }
     }
 
     Component.onCompleted: reload()

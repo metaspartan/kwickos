@@ -51,6 +51,8 @@ QtObject {
     property string seenColors: ""
 
     function readConfig(name) {
+        if (typeof Platform !== "undefined")
+            return Platform.readConfig(name)
         const req = new XMLHttpRequest()
         req.open("GET", StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kwick/" + name, false)
         try {
@@ -77,11 +79,9 @@ QtObject {
         }
     }
 
-    property Timer watcher: Timer {
-        interval: 1500
-        repeat: true
-        running: true
-        onTriggered: theme.reload()
+    property Connections configWatcher: Connections {
+        target: typeof Platform !== "undefined" ? Platform : null
+        function onConfigChanged() { theme.reload() }
     }
 
     Component.onCompleted: reload()

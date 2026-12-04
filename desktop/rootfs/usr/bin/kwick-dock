@@ -57,18 +57,21 @@ ensure() {
 short_screen() { [ "$(cat "${XDG_STATE_HOME:-$HOME/.local/state}/kwick/screen-class" 2>/dev/null)" = short ]; }
 eff_size() { v=$(val iconSize 48); [ "$(get sizeChosen)" != 1 ] && [ "$v" = 48 ] && short_screen && v=36; printf '%s' "$v"; }
 eff_autohide() { val autohide off; }
+touch_val() { [ -f "$cfgdir/touch" ] && sed -n "s/^$1=//p" "$cfgdir/touch" | tail -n 1; }
+tablet_hide_dock() { [ "$(touch_val tabletnow)" = yes ] && [ "$(touch_val homescreen)" != off ]; }
 
 preamble() {
-  sz=$(val iconSize 48); ah=$(val autohide off)
+  sz=$(val iconSize 48); ah=$(val autohide off); hd=false
   [ "$(get sizeChosen)" = 1 ] || [ "$sz" != 48 ] || sz='"auto"'
-  printf 'var KWICK_DOCK = {position: "%s", iconSize: %s, autohide: "%s", floating: "%s", magnify: "%s", pinned: "%s"};\n' \
-    "$(val position bottom)" "$sz" "$ah" "$(val floating on)" "$(val magnify on)" "$(val pinned "$default_pinned")"
+  tablet_hide_dock && hd=true
+  printf 'var KWICK_TABLET_HIDE_DOCK = %s;\nvar KWICK_DOCK = {position: "%s", iconSize: %s, autohide: "%s", floating: "%s", magnify: "%s", pinned: "%s", hideDock: %s};\n' \
+    "$hd" "$(val position bottom)" "$sz" "$ah" "$(val floating on)" "$(val magnify on)" "$(val pinned "$default_pinned")" "$hd"
 }
 
 apply() {
   layout=$(cat "$cfgdir/layout" 2>/dev/null || echo macos)
   [ "$layout" = macos ] || { echo "dock settings saved; they apply in the macos layout (current: $layout)"; return 0; }
-  js=/usr/share/kwick/plasma/macos.js
+  js=${KWICK_PLASMA_DIR:-/usr/share/kwick/plasma}/macos.js
   q=$(command -v qdbus6 || command -v qdbus || true)
   [ -n "$q" ] || { echo "dock settings saved; qdbus not found, they apply at next login"; return 0; }
   script=$(preamble; cat "$js")

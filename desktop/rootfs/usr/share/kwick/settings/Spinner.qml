@@ -3,7 +3,7 @@ import QtQuick
 Canvas {
     id: c
     property color ink: Theme.sub
-    property bool running: visible
+    property bool running: visible && Qt.application.state === Qt.ApplicationActive
     implicitWidth: 14
     implicitHeight: 14
     onInkChanged: requestPaint()
@@ -24,7 +24,7 @@ Canvas {
         }
     }
     RotationAnimator on rotation {
-        running: c.running
+        running: c.running && c.visible && Qt.application.state === Qt.ApplicationActive
         from: 0
         to: 360
         duration: 900

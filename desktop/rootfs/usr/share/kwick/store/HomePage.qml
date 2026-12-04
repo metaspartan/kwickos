@@ -20,7 +20,7 @@ ColumnLayout {
     Timer {
         interval: 7000
         repeat: true
-        running: page.visible && page.featured.length > 1 && !Look.mac
+        running: page.visible && page.featured.length > 1 && !Look.mac && Qt.application.state === Qt.ApplicationActive
         onTriggered: page.heroIndex = (page.heroIndex + 1) % page.featured.length
     }
 

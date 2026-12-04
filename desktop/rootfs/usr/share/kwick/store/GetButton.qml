@@ -110,7 +110,7 @@ Item {
                     x: parent.width / 2 - 1.2
                     y: 2
                     transformOrigin: Item.Bottom
-                    RotationAnimation on rotation { from: 0; to: 360; duration: 900; loops: Animation.Infinite; running: b.op && b.progress < 0 }
+                    RotationAnimation on rotation { from: 0; to: 360; duration: 900; loops: Animation.Infinite; running: b.visible && !!b.op && b.progress < 0 && Qt.application.state === Qt.ApplicationActive }
                 }
             }
             Rectangle {
@@ -145,7 +145,7 @@ Item {
             color: Look.win ? Look.accent : Qt.rgba(Look.accent.r, Look.accent.g, Look.accent.b, 0.35)
             Behavior on width { enabled: b.progress >= 0; NumberAnimation { duration: 300 } }
             SequentialAnimation on x {
-                running: b.op && b.progress < 0
+                running: b.visible && !!b.op && b.progress < 0 && Qt.application.state === Qt.ApplicationActive
                 loops: Animation.Infinite
                 NumberAnimation { from: 0; to: b.width * 0.7; duration: 900; easing.type: Easing.InOutQuad }
                 NumberAnimation { from: b.width * 0.7; to: 0; duration: 900; easing.type: Easing.InOutQuad }

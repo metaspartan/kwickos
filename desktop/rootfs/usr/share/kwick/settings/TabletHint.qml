@@ -6,12 +6,18 @@ Item {
     Layout.fillWidth: true
     implicitHeight: 196
 
-    property bool running: visible
+    readonly property bool efficientMode: typeof Platform !== "undefined" && Platform.efficient === true
+    property bool userToggle: false
+    readonly property bool playing: efficientMode ? userToggle : !userToggle
+    property bool running: hint.visible && Qt.application.state === Qt.ApplicationActive && hint.playing
     property real lift: 0
     property real spread: 0
     property real side: 0
     property real dot: 0
     property string caption: "Swipe up from the bottom edge to go home"
+
+    onEfficientModeChanged: userToggle = false
+    onRunningChanged: if (!running) { lift = 0; spread = 0; side = 0; dot = 0 }
 
     readonly property real sw: 236
     readonly property real sh: 150
@@ -105,6 +111,11 @@ Item {
                 }
             }
         }
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: hint.userToggle = !hint.userToggle
+        }
     }
 
     Text {
@@ -114,7 +125,7 @@ Item {
         width: parent.width - 24
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.WordWrap
-        text: hint.caption
+        text: hint.playing ? hint.caption : "Tap preview to animate gestures"
         color: Theme.sub
         font.family: Theme.sans
         font.pixelSize: 12

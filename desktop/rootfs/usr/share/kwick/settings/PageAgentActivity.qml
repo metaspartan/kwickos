@@ -267,14 +267,14 @@ ColumnLayout {
 
     Timer {
         interval: 5000
-        running: page.visible && !page.live
+        running: page.visible && !page.live && Qt.application.state === Qt.ApplicationActive
         repeat: true
         onTriggered: page.load()
     }
 
     Timer {
         interval: 1500
-        running: page.visible && page.live
+        running: page.visible && page.live && Qt.application.state === Qt.ApplicationActive
         repeat: true
         onTriggered: page.pollTail()
     }

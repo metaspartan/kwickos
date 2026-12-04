@@ -388,15 +388,15 @@ ColumnLayout {
     Component.onCompleted: load()
 
     Timer {
-        interval: page.svc.running && !page.svc.healthy ? 1500 : 4000
-        running: page.visible
+        interval: 5000
+        running: page.visible && Qt.application.state === Qt.ApplicationActive
         repeat: true
         onTriggered: page.load()
     }
 
     Timer {
         interval: 1000
-        running: page.visible && page.anyDownload
+        running: page.visible && page.anyDownload && Qt.application.state === Qt.ApplicationActive
         repeat: true
         onTriggered: page.pollDownloads()
     }

@@ -379,11 +379,12 @@ Item {
                 baseUrl: ed.base !== "" ? "file://" + ed.base + "/" : ""
                 tabStopDistance: 28
                 cursorDelegate: Rectangle {
+                    id: caret
                     width: 2
                     color: Look.mac ? Look.accent : Look.text
                     visible: area.activeFocus && area.selectionStart === area.selectionEnd
                     SequentialAnimation on opacity {
-                        running: area.activeFocus
+                        running: caret.visible && Qt.application.state === Qt.ApplicationActive
                         loops: Animation.Infinite
                         NumberAnimation { to: 1; duration: 0 }
                         PauseAnimation { duration: 560 }

@@ -1,13 +1,23 @@
 var dockCfg = {
     position: "bottom",
-    iconSize: 48,
+    iconSize: "auto",
     autohide: "off",
     floating: "on",
+    hideDock: false,
     pinned: "org.kde.dolphin.desktop,kwick-apps.desktop,firefox-esr.desktop,org.kde.konsole.desktop,org.kde.kate.desktop,kwick-store.desktop,kwick-settings.desktop"
 };
 if (typeof KWICK_DOCK !== "undefined") {
     for (var key in KWICK_DOCK) { dockCfg[key] = KWICK_DOCK[key]; }
 }
+var shortScreen = false;
+try {
+    var firstScreen = screenGeometry(0);
+    shortScreen = firstScreen.height > 0 && firstScreen.height <= 800;
+} catch (e) {
+    shortScreen = false;
+}
+if (dockCfg.iconSize === "auto") { dockCfg.iconSize = shortScreen ? 36 : 48; }
+if (dockCfg.autohide === "auto") { dockCfg.autohide = "off"; }
 
 var desktopsArray = desktopsForActivity(currentActivity());
 for (var j = 0; j < desktopsArray.length; j++) {
@@ -64,6 +74,29 @@ if (trayInner) {
     trayInner.currentConfigGroup = ["General"];
     trayInner.writeConfig("iconSpacing", "3");
 }
+if (trayInner) {
+    var asList = function (v) {
+        if (!v) { return []; }
+        if (typeof v === "string") { return v.split(",").filter(function (s) { return s.length > 0; }); }
+        return Array.prototype.slice.call(v);
+    };
+    var outOfTray = ["org.kde.plasma.notifications"];
+    if (knownWidgetTypes.indexOf("org.kwickos.controlcenter") >= 0) {
+        outOfTray.push("org.kde.plasma.volume", "org.kde.plasma.brightness");
+    }
+    if (knownWidgetTypes.indexOf("org.kwickos.battery") >= 0) {
+        outOfTray.push("org.kde.plasma.battery");
+    }
+    trayInner.currentConfigGroup = ["General"];
+    var known = asList(trayInner.readConfig("knownItems", []));
+    outOfTray.forEach(function (s) { if (known.indexOf(s) < 0) { known.push(s); } });
+    trayInner.writeConfig("knownItems", known);
+    trayInner.writeConfig("extraItems", asList(trayInner.readConfig("extraItems", [])).filter(function (s) { return outOfTray.indexOf(s) < 0; }));
+}
+if (knownWidgetTypes.indexOf("org.kwickos.battery") >= 0) {
+    top.addWidget("org.kwickos.battery");
+}
+top.addWidget("org.kde.plasma.notifications");
 var sep3 = top.addWidget("org.kde.plasma.marginsseparator");
 sep3.currentConfigGroup = ["General"];
 sep3.writeConfig("margin", "6");
@@ -104,36 +137,39 @@ var sep2 = top.addWidget("org.kde.plasma.marginsseparator");
 sep2.currentConfigGroup = ["General"];
 sep2.writeConfig("margin", "12");
 
-var hasKwickDock = knownWidgetTypes.indexOf("org.kwickos.dock") >= 0;
-var dockGap = hasKwickDock && dockCfg.floating !== "off" ? 8 : 0;
-var dock = new Panel;
-dock.location = dockCfg.position;
-dock.height = parseInt(dockCfg.iconSize, 10) + 24 + dockGap;
-dock.alignment = "center";
-dock.lengthMode = "fit";
-dock.floating = !hasKwickDock && dockCfg.floating !== "off";
-dock.hiding = dockCfg.autohide === "on" ? "autohide" : "none";
-dock.opacity = "translucent";
+var hideDock = dockCfg.hideDock === true || (typeof KWICK_TABLET_HIDE_DOCK !== "undefined" && KWICK_TABLET_HIDE_DOCK);
+if (!hideDock) {
+    var hasKwickDock = knownWidgetTypes.indexOf("org.kwickos.dock") >= 0;
+    var dockGap = hasKwickDock && dockCfg.floating !== "off" ? 8 : 0;
+    var dock = new Panel;
+    dock.location = dockCfg.position;
+    dock.height = parseInt(dockCfg.iconSize, 10) + 24 + dockGap;
+    dock.alignment = "center";
+    dock.lengthMode = "fit";
+    dock.floating = !hasKwickDock && dockCfg.floating !== "off";
+    dock.hiding = dockCfg.autohide === "on" ? "autohide" : "none";
+    dock.opacity = "translucent";
 
-if (hasKwickDock) {
-    var kd = dock.addWidget("org.kwickos.dock");
-    kd.currentConfigGroup = ["General"];
-    kd.writeConfig("floatGap", String(dockGap));
-    kd.writeConfig("launchers", launchers);
-    kd.writeConfig("magnify", dockCfg.magnify === "off" ? "false" : "true");
-} else {
-    var t = dock.addWidget("org.kde.plasma.icontasks");
-    t.currentConfigGroup = ["General"];
-    t.writeConfig("launchers", launchers);
-    t.writeConfig("showOnlyCurrentDesktop", "false");
-    t.writeConfig("iconSpacing", "2");
-    t.writeConfig("indicateAudioStreams", "true");
-    t.writeConfig("showToolTips", "true");
-    t.writeConfig("groupingStrategy", "0");
-    t.writeConfig("middleClickAction", "None");
-    t.writeConfig("maxStripes", "1");
-    var dm = dock.addWidget("org.kde.plasma.marginsseparator");
-    dm.currentConfigGroup = ["General"];
-    dm.writeConfig("margin", "8");
-    dock.addWidget("org.kde.plasma.trash");
+    if (hasKwickDock) {
+        var kd = dock.addWidget("org.kwickos.dock");
+        kd.currentConfigGroup = ["General"];
+        kd.writeConfig("floatGap", String(dockGap));
+        kd.writeConfig("launchers", launchers);
+        kd.writeConfig("magnify", dockCfg.magnify === "off" ? "false" : "true");
+    } else {
+        var t = dock.addWidget("org.kde.plasma.icontasks");
+        t.currentConfigGroup = ["General"];
+        t.writeConfig("launchers", launchers);
+        t.writeConfig("showOnlyCurrentDesktop", "false");
+        t.writeConfig("iconSpacing", "2");
+        t.writeConfig("indicateAudioStreams", "true");
+        t.writeConfig("showToolTips", "true");
+        t.writeConfig("groupingStrategy", "0");
+        t.writeConfig("middleClickAction", "None");
+        t.writeConfig("maxStripes", "1");
+        var dm = dock.addWidget("org.kde.plasma.marginsseparator");
+        dm.currentConfigGroup = ["General"];
+        dm.writeConfig("margin", "8");
+        dock.addWidget("org.kde.plasma.trash");
+    }
 }

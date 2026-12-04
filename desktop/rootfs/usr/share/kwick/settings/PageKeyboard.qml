@@ -500,7 +500,7 @@ ColumnLayout {
                                         font.family: Theme.sans
                                         font.pixelSize: 12
                                         SequentialAnimation on opacity {
-                                            running: row.rec
+                                            running: row.visible && row.rec && Qt.application.state === Qt.ApplicationActive
                                             loops: Animation.Infinite
                                             NumberAnimation { to: 0.45; duration: 650; easing.type: Easing.InOutSine }
                                             NumberAnimation { to: 1; duration: 650; easing.type: Easing.InOutSine }

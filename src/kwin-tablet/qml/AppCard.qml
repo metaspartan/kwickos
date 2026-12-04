@@ -18,12 +18,14 @@ Item {
     property bool lean: false
     property bool dark: true
     property bool switcher: false
+    property bool centered: false
     property string name: ""
     property real pull: 0
     property bool closing: false
     readonly property bool narrow: width < 260
     readonly property real dismissProgress: Math.max(0, Math.min(1, -pull / Math.max(1, height * 0.75)))
-    readonly property real pullScale: reduceMotion ? 1 : (1 - dismissProgress * 0.14)
+    readonly property real restoreProgress: centered ? Math.max(0, Math.min(1, pull / 110)) : 0
+    readonly property real pullScale: reduceMotion ? 1 : (pull < 0 ? (1 - dismissProgress * 0.14) : (1 + restoreProgress * 0.05))
 
     signal tapped()
     signal dismissed()
@@ -95,6 +97,11 @@ Item {
         comeBack.stop()
         closing = false
         pull = 0
+    }
+
+    onSwitcherChanged: {
+        if (!switcher && pull !== 0 && !closing)
+            settle.restart()
     }
 
     Item {
@@ -257,7 +264,12 @@ Item {
             onTranslationChanged: {
                 if (active) {
                     const t = translation.y
-                    card.pull = t < 0 ? t : t * 0.25
+                    if (t < 0)
+                        card.pull = t
+                    else if (card.centered)
+                        card.pull = 110 * (1 - Math.exp(-t / 100))
+                    else
+                        card.pull = Math.min(44, t * 0.22)
                 }
             }
             onActiveChanged: {
@@ -273,6 +285,9 @@ Item {
                     fling.duration = card.reduceMotion ? 80 : Math.max(110, Math.min(240, 240 * (1 - Math.min(1, -v / 4000))))
                     fling.restart()
                     comeBack.restart()
+                } else if (card.centered && (card.pull >= 68 || (v > 550 && card.pull > 24))) {
+                    settle.restart()
+                    card.tapped()
                 } else {
                     settle.restart()
                 }

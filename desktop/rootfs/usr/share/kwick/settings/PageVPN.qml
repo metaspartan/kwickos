@@ -155,8 +155,8 @@ ColumnLayout {
     }
 
     Timer {
-        interval: 2500
-        running: true
+        interval: 5000
+        running: page.visible && Qt.application.state === Qt.ApplicationActive
         repeat: true
         onTriggered: page.load()
     }
@@ -164,7 +164,7 @@ ColumnLayout {
     Timer {
         interval: 700
         repeat: true
-        running: Object.keys(page.installs).some(function (k) { return page.installs[k].error === "" })
+        running: page.visible && Qt.application.state === Qt.ApplicationActive && Object.keys(page.installs).some(function (k) { return page.installs[k].error === "" })
         onTriggered: Object.keys(page.installs).forEach(page.readProgress)
     }
 
@@ -260,7 +260,7 @@ ColumnLayout {
                         Behavior on color { ColorAnimation { duration: 160 } }
                         Image { anchors.centerIn: parent; width: 19; height: 19; source: "icons/vpn.svg"; sourceSize.width: 38; sourceSize.height: 38 }
                         SequentialAnimation on opacity {
-                            running: vr.busy
+                            running: vr.visible && vr.busy && Qt.application.state === Qt.ApplicationActive
                             loops: Animation.Infinite
                             alwaysRunToEnd: true
                             NumberAnimation { to: 0.45; duration: 600; easing.type: Easing.InOutSine }
@@ -428,7 +428,7 @@ ColumnLayout {
                                 radius: 2
                                 color: Theme.accent
                                 NumberAnimation on x {
-                                    running: pr.running && pr.job.percent < 0
+                                    running: pr.visible && pr.running && pr.job.percent < 0 && Qt.application.state === Qt.ApplicationActive
                                     loops: Animation.Infinite
                                     from: -pr.width * 0.3
                                     to: pr.width

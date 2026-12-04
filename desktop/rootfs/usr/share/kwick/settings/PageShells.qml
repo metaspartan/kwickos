@@ -119,6 +119,7 @@ ColumnLayout {
     }
 
     component Spinner: Item {
+        id: sp
         implicitWidth: 18
         implicitHeight: 18
         Rectangle {
@@ -136,7 +137,7 @@ ColumnLayout {
             x: parent.width / 2 - 3
             y: -1
         }
-        RotationAnimation on rotation { from: 0; to: 360; duration: 900; loops: Animation.Infinite; running: true }
+        RotationAnimation on rotation { from: 0; to: 360; duration: 900; loops: Animation.Infinite; running: sp.visible && Qt.application.state === Qt.ApplicationActive }
     }
 
     component PromptLine: Row {
@@ -196,7 +197,7 @@ ColumnLayout {
             width: 8
             height: 16
             color: Theme.light ? "#1d1d1f" : "#e5e5e7"
-            SequentialAnimation on opacity { loops: Animation.Infinite; running: pl.cursor; NumberAnimation { to: 0; duration: 500 } NumberAnimation { to: 1; duration: 500 } }
+            SequentialAnimation on opacity { loops: Animation.Infinite; running: pl.visible && pl.cursor && Qt.application.state === Qt.ApplicationActive; NumberAnimation { to: 0; duration: 500 } NumberAnimation { to: 1; duration: 500 } }
         }
     }
 
@@ -205,7 +206,7 @@ ColumnLayout {
     Timer {
         interval: 15000
         repeat: true
-        running: page.loaded && page.busy === "" && Qt.application.state === Qt.ApplicationActive
+        running: page.visible && page.loaded && page.busy === "" && Qt.application.state === Qt.ApplicationActive
         onTriggered: page.load()
     }
 

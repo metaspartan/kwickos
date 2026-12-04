@@ -138,7 +138,12 @@ gestures() {
         echo "tablet|Swipe up from the bottom edge|Home"
         echo "tablet|Swipe up from the bottom edge and hold|App switcher"
         echo "tablet|Swipe left or right along the bottom edge|Previous or next app"
+        echo "tablet|Swipe up and curve left or right from the bottom edge|Switch directly to the previous or next app"
+        echo "tablet|Swipe up with four fingers anywhere|Home or app switcher"
+        echo "tablet|Swipe left or right with four fingers anywhere|Previous or next app"
+        echo "tablet|Pinch with four or five fingers anywhere|Home"
         echo "tablet|Flick an app up in the app switcher|Close the app"
+        echo "tablet|Swipe down on a card in the app switcher|Return to that app"
         echo "tablet|Swipe down from the top edge|Notifications"
         echo "tablet|Swipe down from the top right|Quick settings"
         echo "tablet|Swipe up with three fingers on the touchpad|Home or app switcher"
@@ -244,17 +249,20 @@ dock_kde() {
   saved=$cfg/kwick/tablet-dock-hiding
   if [ "$hide" = yes ] && [ "$homescreen" = on ]; then
     if [ ! -f "$saved" ]; then
-      prev=none
-      [ "$layout" = macos ] && command -v kwick-dock >/dev/null 2>&1 && [ "$(kwick-dock autohide 2>/dev/null)" = on ] && prev=autohide
       mkdir -p "${saved%/*}"
-      printf '%s\n' "$prev" > "$saved"
+      printf 'removed\n' > "$saved"
     fi
-    kwq org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript 'panels().forEach(function (p) { if (p.location !== "top") { p.hiding = "autohide"; } });'
+    kwq org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript 'panels().forEach(function (p) { if (p.location !== "top") { p.remove(); } });'
   elif [ -f "$saved" ]; then
-    prev=$(cat "$saved" 2>/dev/null)
-    case $prev in autohide|dodgewindows|windowsgobelow) ;; *) prev=none ;; esac
     rm -f "$saved"
-    kwq org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "panels().forEach(function (p) { if (p.location !== \"top\") { p.hiding = \"$prev\"; } });"
+    if [ "$layout" = macos ] && command -v kwick-dock >/dev/null 2>&1; then
+      kwick-dock apply >/dev/null 2>&1
+    else
+      js=${KWICK_PLASMA_DIR:-/usr/share/kwick/plasma}/$layout.js
+      if [ -f "$js" ]; then
+        kwq org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "$(cat "$js")"
+      fi
+    fi
   fi
 }
 
@@ -500,13 +508,16 @@ apply_kde() {
   daemon gestured "$g"
   { [ "$targets" != auto ] || [ "$how" != session ] || hasdev TOUCHSCREEN; } && deco_kde "$(yn large)"
   if [ "$tablet" = on ]; then
+    mark_tablet yes
     dock_kde yes
     borderless_kde yes
   elif [ "$tablet" = off ]; then
+    mark_tablet no
     dock_kde no
     borderless_kde no
   elif [ "$how" != session ] || hasdev TOUCHSCREEN || [ -f "$cfg/kwick/tablet-dock-hiding" ] || [ -f "$cfg/kwick/tablet-borderless" ]; then
     ta=$(yn tabletactive)
+    mark_tablet "$ta"
     dock_kde "$ta"
     borderless_kde "$ta"
   fi

@@ -77,8 +77,11 @@ static bool isShellOrHome(Window *window)
     const QString klass = window->resourceClass().toLower();
     const QString name = window->resourceName().toLower();
     if (desktop == QLatin1String("kwick-apps") || desktop == QLatin1String("kwick-apps-view")
+        || desktop == QLatin1String("org.kde.plasmashell") || desktop == QLatin1String("plasmashell")
         || klass == QLatin1String("kwick-apps") || klass == QLatin1String("kwick-apps-view")
-        || name == QLatin1String("kwick-apps") || name == QLatin1String("kwick-apps-view")) {
+        || klass == QLatin1String("plasmashell")
+        || name == QLatin1String("kwick-apps") || name == QLatin1String("kwick-apps-view")
+        || name == QLatin1String("plasmashell")) {
         return true;
     }
     return false;
@@ -107,9 +110,12 @@ TabletEffect::TabletEffect()
     connect(workspace(), &Workspace::windowActivated, this, &TabletEffect::windowActivated);
     connect(effects, &EffectsHandler::hasActiveFullScreenEffectChanged, this, &TabletEffect::updateHomeBar);
     connect(effects, &EffectsHandler::screenLockingChanged, this, [this](bool locked) {
-        if (locked && isRunning()) {
-            setPhase(QStringLiteral("idle"));
-            setRunning(false);
+        if (locked) {
+            resetMultiTouch();
+            if (isRunning()) {
+                setPhase(QStringLiteral("idle"));
+                setRunning(false);
+            }
         }
         updateHomeBar();
     });
@@ -285,6 +291,7 @@ void TabletEffect::updateBorders()
         m_padAction.reset();
         m_source = Source::None;
         m_topTracking = false;
+        resetMultiTouch();
     }
 }
 
@@ -308,6 +315,17 @@ bool TabletEffect::switchable(Window *window) const
 {
     return !isShellOrHome(window) && window->isClient() && window->isNormalWindow()
         && !window->skipSwitcher() && !window->skipTaskbar() && window->isOnCurrentDesktop() && window->isOnCurrentActivity();
+}
+
+bool TabletEffect::hasSwitchable() const
+{
+    const QList<Window *> stack = workspace()->stackingOrder();
+    for (Window *window : stack) {
+        if (switchable(window)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void TabletEffect::manage(Window *window, bool fresh)
@@ -723,6 +741,10 @@ void TabletEffect::begin(Source source)
     m_samples.clear();
     m_samples.append({QPointF(), m_lastTime});
     m_axis.clear();
+    m_homeSlideSign = 1;
+    if (source != Source::Multi) {
+        resetMultiTouch();
+    }
     if (source == Source::Edge || source == Source::Zone) {
         if (m_homeBarPainted.isValid()) {
             m_trackBar = m_homeBarPainted;
@@ -750,6 +772,18 @@ void TabletEffect::begin(Source source)
     m_hold.start();
 }
 
+void TabletEffect::seedDrag(const QPointF &delta)
+{
+    m_lastTime = m_clock.elapsed();
+    m_drag = delta;
+    m_lastDrag = delta;
+    m_holdAnchor = delta;
+    m_velocity = QPointF();
+    m_samples.clear();
+    m_samples.append({delta, m_lastTime});
+    Q_EMIT dragChanged();
+}
+
 void TabletEffect::track(const QPointF &delta)
 {
     const qint64 now = m_clock.elapsed();
@@ -768,13 +802,28 @@ void TabletEffect::track(const QPointF &delta)
     m_lastDrag = delta;
     m_lastTime = now;
     m_drag = delta;
+    const bool edgeOrZone = m_source == Source::Edge || m_source == Source::Zone;
+    const bool canSlide = edgeOrZone && (m_cursor >= 0 || m_visible > 0);
     if (!m_fromScene && m_axis.isEmpty() && std::hypot(delta.x(), delta.y()) > 14.0) {
-        const bool sideways = (m_source == Source::Edge || m_source == Source::Zone) && m_cursor >= 0 && std::abs(delta.x()) > std::abs(delta.y()) * 1.15;
+        const bool sideways = canSlide && std::abs(delta.x()) > std::abs(delta.y()) * 1.15;
         m_axis = sideways ? QStringLiteral("x") : QStringLiteral("y");
         if (sideways && m_phase == QLatin1String("drag")) {
             m_hold.stop();
+            if (m_cursor < 0) {
+                m_homeSlideSign = delta.x() < 0.0 ? -1 : 1;
+            }
             setPhase(QStringLiteral("slide"));
         }
+    } else if (!m_fromScene && canSlide && m_phase == QLatin1String("drag")
+               && delta.y() <= -12.0 && delta.y() >= -140.0
+               && std::abs(delta.x()) > std::abs(delta.y()) * 1.05
+               && std::abs(delta.x()) > 36.0) {
+        m_axis = QStringLiteral("x");
+        m_hold.stop();
+        if (m_cursor < 0) {
+            m_homeSlideSign = delta.x() < 0.0 ? -1 : 1;
+        }
+        setPhase(QStringLiteral("slide"));
     }
     const qreal moved = std::hypot(m_drag.x() - m_holdAnchor.x(), m_drag.y() - m_holdAnchor.y());
     const qreal speed = std::hypot(m_velocity.x(), m_velocity.y());
@@ -804,9 +853,13 @@ void TabletEffect::release()
 {
     const Source source = m_source;
     if (source == Source::None || (source == Source::Touchpad && sender() != m_padAction.get()) || (source == Source::Edge && sender() != m_bottomAction.get())
-        || (source == Source::Zone && sender())) {
+        || (source == Source::Zone && sender()) || (source == Source::Multi && sender())) {
         return;
     }
+    const MultiMode multiMode = m_multiMode;
+    const qreal pinchRatio = m_multiLastRatio;
+    m_multiMode = MultiMode::None;
+    m_multiLastRatio = 1.0;
     m_hold.stop();
     m_source = Source::None;
     m_trackBar = QRectF();
@@ -846,10 +899,27 @@ void TabletEffect::release()
         return;
     }
     if (m_phase == QLatin1String("slide")) {
-        int next = m_cursor;
         const qreal slideDist = std::clamp(screen.width() * 0.16, 68.0, 180.0);
         const qreal flickDist = 28.0;
         const qreal flickSpeed = 460.0;
+        if (m_cursor < 0) {
+            int next = -1;
+            if (m_visible > 0) {
+                const bool forward = m_homeSlideSign > 0
+                    ? (m_drag.x() > slideDist || (m_drag.x() > flickDist && m_velocity.x() > flickSpeed))
+                    : (m_drag.x() < -slideDist || (m_drag.x() < -flickDist && m_velocity.x() < -flickSpeed));
+                if (forward) {
+                    next = 0;
+                }
+            }
+            setTarget(next);
+            setPhase(QStringLiteral("settle"));
+            if (next >= 0) {
+                m_session.start();
+            }
+            return;
+        }
+        int next = m_cursor;
         if (m_drag.x() > slideDist || (m_drag.x() > flickDist && m_velocity.x() > flickSpeed)) {
             next = m_cursor + 1;
         } else if (m_drag.x() < -slideDist || (m_drag.x() < -flickDist && m_velocity.x() < -flickSpeed)) {
@@ -863,12 +933,22 @@ void TabletEffect::release()
         }
         return;
     }
+    if (source == Source::Multi && multiMode == MultiMode::Pinch) {
+        if (pinchRatio < 0.62) {
+            home();
+            return;
+        }
+        setTarget(m_cursor);
+        setPhase(QStringLiteral("back"));
+        return;
+    }
     if (m_cursor < 0) {
         setPhase((up > switcherDist || (up > 32.0 && vy < -380.0)) && m_visible > 0 ? QStringLiteral("switcher") : QStringLiteral("back"));
         return;
     }
     const qreal homeFlickDist = std::clamp(screen.height() * 0.08, 56.0, 96.0);
-    if ((up > homeFlickDist && vy < -420.0) || (up > screen.height() * 0.48 && vy <= 40.0)) {
+    const qreal homeHeightRatio = source == Source::Multi ? 0.30 : 0.48;
+    if ((up > homeFlickDist && vy < -420.0) || (up > screen.height() * homeHeightRatio && vy <= 40.0)) {
         home();
         return;
     }
@@ -1073,18 +1153,93 @@ bool TabletEffect::homeBarTracking() const
         && !effects->isScreenLocked();
 }
 
+void TabletEffect::resetMultiTouch()
+{
+    m_touchStart.clear();
+    m_touchCurrent.clear();
+    m_multiMode = MultiMode::None;
+    m_multiPrimed = false;
+    m_multiDrain = false;
+    m_multiStartCentroid = QPointF();
+    m_multiStartSpread = 0.0;
+    m_multiLastRatio = 1.0;
+}
+
+QPointF TabletEffect::touchCentroid(const QHash<qint32, QPointF> &points)
+{
+    if (points.isEmpty()) {
+        return QPointF();
+    }
+    QPointF sum;
+    for (auto it = points.cbegin(); it != points.cend(); ++it) {
+        sum += it.value();
+    }
+    return sum / qreal(points.size());
+}
+
+qreal TabletEffect::touchSpread(const QHash<qint32, QPointF> &points, const QPointF &centroid)
+{
+    if (points.isEmpty()) {
+        return 0.0;
+    }
+    qreal total = 0.0;
+    for (auto it = points.cbegin(); it != points.cend(); ++it) {
+        const QPointF d = it.value() - centroid;
+        total += std::hypot(d.x(), d.y());
+    }
+    return total / qreal(points.size());
+}
+
+QPointF TabletEffect::pinchDrag(const QPointF &centroid, qreal ratio) const
+{
+    Output *output = effects->activeScreen();
+    const qreal height = output ? output->geometry().height() : 800.0;
+    const qreal progress = std::clamp((0.88 - ratio) / 0.50, 0.0, 1.0);
+    const qreal dx = (centroid.x() - m_multiStartCentroid.x()) * 0.25;
+    return QPointF(dx, -progress * height * 0.55);
+}
+
 bool TabletEffect::touchDown(qint32 id, const QPointF &pos, std::chrono::microseconds time)
 {
+    if (m_source == Source::Multi) {
+        const QPointF oldCentroid = touchCentroid(m_touchCurrent);
+        const qreal oldSpread = touchSpread(m_touchCurrent, oldCentroid);
+        m_touchStart.insert(id, pos);
+        m_touchCurrent.insert(id, pos);
+        const QPointF newCentroid = touchCentroid(m_touchCurrent);
+        const qreal newSpread = touchSpread(m_touchCurrent, newCentroid);
+        m_multiStartCentroid += newCentroid - oldCentroid;
+        if (oldSpread > 1.0 && newSpread > 1.0) {
+            m_multiStartSpread *= newSpread / oldSpread;
+        }
+        return true;
+    }
+    if (m_multiDrain && m_touchCurrent.isEmpty()) {
+        m_multiDrain = false;
+    }
     if (isRunning() && m_source != Source::Zone) {
         return QuickSceneEffect::touchDown(id, pos, time);
     }
-    if (m_source != Source::None || !m_bordersOn || !homeBarZone().contains(pos)) {
+    if (m_source != Source::None || !m_bordersOn) {
         return false;
     }
-    m_zoneId = id;
-    m_zoneStart = pos;
-    begin(Source::Zone);
-    return m_source == Source::Zone;
+    if (m_touchCurrent.isEmpty() && homeBarZone().contains(pos)) {
+        m_zoneId = id;
+        m_zoneStart = pos;
+        begin(Source::Zone);
+        return m_source == Source::Zone;
+    }
+    if (!effects->isScreenLocked() && !effects->hasActiveFullScreenEffect()) {
+        m_touchStart.insert(id, pos);
+        m_touchCurrent.insert(id, pos);
+        if (m_touchCurrent.size() >= 4) {
+            m_multiStartCentroid = touchCentroid(m_touchCurrent);
+            m_multiStartSpread = touchSpread(m_touchCurrent, m_multiStartCentroid);
+            m_multiLastRatio = 1.0;
+            m_multiPrimed = true;
+        }
+    }
+    return false;
 }
 
 bool TabletEffect::touchMotion(qint32 id, const QPointF &pos, std::chrono::microseconds time)
@@ -1093,8 +1248,68 @@ bool TabletEffect::touchMotion(qint32 id, const QPointF &pos, std::chrono::micro
         track(pos - m_zoneStart);
         return true;
     }
+    if (m_source == Source::Multi) {
+        m_touchCurrent.insert(id, pos);
+        const QPointF centroid = touchCentroid(m_touchCurrent);
+        if (m_multiMode == MultiMode::Pinch) {
+            const qreal spread = touchSpread(m_touchCurrent, centroid);
+            const qreal ratio = m_multiStartSpread > 1.0 ? (spread / m_multiStartSpread) : 1.0;
+            m_multiLastRatio = ratio;
+            track(pinchDrag(centroid, ratio));
+        } else {
+            track(centroid - m_multiStartCentroid);
+        }
+        return true;
+    }
+    if (m_multiDrain && m_touchCurrent.contains(id)) {
+        m_touchCurrent.insert(id, pos);
+        return true;
+    }
     if (isRunning()) {
         return QuickSceneEffect::touchMotion(id, pos, time);
+    }
+    if (m_source == Source::None && m_bordersOn && m_touchCurrent.contains(id)) {
+        m_touchCurrent.insert(id, pos);
+        if (m_multiPrimed && m_touchCurrent.size() >= 4 && !effects->isScreenLocked() && !effects->hasActiveFullScreenEffect()) {
+            const QPointF centroid = touchCentroid(m_touchCurrent);
+            const qreal spread = touchSpread(m_touchCurrent, centroid);
+            const QPointF delta = centroid - m_multiStartCentroid;
+            if (m_multiStartSpread > 60.0 && spread < 0.68 * m_multiStartSpread && activeApp()) {
+                m_multiMode = MultiMode::Pinch;
+                m_multiLastRatio = spread / m_multiStartSpread;
+                begin(Source::Multi);
+                if (m_source == Source::Multi) {
+                    m_axis = QStringLiteral("y");
+                    seedDrag(pinchDrag(centroid, m_multiLastRatio));
+                    return true;
+                }
+                m_multiMode = MultiMode::None;
+                m_multiLastRatio = 1.0;
+            } else if (delta.y() < -36.0 && std::abs(delta.y()) > std::abs(delta.x()) * 1.15 && hasSwitchable()) {
+                m_multiMode = MultiMode::SwipeUp;
+                begin(Source::Multi);
+                if (m_source == Source::Multi) {
+                    m_axis = QStringLiteral("y");
+                    seedDrag(delta);
+                    return true;
+                }
+                m_multiMode = MultiMode::None;
+            } else if (std::abs(delta.x()) > 36.0 && std::abs(delta.x()) > std::abs(delta.y()) * 1.15 && hasSwitchable()) {
+                m_multiMode = MultiMode::SwipeHorizontal;
+                begin(Source::Multi);
+                if (m_source == Source::Multi) {
+                    m_axis = QStringLiteral("x");
+                    m_hold.stop();
+                    if (m_cursor < 0) {
+                        m_homeSlideSign = delta.x() < 0.0 ? -1 : 1;
+                    }
+                    seedDrag(delta);
+                    setPhase(QStringLiteral("slide"));
+                    return true;
+                }
+                m_multiMode = MultiMode::None;
+            }
+        }
     }
     return false;
 }
@@ -1105,6 +1320,44 @@ bool TabletEffect::touchUp(qint32 id, std::chrono::microseconds time)
         release();
         return true;
     }
+    if (m_source == Source::Multi) {
+        const QPointF oldCentroid = touchCentroid(m_touchCurrent);
+        const qreal oldSpread = touchSpread(m_touchCurrent, oldCentroid);
+        m_touchCurrent.remove(id);
+        m_touchStart.remove(id);
+        if (m_touchCurrent.size() < 4) {
+            m_multiPrimed = false;
+            m_multiDrain = !m_touchCurrent.isEmpty();
+            release();
+        } else {
+            const QPointF newCentroid = touchCentroid(m_touchCurrent);
+            const qreal newSpread = touchSpread(m_touchCurrent, newCentroid);
+            m_multiStartCentroid += newCentroid - oldCentroid;
+            if (oldSpread > 1.0 && newSpread > 1.0) {
+                m_multiStartSpread *= newSpread / oldSpread;
+            }
+        }
+        return true;
+    }
+    if (m_multiDrain && m_touchCurrent.remove(id) > 0) {
+        m_touchStart.remove(id);
+        if (m_touchCurrent.isEmpty()) {
+            m_multiDrain = false;
+            m_multiPrimed = false;
+            m_multiMode = MultiMode::None;
+        }
+        return true;
+    }
+    if (m_touchCurrent.remove(id) > 0) {
+        m_touchStart.remove(id);
+        if (m_touchCurrent.size() < 4) {
+            m_multiPrimed = false;
+        }
+        if (m_touchCurrent.isEmpty()) {
+            m_multiMode = MultiMode::None;
+            m_multiDrain = false;
+        }
+    }
     if (isRunning()) {
         return QuickSceneEffect::touchUp(id, time);
     }
@@ -1113,6 +1366,13 @@ bool TabletEffect::touchUp(qint32 id, std::chrono::microseconds time)
 
 void TabletEffect::touchCancel()
 {
+    if (m_source == Source::Multi) {
+        resetMultiTouch();
+        m_drag = QPointF();
+        release();
+        return;
+    }
+    resetMultiTouch();
     if (m_source == Source::Zone) {
         m_drag = QPointF();
         release();
@@ -1360,20 +1620,21 @@ void TabletEffect::drawCorners(const RenderTarget &renderTarget, const RenderVie
 void TabletEffect::drawHomeBar(const RenderTarget &renderTarget, const RenderViewport &viewport, Output *screen, const QRectF &baseBar)
 {
     Q_UNUSED(renderTarget)
-    Q_UNUSED(screen)
     if (!ensureShader()) {
         return;
     }
     const double scale = viewport.scale();
     const bool active = homeBarTracking();
     const qreal pull = active ? std::clamp(std::hypot(m_drag.x(), std::min(0.0, m_drag.y())) / 96.0, 0.0, 1.0) : 0.0;
+    const qreal ease = pull * (2.0 - pull);
     QRectF bar = baseBar;
     if (active) {
-        const qreal widen = m_reduceMotion ? 1.04 : (1.08 + 0.10 * pull);
+        const qreal widen = m_reduceMotion ? (1.0 + 0.04 * ease) : (1.0 + 0.16 * ease);
         const qreal w = baseBar.width() * widen;
-        const qreal h = baseBar.height() + (m_reduceMotion ? 0.3 : 0.6);
-        const qreal dx = m_reduceMotion ? 0.0 : std::clamp(m_drag.x() * 0.14, -24.0, 24.0);
-        const qreal dy = m_reduceMotion ? 0.0 : std::clamp(m_drag.y() * 0.10, -14.0, 2.0);
+        const qreal h = baseBar.height() + (m_reduceMotion ? 0.25 : 0.75) * ease;
+        const qreal maxDx = screen ? std::clamp(screen->geometry().width() * 0.06, 20.0, 36.0) : 28.0;
+        const qreal dx = m_reduceMotion ? 0.0 : maxDx * std::tanh(m_drag.x() * 0.18 / maxDx);
+        const qreal dy = m_reduceMotion ? 0.0 : (m_drag.y() < 0.0 ? -6.0 * (1.0 - std::exp(m_drag.y() / 72.0)) : std::min(1.5, m_drag.y() * 0.04));
         bar = QRectF(baseBar.center().x() + dx - w / 2.0, baseBar.center().y() + dy - h / 2.0, w, h);
     }
     const QRectF quad = bar.adjusted(-3, -3, 3, 3);

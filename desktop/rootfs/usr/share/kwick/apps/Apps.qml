@@ -531,7 +531,7 @@ Item {
         id: heroClockTimer
         interval: 30000
         repeat: true
-        running: root.heroShown && apps.shown
+        running: apps.shown && root.heroShown && root.visible && pager.currentIndex === 0
         triggeredOnStart: true
         onTriggered: root.refreshHeroClock()
     }
@@ -1178,7 +1178,7 @@ Item {
 
                                     SequentialAnimation {
                                         id: wiggleAnim
-                                        running: root.editing && !root.reduce && !root.lean && !cell.isDragged && apps.shown
+                                        running: apps.shown && root.editing && !root.reduce && !root.lean && !cell.isDragged && page.index === pager.currentIndex && tileVisual.visible
                                         loops: Animation.Infinite
                                         NumberAnimation { target: tileVisual; property: "rotation"; to: cell.wiggleAmp; duration: cell.wiggleDur; easing.type: Easing.InOutSine }
                                         NumberAnimation { target: tileVisual; property: "rotation"; to: -cell.wiggleAmp; duration: cell.wiggleDur * 2; easing.type: Easing.InOutSine }

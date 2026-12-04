@@ -47,6 +47,7 @@ FocusScope {
     property real depthWeight: switcher && !reduceMotion ? 1 : 0
     property var lookup: ({})
     property real slideTo: 0
+    property int homeSlideSign: 1
 
     Behavior on depthWeight {
         NumberAnimation {
@@ -125,6 +126,10 @@ FocusScope {
         if (p === "slide" || p === "settle") {
             const off = p === "slide" ? effect.dragX : slideTo
             const lifted = p === "slide" ? Math.min(up, height * 0.2) * 0.35 : 0
+            if (!hasApp) {
+                const slot = homeSlideSign > 0 ? (-1 - i) : (1 + i)
+                return shifted(base(win), slot * away + off, -lifted)
+            }
             return shifted(base(win), (focusIndex - i) * away + off, -lifted)
         }
         if (!hasApp) {
@@ -158,8 +163,10 @@ FocusScope {
     }
 
     onPhaseChanged: {
+        if (phase === "slide" && !hasApp)
+            homeSlideSign = effect.dragX < 0 ? -1 : 1
         if (phase === "settle")
-            slideTo = (effect.target - focusIndex) * away
+            slideTo = hasApp ? (effect.target - focusIndex) * away : (effect.target >= 0 ? homeSlideSign * away : 0)
         if (phase === "home" || phase === "back" || phase === "open" || phase === "settle")
             finisher.restart()
         else
@@ -264,11 +271,24 @@ FocusScope {
         }
 
         TapHandler {
-            enabled: root.switcher
-            onTapped: root.effect.home()
+            id: bgTap
+            enabled: root.switcher && !flick.moving && !flick.dragging
+            gesturePolicy: TapHandler.DragThreshold
+            onTapped: {
+                const p = bgTap.point.position
+                const cx = p.x + flick.contentX
+                const cy = p.y
+                for (let i = 0; i < cardRepeater.count; ++i) {
+                    const item = cardRepeater.itemAt(i)
+                    if (item && cx >= item.x && cx <= item.x + item.width && cy >= item.y - 44 && cy <= item.y + item.height)
+                        return
+                }
+                root.effect.home()
+            }
         }
 
         Repeater {
+            id: cardRepeater
             model: cards
 
             AppCard {
@@ -287,6 +307,7 @@ FocusScope {
                 opacity: root.opacityOf(index)
                 depthScale: 1 - root.depthWeight * Math.min(0.08, visualDist * 0.065)
                 depthOpacity: 1 - root.depthWeight * Math.min(0.28, visualDist * 0.22)
+                centered: visualDist < 0.45
                 animate: !root.live
                 duration: root.duration
                 reduceMotion: root.reduceMotion

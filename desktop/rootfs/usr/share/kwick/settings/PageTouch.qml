@@ -52,9 +52,22 @@ ColumnLayout {
         onTriggered: page.load()
     }
 
+    Connections {
+        target: typeof Platform !== "undefined" ? Platform : null
+        function onConfigChanged() { page.load() }
+    }
+
+    Connections {
+        target: Qt.application
+        function onStateChanged() {
+            if (Qt.application.state === Qt.ApplicationActive)
+                page.load()
+        }
+    }
+
     Timer {
-        interval: 3000
-        running: true
+        interval: 15000
+        running: page.visible && Qt.application.state === Qt.ApplicationActive
         repeat: true
         onTriggered: page.load()
     }

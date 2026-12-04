@@ -114,6 +114,14 @@ private:
         Edge,
         Touchpad,
         Zone,
+        Multi,
+    };
+
+    enum class MultiMode {
+        None,
+        SwipeUp,
+        SwipeHorizontal,
+        Pinch,
     };
 
     struct DragSample {
@@ -130,6 +138,7 @@ private:
     void reveal(Window *window);
     bool fillable(Window *window) const;
     bool switchable(Window *window) const;
+    bool hasSwitchable() const;
     bool framed(EffectWindow *w) const;
     void windowAdded(Window *window);
     void windowRemoved(Window *window);
@@ -141,11 +150,16 @@ private:
     void setTarget(int index);
     void setTouching(bool touching);
     void begin(Source source);
+    void seedDrag(const QPointF &delta);
     void track(const QPointF &delta);
     void release();
     void held();
     void topRelease();
     void complete();
+    void resetMultiTouch();
+    QPointF pinchDrag(const QPointF &centroid, qreal ratio) const;
+    static QPointF touchCentroid(const QHash<qint32, QPointF> &points);
+    static qreal touchSpread(const QHash<qint32, QPointF> &points, const QPointF &centroid);
     void startScene();
     void preload();
     void run(const QString &action);
@@ -191,8 +205,17 @@ private:
     QElapsedTimer m_clock;
     QTimer m_hold;
     QString m_axis;
+    int m_homeSlideSign = 1;
     qint32 m_zoneId = -1;
     QPointF m_zoneStart;
+    QHash<qint32, QPointF> m_touchStart;
+    QHash<qint32, QPointF> m_touchCurrent;
+    MultiMode m_multiMode = MultiMode::None;
+    bool m_multiPrimed = false;
+    bool m_multiDrain = false;
+    QPointF m_multiStartCentroid;
+    qreal m_multiStartSpread = 0.0;
+    qreal m_multiLastRatio = 1.0;
 
     std::unique_ptr<QAction> m_bottomAction;
     std::unique_ptr<QAction> m_topAction;

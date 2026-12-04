@@ -447,14 +447,14 @@ PlasmoidItem {
 
         property real nudge: 0
         property int tries: 0
-        readonly property real length: root.dockLength + nudge
+        readonly property real length: Touch.tablet ? 0 : root.dockLength + nudge
 
-        Layout.minimumWidth: root.vertical ? -1 : length
-        Layout.preferredWidth: root.vertical ? root.outer : length
-        Layout.maximumWidth: root.vertical ? -1 : length
-        Layout.minimumHeight: root.vertical ? length : -1
-        Layout.preferredHeight: root.vertical ? length : root.outer
-        Layout.maximumHeight: root.vertical ? length : -1
+        Layout.minimumWidth: Touch.tablet ? 0 : (root.vertical ? -1 : length)
+        Layout.preferredWidth: Touch.tablet ? 0 : (root.vertical ? root.outer : length)
+        Layout.maximumWidth: Touch.tablet ? 0 : (root.vertical ? -1 : length)
+        Layout.minimumHeight: Touch.tablet ? 0 : (root.vertical ? length : -1)
+        Layout.preferredHeight: Touch.tablet ? 0 : (root.vertical ? length : root.outer)
+        Layout.maximumHeight: Touch.tablet ? 0 : (root.vertical ? length : -1)
 
         Connections {
             target: root
@@ -476,8 +476,8 @@ PlasmoidItem {
                 }
             }
         }
-        Layout.fillWidth: root.vertical
-        Layout.fillHeight: !root.vertical
+        Layout.fillWidth: !Touch.tablet && root.vertical
+        Layout.fillHeight: !Touch.tablet && !root.vertical
 
         HoverHandler {
             id: hover

@@ -74,10 +74,18 @@ ApplicationWindow {
             memTimer.restart()
         Mon.scrolled()
     }
+    function syncHidden() {
+        Mon.hidden = win.visibility === Window.Minimized || win.visibility === Window.Hidden || !win.active
+    }
     onVisibilityChanged: {
         if (sized)
             memTimer.restart()
-        Mon.hidden = win.visibility === Window.Minimized || win.visibility === Window.Hidden
+        syncHidden()
+    }
+    onActiveChanged: {
+        syncHidden()
+        if (win.active)
+            win.syncView()
     }
 
     readonly property var macTabs: [

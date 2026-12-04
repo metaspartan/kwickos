@@ -32,6 +32,6 @@ Rectangle {
         width: parent.width * 0.28
         radius: 3
         color: meter.tint
-        NumberAnimation on x { running: sweep.visible; loops: Animation.Infinite; from: -sweep.width; to: sweep.parent.width; duration: 1300; easing.type: Easing.InOutQuad }
+        NumberAnimation on x { running: sweep.visible && Qt.application.state === Qt.ApplicationActive; loops: Animation.Infinite; from: -sweep.width; to: sweep.parent.width; duration: 1300; easing.type: Easing.InOutQuad }
     }
 }

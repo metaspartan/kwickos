@@ -706,9 +706,9 @@ ColumnLayout {
     Component.onCompleted: load()
 
     Timer {
-        interval: 2500
+        interval: 5000
         repeat: true
-        running: !box.busy && box.pending === null
+        running: box.visible && Qt.application.state === Qt.ApplicationActive && !box.busy && box.pending === null
         onTriggered: Sys.run("sh " + Sys.dir + "helpers/displays.sh sig", function (text) {
             var t = text.trim()
             if (t !== box.sig) {

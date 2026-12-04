@@ -342,9 +342,9 @@ ColumnLayout {
     }
 
     Timer {
-        interval: page.busy ? 1500 : 8000
+        interval: page.busy ? 2000 : 8000
         repeat: true
-        running: Qt.application.state === Qt.ApplicationActive
+        running: page.visible && Qt.application.state === Qt.ApplicationActive
         onTriggered: page.load()
     }
 
@@ -407,7 +407,7 @@ ColumnLayout {
             width: parent.width * 0.28
             radius: 3
             color: Theme.accent
-            NumberAnimation on x { running: sweep.visible; loops: Animation.Infinite; from: -sweep.width; to: sweep.parent.width; duration: 1300; easing.type: Easing.InOutQuad }
+            NumberAnimation on x { running: sweep.visible && Qt.application.state === Qt.ApplicationActive; loops: Animation.Infinite; from: -sweep.width; to: sweep.parent.width; duration: 1300; easing.type: Easing.InOutQuad }
         }
     }
 

@@ -304,7 +304,7 @@ ColumnLayout {
     Timer {
         interval: 30000
         repeat: true
-        running: page.wifi.enabled && Qt.application.state === Qt.ApplicationActive
+        running: page.visible && page.wifi.enabled && Qt.application.state === Qt.ApplicationActive
         onTriggered: page.scan()
     }
 

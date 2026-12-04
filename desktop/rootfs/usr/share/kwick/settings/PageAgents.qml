@@ -162,8 +162,8 @@ ColumnLayout {
     Component.onCompleted: load()
 
     Timer {
-        interval: page.pending.length > 0 || page.control.length > 0 || page.anyInstalling ? 4000 : 15000
-        running: page.visible
+        interval: page.pending.length > 0 || page.control.length > 0 || page.anyInstalling ? 5000 : 15000
+        running: page.visible && Qt.application.state === Qt.ApplicationActive
         repeat: true
         onTriggered: page.load()
     }
@@ -171,7 +171,7 @@ ColumnLayout {
     Timer {
         id: startPoll
         interval: 800
-        running: page.visible && page.anyInstalling
+        running: page.visible && page.anyInstalling && Qt.application.state === Qt.ApplicationActive
         repeat: true
         onTriggered: page.pollList()
     }
