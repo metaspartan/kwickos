@@ -5,10 +5,7 @@ DEST=${1:?destdir}
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/kwin-plugin.sh"
 DEPS="libkf6runner-dev libkf6globalaccel-dev libkf6dbusaddons-dev libkf6kio-dev libkf6service-dev liblayershellqtinterface-dev"
-if ! dpkg -s $DEPS >/dev/null 2>&1; then
-  apt-get update -qq
-  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $KWIN_PLUGIN_DEPS $DEPS
-fi
+kwick_apt $KWIN_PLUGIN_DEPS $DEPS
 kwin_plugin_build "${SPOTLIGHT_SRC:-$HERE/../src/kwick-spotlight}" "$DEST"
 kwin_plugin_copyright "$DEST" kwick-spotlight <<'COPYRIGHT'
 kwick-spotlight (Search for Plasma, GNOME and Hyprland) and the krunner_kwick KRunner

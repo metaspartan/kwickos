@@ -4,10 +4,7 @@ export LC_ALL=C.UTF-8
 DEST=${1:?destdir}
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/kwin-plugin.sh"
-if ! dpkg -s libkf6kcmutils-dev >/dev/null 2>&1; then
-  apt-get update -qq
-  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $KWIN_PLUGIN_DEPS libkf6kcmutils-dev
-fi
+kwick_apt $KWIN_PLUGIN_DEPS libkf6kcmutils-dev
 kwin_plugin_build "${SETTINGS_SRC:-$HERE/../src/kwick-settings}" "$DEST"
 kwin_plugin_copyright "$DEST" kwick-settings <<'EOF'
 kwick-settings-app, the launcher of the KwickOS Settings app: it loads
