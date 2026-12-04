@@ -71,9 +71,33 @@ pub fn init() {
     }
 }
 
+fn count_path(ident: &str) -> std::path::PathBuf {
+    let d = crate::paths::cache_dir().join("content-filters");
+    let _ = std::fs::create_dir_all(&d);
+    d.join(format!("{ident}.count"))
+}
+
+fn read_rule_count(ident: &str) -> Option<usize> {
+    std::fs::read_to_string(count_path(ident)).ok()?.trim().parse::<usize>().ok()
+}
+
+fn write_rule_count(ident: &str, rules: usize) {
+    let _ = std::fs::write(count_path(ident), rules.to_string());
+}
+
+fn estimate_rules(texts: &[String]) -> usize {
+    texts
+        .iter()
+        .flat_map(|t| t.lines())
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('!') && !l.starts_with('['))
+        .count()
+}
+
 pub fn rebuild() {
     let sh = shared();
     if !sh.prefs.borrow().content_blocking {
+        sh.blocker_rules.set(0);
         apply(None);
         return;
     }
@@ -86,6 +110,8 @@ pub fn rebuild() {
     texts.hash(&mut h);
     exceptions.hash(&mut h);
     let ident = format!("kb-{:016x}", h.finish());
+    let initial_rules = read_rule_count(&ident).unwrap_or_else(|| estimate_rules(&texts));
+    sh.blocker_rules.set(initial_rules);
     glib::spawn_future_local(async move {
         let st = store();
         if let Ok(f) = st.load_future(&ident).await {
@@ -117,6 +143,8 @@ pub fn rebuild() {
         match st.save_future(&ident, &bytes).await {
             Ok(f) => {
                 if GEN.with(|g| g.get()) == gen {
+                    shared().blocker_rules.set(rules);
+                    write_rule_count(&ident, rules);
                     apply(Some(f));
                 }
                 eprintln!("kwick-browser: content blocker ready: {rules} rules ({skipped} filters skipped)");
@@ -130,12 +158,15 @@ pub fn rebuild() {
 async fn cleanup(st: &webkit::UserContentFilterStore, keep: &str) {
     let d = crate::paths::cache_dir().join("content-filters");
     let Ok(rd) = std::fs::read_dir(&d) else { return };
+    let keep_count = format!("{keep}.count");
     for e in rd.flatten() {
         let n = e.file_name().to_string_lossy().to_string();
         if let Some(id) = n.strip_prefix("ContentRuleList-") {
             if id != keep && id.starts_with("kb-") {
                 let _ = st.remove_future(id).await;
             }
+        } else if n.starts_with("kb-") && n.ends_with(".count") && n != keep_count {
+            let _ = std::fs::remove_file(e.path());
         }
     }
 }

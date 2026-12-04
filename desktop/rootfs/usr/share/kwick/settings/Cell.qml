@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import "file:///usr/share/kwick/qml/touch"
 
 Item {
     id: cell
@@ -10,7 +11,7 @@ Item {
     default property alias trailing: slot.data
     readonly property bool stacked: width > 0 && width < 520 && slot.implicitWidth > width * 0.36
     Layout.fillWidth: true
-    implicitHeight: Math.max(stacked ? 78 : 54, grid.implicitHeight + 24)
+    implicitHeight: Math.max(Touch.hit(stacked ? 78 : 54), grid.implicitHeight + 24)
 
     GridLayout {
         id: grid
@@ -26,6 +27,7 @@ Item {
         Column {
             id: textCol
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             Layout.alignment: Qt.AlignVCenter
             spacing: 2
             Text {
@@ -50,6 +52,8 @@ Item {
         RowLayout {
             id: slot
             Layout.fillWidth: cell.stacked
+            Layout.minimumWidth: 0
+            Layout.maximumWidth: cell.stacked ? Math.max(120, cell.width - 32) : cell.width
             Layout.alignment: cell.stacked ? Qt.AlignLeft : (Qt.AlignRight | Qt.AlignVCenter)
             spacing: 8
         }

@@ -20,6 +20,7 @@ Item {
     readonly property real fit: Math.max(0.01, Math.min((width - 2 * margin) / bounds.w, (height - 2 * margin) / bounds.h, rects.length === 1 ? (width * 0.5) / bounds.w : 1))
     readonly property real ox: (width - bounds.w * fit) / 2 - bounds.x * fit
     readonly property real oy: (height - bounds.h * fit) / 2 - bounds.y * fit
+    readonly property bool efficient: typeof Platform !== "undefined" && Platform.efficient === true
     readonly property bool movable: rects.length > 1
 
     Repeater {
@@ -60,11 +61,11 @@ Item {
             Image {
                 id: wall
                 anchors.fill: parent
-                visible: false
+                visible: arr.efficient && status === Image.Ready
                 asynchronous: true
                 cache: true
                 fillMode: Image.PreserveAspectCrop
-                sourceSize.width: 480
+                sourceSize.width: arr.efficient ? 320 : 480
                 source: arr.box.wallpaper !== "" ? "file://" + arr.box.wallpaper : ""
             }
 
@@ -73,13 +74,13 @@ Item {
                 anchors.fill: parent
                 radius: 5
                 visible: false
-                layer.enabled: true
+                layer.enabled: !arr.efficient
             }
 
             MultiEffect {
                 anchors.fill: parent
                 source: wall
-                visible: wall.status === Image.Ready
+                visible: !arr.efficient && wall.status === Image.Ready
                 maskEnabled: true
                 maskSource: clipShape
                 maskThresholdMin: 0.5

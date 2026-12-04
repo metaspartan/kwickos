@@ -180,11 +180,15 @@ ColumnLayout {
         }
     }
 
-    RowLayout {
+    GridLayout {
         Layout.fillWidth: true
         Layout.topMargin: 6
+        columns: page.width < 460 ? 1 : 2
+        columnSpacing: 10
+        rowSpacing: 6
         SectionTitle { text: "BATTERY USAGE"; Layout.fillWidth: true }
         Seg {
+            Layout.maximumWidth: Math.max(180, page.width - 32)
             options: [{ id: "h", label: "Last 24 Hours" }, { id: "d", label: "Last 10 Days" }]
             current: page.days ? "d" : "h"
             onPicked: id => page.days = id === "d"
@@ -245,19 +249,21 @@ ColumnLayout {
             RowLayout {
                 Layout.topMargin: 8
                 Layout.fillWidth: true
-                spacing: 28
+                spacing: page.width < 460 ? 12 : 28
                 Repeater {
                     model: [
                         { label: page.days ? "Used in 10 days" : "Used in 24 hours", value: (page.hist.used || 0).toFixed(0) + "%" },
-                        { label: page.days ? "Average per day" : "Average per hour on battery", value: page.days ? ((page.hist.used || 0) / 10).toFixed(0) + "%" : ((page.hist.used || 0) / Math.max(1, (page.hist.buckets || []).filter(function (b) { return b.used > 0 }).length)).toFixed(1) + "%" },
+                        { label: page.days ? "Average per day" : "Average per hour", value: page.days ? ((page.hist.used || 0) / 10).toFixed(0) + "%" : ((page.hist.used || 0) / Math.max(1, (page.hist.buckets || []).filter(function (b) { return b.used > 0 }).length)).toFixed(1) + "%" },
                         { label: "Average draw", value: (page.hist.watts || 0) > 0 ? page.hist.watts.toFixed(1) + " W" : "—" }
                     ]
                     delegate: ColumnLayout {
                         id: stat
                         required property var modelData
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         spacing: 1
-                        Text { text: stat.modelData.value; color: Theme.text; font.family: Theme.sans; font.pixelSize: 17; font.weight: Font.DemiBold }
-                        Text { text: stat.modelData.label; color: Theme.sub; font.family: Theme.sans; font.pixelSize: 11 }
+                        Text { Layout.fillWidth: true; text: stat.modelData.value; color: Theme.text; font.family: Theme.sans; font.pixelSize: 17; font.weight: Font.DemiBold; elide: Text.ElideRight }
+                        Text { Layout.fillWidth: true; text: stat.modelData.label; color: Theme.sub; font.family: Theme.sans; font.pixelSize: 11; elide: Text.ElideRight }
                     }
                 }
             }

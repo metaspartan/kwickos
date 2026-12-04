@@ -13,7 +13,7 @@ Item {
     property bool removable: false
     property bool last: false
     property bool first: false
-    property real iconSize: width > 0 && width < 440 ? 44 : (Look.mac ? 52 : Look.win ? 44 : 48)
+    property real iconSize: width > 0 && width < 440 ? 42 : (Look.mac ? 52 : Look.win ? 44 : 48)
     signal removeClicked()
     Layout.fillWidth: true
     implicitHeight: Math.max(Touch.hit(Look.mac ? 76 : 72), 72)
@@ -50,7 +50,7 @@ Item {
         anchors.bottomMargin: Look.win ? 4 : 0
         anchors.leftMargin: Look.mac ? 0 : 14
         anchors.rightMargin: Look.mac ? 0 : 14
-        spacing: Look.mac ? 14 : 14
+        spacing: r.width > 0 && r.width < 440 ? 10 : 14
 
         AppIcon {
             Layout.preferredWidth: r.iconSize

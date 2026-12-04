@@ -17,8 +17,10 @@ MouseArea {
     Rectangle {
         anchors.fill: parent
         radius: width / 2
-        color: glyph.on ? Kirigami.Theme.focusColor : Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, glyph.pressed ? 0.22 : 0.14)
+        scale: glyph.pressed || touchArea.pressed ? 0.94 : 1.0
+        color: glyph.on ? Kirigami.Theme.focusColor : Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, glyph.pressed || touchArea.pressed ? 0.22 : 0.14)
         Behavior on color { ColorAnimation { duration: Kirigami.Units.shortDuration } }
+        Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
     }
 
     Kirigami.Icon {
@@ -32,6 +34,7 @@ MouseArea {
     }
 
     MouseArea {
+        id: touchArea
         anchors.fill: parent
         anchors.margins: -Math.max(0, (Touch.target - glyph.size) / 2)
         enabled: Touch.active

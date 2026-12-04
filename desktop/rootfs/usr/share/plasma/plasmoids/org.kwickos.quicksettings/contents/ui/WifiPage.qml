@@ -1,5 +1,6 @@
 import QtQuick
 import org.kde.plasma.networkmanagement as PlasmaNM
+import "file:///usr/share/kwick/qml/touch"
 
 SubPage {
     id: page
@@ -29,7 +30,7 @@ SubPage {
             readonly property bool connected: model.ConnectionState === PlasmaNM.Enums.Activated
             readonly property bool secured: model.SecurityType > PlasmaNM.Enums.NoneSecurity
             visible: model.Type === PlasmaNM.Enums.Wireless
-            height: visible ? 52 : 0
+            height: visible ? Touch.hit(52) : 0
             icon: "network-wireless-connected-" + (Math.round(model.Signal / 20) * 20 || "00") + "-symbolic"
             label: model.Name
             detail: connected ? (secured ? "Connected, secured" : "Connected")

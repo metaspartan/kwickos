@@ -10,7 +10,7 @@ Rectangle {
     signal cleared()
     signal down()
     implicitHeight: Touch.hit(Look.mac ? 28 : Look.win ? 32 : 34)
-    radius: Look.win ? 4 : Look.mac ? 7 : 8
+    radius: Look.win ? 4 : height >= 40 ? 12 : Look.mac ? 7 : 8
     color: Look.field
     border.width: Look.win ? 1 : input.activeFocus && Look.gnu ? 2 : 0
     border.color: Look.win ? Look.fieldStroke : Look.accent

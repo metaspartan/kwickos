@@ -14,23 +14,30 @@ Item {
     height: 56
 
     IconButton {
-        x: 16
+        id: backBtn
+        x: 12
         anchors.verticalCenter: parent.verticalCenter
         icon: "go-previous-symbolic"
         onClicked: header.back()
     }
 
     FluentText {
-        x: 60
+        anchors.left: backBtn.right
+        anchors.leftMargin: 8
+        anchors.right: headerToggle.visible ? headerToggle.left : parent.right
+        anchors.rightMargin: 12
         anchors.verticalCenter: parent.verticalCenter
         text: header.title
         strong: true
+        maximumLineCount: 1
+        elide: Text.ElideRight
     }
 
     Toggle {
+        id: headerToggle
         visible: header.switchable
         anchors.right: parent.right
-        anchors.rightMargin: 24
+        anchors.rightMargin: 20
         anchors.verticalCenter: parent.verticalCenter
         checked: header.on
         onToggled: value => header.toggled(value)

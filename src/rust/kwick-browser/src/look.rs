@@ -217,9 +217,9 @@ pub fn gtk_css(p: &Palette) -> String {
          .kb-toolbar button.flat:hover, .kb-tabstrip button.flat:hover {{ background: {hover}; }}\n\
          .kb-toolbar button.flat:active {{ background: {pressed}; }}\n\
          .kb-toolbar button.flat:disabled {{ opacity: 0.35; }}\n\
-         .kb-urlbox {{ background: {field}; color: {t}; border-radius: {cr}px; min-height: 28px; padding: 0 4px 0 9px; box-shadow: inset 0 0 0 1px {fstroke}; }}\n\
+         .kb-urlbox {{ background: {field}; color: {t}; border-radius: {cr}px; min-height: 28px; min-width: 0; padding: 0 4px 0 9px; box-shadow: inset 0 0 0 1px {fstroke}; }}\n\
          .kb-urlbox.focused {{ background: {ffocus}; box-shadow: inset 0 0 0 1px {fstroke}, 0 0 0 3px alpha({a}, 0.45); }}\n\
-         .kb-urlbox entry.kb-url {{ background: none; box-shadow: none; border: none; outline: none; min-height: 24px; padding: 0 2px; color: {t}; }}\n\
+         .kb-urlbox entry.kb-url {{ background: none; box-shadow: none; border: none; outline: none; min-width: 0; min-height: 24px; padding: 0 2px; color: {t}; }}\n\
          .kb-urlbox button {{ min-width: 24px; min-height: 24px; padding: 0; margin: 0; border-radius: {cr}px; }}\n\
          .kb-urlbox button.kb-zoom {{ padding: 0 6px; font-size: 11px; font-weight: 600; color: {sub}; }}\n\
          .kb-urlbox .kb-sec {{ color: {sub}; margin-right: 2px; }}\n\
@@ -258,19 +258,9 @@ pub fn gtk_css(p: &Palette) -> String {
          .kb-private .kb-urlbox {{ background: rgba(255,255,255,0.14); }}\n\
          .kb-private .kb-urlbox entry.kb-url, .kb-private .kb-urlbox .kb-sec, .kb-private .kb-urlbox button {{ color: #ffffff; }}\n\
          .kb-private .kb-toolbar button.flat, .kb-private .kb-tab-btn button {{ color: #ffffff; }}\n\
-         .kb-tab-btn button {{ min-width: 28px; min-height: 26px; padding: 0 4px; border-radius: {cr}px; color: {t}; }}\n\
+         .kb-tab-btn button {{ min-width: 28px; min-height: 26px; padding: 0 4px; border-radius: {cr}px; color: {t}; background: transparent; box-shadow: none; }}\n\
          .kb-tab-btn button:hover {{ background: {hover}; }}\n\
-         .kb-touch .kb-toolbar {{ padding: 6px 8px; min-height: 46px; }}\n\
-         .kb-touch .kb-toolbar button.flat, .kb-touch headerbar.kb-header button, .kb-touch .kb-tab-btn button {{ min-width: 44px; min-height: 44px; border-radius: 10px; }}\n\
-         .kb-touch .kb-urlbox {{ min-height: 44px; border-radius: 12px; padding: 0 6px 0 12px; }}\n\
-         .kb-touch .kb-urlbox entry.kb-url {{ min-height: 40px; font-size: 15px; }}\n\
-         .kb-touch .kb-urlbox button {{ min-width: 36px; min-height: 36px; border-radius: 9px; }}\n\
-         .kb-touch .kb-tabstrip tabbar tab {{ min-height: 40px; }}\n\
-         .kb-touch .kb-suggest row {{ min-height: 44px; padding: 8px 12px; }}\n\
-         .kb-touch .kb-findbar {{ padding: 6px 8px; }}\n\
-         .kb-touch .kb-findbar entry {{ min-height: 40px; }}\n\
-         .kb-compact .kb-toolbar {{ padding: 4px 6px; }}\n\
-         .kb-narrow .kb-toolbar {{ padding: 4px; }}\n\
+         .kb-tab-btn button:active {{ background: {pressed}; }}\n\
          .kb-badge {{ background: {a}; color: {af}; border-radius: 9px; padding: 0 6px; font-size: 11px; font-weight: 700; }}\n\
          .kb-sad {{ padding: 48px; }}\n",
         tb = p.toolbar,
@@ -334,43 +324,103 @@ pub fn gtk_css(p: &Palette) -> String {
             ));
         }
     }
+    let pill_bg = if p.dark { "#35353a" } else { "#ffffff" };
+    let pill_shadow = if p.dark {
+        "inset 0 0 0 1px rgba(255,255,255,0.08), 0 1px 2px rgba(0,0,0,0.22)"
+    } else {
+        "inset 0 0 0 1px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.05)"
+    };
+    let bar_bg = if p.dark { "#252528" } else { "#f5f5f7" };
+    let bar_line = if p.dark { "rgba(255,255,255,0.10)" } else { "rgba(0,0,0,0.09)" };
+    let ptb = if p.dark { "#3b2b5e" } else { "#4b3a78" };
+    c.push_str(&format!(
+        ".kb-touch .kb-toolbar {{ padding: 7px 12px; min-height: 46px; }}\n\
+         .kb-touch .kb-toolbar button.flat, .kb-touch .kb-toolbar menubutton > button, .kb-touch headerbar.kb-header button, .kb-touch .kb-tab-btn button {{ min-width: 40px; min-height: 40px; padding: 0; border-radius: 10px; background: transparent; box-shadow: none; }}\n\
+         .kb-touch .kb-toolbar button.flat:hover, .kb-touch .kb-toolbar menubutton > button:hover, .kb-touch .kb-tab-btn button:hover {{ background: {hover}; }}\n\
+         .kb-touch .kb-toolbar button.flat:active, .kb-touch .kb-toolbar menubutton > button:active, .kb-touch .kb-tab-btn button:active {{ background: {pressed}; }}\n\
+         .kb-touch .kb-toolbar button.flat:disabled {{ opacity: 0.38; }}\n\
+         .kb-touch .kb-urlbox {{ min-height: 40px; border-radius: 20px; padding: 0 6px 0 14px; background: {pill_bg}; box-shadow: {pill_shadow}; }}\n\
+         .kb-touch .kb-urlbox.focused {{ background: {ffocus}; box-shadow: inset 0 0 0 1.5px {a}, 0 0 0 3px alpha({a}, 0.26); }}\n\
+         .kb-touch .kb-urlbox entry.kb-url {{ min-height: 36px; font-size: 15px; }}\n\
+         .kb-touch .kb-urlbox button {{ min-width: 32px; min-height: 32px; padding: 0; border-radius: 16px; }}\n\
+         .kb-touch .kb-tabstrip tabbar tab {{ min-height: 38px; }}\n\
+         .kb-touch .kb-suggest row {{ min-height: 44px; padding: 8px 12px; }}\n\
+         .kb-touch .kb-findbar {{ padding: 6px 10px; }}\n\
+         .kb-touch .kb-findbar entry {{ min-height: 38px; }}\n\
+         .kb-compact .kb-toolbar {{ padding: 5px 8px; }}\n\
+         .kb-bottom-bar {{ background: {bar_bg}; color: {t}; border-top: 1px solid {bar_line}; padding: 6px 8px; min-height: 40px; }}\n\
+         .kb-bottom-bar button.flat, .kb-bottom-bar menubutton > button, .kb-bottom-bar .kb-tab-btn button {{ min-width: 38px; min-height: 40px; padding: 0; margin: 0; border-radius: 10px; color: {t}; background: transparent; box-shadow: none; }}\n\
+         .kb-bottom-bar button.flat:hover, .kb-bottom-bar menubutton > button:hover, .kb-bottom-bar .kb-tab-btn button:hover {{ background: {hover}; }}\n\
+         .kb-bottom-bar button.flat:active, .kb-bottom-bar menubutton > button:active, .kb-bottom-bar .kb-tab-btn button:active {{ background: {pressed}; }}\n\
+         .kb-bottom-bar button.flat:disabled {{ opacity: 0.38; }}\n\
+         .kb-bottom-bar .kb-urlbox {{ min-width: 0; min-height: 40px; border-radius: 20px; padding: 0 4px 0 11px; background: {pill_bg}; box-shadow: {pill_shadow}; }}\n\
+         .kb-bottom-bar .kb-urlbox.focused {{ background: {ffocus}; box-shadow: inset 0 0 0 1.5px {a}, 0 0 0 3px alpha({a}, 0.26); }}\n\
+         .kb-bottom-bar .kb-urlbox entry.kb-url {{ min-width: 0; min-height: 36px; font-size: 14px; padding: 0 2px; }}\n\
+         .kb-bottom-bar .kb-urlbox button {{ min-width: 30px; min-height: 32px; padding: 0; margin: 0; border-radius: 16px; }}\n\
+         .kb-bottom-bar .kb-urlbox button.kb-zoom {{ padding: 0 5px; font-size: 11px; }}\n\
+         .kb-bottom-bar .kb-urlbox .kb-sec {{ margin-right: 4px; opacity: 0.78; }}\n\
+         .kb-private .kb-bottom-bar {{ background: {ptb}; color: #ffffff; border-top-color: rgba(255,255,255,0.14); }}\n\
+         .kb-private .kb-bottom-bar button.flat, .kb-private .kb-bottom-bar menubutton > button, .kb-private .kb-bottom-bar .kb-tab-btn button {{ color: #ffffff; }}\n\
+         .kb-private .kb-bottom-bar .kb-urlbox {{ background: rgba(255,255,255,0.16); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.14); }}\n\
+         .kb-private .kb-bottom-bar .kb-urlbox entry.kb-url, .kb-private .kb-bottom-bar .kb-urlbox .kb-sec, .kb-private .kb-bottom-bar .kb-urlbox button {{ color: #ffffff; }}\n",
+        pill_bg = pill_bg,
+        pill_shadow = pill_shadow,
+        bar_bg = bar_bg,
+        bar_line = bar_line,
+        ffocus = p.field_focus,
+        a = p.accent,
+        t = p.text,
+        hover = p.hover,
+        pressed = p.pressed,
+        ptb = ptb,
+    ));
     c
 }
 
 pub fn page_css(p: &Palette) -> String {
+    let surface_shadow = if p.dark { "0 1px 3px rgba(0,0,0,0.28)" } else { "0 1px 3px rgba(0,0,0,0.06)" };
+    let hairline = if p.dark { "rgba(255,255,255,0.08)" } else { "rgba(0,0,0,0.08)" };
     format!(
-        ":root {{ color-scheme: {cs}; --accent: {a}; --accent-fg: {af}; --bg: {w}; --text: {t}; --sub: {sub}; --card: {card}; --card-hover: {ch}; --line: {line}; --field: {field}; --radius: {r}px; --cr: {cr}px; }}\n\
-         html, body {{ margin: 0; background: var(--bg); color: var(--text); font: {fs}px/1.45 \"{f}\", \"Inter\", \"Noto Sans\", system-ui, sans-serif; }}\n\
+        ":root {{ color-scheme: {cs}; --accent: {a}; --accent-fg: {af}; --bg: {w}; --text: {t}; --sub: {sub}; --card: {card}; --card-hover: {ch}; --line: {line}; --hairline: {hl}; --field: {field}; --shadow: {sh}; --radius: {r}px; --cr: {cr}px; }}\n\
+         *, *::before, *::after {{ box-sizing: border-box; }}\n\
+         html, body {{ margin: 0; background: var(--bg); color: var(--text); font: {fs}px/1.45 \"{f}\", \"Inter\", \"Noto Sans\", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }}\n\
          a {{ color: {at}; text-decoration: none; }}\n\
          a:hover {{ text-decoration: underline; }}\n\
-         .wrap {{ max-width: 920px; margin: 0 auto; padding: 32px 24px 48px; }}\n\
-         h1 {{ font-size: 22px; font-weight: 650; margin: 0 0 18px; letter-spacing: -0.01em; }}\n\
-         h2 {{ font-size: 13px; font-weight: 600; color: var(--sub); text-transform: none; margin: 24px 0 8px; }}\n\
-         input[type=search], input[type=text] {{ font: inherit; color: var(--text); background: var(--field); border: none; border-radius: var(--cr); padding: 7px 10px; width: 100%; box-sizing: border-box; outline: none; }}\n\
-         input:focus {{ box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); }}\n\
-         button {{ font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: var(--cr); padding: 5px 12px; cursor: default; }}\n\
+         .wrap {{ width: 100%; max-width: 820px; margin: 0 auto; padding: 32px 24px 56px; }}\n\
+         h1 {{ font-size: 24px; font-weight: 700; margin: 0 0 18px; letter-spacing: -0.02em; }}\n\
+         h2 {{ font-size: 12px; font-weight: 600; color: var(--sub); text-transform: uppercase; letter-spacing: 0.04em; margin: 24px 0 8px 4px; }}\n\
+         input[type=search], input[type=text] {{ font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--hairline); border-radius: 12px; padding: 9px 14px; width: 100%; min-width: 0; outline: none; }}\n\
+         input:focus {{ box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 38%, transparent); border-color: var(--accent); }}\n\
+         button {{ font: inherit; font-weight: 500; color: var(--text); background: var(--card); border: 1px solid var(--hairline); border-radius: 12px; padding: 8px 14px; cursor: default; }}\n\
          button:hover {{ background: var(--card-hover); }}\n\
-         button.primary {{ background: var(--accent); color: var(--accent-fg); border-color: transparent; }}\n\
-         .list {{ background: var(--card); border-radius: var(--radius); overflow: hidden; }}\n\
-         .row {{ display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--line); min-height: 22px; }}\n\
+         button.primary {{ background: var(--accent); color: var(--accent-fg); border-color: transparent; font-weight: 600; }}\n\
+         .list {{ background: var(--card); border: 1px solid var(--hairline); border-radius: 16px; overflow: hidden; box-shadow: var(--shadow); }}\n\
+         .row {{ display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--hairline); min-height: 48px; }}\n\
          .row:first-child {{ border-top: none; }}\n\
          .row:hover {{ background: var(--card-hover); }}\n\
-         .row .t {{ flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}\n\
-         .row .u {{ color: var(--sub); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45%; }}\n\
-         .row .time {{ color: var(--sub); font-size: 12px; width: 52px; flex: none; font-variant-numeric: tabular-nums; }}\n\
-         .row .x {{ border: none; background: transparent; color: var(--sub); padding: 2px 6px; visibility: hidden; }}\n\
-         .row:hover .x {{ visibility: visible; }}\n\
-         .fav {{ width: 16px; height: 16px; border-radius: 4px; flex: none; background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); font-size: 10px; font-weight: 700; display: grid; place-items: center; text-transform: uppercase; }}\n\
-         .empty {{ color: var(--sub); padding: 40px 0; text-align: center; }}\n\
-         .bar {{ display: flex; gap: 8px; align-items: center; margin-bottom: 16px; flex-wrap: wrap; }}\n\
-         .bar input[type=search], .bar input[type=text] {{ flex: 1; min-width: 180px; }}\n\
+         .row .meta {{ flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }}\n\
+         .row .t {{ color: var(--text); font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }}\n\
+         .row .t:hover {{ text-decoration: none; color: {at}; }}\n\
+         .row .u {{ color: var(--sub); font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }}\n\
+         .row .time {{ color: var(--sub); font-size: 12px; width: 44px; flex: none; font-variant-numeric: tabular-nums; text-align: right; }}\n\
+         .row .x {{ border: none; background: transparent; color: var(--sub); min-width: 36px; min-height: 36px; border-radius: 10px; display: inline-grid; place-items: center; flex: none; opacity: 0.65; text-decoration: none; }}\n\
+         .row .x:hover {{ opacity: 1; background: color-mix(in srgb, var(--text) 8%, transparent); text-decoration: none; }}\n\
+         .fav {{ width: 30px; height: 30px; border-radius: 8px; flex: none; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); font-size: 13px; font-weight: 700; display: grid; place-items: center; text-transform: uppercase; }}\n\
+         .empty {{ color: var(--sub); background: var(--card); border: 1px solid var(--hairline); border-radius: 16px; padding: 36px 20px; text-align: center; }}\n\
+         .bar {{ display: flex; gap: 8px; align-items: center; margin-bottom: 18px; }}\n\
+         .bar input[type=search], .bar input[type=text] {{ flex: 1; min-width: 0; }}\n\
+         .bar button {{ flex: none; white-space: nowrap; }}\n\
+         .actions-card {{ display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }}\n\
+         .actions-card a {{ background: var(--card); border: 1px solid var(--hairline); border-radius: 999px; padding: 8px 14px; font-size: 13px; font-weight: 500; color: var(--sub); text-decoration: none; }}\n\
+         .actions-card a:hover {{ background: var(--card-hover); color: var(--text); text-decoration: none; }}\n\
          @media (max-width: 640px), (pointer: coarse) {{\n\
-           .wrap {{ padding: 18px 14px 36px; }}\n\
+           .wrap {{ padding: 20px 16px 40px; }}\n\
+           h1 {{ font-size: 22px; margin-bottom: 14px; }}\n\
            input[type=search], input[type=text], button {{ min-height: 44px; padding: 10px 14px; font-size: 15px; }}\n\
-           .row {{ min-height: 44px; padding: 10px 12px; gap: 10px; }}\n\
-           .row .u {{ display: none; }}\n\
-           .row .x {{ visibility: visible; min-width: 36px; min-height: 36px; display: inline-grid; place-items: center; }}\n\
-           .fav {{ width: 22px; height: 22px; font-size: 12px; border-radius: 6px; }}\n\
+           .row {{ min-height: 52px; padding: 10px 12px; gap: 11px; }}\n\
+           .row .x {{ opacity: 0.85; min-width: 40px; min-height: 40px; }}\n\
+           .fav {{ width: 32px; height: 32px; font-size: 13px; border-radius: 9px; }}\n\
+           .actions-card a {{ min-height: 38px; display: inline-flex; align-items: center; }}\n\
          }}\n",
         cs = if p.dark { "dark" } else { "light" },
         a = p.accent,
@@ -382,7 +432,9 @@ pub fn page_css(p: &Palette) -> String {
         card = p.card,
         ch = p.card_hover,
         line = p.line,
+        hl = hairline,
         field = p.field,
+        sh = surface_shadow,
         r = p.radius,
         cr = p.control_radius,
         f = p.font,

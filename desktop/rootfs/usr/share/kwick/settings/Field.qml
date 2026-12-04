@@ -17,6 +17,7 @@ Rectangle {
     signal edited()
     signal editingFinished()
     Layout.fillWidth: true
+    Layout.minimumWidth: 0
     implicitWidth: 200
     implicitHeight: Touch.hit(28)
     radius: 7

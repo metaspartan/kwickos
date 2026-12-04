@@ -947,7 +947,9 @@ ColumnLayout {
             readonly property bool editingThis: dev !== null && dev !== undefined && page.editing === dev.name
             Rectangle {
                 visible: editingThis
-                implicitWidth: 200
+                Layout.fillWidth: page.width < 460
+                Layout.minimumWidth: 0
+                implicitWidth: page.width < 460 ? Math.max(140, page.width - 120) : 200
                 implicitHeight: Touch.pick(26, 34)
                 radius: 6
                 color: Theme.field

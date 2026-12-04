@@ -23,8 +23,8 @@ ColumnLayout {
         spacing: 6
 
         MouseArea {
-            implicitWidth: Touch.hit(22)
-            implicitHeight: Touch.hit(22)
+            implicitWidth: Touch.hit(32)
+            implicitHeight: Touch.hit(32)
             cursorShape: Qt.PointingHandCursor
             onClicked: page.back()
 
@@ -40,6 +40,8 @@ ColumnLayout {
             Layout.fillWidth: true
             text: "Bluetooth"
             font.weight: Font.Bold
+            maximumLineCount: 1
+            elide: Text.ElideRight
         }
 
         MacSwitch {

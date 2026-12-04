@@ -219,7 +219,7 @@ ColumnLayout {
         icon: "icons/obj-update.svg"
         cancelText: ""
         confirmText: "Done"
-        width: 480
+        width: Math.min(480, (parent ? parent.width : 480) - 32)
         Repeater {
             model: [
                 { key: "check", label: "Check for updates" },
@@ -235,17 +235,22 @@ ColumnLayout {
                 required property int index
                 readonly property bool live: ar.modelData.key === "check" || !!page.auto.check
                 Layout.fillWidth: true
-                implicitHeight: 38
+                implicitHeight: Math.max(38, arLabel.implicitHeight + 16)
                 Text {
+                    id: arLabel
                     anchors.left: parent.left
                     anchors.leftMargin: ar.index > 0 ? 18 : 0
+                    anchors.right: arToggle.left
+                    anchors.rightMargin: 10
                     anchors.verticalCenter: parent.verticalCenter
                     text: ar.modelData.label
                     color: ar.live ? Theme.text : Theme.faint
                     font.family: Theme.sans
                     font.pixelSize: 13
+                    wrapMode: Text.WordWrap
                 }
                 Toggle {
+                    id: arToggle
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     enabled: ar.live && !page.authWait
@@ -255,11 +260,15 @@ ColumnLayout {
                 Rectangle { visible: ar.index < 5; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.line }
             }
         }
-        RowLayout {
+        GridLayout {
             Layout.fillWidth: true
             Layout.topMargin: 10
+            columns: autoSheet.width < 420 ? 1 : 2
+            columnSpacing: 10
+            rowSpacing: 8
             Text { Layout.fillWidth: true; text: "Check every"; color: page.auto.check ? Theme.text : Theme.faint; font.family: Theme.sans; font.pixelSize: 13 }
             Seg {
+                Layout.maximumWidth: Math.max(160, autoSheet.width - 44)
                 opacity: page.auto.check ? 1 : 0.4
                 enabled: !!page.auto.check
                 options: [{ id: "6", label: "6 hours" }, { id: "12", label: "12 hours" }, { id: "24", label: "Day" }]

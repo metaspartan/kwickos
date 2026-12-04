@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 import QtQuick.Layouts
 import QtQuick.Window
 import org.kde.plasma.plasmoid
@@ -126,7 +125,7 @@ PlasmoidItem {
     compactRepresentation: MouseArea {
         id: compact
         readonly property bool showCell: !!root.cell && root.cell.available
-        Layout.minimumWidth: showCell ? compactRow.implicitWidth + Kirigami.Units.smallSpacing * 2 : Kirigami.Units.iconSizes.smallMedium + Kirigami.Units.smallSpacing
+        Layout.minimumWidth: Math.max(Touch.active ? 32 : 0, showCell ? compactRow.implicitWidth + Kirigami.Units.smallSpacing * 2 : Kirigami.Units.iconSizes.smallMedium + Kirigami.Units.smallSpacing)
         Layout.preferredWidth: Layout.minimumWidth
         hoverEnabled: true
         onClicked: root.expanded = !root.expanded
@@ -134,7 +133,7 @@ PlasmoidItem {
         Row {
             id: compactRow
             anchors.centerIn: parent
-            spacing: 6
+            spacing: Touch.pick(6, 8)
 
             Row {
                 visible: compact.showCell
@@ -182,10 +181,13 @@ PlasmoidItem {
     }
 
     fullRepresentation: Item {
-        Layout.minimumWidth: Math.min(Kirigami.Units.gridUnit * 17, Math.max(260, Screen.width - 16))
+        id: fullRoot
+        readonly property bool narrow: Screen.width < 600 || width < 340
+        readonly property real contentH: (root.page === "nearby" ? nearbyDetail : root.page ? detail : panel).implicitHeight
+        Layout.minimumWidth: Math.min(Touch.active ? 360 : Kirigami.Units.gridUnit * 17, Math.max(280, Screen.width - 16))
         Layout.preferredWidth: Layout.minimumWidth
         Layout.maximumWidth: Layout.minimumWidth
-        Layout.minimumHeight: (root.page === "nearby" ? nearbyDetail : root.page ? detail : panel).implicitHeight
+        Layout.minimumHeight: Math.min(contentH, Math.max(300, Screen.height - 72))
         Layout.preferredHeight: Layout.minimumHeight
         Layout.maximumHeight: Layout.minimumHeight
 
@@ -221,13 +223,19 @@ PlasmoidItem {
             }
         }
 
-        ColumnLayout {
-            id: panel
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
+        Flickable {
+            anchors.fill: parent
             visible: root.page === ""
-            spacing: 8
+            contentWidth: width
+            contentHeight: panel.implicitHeight
+            interactive: contentHeight > height
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+
+            ColumnLayout {
+                id: panel
+                width: parent.width
+                spacing: Touch.pick(8, 10)
 
             RowLayout {
                 Layout.fillWidth: true
@@ -340,10 +348,6 @@ PlasmoidItem {
                         radius: 8
                         color: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.1)
                         clip: true
-                        layer.enabled: true
-                        layer.smooth: true
-                        layer.effect: MultiEffect { maskEnabled: true; maskSource: roundMask18; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
-                        Rectangle { id: roundMask18; width: parent.width; height: parent.height; radius: parent.radius; visible: false; layer.enabled: true }
 
                         Image {
                             anchors.fill: parent
@@ -412,10 +416,12 @@ PlasmoidItem {
                 }
             }
 
-            RowLayout {
+            GridLayout {
                 visible: Touch.tablet
                 Layout.fillWidth: true
-                spacing: 8
+                columns: fullRoot.narrow ? 2 : 4
+                columnSpacing: 8
+                rowSpacing: 8
 
                 Repeater {
                     model: ["rotation", "screenshot", "keyboard", "tablet"]
@@ -435,24 +441,57 @@ PlasmoidItem {
                             : modelData === "keyboard" ? "input-keyboard-virtual-hide-symbolic"
                             : "window-maximize-symbolic"
                         readonly property string labelText: modelData === "rotation"
-                            ? (root.rotationLocked ? "Locked" : "Rotate")
-                            : modelData === "screenshot" ? "Capture"
+                            ? (root.rotationLocked ? (fullRoot.narrow ? "Rotation Lock" : "Locked") : (fullRoot.narrow ? "Auto-Rotate" : "Rotate"))
+                            : modelData === "screenshot" ? (fullRoot.narrow ? "Screenshot" : "Capture")
                             : modelData === "keyboard" ? "Keyboard"
-                            : "Tablet"
+                            : (fullRoot.narrow ? "Tablet Mode" : "Tablet")
 
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
-                        Layout.minimumHeight: Touch.hit(54)
-                        Layout.preferredHeight: Touch.hit(54)
+                        Layout.minimumHeight: Touch.hit(fullRoot.narrow ? 50 : 56)
+                        Layout.preferredHeight: Touch.hit(fullRoot.narrow ? 50 : 56)
                         radius: Touch.pick(14, 16)
+                        scale: tileArea.pressed ? 0.96 : 1.0
                         color: on ? Kirigami.Theme.focusColor
                             : Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, tileArea.pressed ? 0.16 : 0.08)
                         border.width: on ? 0 : 1
                         border.color: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.06)
 
                         Behavior on color { ColorAnimation { duration: Kirigami.Units.shortDuration } }
+                        Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
+
+                        RowLayout {
+                            visible: fullRoot.narrow
+                            anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 10
+                            spacing: 8
+
+                            Kirigami.Icon {
+                                Layout.preferredWidth: 20
+                                Layout.preferredHeight: 20
+                                source: actionTile.iconName
+                                fallback: actionTile.fallbackName
+                                isMask: actionTile.on || actionTile.modelData === "rotation" || actionTile.modelData === "tablet"
+                                color: actionTile.on ? "#ffffff" : Kirigami.Theme.textColor
+                            }
+
+                            PlasmaComponents3.Label {
+                                Layout.fillWidth: true
+                                text: actionTile.labelText
+                                font.family: Kirigami.Theme.smallFont.family
+                                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                font.weight: actionTile.on ? Font.DemiBold : Font.Medium
+                                color: actionTile.on ? "#ffffff" : Kirigami.Theme.textColor
+                                opacity: actionTile.on ? 1 : 0.9
+                                textFormat: Text.PlainText
+                                maximumLineCount: 1
+                                elide: Text.ElideRight
+                            }
+                        }
 
                         ColumnLayout {
+                            visible: !fullRoot.narrow
                             anchors.fill: parent
                             anchors.leftMargin: 4
                             anchors.rightMargin: 4
@@ -480,6 +519,7 @@ PlasmoidItem {
                                 color: actionTile.on ? "#ffffff" : Kirigami.Theme.textColor
                                 opacity: actionTile.on ? 1 : 0.85
                                 textFormat: Text.PlainText
+                                maximumLineCount: 1
                                 elide: Text.ElideRight
                             }
                         }
@@ -505,6 +545,7 @@ PlasmoidItem {
                     }
                 }
             }
+        }
         }
     }
 }

@@ -692,7 +692,8 @@ ColumnLayout {
                 font.pixelSize: 13
                 selectionColor: Theme.textSelection
                 selectedTextColor: Theme.text
-                Text { visible: !keyName.text.length; anchors.verticalCenter: parent.verticalCenter; text: "ANTHROPIC_API_KEY"; color: Theme.faint; font: keyName.font }
+                clip: true
+                Text { visible: !keyName.text.length; anchors.verticalCenter: parent.verticalCenter; width: parent.width; elide: Text.ElideRight; text: "ANTHROPIC_API_KEY"; color: Theme.faint; font: keyName.font }
             }
         }
         Flow {

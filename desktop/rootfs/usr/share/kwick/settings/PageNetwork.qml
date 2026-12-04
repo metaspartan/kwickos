@@ -176,8 +176,19 @@ ColumnLayout {
         return n >= 1000 ? (n / 1000) + " Gbps" : n + " Mbps"
     }
 
+    function connectivityState() {
+        return st.connectivity || (st.general || {}).connectivity || ""
+    }
+
+    function connectivityColor() {
+        var c = connectivityState()
+        if (!page.primary) return Theme.faint
+        if (c === "limited" || c === "portal") return Theme.warn
+        return Theme.good
+    }
+
     function connectivityText() {
-        var c = st.connectivity || (st.general || {}).connectivity || ""
+        var c = connectivityState()
         if (c === "full") return "Connected to the internet"
         if (c === "limited") return "Connected, but no internet access"
         if (c === "portal") return "Sign in to the network to reach the internet"
@@ -453,6 +464,8 @@ ColumnLayout {
             }
             RowLayout {
                 id: slot
+                Layout.fillWidth: false
+                Layout.maximumWidth: ir.stacked ? Math.max(120, ir.width - 74) : ir.width
                 Layout.alignment: ir.stacked ? Qt.AlignLeft : (Qt.AlignRight | Qt.AlignVCenter)
                 Layout.leftMargin: ir.stacked ? 44 : 0
                 spacing: 10
@@ -629,7 +642,7 @@ ColumnLayout {
                             Layout.preferredWidth: 8
                             Layout.preferredHeight: 8
                             radius: 4
-                            color: (page.st.connectivity || "") === "full" ? Theme.good : page.primary ? Theme.warn : Theme.faint
+                            color: page.connectivityColor()
                         }
                         Text {
                             Layout.fillWidth: true
@@ -927,22 +940,28 @@ ColumnLayout {
         ColumnLayout {
             visible: page.cellApnOpen && page.modem !== null
             Layout.fillWidth: true
-            Layout.leftMargin: 58
+            Layout.leftMargin: page.width < 460 ? 16 : 58
             Layout.rightMargin: 16
             Layout.topMargin: 10
             Layout.bottomMargin: 12
             spacing: 8
-            Field { id: cellApnField; placeholder: "Carrier APN (e.g. fast.t-mobile.com)" }
-            RowLayout {
+            Field { id: cellApnField; placeholder: "Carrier APN (e.g. fast.kwick.net)" }
+            GridLayout {
                 Layout.fillWidth: true
-                spacing: 8
+                columns: page.width < 460 ? 1 : 2
+                columnSpacing: 8
+                rowSpacing: 8
                 Field { id: cellApnUser; placeholder: "Username (optional)" }
                 Field { id: cellApnPass; placeholder: "Password (optional)"; password: true }
             }
-            RowLayout {
+            GridLayout {
                 Layout.fillWidth: true
+                columns: page.width < 460 ? 1 : 2
+                columnSpacing: 8
+                rowSpacing: 8
                 Text { Layout.fillWidth: true; text: "Saves the carrier APN profile and reconnects mobile data."; color: Theme.sub; font.family: Theme.sans; font.pixelSize: 12; wrapMode: Text.WordWrap }
                 Btn {
+                    Layout.alignment: page.width < 460 ? Qt.AlignRight : (Qt.AlignRight | Qt.AlignVCenter)
                     text: "Save & Apply"
                     primary: true
                     enabled: cellApnField.text.trim() !== "" && page.busyKey !== "cellapn"
@@ -961,7 +980,7 @@ ColumnLayout {
                 }
             }
         }
-        Rectangle { visible: page.cellApnOpen; Layout.fillWidth: true; Layout.leftMargin: 58; implicitHeight: 1; color: Theme.line }
+        Rectangle { visible: page.cellApnOpen; Layout.fillWidth: true; Layout.leftMargin: page.width < 460 ? 16 : 58; implicitHeight: 1; color: Theme.line }
         IconRow {
             visible: page.modem !== null && (page.modem.sms_supported === true || (page.modem.imei || "") !== "" || (page.modem.model || "") !== "")
             title: "SIM & Modem Details"
@@ -982,12 +1001,12 @@ ColumnLayout {
         ColumnLayout {
             visible: page.cellSmsOpen && page.modem !== null && page.modem.sms_supported === true
             Layout.fillWidth: true
-            Layout.leftMargin: 58
+            Layout.leftMargin: page.width < 460 ? 16 : 58
             Layout.rightMargin: 16
             Layout.topMargin: 10
             Layout.bottomMargin: 12
             spacing: 8
-            Field { id: cellSmsTo; placeholder: "Recipient phone number (e.g. +15551234567)" }
+            Field { id: cellSmsTo; placeholder: "Phone number (e.g. +15551234567)" }
             Field { id: cellSmsBody; placeholder: "Text message" }
             RowLayout {
                 Layout.fillWidth: true
@@ -1007,11 +1026,11 @@ ColumnLayout {
                 }
             }
         }
-        Rectangle { visible: page.cellSmsOpen && page.cellInfoOpen; Layout.fillWidth: true; Layout.leftMargin: 58; implicitHeight: 1; color: Theme.line }
+        Rectangle { visible: page.cellSmsOpen && page.cellInfoOpen; Layout.fillWidth: true; Layout.leftMargin: page.width < 460 ? 16 : 58; implicitHeight: 1; color: Theme.line }
         ColumnLayout {
             visible: page.cellInfoOpen && page.modem !== null
             Layout.fillWidth: true
-            Layout.leftMargin: 58
+            Layout.leftMargin: page.width < 460 ? 16 : 58
             Layout.rightMargin: 16
             Layout.topMargin: 8
             Layout.bottomMargin: 14
@@ -1142,7 +1161,7 @@ ColumnLayout {
             property string mode: page.proxy.mode === "env" ? "none" : page.proxy.mode
             visible: mode === "pac" || mode === "manual"
             Layout.fillWidth: true
-            Layout.leftMargin: 58
+            Layout.leftMargin: page.width < 460 ? 16 : 58
             Layout.rightMargin: 16
             Layout.topMargin: 10
             Layout.bottomMargin: 12
@@ -1158,11 +1177,15 @@ ColumnLayout {
             }
             Field { id: pacField; visible: proxyEdit.mode === "pac"; placeholder: "https://example.com/proxy.pac"; text: page.proxy.pac || "" }
             Field { id: hostField; visible: proxyEdit.mode === "manual"; placeholder: "proxy.example.com:8080"; text: page.proxy.host ? page.proxy.host + ":" + page.proxy.port : "" }
-            Field { id: bypassField; visible: proxyEdit.mode === "manual"; placeholder: "Bypass for: localhost, *.local"; text: page.proxy.bypass || "localhost, 127.0.0.1" }
-            RowLayout {
+            Field { id: bypassField; visible: proxyEdit.mode === "manual"; placeholder: "Bypass: localhost, *.local"; text: page.proxy.bypass || "localhost, 127.0.0.1" }
+            GridLayout {
                 Layout.fillWidth: true
+                columns: page.width < 460 ? 1 : 2
+                columnSpacing: 8
+                rowSpacing: 8
                 Text { Layout.fillWidth: true; text: "Used by KDE and GNOME apps and browsers that follow system settings."; color: Theme.sub; font.family: Theme.sans; font.pixelSize: 12; wrapMode: Text.WordWrap }
                 Btn {
+                    Layout.alignment: page.width < 460 ? Qt.AlignRight : (Qt.AlignRight | Qt.AlignVCenter)
                     text: "Apply"
                     primary: true
                     enabled: proxyEdit.mode === "pac" ? /^(https?|file):\/\/\S+$/.test(pacField.text.trim()) : /^[A-Za-z0-9.\-\[\]:]+:\d{1,5}$/.test(hostField.text.trim())
@@ -1170,7 +1193,7 @@ ColumnLayout {
                 }
             }
         }
-        Rectangle { Layout.fillWidth: true; Layout.leftMargin: 58; implicitHeight: 1; color: Theme.line; visible: proxyEdit.visible }
+        Rectangle { Layout.fillWidth: true; Layout.leftMargin: page.width < 460 ? 16 : 58; implicitHeight: 1; color: Theme.line; visible: proxyEdit.visible }
         IconRow {
             title: "Firewall"
             glyph: "firewall"
@@ -1921,7 +1944,7 @@ ColumnLayout {
         }
         Text {
             Layout.fillWidth: true
-            Layout.leftMargin: 152
+            Layout.leftMargin: hotspotPanel.width < 440 ? 0 : 152
             text: hotspotPanel.error !== "" ? hotspotPanel.error : "2.4 GHz reaches farther and works with older devices; 5 GHz is faster nearby."
             color: hotspotPanel.error !== "" ? Theme.bad : Theme.sub
             font.family: Theme.sans

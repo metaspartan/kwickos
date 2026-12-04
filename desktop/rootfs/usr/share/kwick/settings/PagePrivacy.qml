@@ -172,7 +172,7 @@ ColumnLayout {
                     anchors.rightMargin: 12
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 2
-                    Text { text: row.modelData.name; color: Theme.text; font.family: Theme.sans; font.pixelSize: 13 }
+                    Text { Layout.fillWidth: true; text: row.modelData.name; color: Theme.text; font.family: Theme.sans; font.pixelSize: 13; elide: Text.ElideRight }
                     Text {
                         Layout.fillWidth: true
                         text: row.apps.length ? row.apps.join(", ") : row.modelData.empty

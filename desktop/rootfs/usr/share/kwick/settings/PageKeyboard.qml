@@ -286,12 +286,15 @@ ColumnLayout {
         wrapMode: Text.WordWrap
     }
 
-    RowLayout {
+    GridLayout {
         Layout.fillWidth: true
-        spacing: 10
+        columns: page.width < 460 ? 1 : 2
+        columnSpacing: 10
+        rowSpacing: 8
 
         Rectangle {
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             implicitHeight: Touch.hit(30)
             radius: 8
             color: Theme.field
@@ -318,11 +321,12 @@ ColumnLayout {
                 clip: true
                 onTextChanged: page.query = text
                 Keys.onEscapePressed: text = ""
-                Text { visible: !search.text.length; anchors.verticalCenter: parent.verticalCenter; text: "Search shortcuts"; color: Theme.sub; font: search.font }
+                Text { visible: !search.text.length; anchors.verticalCenter: parent.verticalCenter; width: parent.width; elide: Text.ElideRight; text: "Search shortcuts"; color: Theme.sub; font: search.font }
             }
         }
 
         Btn {
+            Layout.alignment: page.width < 460 ? Qt.AlignLeft : (Qt.AlignRight | Qt.AlignVCenter)
             text: "Show Cheat Sheet"
             onClicked: Sys.run("kwick-keys show")
         }

@@ -17,6 +17,7 @@ ColumnLayout {
     property string note: ""
     property bool noteBad: false
 
+    readonly property bool efficient: typeof Platform !== "undefined" && Platform.efficient === true
     readonly property var kinds: ({ wireguard: "WireGuard", openvpn: "OpenVPN", openconnect: "OpenConnect", vpnc: "Cisco IPsec", l2tp: "L2TP", strongswan: "IPsec", sstp: "SSTP", pptp: "PPTP", fortisslvpn: "Fortinet SSL" })
     readonly property var catalog: [
         { id: "plugins", name: "VPN plugins", blurb: "OpenVPN, OpenConnect, IPsec, L2TP and SSTP for NetworkManager", color: "#2c5aa0" },
@@ -225,8 +226,9 @@ ColumnLayout {
                     font.pixelSize: 12
                     wrapMode: Text.WordWrap
                 }
-                RowLayout {
+                Flow {
                     Layout.alignment: Qt.AlignHCenter
+                    Layout.maximumWidth: empty.width
                     Layout.topMargin: 8
                     spacing: 8
                     Btn { text: "Network Editor…"; onClicked: Sys.run("kcmshell6 kcm_networkmanagement || /usr/bin/systemsettings kcm_networkmanagement || nm-connection-editor || gnome-control-center network") }
@@ -281,13 +283,16 @@ ColumnLayout {
                             elide: Text.ElideRight
                         }
                         RowLayout {
+                            Layout.fillWidth: true
                             spacing: 6
-                            Rectangle { width: 7; height: 7; radius: 3.5; color: page.statusColor(vr.modelData) }
+                            Rectangle { Layout.preferredWidth: 7; Layout.preferredHeight: 7; radius: 3.5; color: page.statusColor(vr.modelData) }
                             Text {
+                                Layout.fillWidth: true
                                 text: page.statusText(vr.modelData) + "  ·  " + page.kind(vr.modelData.type)
                                 color: Theme.sub
                                 font.family: Theme.sans
                                 font.pixelSize: 12
+                                elide: Text.ElideRight
                             }
                         }
                         Text {
@@ -322,39 +327,45 @@ ColumnLayout {
         Item {
             visible: page.profiles.length > 0
             Layout.fillWidth: true
-            implicitHeight: Math.max(58, foot.implicitHeight + 22)
-            ColumnLayout {
-                id: foot
+            implicitHeight: Math.max(58, vpnFootGrid.implicitHeight + 22)
+            GridLayout {
+                id: vpnFootGrid
                 anchors.left: parent.left
-                anchors.leftMargin: 16
-                anchors.right: actions.left
-                anchors.rightMargin: 12
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 2
-                Text {
-                    Layout.fillWidth: true
-                    text: "Add a VPN"
-                    color: Theme.text
-                    font.family: Theme.sans
-                    font.pixelSize: 13
-                }
-                Text {
-                    Layout.fillWidth: true
-                    text: page.note !== "" ? page.note : "WireGuard .conf or OpenVPN .ovpn files"
-                    color: page.note === "" ? Theme.sub : page.noteBad ? Theme.bad : Theme.good
-                    font.family: Theme.sans
-                    font.pixelSize: 12
-                    wrapMode: Text.WordWrap
-                }
-            }
-            RowLayout {
-                id: actions
                 anchors.right: parent.right
+                anchors.leftMargin: 16
                 anchors.rightMargin: 16
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 8
-                Btn { text: "Network Editor…"; onClicked: Sys.run("kcmshell6 kcm_networkmanagement || /usr/bin/systemsettings kcm_networkmanagement || nm-connection-editor || gnome-control-center network") }
-                Btn { text: "Import Configuration…"; primary: true; onClicked: picker.open() }
+                columns: page.width < 480 ? 1 : 2
+                columnSpacing: 12
+                rowSpacing: 8
+                ColumnLayout {
+                    id: foot
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Add a VPN"
+                        color: Theme.text
+                        font.family: Theme.sans
+                        font.pixelSize: 13
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: page.note !== "" ? page.note : "WireGuard .conf or OpenVPN .ovpn files"
+                        color: page.note === "" ? Theme.sub : page.noteBad ? Theme.bad : Theme.good
+                        font.family: Theme.sans
+                        font.pixelSize: 12
+                        wrapMode: Text.WordWrap
+                    }
+                }
+                Flow {
+                    id: actions
+                    Layout.fillWidth: page.width < 480
+                    Layout.alignment: page.width < 480 ? Qt.AlignLeft : (Qt.AlignRight | Qt.AlignVCenter)
+                    spacing: 8
+                    Btn { text: "Network Editor…"; onClicked: Sys.run("kcmshell6 kcm_networkmanagement || /usr/bin/systemsettings kcm_networkmanagement || nm-connection-editor || gnome-control-center network") }
+                    Btn { text: "Import Configuration…"; primary: true; onClicked: picker.open() }
+                }
             }
         }
     }
@@ -409,10 +420,10 @@ ColumnLayout {
                             radius: 2
                             color: Theme.track
                             clip: true
-                            layer.enabled: true
-                            layer.smooth: true
+                            layer.enabled: !page.efficient
+                            layer.smooth: !page.efficient
                             layer.effect: MultiEffect { maskEnabled: true; maskSource: roundMask13; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
-                            Rectangle { id: roundMask13; width: parent.width; height: parent.height; radius: parent.radius; visible: false; layer.enabled: true }
+                            Rectangle { id: roundMask13; width: parent.width; height: parent.height; radius: parent.radius; visible: false; layer.enabled: !page.efficient }
                             Rectangle {
                                 visible: pr.running && pr.job.percent >= 0
                                 height: parent.height

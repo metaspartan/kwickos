@@ -60,13 +60,13 @@ Rectangle {
 
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: Math.max(Look.headerHeight, Touch.hit(44) + 8)
+            Layout.preferredHeight: list.app.compact ? Touch.hit(44) + 6 : Math.max(Look.headerHeight, Touch.hit(44) + 8)
             color: Look.gnu ? Look.header : "transparent"
-            Rectangle { visible: Look.gnu; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Look.headerStroke }
+            Rectangle { visible: Look.gnu && !list.app.compact; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Look.headerStroke }
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: Look.win ? 18 : 10
-                anchors.rightMargin: 8
+                anchors.leftMargin: list.app.compact ? 10 : (Look.win ? 18 : 10)
+                anchors.rightMargin: list.app.compact ? 10 : 8
                 spacing: 6
                 ToolBtn {
                     visible: !list.app.sidebarShown
@@ -76,6 +76,7 @@ Rectangle {
                     onClicked: list.app.toggleSidebar()
                 }
                 ColumnLayout {
+                    visible: !list.app.compact
                     Layout.fillWidth: true
                     Layout.leftMargin: Look.mac ? 6 : 0
                     spacing: 0
@@ -99,6 +100,10 @@ Rectangle {
                         elide: Text.ElideRight
                     }
                 }
+                Item {
+                    visible: list.app.compact
+                    Layout.fillWidth: true
+                }
                 ToolBtn {
                     id: sortBtn
                     glyph: "sort"
@@ -106,7 +111,7 @@ Rectangle {
                     onClicked: list.app.sortMenu(sortBtn, 0, sortBtn.height + 4)
                 }
                 ToolBtn {
-                    visible: Look.gnu || (Look.mac && !list.app.wide)
+                    visible: !list.app.compact && (Look.gnu || (Look.mac && !list.app.wide))
                     glyph: "compose"
                     tip: "New Note"
                     onClicked: list.app.newNote()
@@ -114,14 +119,42 @@ Rectangle {
             }
         }
 
+        RowLayout {
+            visible: list.app.compact
+            Layout.fillWidth: true
+            Layout.leftMargin: 16
+            Layout.rightMargin: 16
+            Layout.topMargin: 2
+            Layout.bottomMargin: 8
+            spacing: 8
+            Text {
+                Layout.fillWidth: true
+                text: list.app.folderTitle
+                color: Look.text
+                font.family: Look.display
+                font.pixelSize: 28
+                font.weight: Font.Bold
+                elide: Text.ElideRight
+            }
+            Text {
+                Layout.alignment: Qt.AlignBaseline
+                text: list.app.countText
+                color: Look.sub
+                font.family: Look.sans
+                font.pixelSize: 13
+            }
+        }
+
         SearchField {
             id: searchField
             Layout.fillWidth: true
-            Layout.leftMargin: Look.win ? 18 : 12
-            Layout.rightMargin: Look.win ? 18 : 12
-            Layout.topMargin: Look.gnu ? 10 : 2
-            Layout.bottomMargin: 8
-            placeholder: list.app.folder === ".trash" ? "Search Recently Deleted" : "Search all notes"
+            Layout.minimumWidth: 0
+            Layout.leftMargin: list.app.compact ? 16 : (Look.win ? 18 : 12)
+            Layout.rightMargin: list.app.compact ? 16 : (Look.win ? 18 : 12)
+            Layout.topMargin: list.app.compact ? 0 : (Look.gnu ? 10 : 2)
+            Layout.bottomMargin: list.app.compact ? 10 : 8
+            implicitHeight: list.app.compact ? Math.max(44, Touch.hit(44)) : Touch.hit(Look.mac ? 28 : Look.win ? 32 : 34)
+            placeholder: list.app.folder === ".trash" ? "Search deleted" : list.app.compact ? "Search notes" : "Search all notes"
             onTextChanged: list.app.setQuery(text)
             onCleared: list.app.setQuery("")
             onDown: list.focusList()
@@ -184,35 +217,38 @@ Rectangle {
                     return !r || r.kind === "section"
                 }
                 readonly property bool showFolder: !section && (list.app.folder === "*" || list.app.query !== "") && list.app.folderCount > 0
+                readonly property bool mobileCard: list.app.compact
+                readonly property bool rowHighlighted: row.on && !mobileCard
                 width: lv.width
-                height: section ? (index === 0 ? 30 : 40) : Touch.hit(Look.mac ? (showFolder ? 72 : 56) : Look.win ? (showFolder ? 82 : 66) : (showFolder ? 80 : 64))
+                height: section ? (index === 0 ? 30 : 40) : mobileCard ? Math.max(Touch.hit(showFolder ? 84 : 68), showFolder ? 84 : 68) : Touch.hit(Look.mac ? (showFolder ? 72 : 56) : Look.win ? (showFolder ? 82 : 66) : (showFolder ? 80 : 64))
 
                 Text {
                     visible: row.section
-                    x: Look.mac ? 20 : Look.win ? 20 : 18
+                    x: row.mobileCard ? 18 : (Look.mac ? 20 : Look.win ? 20 : 18)
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: 6
                     text: row.section ? row.modelData.label : ""
-                    color: Look.mac ? Look.text : Look.sub
+                    color: row.mobileCard ? Look.sub : (Look.mac ? Look.text : Look.sub)
                     font.family: Look.display
-                    font.pixelSize: Look.mac ? 14 : 12
-                    font.weight: Look.mac ? Font.Bold : Font.DemiBold
+                    font.pixelSize: row.mobileCard ? 13 : (Look.mac ? 14 : 12)
+                    font.weight: row.mobileCard ? Font.DemiBold : (Look.mac ? Font.Bold : Font.DemiBold)
                 }
 
                 Rectangle {
                     id: card
                     visible: !row.section
-                    x: Look.mac ? 10 : Look.win ? 12 : 8
+                    x: row.mobileCard ? 14 : (Look.mac ? 10 : Look.win ? 12 : 8)
                     width: parent.width - x * 2
-                    height: parent.height - (Look.win ? 4 : 0)
-                    y: Look.win ? 2 : 0
-                    radius: Look.mac ? 8 : Look.win ? 6 : 8
-                    color: row.on ? (lv.activeFocus || !Look.mac ? Look.rowActive : Look.rowIdle) : Look.win ? (rowArea.containsMouse ? Qt.tint(Look.card, Look.hover) : Look.card) : rowArea.containsMouse && !Look.mac ? Look.hover : "transparent"
-                    border.width: Look.win ? 1 : 0
-                    border.color: Look.cardStroke
+                    height: parent.height - (row.mobileCard ? 8 : Look.win ? 4 : 0)
+                    y: row.mobileCard ? 4 : Look.win ? 2 : 0
+                    radius: row.mobileCard ? 12 : (Look.mac ? 8 : Look.win ? 6 : 8)
+                    color: row.mobileCard ? (rowArea.pressed ? Look.pressed : Look.card) : row.rowHighlighted ? (lv.activeFocus || !Look.mac ? Look.rowActive : Look.rowIdle) : Look.win ? (rowArea.containsMouse ? Qt.tint(Look.card, Look.hover) : Look.card) : rowArea.containsMouse && !Look.mac ? Look.hover : "transparent"
+                    Behavior on color { ColorAnimation { duration: 90 } }
+                    border.width: row.mobileCard || Look.win ? 1 : 0
+                    border.color: row.mobileCard ? Look.line : Look.cardStroke
 
                     Rectangle {
-                        visible: Look.win && row.on
+                        visible: Look.win && row.rowHighlighted
                         width: 3
                         height: 18
                         radius: 1.5
@@ -224,14 +260,14 @@ Rectangle {
 
                     RowLayout {
                         anchors.fill: parent
-                        anchors.leftMargin: Look.mac ? 12 : 14
-                        anchors.rightMargin: 10
+                        anchors.leftMargin: row.mobileCard ? 14 : (Look.mac ? 12 : 14)
+                        anchors.rightMargin: row.mobileCard ? 12 : 10
                         spacing: 10
 
                         ColumnLayout {
                             Layout.fillWidth: true
                             Layout.alignment: Qt.AlignVCenter
-                            spacing: Look.mac ? 2 : 3
+                            spacing: row.mobileCard ? 3 : (Look.mac ? 2 : 3)
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: 5
@@ -240,15 +276,15 @@ Rectangle {
                                     name: "pin"
                                     size: 12
                                     stroke: 1.8
-                                    color: row.on ? Look.rowActiveSub : Look.accentText
+                                    color: row.rowHighlighted ? Look.rowActiveSub : Look.accentText
                                 }
                                 Text {
                                     Layout.fillWidth: true
                                     text: row.note ? row.note.title : ""
-                                    color: row.on ? Look.rowActiveText : Look.text
+                                    color: row.rowHighlighted ? Look.rowActiveText : Look.text
                                     font.family: Look.sans
-                                    font.pixelSize: Look.mac ? 13 : 14
-                                    font.weight: Look.mac ? Font.Bold : Font.DemiBold
+                                    font.pixelSize: row.mobileCard ? 15 : (Look.mac ? 13 : 14)
+                                    font.weight: row.mobileCard ? Font.DemiBold : (Look.mac ? Font.Bold : Font.DemiBold)
                                     elide: Text.ElideRight
                                     maximumLineCount: 1
                                 }
@@ -258,16 +294,16 @@ Rectangle {
                                 spacing: 6
                                 Text {
                                     text: row.note ? list.app.shortDate(list.app.folder === ".trash" && row.note.deleted ? row.note.deleted : list.app.sort === "created" ? row.note.created : row.note.modified) : ""
-                                    color: row.on ? Look.rowActiveText : Look.mac ? Look.text : Look.sub
+                                    color: row.rowHighlighted ? Look.rowActiveText : row.mobileCard ? Look.sub : Look.mac ? Look.text : Look.sub
                                     font.family: Look.sans
                                     font.pixelSize: 12
-                                    font.weight: Look.mac ? Font.Medium : Font.Normal
+                                    font.weight: Look.mac && !row.mobileCard ? Font.Medium : Font.Normal
                                 }
                                 Text {
                                     Layout.fillWidth: true
                                     text: row.note ? (row.modelData.match ? list.app.mark(row.modelData.match) : (row.note.snippet || "No additional text")) : ""
                                     textFormat: row.modelData.match ? Text.StyledText : Text.PlainText
-                                    color: row.on ? Look.rowActiveSub : Look.sub
+                                    color: row.rowHighlighted ? Look.rowActiveSub : Look.sub
                                     font.family: Look.sans
                                     font.pixelSize: 12
                                     elide: Text.ElideRight
@@ -277,10 +313,10 @@ Rectangle {
                             RowLayout {
                                 visible: row.showFolder
                                 spacing: 4
-                                Glyph { name: row.note && row.note.folder === ".trash" ? "trash" : "folder"; size: 12; stroke: 1.6; color: row.on ? Look.rowActiveSub : Look.faint }
+                                Glyph { name: row.note && row.note.folder === ".trash" ? "trash" : "folder"; size: 12; stroke: 1.6; color: row.rowHighlighted ? Look.rowActiveSub : Look.faint }
                                 Text {
                                     text: row.note ? list.app.folderName(row.note.folder) : ""
-                                    color: row.on ? Look.rowActiveSub : Look.faint
+                                    color: row.rowHighlighted ? Look.rowActiveSub : Look.faint
                                     font.family: Look.sans
                                     font.pixelSize: 11
                                     elide: Text.ElideRight
@@ -327,11 +363,19 @@ Rectangle {
                                 border.color: Look.light ? Qt.rgba(0, 0, 0, 0.1) : Qt.rgba(1, 1, 1, 0.1)
                             }
                         }
+
+                        Text {
+                            visible: row.mobileCard
+                            text: "›"
+                            color: Look.faint
+                            font.family: Look.sans
+                            font.pixelSize: 18
+                        }
                     }
                 }
 
                 Rectangle {
-                    visible: !row.section && Look.mac && !row.on && !row.nextOn && !row.lastInGroup
+                    visible: !row.section && !row.mobileCard && Look.mac && !row.on && !row.nextOn && !row.lastInGroup
                     x: 22
                     width: parent.width - 32
                     height: 1
@@ -339,7 +383,7 @@ Rectangle {
                     color: Look.line
                 }
                 Rectangle {
-                    visible: !row.section && Look.gnu && !row.lastInGroup
+                    visible: !row.section && !row.mobileCard && Look.gnu && !row.lastInGroup
                     x: 8
                     width: parent.width - 16
                     height: 1

@@ -33,11 +33,11 @@ Item {
         height: parent.height
         width: height + (parent.width - height) * bar.clamped
         radius: height / 2
-        color: Touch.active ? "#ffffff" : "#f2f2f2"
+        color: Touch.active ? (dragArea.pressed ? "#ffffff" : "#f5f5f7") : "#f2f2f2"
 
         Behavior on width {
             enabled: !dragArea.pressed
-            NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+            NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
         }
     }
 
@@ -94,6 +94,6 @@ Item {
         height: width
         source: bar.icon
         isMask: true
-        color: "#3a3a3c"
+        color: "#1d1d1f"
     }
 }

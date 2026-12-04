@@ -42,6 +42,10 @@ Item {
             const out = String(data["stdout"] || "").trim()
             if (data["exit code"] !== 0 || out === "") {
                 source.available = false
+                if (!source.watching) {
+                    status.disconnectSource(src)
+                    source.statusSource = ""
+                }
                 return
             }
             try {
@@ -52,6 +56,10 @@ Item {
                 source.known = (s.known || []).length
             } catch (e) {
                 source.available = false
+            }
+            if (!source.watching) {
+                status.disconnectSource(src)
+                source.statusSource = ""
             }
         }
     }

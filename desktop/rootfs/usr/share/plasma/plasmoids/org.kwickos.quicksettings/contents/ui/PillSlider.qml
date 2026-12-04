@@ -33,11 +33,11 @@ Item {
         height: parent.height
         width: height + (parent.width - height) * pill.clamped
         radius: height / 2
-        color: Fluent.accent
+        color: area.pressed ? Fluent.accentPressed : Fluent.accent
 
         Behavior on width {
             enabled: !area.pressed
-            NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+            NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
         }
     }
 
@@ -49,6 +49,17 @@ Item {
         source: pill.icon
         isMask: true
         color: Fluent.onAccent
+    }
+
+    FluentText {
+        anchors.right: parent.right
+        anchors.rightMargin: 14
+        anchors.verticalCenter: parent.verticalCenter
+        text: Math.round(pill.clamped * 100) + "%"
+        font.pixelSize: Fluent.caption
+        font.weight: Font.DemiBold
+        color: pill.clamped > 0.82 ? Fluent.onAccent : Fluent.text
+        opacity: area.pressed ? 0.92 : 0.72
     }
 
     MouseArea {

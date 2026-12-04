@@ -63,6 +63,7 @@ pub struct Shared {
     pub normal: Profile,
     pub private: RefCell<Option<Rc<Profile>>>,
     pub filter: RefCell<Option<webkit::UserContentFilter>>,
+    pub blocker_rules: Cell<usize>,
     pub windows: RefCell<Vec<Rc<Win>>>,
     pub last_window: RefCell<Weak<Win>>,
     pub tabs: RefCell<HashMap<u64, Weak<Tab>>>,
@@ -502,8 +503,12 @@ fn handle_scheme(req: &webkit::URISchemeRequest) {
     let html = match page {
         "newtab" | "" => {
             let top = if private { Vec::new() } else { sh.store.borrow().top_sites(8) };
-            let e = crate::urlx::engine(&sh.prefs.borrow().search_engine);
-            crate::pages::newtab(&pal, &top, e.name, e.search, private)
+            let (engine_id, blocking_on) = {
+                let p = sh.prefs.borrow();
+                (p.search_engine.clone(), p.content_blocking)
+            };
+            let e = crate::urlx::engine(&engine_id);
+            crate::pages::newtab(&pal, &top, e.name, e.search, private, blocking_on, sh.blocker_rules.get())
         }
         "history" => {
             if let Some(del) = crate::pages::qparam(query, "del") {
@@ -843,6 +848,7 @@ fn startup(app: &adw::Application) {
         normal,
         private: RefCell::new(None),
         filter: RefCell::new(None),
+        blocker_rules: Cell::new(0),
         windows: RefCell::new(Vec::new()),
         last_window: RefCell::new(Weak::new()),
         tabs: RefCell::new(HashMap::new()),

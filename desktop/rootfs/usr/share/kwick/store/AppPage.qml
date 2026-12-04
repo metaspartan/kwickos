@@ -82,7 +82,7 @@ ColumnLayout {
 
     component Card: Rectangle {
         default property alias content: col.data
-        property real pad: 16
+        property real pad: page.width < 460 ? 12 : 16
         Layout.fillWidth: true
         implicitHeight: col.implicitHeight + pad * 2
         radius: Look.radius
@@ -503,17 +503,23 @@ ColumnLayout {
         spacing: 8
         Head { text: "Build Script" }
         Card {
-            RowLayout {
+            GridLayout {
                 Layout.fillWidth: true
-                spacing: 12
-                Glyph { name: "code"; size: 22; stroke: 1.8; color: page.riskTint(page.d.risk || page.a.risk) }
-                ColumnLayout {
+                columns: page.width < 440 ? 1 : 2
+                columnSpacing: 12
+                rowSpacing: 8
+                RowLayout {
                     Layout.fillWidth: true
-                    spacing: 2
-                    Text { text: "PKGBUILD · " + ((page.d.risk || page.a.risk || "unknown") + " risk"); color: Look.text; font.family: Look.sans; font.pixelSize: 14; font.weight: Font.DemiBold; font.capitalization: Font.MixedCase }
-                    Label { Layout.fillWidth: true; text: (page.d.findings || []).length + " finding" + ((page.d.findings || []).length === 1 ? "" : "s") + " from the KwickOS risk check. You review the script before anything is built."; wrapMode: Text.WordWrap }
+                    spacing: 12
+                    Glyph { name: "code"; size: 22; stroke: 1.8; color: page.riskTint(page.d.risk || page.a.risk) }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+                        Text { Layout.fillWidth: true; text: "PKGBUILD · " + ((page.d.risk || page.a.risk || "unknown") + " risk"); color: Look.text; font.family: Look.sans; font.pixelSize: 14; font.weight: Font.DemiBold; font.capitalization: Font.MixedCase; elide: Text.ElideRight }
+                        Label { Layout.fillWidth: true; text: (page.d.findings || []).length + " finding" + ((page.d.findings || []).length === 1 ? "" : "s") + " from the KwickOS risk check. You review the script before anything is built."; wrapMode: Text.WordWrap }
+                    }
                 }
-                Btn { text: "Review…"; onClicked: page.ApplicationWindow.window.reviewAur(page.a, page.d) }
+                Btn { Layout.alignment: page.width < 440 ? Qt.AlignRight : (Qt.AlignRight | Qt.AlignVCenter); text: "Review…"; onClicked: page.ApplicationWindow.window.reviewAur(page.a, page.d) }
             }
             Rectangle {
                 Layout.fillWidth: true

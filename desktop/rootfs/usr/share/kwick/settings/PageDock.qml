@@ -395,7 +395,8 @@ ColumnLayout {
                     font.pixelSize: 13
                     selectionColor: Theme.textSelection
                     selectedTextColor: Theme.text
-                    Text { visible: !search.text.length; anchors.verticalCenter: parent.verticalCenter; text: "Search apps"; color: Theme.sub; font: search.font }
+                    clip: true
+                    Text { visible: !search.text.length; anchors.verticalCenter: parent.verticalCenter; width: parent.width; elide: Text.ElideRight; text: "Search apps"; color: Theme.sub; font: search.font }
                 }
             }
             ListView {

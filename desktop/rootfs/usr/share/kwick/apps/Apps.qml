@@ -20,6 +20,8 @@ Item {
     readonly property var folders: apps.folders || []
     readonly property bool homeLayout: apps.homeLayoutActive === true
     readonly property bool searching: apps.query.trim() !== ""
+    readonly property bool searchActive: !home || searchOpen || searching || apps.group !== "all"
+    readonly property bool restingHome: home && !searchActive && !editing
     readonly property bool windowed: !home && apps.style === "window"
     readonly property real fw: windowed ? Math.round(Math.min(sw - 48, Math.max(640, sw * 0.76))) : sw
     readonly property real fh: windowed ? Math.round(Math.min(sh - 32, Math.max(460, sh * 0.86))) : sh
@@ -28,29 +30,31 @@ Item {
     readonly property int panelRadius: 28
 
     readonly property int fieldHeight: Touch.hit(home ? 40 : 36)
-    readonly property int fieldWidth: Math.round(home ? Math.min(460, Math.max(220, fw - (phone ? 32 : 120))) : Math.min(460, Math.max(260, fw * 0.24)))
-    readonly property int fieldTop: Math.round(home ? Math.max(12, fh * 0.025) : Math.max(22, fh * 0.042))
+    readonly property int fieldWidth: Math.round(home ? Math.min(540, Math.max(240, fw - (phone ? 28 : 96))) : Math.min(460, Math.max(260, fw * 0.24)))
+    readonly property int fieldTop: Math.round(home ? Math.max(12, fh * 0.022) : Math.max(22, fh * 0.042))
+    readonly property int homeTopSafe: Math.round(Math.max(phone ? 16 : 20, fh * (phone ? 0.022 : 0.028)))
     readonly property int chipHeight: Touch.hit(28)
     readonly property int chipTop: fieldTop + fieldHeight + (home ? 10 : 14)
-    readonly property int gridTop: chipTop + chipHeight + Math.round(Math.max(home ? 10 : 16, fh * (home ? 0.02 : 0.03)))
-    readonly property int dotsArea: Math.round(Math.max(home ? 52 : windowed ? 44 : 56, fh * (home ? 0.075 : 0.075)))
+    readonly property int gridTop: home && !searchActive ? (editing ? fieldTop + fieldHeight + 12 : homeTopSafe) : chipTop + chipHeight + Math.round(Math.max(home ? 10 : 16, fh * (home ? 0.02 : 0.03)))
+    readonly property int dotsArea: restingHome ? (pages > 1 ? 82 : 54) : Math.round(Math.max(home ? 48 : windowed ? 44 : 56, fh * 0.072))
     readonly property real keyboardInset: Touch.keyboardInset(Screen.devicePixelRatio, fh)
-    readonly property real bottomInset: Math.max(home ? Touch.homeInset : 0, (searching || input.activeFocus) ? keyboardInset : 0)
-    readonly property real availW: Math.round(home ? (phone && items.length >= 60 ? Math.max(220, sw - 44) : sw * (phone ? 0.94 : sw > 1200 ? 0.84 : 0.92)) : windowed ? fw * 0.9 : sw * (sw > 1200 ? 0.8 : 0.92))
+    readonly property real bottomInset: Math.max(home ? Touch.homeInset : 0, (searching || searchOpen || input.activeFocus) ? keyboardInset : 0)
+    readonly property real availW: Math.round(home ? (phone && items.length >= 60 ? Math.max(220, sw - 44) : sw * (phone ? 0.94 : sw > 1200 ? 0.84 : 0.90)) : windowed ? fw * 0.9 : sw * (sw > 1200 ? 0.8 : 0.92))
     readonly property real availH: Math.max(180, fh - gridTop - dotsArea - bottomInset)
-    readonly property int cols: home ? (phone ? Math.max(4, Math.min(5, Math.floor(availW / 84))) : Math.max(4, Math.min(7, Math.floor(availW / 120)))) : Math.max(4, Math.min(7, Math.floor(availW / 130)))
-    readonly property int rows: home ? Math.max(3, Math.min(phone ? 6 : 5, Math.floor(availH / (phone ? 94 : 110)))) : Math.max(3, Math.min(5, Math.floor(availH / 115)))
-    readonly property bool heroShown: home && !searching && apps.group === "all" && rows >= 4 && availH >= 380
+    readonly property int cols: home ? (phone ? Math.max(4, Math.min(5, Math.floor(availW / 84))) : Math.max(4, Math.min(7, Math.floor(availW / 124)))) : Math.max(4, Math.min(7, Math.floor(availW / 130)))
+    readonly property int rows: home ? Math.max(3, Math.min(phone ? 6 : 5, Math.floor(availH / (phone ? 102 : 116)))) : Math.max(3, Math.min(5, Math.floor(availH / 115)))
+    readonly property bool heroShown: home && !searchActive && rows >= 4 && availH >= 380
     readonly property int per: cols * rows
     readonly property int per0: heroShown ? Math.max(cols, cols * (rows - 1)) : per
     readonly property real cellW: Math.floor(availW / cols)
     readonly property real cellH: Math.floor(availH / rows)
-    readonly property int labelSize: Math.round(Math.max(home ? 12 : 11, Math.min(14, cellW * (phone ? 0.13 : 0.085))))
-    readonly property int iconSize: Math.round(Math.max(48, Math.min(home ? (phone ? 58 : 76) : 128, cellW * (home ? 0.56 : 0.5), (cellH - labelSize * 2 - 12) * 0.86)))
+    readonly property int labelSize: Math.round(Math.max(home ? 12 : 11, Math.min(14, cellW * (phone ? 0.135 : 0.088))))
+    readonly property int iconSize: Math.round(Math.max(48, Math.min(home ? (phone ? 58 : 74) : 128, cellW * (home ? (phone ? 0.62 : 0.54) : 0.5), (cellH - labelSize * 2 - 14) * 0.84)))
     readonly property int pages: items.length <= per0 ? 1 : 1 + Math.ceil((items.length - per0) / per)
     readonly property var alphaChars: ["#", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z"]
     readonly property bool alphaShown: pages >= 5 && (apps.group === "all" || searching) && !folderOverlay.open && !editing
 
+    property bool searchOpen: false
     property int selected: -1
     property real wheelSum: 0
     property bool scrubbing: false
@@ -180,9 +184,30 @@ Item {
         apps.group = g[(at + d + g.length) % g.length].id
     }
 
+    function openSearch() {
+        if (root.editMode)
+            root.exitEditMode()
+        menu.close()
+        folderPicker.close()
+        folderOverlay.close()
+        searchOpen = true
+        input.forceActiveFocus()
+    }
+
+    function closeSearch() {
+        searchOpen = false
+        if (input.text !== "")
+            input.text = ""
+        if (apps.group !== "all")
+            apps.group = "all"
+        if (root.home)
+            stage.forceActiveFocus()
+    }
+
     function enterEditMode() {
         if (!home || !homeLayout || searching)
             return
+        searchOpen = false
         menu.close()
         folderPicker.close()
         folderOverlay.close()
@@ -364,9 +389,7 @@ Item {
         if (root.home && !folderOverlay.open && !folderPicker.visible && !menu.visible) {
             const noMod = (e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) === 0
             if (noMod && e.key !== Qt.Key_Delete && e.text && e.text.length > 0 && e.text.charCodeAt(0) !== 127 && e.text.trim().length > 0) {
-                if (root.editMode)
-                    root.exitEditMode()
-                input.forceActiveFocus()
+                root.openSearch()
                 input.insert(input.cursorPosition, e.text)
                 e.accepted = true
             }
@@ -398,6 +421,8 @@ Item {
         case Qt.Key_Escape:
             if (root.editMode) {
                 root.exitEditMode()
+            } else if (root.home && root.searchActive) {
+                root.closeSearch()
             } else if (input.text !== "") {
                 input.text = ""
                 if (root.home)
@@ -468,6 +493,7 @@ Item {
 
     function opened() {
         closing.stop()
+        searchOpen = false
         exitEditMode()
         menu.close()
         folderPicker.close()
@@ -548,6 +574,7 @@ Item {
     }
 
     onHomeChanged: {
+        searchOpen = false
         if (!home)
             exitEditMode()
         if (home && apps.shown) {
@@ -585,6 +612,7 @@ Item {
         pendingOpen = false
         openFallback.stop()
         opening.stop()
+        searchOpen = false
         exitEditMode()
         menu.close()
         folderPicker.close()
@@ -604,6 +632,7 @@ Item {
             if (input.text !== apps.query)
                 input.text = apps.query
             if (root.searching) {
+                root.searchOpen = true
                 root.exitEditMode()
                 folderOverlay.close()
                 folderPicker.close()
@@ -613,6 +642,7 @@ Item {
         }
         function onGroupChanged() {
             if (apps.group !== "all") {
+                root.searchOpen = true
                 root.exitEditMode()
                 folderOverlay.close()
                 folderPicker.close()
@@ -699,9 +729,9 @@ Item {
         Rectangle {
             anchors.fill: parent
             visible: root.home && opacity > 0.01
-            opacity: root.searching ? 1 : 0
-            color: root.dark ? Qt.rgba(0.06, 0.06, 0.08, 0.56) : Qt.rgba(0.08, 0.09, 0.12, 0.42)
-            Behavior on opacity { enabled: !root.reduce; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            opacity: root.searchActive ? 1 : 0
+            color: root.dark ? Qt.rgba(0.06, 0.06, 0.09, 0.56) : Qt.rgba(0.08, 0.09, 0.12, 0.42)
+            Behavior on opacity { enabled: !root.reduce; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
         }
 
         MouseArea {
@@ -711,10 +741,10 @@ Item {
                 if (root.home) {
                     if (root.editMode)
                         root.exitEditMode()
-                    if (input.activeFocus)
+                    if (root.searchActive)
+                        root.closeSearch()
+                    else if (input.activeFocus)
                         stage.forceActiveFocus()
-                    if (root.searching)
-                        input.text = ""
                 } else {
                     apps.hide()
                 }
@@ -769,129 +799,172 @@ Item {
                 onClicked: input.forceActiveFocus()
             }
 
-            Rectangle {
-                id: field
+            Item {
+                id: searchBarRow
                 x: Math.round((root.fw - width) / 2)
                 y: root.fieldTop
                 width: root.fieldWidth
                 height: root.fieldHeight
-                radius: height / 2
-                opacity: root.editing ? 0 : 1
-                enabled: !root.editing
-                Behavior on opacity { enabled: !root.reduce; NumberAnimation { duration: 150 } }
-                color: root.home ? Qt.rgba(0.12, 0.12, 0.15, root.dark ? 0.52 : 0.36) : (root.dark ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.62))
-                border.width: 1
-                border.color: root.home ? Qt.rgba(1, 1, 1, 0.22) : (root.dark ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(0, 0, 0, 0.07))
+                opacity: root.searchActive && !root.editing ? 1 : 0
+                visible: opacity > 0.01
+                enabled: root.searchActive && !root.editing
+                Behavior on opacity { enabled: !root.reduce; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.IBeamCursor
-                    onClicked: {
-                        if (root.editMode)
-                            root.exitEditMode()
-                        input.forceActiveFocus()
-                    }
-                }
+                Rectangle {
+                    id: field
+                    x: 0
+                    y: 0
+                    width: root.home ? Math.max(160, searchBarRow.width - cancelBtn.width - 8) : searchBarRow.width
+                    height: root.fieldHeight
+                    radius: height / 2
+                    color: root.home ? Qt.rgba(0.12, 0.13, 0.17, root.dark ? 0.62 : 0.44) : (root.dark ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.62))
+                    border.width: 1
+                    border.color: root.home ? Qt.rgba(1, 1, 1, input.activeFocus ? 0.34 : 0.22) : (root.dark ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(0, 0, 0, 0.07))
 
-                Item {
-                    id: glass
-                    x: 13
-                    width: 15
-                    height: 15
-                    anchors.verticalCenter: parent.verticalCenter
-                    opacity: root.dark ? 0.62 : 0.5
-
-                    Rectangle {
-                        x: 0
-                        y: 0
-                        width: 11
-                        height: 11
-                        radius: 5.5
-                        color: "transparent"
-                        border.width: 1.7
-                        border.color: root.ink
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.IBeamCursor
+                        onClicked: {
+                            if (root.editMode)
+                                root.exitEditMode()
+                            input.forceActiveFocus()
+                        }
                     }
 
-                    Rectangle {
-                        x: 9.6
-                        y: 8.4
-                        width: 1.9
-                        height: 6
-                        radius: 1
+                    Item {
+                        id: glass
+                        x: 13
+                        width: 15
+                        height: 15
+                        anchors.verticalCenter: parent.verticalCenter
+                        opacity: root.dark || root.home ? 0.7 : 0.5
+
+                        Rectangle {
+                            x: 0
+                            y: 0
+                            width: 11
+                            height: 11
+                            radius: 5.5
+                            color: "transparent"
+                            border.width: 1.7
+                            border.color: root.ink
+                        }
+
+                        Rectangle {
+                            x: 9.6
+                            y: 8.4
+                            width: 1.9
+                            height: 6
+                            radius: 1
+                            color: root.ink
+                            rotation: -45
+                            transformOrigin: Item.Top
+                        }
+                    }
+
+                    TextInput {
+                        id: input
+                        anchors.left: glass.right
+                        anchors.leftMargin: 8
+                        anchors.right: clear.left
+                        anchors.rightMargin: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        font.pixelSize: 15
                         color: root.ink
-                        rotation: -45
-                        transformOrigin: Item.Top
+                        selectionColor: root.accent
+                        selectedTextColor: "#ffffff"
+                        clip: true
+                        focus: !root.home
+                        cursorVisible: activeFocus && apps.shown
+                        cursorDelegate: root.lean ? steadyCursor : null
+                        onTextChanged: apps.query = text
+                        onActiveFocusChanged: {
+                            if (activeFocus && root.editMode)
+                                root.exitEditMode()
+                        }
+                        Keys.onPressed: e => root.key(e)
+
+                        Text {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: root.home ? "Search apps" : "Search"
+                            font: input.font
+                            elide: Text.ElideRight
+                            maximumLineCount: 1
+                            color: root.home ? Qt.rgba(1, 1, 1, 0.72) : (root.dark ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(0, 0, 0, 0.42))
+                            visible: input.text === ""
+                        }
+                    }
+
+                    Item {
+                        id: clear
+                        anchors.right: parent.right
+                        anchors.rightMargin: 9
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: input.text === "" ? 0 : 18
+                        height: 18
+                        visible: input.text !== ""
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: width / 2
+                            color: root.dark || root.home ? Qt.rgba(1, 1, 1, clearArea.pressed ? 0.6 : 0.42) : Qt.rgba(0, 0, 0, clearArea.pressed ? 0.45 : 0.3)
+                        }
+
+                        Repeater {
+                            model: [45, -45]
+                            delegate: Rectangle {
+                                required property int modelData
+                                anchors.centerIn: parent
+                                width: 1.6
+                                height: 8
+                                radius: 0.8
+                                rotation: modelData
+                                color: root.dark || root.home ? "#2a2a2e" : "#ffffff"
+                            }
+                        }
+
+                        MouseArea {
+                            id: clearArea
+                            anchors.centerIn: parent
+                            width: Touch.hit(28)
+                            height: Touch.hit(28)
+                            onClicked: {
+                                input.text = ""
+                                input.forceActiveFocus()
+                            }
+                        }
                     }
                 }
 
-                TextInput {
-                    id: input
-                    anchors.left: glass.right
-                    anchors.leftMargin: 8
-                    anchors.right: clear.left
-                    anchors.rightMargin: 6
-                    anchors.verticalCenter: parent.verticalCenter
-                    font.pixelSize: 15
-                    color: root.ink
-                    selectionColor: root.accent
-                    selectedTextColor: "#ffffff"
-                    clip: true
-                    focus: !root.home
-                    cursorVisible: activeFocus && apps.shown
-                    cursorDelegate: root.lean ? steadyCursor : null
-                    onTextChanged: apps.query = text
-                    onActiveFocusChanged: {
-                        if (activeFocus && root.editMode)
-                            root.exitEditMode()
-                    }
-                    Keys.onPressed: e => root.key(e)
+                Rectangle {
+                    id: cancelBtn
+                    visible: root.home
+                    anchors.right: parent.right
+                    y: 0
+                    width: root.home ? Math.max(66, cancelLabel.implicitWidth + 24) : 0
+                    height: root.fieldHeight
+                    radius: height / 2
+                    scale: cancelArea.pressed ? 0.95 : 1.0
+                    color: cancelArea.pressed ? Qt.rgba(1, 1, 1, 0.28) : Qt.rgba(0.14, 0.15, 0.2, root.dark ? 0.58 : 0.42)
+                    border.width: 1
+                    border.color: Qt.rgba(1, 1, 1, 0.22)
+                    Behavior on scale { enabled: !root.reduce; NumberAnimation { duration: 80; easing.type: Easing.OutCubic } }
 
                     Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "Search"
-                        font: input.font
-                        color: root.home ? Qt.rgba(1, 1, 1, 0.72) : (root.dark ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(0, 0, 0, 0.42))
-                        visible: input.text === ""
-                    }
-                }
-
-                Item {
-                    id: clear
-                    anchors.right: parent.right
-                    anchors.rightMargin: 9
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: input.text === "" ? 0 : 18
-                    height: 18
-                    visible: input.text !== ""
-
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: width / 2
-                        color: root.dark ? Qt.rgba(1, 1, 1, clearArea.pressed ? 0.6 : 0.42) : Qt.rgba(0, 0, 0, clearArea.pressed ? 0.45 : 0.3)
-                    }
-
-                    Repeater {
-                        model: [45, -45]
-                        delegate: Rectangle {
-                            required property int modelData
-                            anchors.centerIn: parent
-                            width: 1.6
-                            height: 8
-                            radius: 0.8
-                            rotation: modelData
-                            color: root.dark ? "#2a2a2e" : "#ffffff"
-                        }
+                        id: cancelLabel
+                        anchors.centerIn: parent
+                        text: "Cancel"
+                        font.pixelSize: 14
+                        font.weight: Font.Medium
+                        color: "#ffffff"
                     }
 
                     MouseArea {
-                        id: clearArea
-                        anchors.centerIn: parent
-                        width: Touch.hit(28)
-                        height: Touch.hit(28)
-                        onClicked: {
-                            input.text = ""
-                            input.forceActiveFocus()
-                        }
+                        id: cancelArea
+                        anchors.fill: parent
+                        onClicked: root.closeSearch()
                     }
                 }
             }
@@ -934,14 +1007,15 @@ Item {
                 id: chipStrip
                 x: Math.round((root.fw - width) / 2)
                 y: root.chipTop
-                width: Math.min(root.fw - 32, chipRow.width)
+                width: Math.min(root.fw - (root.phone ? 28 : 48), chipRow.width)
                 height: root.chipHeight
-                opacity: root.editing ? 0 : 1
-                enabled: !root.editing
-                Behavior on opacity { enabled: !root.reduce; NumberAnimation { duration: 150 } }
+                opacity: root.searchActive && !root.editing ? 1 : 0
+                visible: opacity > 0.01
+                enabled: root.searchActive && !root.editing
+                Behavior on opacity { enabled: !root.reduce; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
                 contentWidth: chipRow.width
                 contentHeight: height
-                interactive: chipRow.width > width && !root.editing
+                interactive: chipRow.width > width && root.searchActive && !root.editing
                 boundsBehavior: Flickable.StopAtBounds
                 clip: chipRow.width > width
 
@@ -1036,10 +1110,10 @@ Item {
                             if (root.home) {
                                 if (root.editMode)
                                     root.exitEditMode()
-                                if (input.activeFocus)
+                                if (root.searchActive)
+                                    root.closeSearch()
+                                else if (input.activeFocus)
                                     stage.forceActiveFocus()
-                                if (root.searching)
-                                    input.text = ""
                             } else {
                                 apps.hide()
                             }
@@ -1047,13 +1121,13 @@ Item {
                     }
 
                     DragHandler {
-                        enabled: root.home && !root.searching && !root.editing
+                        enabled: root.home && !root.searchActive && !root.editing
                         target: null
                         xAxis.enabled: false
                         yAxis.enabled: true
                         onActiveChanged: {
-                            if (!active && translation.y > 56)
-                                input.forceActiveFocus()
+                            if (!active && translation.y > 48)
+                                root.openSearch()
                         }
                     }
 
@@ -1067,7 +1141,7 @@ Item {
 
                         Column {
                             anchors.centerIn: parent
-                            spacing: 2
+                            spacing: 3
 
                             Item {
                                 anchors.horizontalCenter: parent.horizontalCenter
@@ -1079,13 +1153,13 @@ Item {
                                     y: 2
                                     text: heroTimeText.text
                                     font: heroTimeText.font
-                                    color: Qt.rgba(0, 0, 0, 0.45)
+                                    color: Qt.rgba(0, 0, 0, 0.38)
                                 }
 
                                 Text {
                                     id: heroTimeText
                                     text: root.heroTime
-                                    font.pixelSize: Math.round(Math.min(52, Math.max(32, root.cellH * 0.46)))
+                                    font.pixelSize: Math.round(Math.min(60, Math.max(40, root.cellH * 0.48)))
                                     font.weight: Font.Light
                                     color: "#ffffff"
                                 }
@@ -1101,14 +1175,15 @@ Item {
                                     y: 1
                                     text: heroDateText.text
                                     font: heroDateText.font
-                                    color: Qt.rgba(0, 0, 0, 0.48)
+                                    color: Qt.rgba(0, 0, 0, 0.42)
                                 }
 
                                 Text {
                                     id: heroDateText
                                     text: root.heroDate
-                                    font.pixelSize: Math.round(Math.min(16, Math.max(12, root.cellH * 0.15)))
+                                    font.pixelSize: Math.round(Math.min(17, Math.max(13, root.cellH * 0.14)))
                                     font.weight: Font.Medium
+                                    font.letterSpacing: 0.25
                                     color: Qt.rgba(1, 1, 1, 0.9)
                                 }
                             }
@@ -1217,16 +1292,20 @@ Item {
                                         visible: cell.isFolder
                                         anchors.fill: parent
                                         radius: Math.round(root.iconSize * 0.24)
-                                        color: root.dark ? Qt.rgba(0.18, 0.18, 0.22, root.lean ? 0.86 : 0.54) : Qt.rgba(0.95, 0.96, 0.98, root.lean ? 0.82 : 0.44)
+                                        color: root.dark ? Qt.rgba(0.18, 0.19, 0.24, root.lean ? 0.84 : 0.56) : Qt.rgba(0.95, 0.96, 0.98, root.lean ? 0.80 : 0.48)
                                         border.width: 1
-                                        border.color: Qt.rgba(1, 1, 1, root.dark ? 0.24 : 0.48)
+                                        border.color: Qt.rgba(1, 1, 1, root.dark ? 0.28 : 0.52)
 
                                         Grid {
                                             id: folderPreviewGrid
                                             readonly property int pad: Math.max(5, Math.round(root.iconSize * 0.13))
                                             readonly property int gap: Math.max(3, Math.round(root.iconSize * 0.08))
                                             readonly property int mini: Math.max(12, Math.floor((root.iconSize - pad * 2 - gap) / 2))
-                                            anchors.centerIn: parent
+                                            readonly property int boxSize: mini * 2 + gap
+                                            x: Math.round((parent.width - boxSize) / 2)
+                                            y: Math.round((parent.height - boxSize) / 2)
+                                            width: boxSize
+                                            height: boxSize
                                             columns: 2
                                             spacing: gap
 
@@ -1252,20 +1331,22 @@ Item {
                                     width: label.width
                                     text: label.text
                                     font: label.font
+                                    maximumLineCount: 1
                                     elide: Text.ElideRight
                                     horizontalAlignment: Text.AlignHCenter
-                                    color: Qt.rgba(0, 0, 0, root.home ? 0.65 : 0.42)
+                                    color: Qt.rgba(0, 0, 0, root.home ? 0.62 : 0.42)
                                     visible: root.dark || root.home
                                 }
 
                                 Text {
                                     id: label
-                                    x: 6
+                                    x: root.phone ? 4 : 6
                                     y: tileVisual.y + root.iconSize + 8
-                                    width: cell.width - 12
+                                    width: cell.width - (root.phone ? 8 : 12)
                                     text: cell.app.name || ""
                                     font.pixelSize: root.labelSize
                                     font.weight: Font.Medium
+                                    maximumLineCount: 1
                                     elide: Text.ElideRight
                                     horizontalAlignment: Text.AlignHCenter
                                     color: root.dark || root.home ? "#ffffff" : "#1d1d1f"
@@ -1501,13 +1582,13 @@ Item {
                 readonly property int slotCount: Math.min(root.pages, maxSlots)
                 readonly property int startPage: Math.max(0, Math.min(root.pages - slotCount, pager.currentIndex - Math.floor(slotCount / 2)))
                 anchors.horizontalCenter: parent.horizontalCenter
-                y: Math.round(root.fh - root.bottomInset - root.dotsArea / 2 - height / 2)
+                y: root.restingHome ? Math.round(searchPill.y - height - 10) : Math.round(root.fh - root.bottomInset - root.dotsArea / 2 - height / 2)
                 width: dots.width + (root.home ? 16 : 0)
-                height: root.home ? Math.max(28, dots.height) : dots.height
+                height: root.home ? Math.max(24, dots.height) : dots.height
                 radius: height / 2
-                color: root.home ? Qt.rgba(0.12, 0.12, 0.15, root.scrubbing ? 0.56 : 0.32) : "transparent"
+                color: root.home ? Qt.rgba(0.12, 0.13, 0.17, root.scrubbing ? 0.56 : 0.30) : "transparent"
                 border.width: root.home ? 1 : 0
-                border.color: Qt.rgba(1, 1, 1, 0.18)
+                border.color: Qt.rgba(1, 1, 1, 0.16)
                 visible: root.pages > 1
 
                 Row {
@@ -1542,7 +1623,7 @@ Item {
 
                 MouseArea {
                     anchors.fill: parent
-                    anchors.margins: root.home ? -10 : 0
+                    anchors.margins: root.home ? -8 : 0
                     property bool dragged: false
                     property real startX: 0
                     function scrubTo(mx) {
@@ -1580,6 +1661,78 @@ Item {
                         root.scrubbing = false
                         dragged = false
                     }
+                }
+            }
+
+            Rectangle {
+                id: searchPill
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: Math.round(root.fh - root.bottomInset - height - 10)
+                width: Math.max(106, searchPillRow.implicitWidth + 30)
+                height: 34
+                radius: 17
+                opacity: root.restingHome ? 1 : 0
+                visible: opacity > 0.01
+                enabled: root.restingHome
+                scale: searchPillArea.pressed ? 0.95 : 1.0
+                color: searchPillArea.pressed ? Qt.rgba(1, 1, 1, 0.26) : (root.dark ? Qt.rgba(0.14, 0.15, 0.2, root.lean ? 0.72 : 0.48) : Qt.rgba(0.14, 0.15, 0.2, 0.36))
+                border.width: 1
+                border.color: Qt.rgba(1, 1, 1, searchPillArea.pressed ? 0.38 : 0.24)
+                Behavior on opacity { enabled: !root.reduce; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                Behavior on scale { enabled: !root.reduce; NumberAnimation { duration: 85; easing.type: Easing.OutCubic } }
+
+                Row {
+                    id: searchPillRow
+                    anchors.centerIn: parent
+                    spacing: 6
+
+                    Item {
+                        width: 13
+                        height: 13
+                        anchors.verticalCenter: parent.verticalCenter
+                        opacity: 0.9
+
+                        Rectangle {
+                            x: 0
+                            y: 0
+                            width: 9.5
+                            height: 9.5
+                            radius: 4.75
+                            color: "transparent"
+                            border.width: 1.6
+                            border.color: "#ffffff"
+                        }
+
+                        Rectangle {
+                            x: 8.2
+                            y: 7.2
+                            width: 1.7
+                            height: 5
+                            radius: 0.85
+                            color: "#ffffff"
+                            rotation: -45
+                            transformOrigin: Item.Top
+                        }
+                    }
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Search"
+                        font.pixelSize: 13
+                        font.weight: Font.Medium
+                        color: Qt.rgba(1, 1, 1, 0.94)
+                    }
+                }
+
+                MouseArea {
+                    id: searchPillArea
+                    anchors.fill: parent
+                    anchors.topMargin: -6
+                    anchors.bottomMargin: -6
+                    anchors.leftMargin: -8
+                    anchors.rightMargin: -8
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.openSearch()
                 }
             }
 
@@ -1683,7 +1836,7 @@ Item {
             readonly property int folderCols: root.phone ? 3 : 4
             opacity: open ? 1 : 0
             visible: opacity > 0.01
-            Behavior on opacity { enabled: !root.reduce; NumberAnimation { duration: root.lean ? 130 : 170; easing.type: Easing.OutCubic } }
+            Behavior on opacity { enabled: !root.reduce; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
             function openFolder(id, editTitle) {
                 menu.close()
@@ -1737,17 +1890,17 @@ Item {
 
             Item {
                 id: folderCardWrap
-                readonly property int cardW: Math.round(Math.min(root.fw - 28, root.phone ? root.fw - 24 : Math.max(360, Math.min(540, root.fw * 0.5))))
+                readonly property int cardW: Math.round(Math.min(root.fw - 28, root.phone ? root.fw - 28 : Math.max(380, Math.min(540, root.fw * 0.48))))
                 readonly property int cellSideW: Math.floor((cardW - 36) / folderOverlay.folderCols)
                 readonly property int cellSideH: root.iconSize + Math.ceil(root.labelSize * 1.4) + 28
                 readonly property int gridRows: Math.max(1, Math.ceil(folderOverlay.folderApps.length / folderOverlay.folderCols))
-                readonly property int cardH: Math.round(Math.min(root.fh - 96, Math.max(240, 86 + gridRows * cellSideH + 20)))
+                readonly property int cardH: Math.round(Math.min(root.fh - 96, Math.max(244, 92 + gridRows * cellSideH + 20)))
                 width: cardW
                 height: cardH
                 anchors.centerIn: parent
                 anchors.verticalCenterOffset: folderTitleInput.activeFocus ? -Math.round(root.keyboardInset * 0.45) : 0
-                scale: folderOverlay.open ? 1 : (root.reduce ? 1 : 0.90)
-                Behavior on scale { enabled: !root.reduce; NumberAnimation { duration: root.lean ? 130 : 170; easing.type: Easing.OutCubic } }
+                scale: folderOverlay.open ? 1 : (root.reduce ? 1 : 0.92)
+                Behavior on scale { enabled: !root.reduce; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
                 Behavior on anchors.verticalCenterOffset { enabled: !root.reduce; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
                 Repeater {
@@ -1785,13 +1938,13 @@ Item {
                     Rectangle {
                         id: titlePill
                         anchors.horizontalCenter: parent.horizontalCenter
-                        y: 16
-                        width: Math.min(parent.width - 48, Math.max(140, folderTitleInput.contentWidth + 34))
-                        height: 36
-                        radius: 18
-                        color: folderTitleInput.activeFocus ? (root.dark ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(0, 0, 0, 0.08)) : "transparent"
-                        border.width: folderTitleInput.activeFocus ? 1 : 0
-                        border.color: root.dark ? Qt.rgba(1, 1, 1, 0.24) : Qt.rgba(0, 0, 0, 0.12)
+                        y: 14
+                        width: Math.min(parent.width - 40, Math.max(140, folderTitleInput.contentWidth + 36))
+                        height: Touch.hit(38)
+                        radius: height / 2
+                        color: folderTitleInput.activeFocus ? (root.dark ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(0, 0, 0, 0.08)) : (root.dark ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(0, 0, 0, 0.04))
+                        border.width: 1
+                        border.color: folderTitleInput.activeFocus ? (root.dark ? Qt.rgba(1, 1, 1, 0.28) : Qt.rgba(0, 0, 0, 0.16)) : "transparent"
 
                         TextInput {
                             id: folderTitleInput
@@ -1800,8 +1953,9 @@ Item {
                             anchors.rightMargin: 14
                             verticalAlignment: TextInput.AlignVCenter
                             horizontalAlignment: TextInput.AlignHCenter
-                            font.pixelSize: 20
+                            font.pixelSize: root.phone ? 18 : 20
                             font.weight: Font.DemiBold
+                            maximumLength: 32
                             color: root.dark ? "#ffffff" : "#1d1d1f"
                             selectionColor: root.accent
                             selectedTextColor: "#ffffff"
@@ -1825,7 +1979,7 @@ Item {
 
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        y: 54
+                        y: titlePill.y + titlePill.height + 4
                         text: folderOverlay.folderApps.length + (folderOverlay.folderApps.length === 1 ? " app" : " apps")
                         font.pixelSize: 12
                         font.weight: Font.Medium
@@ -1835,9 +1989,9 @@ Item {
                     GridView {
                         id: folderGrid
                         x: 18
-                        y: 80
+                        y: titlePill.y + titlePill.height + 26
                         width: parent.width - 36
-                        height: parent.height - 96
+                        height: parent.height - y - 14
                         clip: true
                         flickDeceleration: 2600
                         cellWidth: folderCardWrap.cellSideW
@@ -1876,6 +2030,7 @@ Item {
                                 text: fCell.modelData.name || ""
                                 font.pixelSize: root.labelSize
                                 font.weight: Font.Medium
+                                maximumLineCount: 1
                                 elide: Text.ElideRight
                                 horizontalAlignment: Text.AlignHCenter
                                 color: root.dark ? "#ffffff" : "#1d1d1f"

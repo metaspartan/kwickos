@@ -9,7 +9,7 @@ Rectangle {
     signal accepted(string text)
     signal cleared()
     implicitHeight: Touch.hit(Look.mac ? 28 : Look.win ? 34 : 34)
-    radius: Look.win ? 4 : Look.mac ? 7 : 8
+    radius: Look.win ? 4 : height >= 40 ? 10 : Look.mac ? 7 : 8
     color: Look.field
     border.width: Look.win ? 1 : input.activeFocus && !Look.mac ? 2 : 0
     border.color: Look.win ? Look.fieldStroke : Look.accent
@@ -61,6 +61,8 @@ Rectangle {
         Text {
             visible: !input.text.length
             anchors.verticalCenter: parent.verticalCenter
+            width: parent.width
+            elide: Text.ElideRight
             text: sf.placeholder
             color: Look.faint
             font: input.font

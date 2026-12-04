@@ -24,6 +24,13 @@ pub struct Win {
     pub vtabs: gtk::ListBox,
     pub vtabs_box: gtk::Box,
     pub chrome: gtk::Box,
+    pub bottom_bar: gtk::Box,
+    pub desktop_toolbar: Option<gtk::Box>,
+    pub desktop_nav: Option<gtk::Box>,
+    pub url_clamp: Option<adw::Clamp>,
+    pub menu_end: gtk::Box,
+    pub tab_btn: adw::TabButton,
+    pub menu_btn: gtk::MenuButton,
     pub titlebar: Option<gtk::HeaderBar>,
     pub urlbox: gtk::Box,
     pub url: gtk::Entry,
@@ -60,7 +67,20 @@ pub struct Win {
     pub fullscreen: Cell<bool>,
     pub compact: Cell<bool>,
     pub narrow: Cell<bool>,
+    pub bar_at_bottom: Cell<bool>,
     pub me: RefCell<Weak<Win>>,
+}
+
+fn detach_widget(w: &impl IsA<gtk::Widget>) {
+    if let Some(p) = w.parent() {
+        if let Ok(b) = p.clone().downcast::<gtk::Box>() {
+            b.remove(w);
+        } else if let Ok(c) = p.clone().downcast::<adw::Clamp>() {
+            c.set_child(gtk::Widget::NONE);
+        } else if let Ok(hb) = p.downcast::<gtk::HeaderBar>() {
+            hb.remove(w);
+        }
+    }
 }
 
 fn icon_button(icon: &str, tip: &str, action: Option<&str>) -> gtk::Button {
@@ -123,7 +143,23 @@ impl Win {
     pub fn new(sh: &Rc<Shared>, private: bool) -> Rc<Win> {
         let layout = crate::app::current_layout();
         let window = gtk::ApplicationWindow::new(&sh.app);
-        window.set_default_size(1280, 820);
+        let (init_w, init_h, start_narrow) = gdk::Display::default()
+            .and_then(|d| d.monitors().item(0))
+            .and_then(|m| m.downcast::<gdk::Monitor>().ok())
+            .map(|m| {
+                let g = m.geometry();
+                let mw = g.width().max(320);
+                let mh = g.height().max(320);
+                let narrow = mw <= 680;
+                let w = if narrow { mw } else { 1280.min(mw) };
+                let h = if narrow { mh } else { 820.min(mh) };
+                (w, h, narrow)
+            })
+            .unwrap_or((1280, 820, false));
+        window.set_default_size(init_w, init_h);
+        if start_narrow {
+            window.maximize();
+        }
         window.set_title(Some(if private { "Private Browsing \u{2014} K Browser" } else { "K Browser" }));
         window.add_css_class("kb-window");
         window.add_css_class(&format!("kb-{}", layout.id()));
@@ -199,7 +235,7 @@ impl Win {
         let downloads_list = gtk::ListBox::new();
         downloads_list.set_selection_mode(gtk::SelectionMode::None);
         downloads_list.add_css_class("kb-downloads");
-        let dl_scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).max_content_height(420).min_content_width(340).child(&downloads_list).build();
+        let dl_scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).max_content_height(420).min_content_width(280).child(&downloads_list).build();
         let dl_box = gtk::Box::new(gtk::Orientation::Vertical, 6);
         dl_box.append(&dl_scroll);
         let dl_all = gtk::Button::with_label("Show All Downloads");
@@ -211,6 +247,7 @@ impl Win {
         let downloads_btn = gtk::MenuButton::new();
         downloads_btn.set_icon_name("kb-download-symbolic");
         downloads_btn.add_css_class("flat");
+        downloads_btn.add_css_class("kb-nav-btn");
         downloads_btn.set_tooltip_text(Some("Downloads"));
         downloads_btn.set_popover(Some(&dl_pop));
         downloads_btn.set_visible(false);
@@ -218,6 +255,7 @@ impl Win {
         let menu_btn = gtk::MenuButton::new();
         menu_btn.set_icon_name("kb-menu-symbolic");
         menu_btn.add_css_class("flat");
+        menu_btn.add_css_class("kb-menu-btn");
         menu_btn.set_tooltip_text(Some("Menu"));
         menu_btn.set_menu_model(Some(&main_menu(private)));
         menu_btn.set_valign(gtk::Align::Center);
@@ -236,7 +274,8 @@ impl Win {
         status.set_can_target(false);
         let find_entry = gtk::SearchEntry::new();
         find_entry.set_placeholder_text(Some("Find in page"));
-        find_entry.set_width_chars(28);
+        find_entry.set_width_chars(12);
+        find_entry.set_hexpand(true);
         let find_label = gtk::Label::new(None);
         find_label.add_css_class("kb-dim");
         let find_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -245,9 +284,6 @@ impl Win {
         find_box.append(&icon_button("kb-up-symbolic", "Previous match", Some("win.find-prev")));
         find_box.append(&icon_button("kb-down-symbolic", "Next match", Some("win.find-next")));
         find_box.append(&find_label);
-        let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        spacer.set_hexpand(true);
-        find_box.append(&spacer);
         find_box.append(&icon_button("kb-close-symbolic", "Close", Some("win.find-close")));
         let findbar = gtk::Revealer::new();
         findbar.set_transition_type(gtk::RevealerTransitionType::SlideUp);
@@ -318,6 +354,12 @@ impl Win {
         menu_end.append(&downloads_btn);
         menu_end.append(&menu_btn);
         let chrome = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let bottom_bar = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        bottom_bar.add_css_class("kb-bottom-bar");
+        bottom_bar.set_visible(false);
+        let mut desktop_toolbar = None;
+        let mut desktop_nav = None;
+        let mut url_clamp = None;
         let mut titlebar = None;
         let mut new_tab_btn = None;
         match layout {
@@ -336,6 +378,8 @@ impl Win {
                 chrome.append(&tb);
                 tabstrip.append(&tab_bar);
                 chrome.append(&tabstrip);
+                desktop_toolbar = Some(tb);
+                url_clamp = Some(clamp);
             }
             Layout::Redmond => {
                 let hb = gtk::HeaderBar::new();
@@ -354,6 +398,7 @@ impl Win {
                 tb.append(&urlbox);
                 tb.append(&menu_end);
                 chrome.append(&tb);
+                desktop_toolbar = Some(tb);
             }
             Layout::Helsinki => {
                 let hb = gtk::HeaderBar::new();
@@ -373,6 +418,8 @@ impl Win {
                 titlebar = Some(hb);
                 tabstrip.append(&tab_bar);
                 chrome.append(&tabstrip);
+                desktop_nav = Some(nav);
+                url_clamp = Some(clamp);
             }
         }
         let overlay = gtk::Overlay::new();
@@ -389,6 +436,7 @@ impl Win {
         root.append(&infobar);
         root.append(&overlay);
         root.append(&findbar);
+        root.append(&bottom_bar);
         tab_overview.set_child(Some(&root));
         let bp_bin = adw::BreakpointBin::new();
         bp_bin.set_size_request(320, 320);
@@ -418,6 +466,13 @@ impl Win {
             vtabs,
             vtabs_box,
             chrome,
+            bottom_bar,
+            desktop_toolbar,
+            desktop_nav,
+            url_clamp,
+            menu_end,
+            tab_btn,
+            menu_btn,
             titlebar,
             urlbox,
             url,
@@ -452,8 +507,9 @@ impl Win {
             closed: RefCell::new(Vec::new()),
             logins: RefCell::new(Vec::new()),
             fullscreen: Cell::new(false),
-            compact: Cell::new(false),
-            narrow: Cell::new(false),
+            compact: Cell::new(init_w <= 760),
+            narrow: Cell::new(start_narrow),
+            bar_at_bottom: Cell::new(false),
             me: RefCell::new(Weak::new()),
         });
         w.me.replace(Rc::downgrade(&w));
@@ -494,7 +550,9 @@ impl Win {
     fn setup(self: &Rc<Self>) {
         self.action("new-tab", |w| {
             w.add_tab(None, true, false);
-            w.focus_url();
+            if !shared().tablet_mode.get() && !w.narrow.get() {
+                w.focus_url();
+            }
         });
         self.action("close-tab", |w| {
             if let Some(t) = w.current_tab() {
@@ -719,7 +777,7 @@ impl Win {
                     }
                 }
                 let u = t.url.borrow().clone();
-                if u == "kwick:newtab" && !w.editing.get() {
+                if u == "kwick:newtab" && !w.editing.get() && !shared().tablet_mode.get() && !w.narrow.get() {
                     w.focus_url();
                 } else if let Some(v) = t.view.borrow().as_ref() {
                     v.grab_focus();
@@ -878,13 +936,20 @@ impl Win {
             }
         });
         let me = self.weak();
+        self.window.connect_map(move |_| {
+            if let Some(w) = me.upgrade() {
+                if shared().tablet_mode.get() || w.narrow.get() {
+                    if let Some(v) = w.current_view() {
+                        v.grab_focus();
+                    }
+                }
+            }
+        });
+        let me = self.weak();
         self.window.connect_fullscreened_notify(move |win| {
             if let Some(w) = me.upgrade() {
-                let fs = win.is_fullscreen();
-                w.chrome.set_visible(!fs);
-                if let Some(tb) = &w.titlebar {
-                    tb.set_visible(!fs);
-                }
+                w.fullscreen.set(win.is_fullscreen());
+                w.update_chrome_visibility();
             }
         });
 
@@ -1227,7 +1292,11 @@ impl Win {
             self.suggest_list.append(&r);
         }
         self.suggestions.replace(items);
-        let w = self.urlbox.width().max(320);
+        let w = if self.narrow.get() {
+            (self.window.width() - 16).clamp(240, 640)
+        } else {
+            self.urlbox.width().max(320)
+        };
         self.suggest.set_size_request(w, -1);
         if !self.suggest.is_visible() && self.url_focused() {
             self.suggest.popup();
@@ -1485,6 +1554,102 @@ impl Win {
         });
     }
 
+    fn sync_bar_placement(&self, narrow: bool) {
+        if self.bar_at_bottom.get() == narrow {
+            return;
+        }
+        self.bar_at_bottom.set(narrow);
+        self.suggest.popdown();
+        detach_widget(&self.back);
+        detach_widget(&self.forward);
+        detach_widget(&self.reload);
+        detach_widget(&self.urlbox);
+        detach_widget(&self.tab_btn);
+        detach_widget(&self.downloads_btn);
+        detach_widget(&self.menu_btn);
+        if narrow {
+            self.urlbox.append(&self.reload);
+            self.bottom_bar.append(&self.back);
+            self.bottom_bar.append(&self.forward);
+            self.bottom_bar.append(&self.urlbox);
+            self.bottom_bar.append(&self.tab_btn);
+            self.bottom_bar.append(&self.downloads_btn);
+            self.bottom_bar.append(&self.menu_btn);
+            self.url.set_width_chars(3);
+            self.url.set_placeholder_text(Some("Search or website"));
+            self.suggest.set_position(gtk::PositionType::Top);
+            self.progress.set_valign(gtk::Align::End);
+        } else {
+            match self.layout {
+                Layout::Cupertino => {
+                    self.urlbox.append(&self.reload);
+                    if let Some(c) = &self.url_clamp {
+                        c.set_child(Some(&self.urlbox));
+                    }
+                    if let Some(nt) = &self.new_tab_btn {
+                        detach_widget(nt);
+                        self.menu_end.append(nt);
+                    }
+                    self.menu_end.append(&self.tab_btn);
+                    self.menu_end.append(&self.downloads_btn);
+                    self.menu_end.append(&self.menu_btn);
+                    if let Some(tb) = &self.desktop_toolbar {
+                        if let Some(c) = &self.url_clamp {
+                            detach_widget(c);
+                        }
+                        detach_widget(&self.menu_end);
+                        tb.append(&self.back);
+                        tb.append(&self.forward);
+                        if let Some(c) = &self.url_clamp {
+                            tb.append(c);
+                        }
+                        tb.append(&self.menu_end);
+                    }
+                }
+                Layout::Redmond => {
+                    self.menu_end.append(&self.tab_btn);
+                    self.menu_end.append(&self.downloads_btn);
+                    self.menu_end.append(&self.menu_btn);
+                    if let Some(tb) = &self.desktop_toolbar {
+                        detach_widget(&self.menu_end);
+                        tb.append(&self.back);
+                        tb.append(&self.forward);
+                        tb.append(&self.reload);
+                        tb.append(&self.urlbox);
+                        tb.append(&self.menu_end);
+                    }
+                }
+                Layout::Helsinki => {
+                    if let Some(nav) = &self.desktop_nav {
+                        nav.append(&self.back);
+                        nav.append(&self.forward);
+                        nav.append(&self.reload);
+                    }
+                    if let Some(c) = &self.url_clamp {
+                        c.set_child(Some(&self.urlbox));
+                    }
+                    self.menu_end.append(&self.tab_btn);
+                    self.menu_end.append(&self.downloads_btn);
+                    self.menu_end.append(&self.menu_btn);
+                }
+            }
+            self.url.set_width_chars(4);
+            self.url.set_placeholder_text(Some("Search or enter address"));
+            self.suggest.set_position(gtk::PositionType::Bottom);
+            self.progress.set_valign(gtk::Align::Start);
+        }
+    }
+
+    fn update_chrome_visibility(&self) {
+        let fs = self.fullscreen.get();
+        let narrow = self.narrow.get();
+        self.chrome.set_visible(!fs && !narrow);
+        self.bottom_bar.set_visible(!fs && narrow);
+        if let Some(hb) = &self.titlebar {
+            hb.set_visible(!fs && !narrow);
+        }
+    }
+
     pub fn update_adaptive(&self) {
         let touch = shared().tablet_mode.get();
         let compact = self.compact.get();
@@ -1504,6 +1669,7 @@ impl Win {
         } else {
             self.window.remove_css_class("kb-narrow");
         }
+        self.sync_bar_placement(narrow);
         if let Some(hb) = &self.titlebar {
             hb.set_show_title_buttons(!touch);
         }
@@ -1513,6 +1679,7 @@ impl Win {
         let can_fwd = self.current_view().map(|v| v.can_go_forward()).unwrap_or(false);
         self.forward.set_visible(!narrow || can_fwd);
         self.apply_vertical(shared().prefs.borrow().vertical_tabs);
+        self.update_chrome_visibility();
     }
 
     pub fn apply_vertical(&self, on: bool) {
@@ -1521,12 +1688,10 @@ impl Win {
         match self.layout {
             Layout::Redmond => {
                 self.tab_bar.set_visible(!on && !narrow);
-                if let Some(hb) = &self.titlebar {
-                    hb.set_visible(!self.fullscreen.get() && !(narrow && shared().tablet_mode.get()));
-                }
             }
             _ => self.tabstrip.set_visible(!on && !narrow && self.tab_bar.is_tabs_revealed()),
         }
+        self.update_chrome_visibility();
         if let Some(a) = self.window.lookup_action("vertical-tabs").and_downcast::<gio::SimpleAction>() {
             a.set_state(&on.to_variant());
         }

@@ -16,7 +16,7 @@ ColumnLayout {
     readonly property bool efficient: typeof Platform !== "undefined" && Platform.efficient === true
     readonly property int cols: width < 460 ? 1 : Look.mac ? (width > 1060 ? 3 : 2) : Look.win ? Math.max(2, Math.floor((width + 12) / 200)) : (width > 900 ? 3 : 2)
     property int heroIndex: 0
-    spacing: Look.mac ? 30 : Look.win ? 28 : 26
+    spacing: width < 460 ? 20 : (Look.mac ? 30 : Look.win ? 28 : 26)
 
     Timer {
         interval: 7000
@@ -34,7 +34,7 @@ ColumnLayout {
             text: page.title
             color: Look.text
             font.family: Look.display
-            font.pixelSize: 28
+            font.pixelSize: page.width < 460 ? 26 : 28
             font.weight: Font.Bold
         }
         Repeater {
@@ -70,7 +70,7 @@ ColumnLayout {
         id: macHero
         visible: Look.mac && page.featured.length > 0
         Layout.fillWidth: true
-        Layout.preferredHeight: 300
+        Layout.preferredHeight: page.width < 460 ? 256 : 300
         orientation: ListView.Horizontal
         spacing: 16
         clip: true
@@ -414,26 +414,28 @@ ColumnLayout {
                     id: ct
                     required property var modelData
                     readonly property bool tight: page.width < 460
+                    readonly property bool narrowPhone: page.width < 410
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
-                    implicitHeight: Touch.hit(Look.gnu ? 64 : 58)
-                    radius: Look.win ? 8 : Look.gnu ? 12 : 10
-                    color: cta.containsMouse ? Look.cardHover : Look.card
-                    border.width: Look.mac ? 0 : 1
-                    border.color: Look.cardStroke
+                    implicitHeight: Touch.hit(Look.gnu ? 64 : 56)
+                    radius: Look.win ? 8 : Look.gnu ? 12 : 12
+                    color: cta.pressed ? Look.pressed : cta.containsMouse ? Look.cardHover : Look.card
+                    Behavior on color { ColorAnimation { duration: 90 } }
+                    border.width: 1
+                    border.color: Look.mac ? Look.line : Look.cardStroke
                     RowLayout {
                         anchors.fill: parent
-                        anchors.leftMargin: ct.tight ? 10 : 14
-                        anchors.rightMargin: ct.tight ? 10 : 14
-                        spacing: ct.tight ? 8 : 12
+                        anchors.leftMargin: ct.narrowPhone ? 10 : ct.tight ? 10 : 14
+                        anchors.rightMargin: ct.narrowPhone ? 8 : ct.tight ? 10 : 14
+                        spacing: ct.narrowPhone ? 7 : ct.tight ? 8 : 12
                         Rectangle {
-                            implicitWidth: ct.tight ? 28 : 32
-                            implicitHeight: ct.tight ? 28 : 32
+                            implicitWidth: ct.narrowPhone ? 26 : ct.tight ? 28 : 32
+                            implicitHeight: ct.narrowPhone ? 26 : ct.tight ? 28 : 32
                             radius: Look.win ? 6 : 8
                             color: ct.modelData.tint
-                            Glyph { anchors.centerIn: parent; name: ct.modelData.glyph; size: ct.tight ? 17 : 19; stroke: 1.8; color: "#ffffff" }
+                            Glyph { anchors.centerIn: parent; name: ct.modelData.glyph; size: ct.narrowPhone ? 15 : ct.tight ? 17 : 19; stroke: 1.8; color: "#ffffff" }
                         }
-                        Text { Layout.fillWidth: true; text: ct.modelData.name; color: Look.text; font.family: Look.sans; font.pixelSize: ct.tight ? 13 : 14; font.weight: Font.Medium; elide: Text.ElideRight }
+                        Text { Layout.fillWidth: true; text: ct.modelData.name; color: Look.text; font.family: Look.sans; font.pixelSize: ct.narrowPhone ? 12 : ct.tight ? 13 : 14; font.weight: Font.Medium; elide: Text.ElideRight }
                     }
                     MouseArea { id: cta; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: ct.ApplicationWindow.window.openCategory(ct.modelData.id, ct.modelData.name) }
                 }

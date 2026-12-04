@@ -453,7 +453,7 @@ ColumnLayout {
         icon: "icons/obj-snapshots.svg"
         cancelText: ""
         confirmText: "Done"
-        width: 520
+        width: Math.min(520, (parent ? parent.width : 520) - 32)
         SetRow {
             label: "Before and after software changes"
             hint: "Every update, install and removal, from Updates, Software, the terminal or any other installer"

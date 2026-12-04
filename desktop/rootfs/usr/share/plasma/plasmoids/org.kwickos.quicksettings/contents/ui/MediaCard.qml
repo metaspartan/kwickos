@@ -36,18 +36,22 @@ Item {
                 text: card.media ? card.media.identity : ""
                 font.pixelSize: Fluent.caption
                 level: 1
+                maximumLineCount: 1
+                elide: Text.ElideRight
             }
         }
 
         Column {
             x: 16
             y: 42
-            width: parent.width - 32 - art.width - 12
+            width: parent.width - 32 - (art.visible ? art.width + 12 : 0)
 
             FluentText {
                 width: parent.width
                 text: card.media ? card.media.track : ""
                 strong: true
+                maximumLineCount: 1
+                elide: Text.ElideRight
             }
 
             FluentText {
@@ -55,6 +59,8 @@ Item {
                 text: card.media ? card.media.artist : ""
                 font.pixelSize: Fluent.caption
                 level: 1
+                maximumLineCount: 1
+                elide: Text.ElideRight
             }
         }
 

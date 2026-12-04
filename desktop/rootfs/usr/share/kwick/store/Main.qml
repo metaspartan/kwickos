@@ -468,12 +468,12 @@ ApplicationWindow {
             Rectangle {
                 visible: win.compact
                 Layout.fillWidth: true
-                Layout.preferredHeight: Touch.hit(52)
+                Layout.preferredHeight: Touch.hit(54)
                 color: Look.sidebar
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Look.line }
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 10
+                    anchors.leftMargin: 12
                     anchors.rightMargin: 12
                     spacing: 8
                     Rectangle {
@@ -488,7 +488,8 @@ ApplicationWindow {
                     SearchField {
                         id: mobileSearch
                         Layout.fillWidth: true
-                        placeholder: "Search apps and games"
+                        Layout.minimumWidth: 0
+                        placeholder: "Search apps & games"
                         onAccepted: function (t) { win.search(t) }
                         onCleared: if (win.root === "search") win.go("home")
                     }
@@ -736,14 +737,14 @@ ApplicationWindow {
                 id: mobileTabs
                 visible: win.compact
                 Layout.fillWidth: true
-                Layout.preferredHeight: Touch.hit(54) + Touch.homeInset
+                Layout.preferredHeight: Touch.hit(58) + Touch.homeInset
                 color: Look.sidebar
                 Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: Look.line }
                 RowLayout {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
-                    height: Touch.hit(54)
+                    height: Touch.hit(58)
                     spacing: 0
                     Repeater {
                         model: [
@@ -760,17 +761,22 @@ ApplicationWindow {
                             Layout.fillHeight: true
                             Column {
                                 anchors.centerIn: parent
+                                width: parent.width - 4
                                 spacing: 3
                                 opacity: mtArea.pressed ? 0.65 : 1.0
-                                Item {
+                                Behavior on opacity { NumberAnimation { duration: 90 } }
+                                Rectangle {
                                     anchors.horizontalCenter: parent.horizontalCenter
-                                    width: 24
-                                    height: 22
-                                    Glyph { anchors.centerIn: parent; name: mt.modelData.glyph; size: 20; stroke: mt.on ? 2.1 : 1.6; color: mt.on ? Look.accent : Look.sub }
+                                    width: 48
+                                    height: 26
+                                    radius: 13
+                                    color: mt.on ? Qt.rgba(Look.accent.r, Look.accent.g, Look.accent.b, Look.light ? 0.14 : 0.2) : "transparent"
+                                    Behavior on color { ColorAnimation { duration: 90 } }
+                                    Glyph { anchors.centerIn: parent; name: mt.modelData.glyph; size: 19; stroke: mt.on ? 2.1 : 1.6; color: mt.on ? Look.accent : Look.sub }
                                     Rectangle {
                                         visible: mt.modelData.id === "updates" && Store.updateCount > 0
-                                        x: parent.width - 6
-                                        y: -3
+                                        x: parent.width - 14
+                                        y: -2
                                         width: Math.max(16, mub.implicitWidth + 6)
                                         height: 16
                                         radius: 8
@@ -779,7 +785,9 @@ ApplicationWindow {
                                     }
                                 }
                                 Text {
-                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    width: parent.width
+                                    horizontalAlignment: Text.AlignHCenter
+                                    elide: Text.ElideRight
                                     text: mt.modelData.label
                                     color: mt.on ? Look.accent : Look.sub
                                     font.family: Look.sans

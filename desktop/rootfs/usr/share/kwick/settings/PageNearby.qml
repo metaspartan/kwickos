@@ -107,6 +107,7 @@ ColumnLayout {
                     : page.st.effective === "contacts" ? ((page.st.known || []).length ? "Only devices you accepted before can find you and ask to send." : "No device is known yet. Choose Everyone for 10 Minutes to receive from a new device.")
                     : "Nobody can find this computer. You can still send to others."
             Seg {
+                Layout.maximumWidth: Math.max(180, page.width - 32)
                 options: [
                     { id: "off", label: "Off" },
                     { id: "contacts", label: "Known Devices" },
@@ -120,7 +121,9 @@ ColumnLayout {
             title: "Device name"
             subtitle: "Shown to the people who send you files"
             Rectangle {
-                implicitWidth: 230
+                Layout.fillWidth: page.width < 460
+                Layout.minimumWidth: 0
+                implicitWidth: page.width < 460 ? Math.max(160, page.width - 64) : 230
                 implicitHeight: Touch.hit(28)
                 radius: 7
                 color: Theme.field
@@ -179,6 +182,7 @@ ColumnLayout {
                     selectionColor: Theme.textSelection
                     selectedTextColor: Theme.text
                     maximumLength: 12
+                    clip: true
                     onEditingFinished: if (text.trim().length >= 4 && text.trim() !== page.st.pin) page.set("pin", text.trim())
                 }
             }

@@ -456,7 +456,7 @@ ApplicationWindow {
         Rectangle {
             id: macBar
             width: parent.width
-            height: win.compact ? Touch.hit(48) + Touch.hit(42) : Touch.hit(52)
+            height: win.compact ? Touch.hit(48) + Touch.hit(44) + 6 : Touch.hit(52)
             color: Look.toolbar
             readonly property real fixedW: 26 + macStop.implicitWidth + macMore.implicitWidth + macSeg.implicitWidth
             readonly property bool titleShown: !win.compact && width - fixedW - 230 >= 140
@@ -511,23 +511,28 @@ ApplicationWindow {
                     SearchField {
                         id: macSearch
                         Layout.fillWidth: win.compact
+                        Layout.minimumWidth: 0
                         Layout.preferredWidth: macBar.searchW
+                        placeholder: win.compact ? "Search processes" : "Search"
                         onTextChanged: win.query = text
                     }
                 }
                 Flickable {
                     visible: win.compact
                     Layout.fillWidth: true
-                    Layout.preferredHeight: Touch.hit(42)
-                    Layout.leftMargin: 10
-                    Layout.rightMargin: 10
+                    Layout.preferredHeight: Touch.hit(44)
+                    Layout.leftMargin: 12
+                    Layout.rightMargin: 12
+                    Layout.bottomMargin: 4
                     contentWidth: macSegCompact.implicitWidth
                     contentHeight: height
+                    interactive: contentWidth > width + 1
                     clip: true
                     flickDeceleration: Touch.pick(1500, 2600)
                     boundsBehavior: Flickable.StopAtBounds
                     Seg {
                         id: macSegCompact
+                        compact: true
                         anchors.verticalCenter: parent.verticalCenter
                         options: win.macTabs
                         current: win.macTab
@@ -621,16 +626,18 @@ ApplicationWindow {
                     Glyph { anchors.centerIn: parent; name: "menu"; size: 16; stroke: 1.6 }
                     MouseArea { id: hamb; anchors.fill: parent; hoverEnabled: true; onClicked: win.railOpen = !win.railOpen }
                 }
-                Text { text: "Machine Monitor"; color: Look.text; font.family: Look.sans; font.pixelSize: 12 }
-                Item { Layout.fillWidth: true }
+                Text { visible: !win.compact; text: "Machine Monitor"; color: Look.text; font.family: Look.sans; font.pixelSize: 12 }
+                Item { visible: !win.compact; Layout.fillWidth: true }
                 SearchField {
                     id: winSearch
-                    Layout.preferredWidth: Math.min(480, win.width * 0.4)
-                    placeholder: "Type a name, publisher, or PID to search"
+                    Layout.fillWidth: win.compact
+                    Layout.minimumWidth: 0
+                    Layout.preferredWidth: win.compact ? -1 : Math.min(480, win.width * 0.4)
+                    placeholder: win.compact ? "Search processes" : "Type a name, publisher, or PID to search"
                     onTextChanged: win.query = text
                 }
-                Item { Layout.fillWidth: true }
-                Item { implicitWidth: 120 }
+                Item { visible: !win.compact; Layout.fillWidth: true }
+                Item { visible: !win.compact; implicitWidth: 120 }
             }
         }
 
@@ -903,6 +910,8 @@ ApplicationWindow {
                 }
                 Item { Layout.fillWidth: true }
                 Seg {
+                    compact: win.compact
+                    Layout.maximumWidth: Math.max(160, gnuBar.width - 96)
                     options: [{ id: "processes", label: "Processes" }, { id: "resources", label: "Resources" }, { id: "filesystems", label: "File Systems" }]
                     current: win.gnuPage
                     onPicked: function (id) { win.gnuPage = id }

@@ -16,7 +16,7 @@ ApplicationWindow {
     title: "Settings"
     color: Theme.tint && !Touch.tablet ? "transparent" : Theme.bg
 
-    readonly property bool phone: width < 600
+    readonly property bool phone: width < 700
     readonly property bool narrow: width < 860
     readonly property bool efficient: typeof Platform !== "undefined" && Platform.efficient === true
     readonly property real kbInset: Touch.keyboardInset(Screen.devicePixelRatio, height)
@@ -183,6 +183,27 @@ ApplicationWindow {
     function matches(p, q) {
         var n = p.name.toLowerCase().replace(/[^a-z0-9]+/g, " ")
         return n.indexOf(q) === 0 || (" " + n + " " + (p.keys || "")).indexOf(" " + q.trim()) >= 0
+    }
+
+    readonly property var mobileGroups: {
+        var groups = []
+        var cur = []
+        for (var i = 0; i < pages.length; i++) {
+            var p = pages[i]
+            if (!pageShown(p))
+                continue
+            var hit = query === "" || p.name.toLowerCase().indexOf(query) >= 0 || matches(p, query) || (p.kde === true && kdeMatches(query))
+            if (!hit)
+                continue
+            if (p.gap && cur.length > 0 && query === "") {
+                groups.push(cur)
+                cur = []
+            }
+            cur.push({ page: p, index: i })
+        }
+        if (cur.length > 0)
+            groups.push(cur)
+        return groups
     }
 
     Component.onCompleted: {
@@ -403,9 +424,10 @@ ApplicationWindow {
 
                     Loader {
                         id: loader
+                        active: win.sized && win.activeKcm === "" && (!win.phone || win.detailShown || edgeSwipe.active || sidebar.x < 0)
                         x: win.pageMargin
                         width: flick.width - win.pageMargin * 2
-                        source: win.activeKcm !== "" ? "" : win.sub !== "" ? win.sub : win.pages[win.current].page
+                        source: active ? (win.sub !== "" ? win.sub : win.pages[win.current].page) : ""
                         onLoaded: flick.contentY = 0
                     }
                 }
@@ -454,10 +476,11 @@ ApplicationWindow {
         height: parent.height
         x: win.phone ? (win.detailShown ? (edgeSwipe.active ? -Math.round(width * 0.24 * (1 - edgeSwipe.progress)) : -width - 1) : 0) : (!win.narrow || win.navOpen ? 0 : -width - 1)
         visible: !win.narrow || x > -width - 1 || (win.phone && edgeSwipe.active)
-        color: Theme.tint && !win.narrow ? Qt.rgba(Theme.sidebar.r, Theme.sidebar.g, Theme.sidebar.b, Theme.light ? 0.84 : 0.82) : Theme.sidebar
+        color: win.phone ? Theme.bg : (Theme.tint && !win.narrow ? Qt.rgba(Theme.sidebar.r, Theme.sidebar.g, Theme.sidebar.b, Theme.light ? 0.84 : 0.82) : Theme.sidebar)
         Behavior on x { enabled: win.narrow && !edgeSwipe.active; NumberAnimation { duration: Touch.navMs(win.efficient, false); easing.type: Easing.OutCubic } }
 
         Rectangle {
+            visible: !win.phone
             width: 1
             height: parent.height
             anchors.right: parent.right
@@ -466,11 +489,27 @@ ApplicationWindow {
 
         ColumnLayout {
             anchors.fill: parent
-            anchors.margins: 14
-            anchors.bottomMargin: 14 + Math.max(Touch.homeInset, win.kbInset)
-            spacing: 4
+            anchors.leftMargin: win.phone ? 16 : 14
+            anchors.rightMargin: win.phone ? 16 : 14
+            anchors.topMargin: win.phone ? 14 : 14
+            anchors.bottomMargin: (win.phone ? 8 : 14) + Math.max(Touch.homeInset, win.kbInset)
+            spacing: win.phone ? 10 : 4
+
+            Text {
+                visible: win.phone
+                Layout.fillWidth: true
+                Layout.leftMargin: 2
+                Layout.topMargin: 6
+                Layout.bottomMargin: 2
+                text: "Settings"
+                color: Theme.text
+                font.family: Theme.sans
+                font.pixelSize: 28
+                font.weight: Font.Bold
+            }
 
             RowLayout {
+                visible: !win.phone
                 Layout.fillWidth: true
                 Layout.topMargin: 4
                 Layout.bottomMargin: 12
@@ -485,49 +524,58 @@ ApplicationWindow {
 
             Rectangle {
                 Layout.fillWidth: true
-                Layout.bottomMargin: 10
-                implicitHeight: Touch.hit(30)
-                radius: 8
+                Layout.minimumWidth: 0
+                Layout.bottomMargin: win.phone ? 4 : 10
+                implicitHeight: win.phone ? Math.max(44, Touch.hit(44)) : Touch.hit(30)
+                radius: win.phone ? 12 : 8
                 color: Theme.field
                 border.width: 1
-                border.color: Theme.line
+                border.color: searchField.activeFocus ? Theme.accent : Theme.line
                 Item {
-                    x: 9
+                    x: win.phone ? 14 : 9
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 13
-                    height: 13
-                    Rectangle { width: 9; height: 9; radius: 4.5; color: "transparent"; border.width: 1.5; border.color: Theme.sub }
-                    Rectangle { x: 8; y: 9; width: 5; height: 1.5; color: Theme.sub; rotation: 45; transformOrigin: Item.Left }
+                    width: win.phone ? 15 : 13
+                    height: win.phone ? 15 : 13
+                    Rectangle { width: win.phone ? 10 : 9; height: win.phone ? 10 : 9; radius: win.phone ? 5 : 4.5; color: "transparent"; border.width: 1.6; border.color: Theme.sub }
+                    Rectangle { x: win.phone ? 9 : 8; y: win.phone ? 10 : 9; width: win.phone ? 6 : 5; height: 1.6; color: Theme.sub; rotation: 45; transformOrigin: Item.Left }
                 }
                 TextInput {
                     id: searchField
                     anchors.fill: parent
-                    anchors.leftMargin: 30
-                    anchors.rightMargin: searchClear.visible ? 30 : 8
+                    anchors.leftMargin: win.phone ? 38 : 30
+                    anchors.rightMargin: searchClear.visible ? (win.phone ? 36 : 30) : 10
                     verticalAlignment: TextInput.AlignVCenter
                     color: Theme.text
                     font.family: Theme.sans
-                    font.pixelSize: 13
+                    font.pixelSize: win.phone ? 15 : 13
                     selectionColor: Theme.textSelection
                     selectedTextColor: Theme.text
                     clip: true
                     onTextChanged: win.query = text.toLowerCase()
-                    Text { visible: !searchField.text.length; anchors.verticalCenter: parent.verticalCenter; text: "Search"; color: Theme.sub; font: searchField.font }
+                    Text {
+                        visible: !searchField.text.length
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width
+                        elide: Text.ElideRight
+                        text: win.phone ? "Search Settings" : "Search"
+                        color: Theme.sub
+                        font: searchField.font
+                    }
                 }
                 Rectangle {
                     id: searchClear
                     visible: searchField.text.length > 0
                     anchors.right: parent.right
-                    anchors.rightMargin: 7
+                    anchors.rightMargin: win.phone ? 10 : 7
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 16
-                    height: 16
-                    radius: 8
+                    width: win.phone ? 18 : 16
+                    height: win.phone ? 18 : 16
+                    radius: width / 2
                     color: Theme.faint
                     Text { anchors.centerIn: parent; text: "×"; color: Theme.field; font.pixelSize: 12; font.weight: Font.Bold }
                     MouseArea {
                         anchors.fill: parent
-                        anchors.margins: (16 - Touch.hit(24)) / 2
+                        anchors.margins: (parent.width - Touch.hit(24)) / 2
                         cursorShape: Qt.PointingHandCursor
                         onClicked: { searchField.text = ""; searchField.forceActiveFocus() }
                     }
@@ -539,11 +587,11 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 contentWidth: width
-                contentHeight: navCol.implicitHeight + 6
+                contentHeight: (win.phone ? mobileCol.implicitHeight : navCol.implicitHeight) + (win.phone ? 16 : 6)
                 clip: true
                 flickDeceleration: Touch.pick(1500, 2600)
                 maximumFlickVelocity: Touch.pick(2500, 3800)
-                layer.enabled: !win.efficient && contentHeight > height
+                layer.enabled: !win.efficient && !win.phone && contentHeight > height
                 layer.effect: MultiEffect {
                     maskEnabled: true
                     maskSource: navMask
@@ -553,17 +601,144 @@ ApplicationWindow {
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar { policy: navFlick.contentHeight > navFlick.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
                 function reveal(it) {
+                    if (win.phone)
+                        return
                     if (it.y < contentY)
                         contentY = it.y
                     else if (it.y + it.height > contentY + height)
                         contentY = Math.min(it.y + it.height + 6 - height, Math.max(0, contentHeight - height))
                 }
+
+                ColumnLayout {
+                    id: mobileCol
+                    visible: win.phone
+                    width: navFlick.width
+                    spacing: 14
+
+                    Repeater {
+                        model: win.phone ? win.mobileGroups : []
+                        delegate: Rectangle {
+                            id: mCard
+                            required property var modelData
+                            Layout.fillWidth: true
+                            implicitHeight: mCardCol.implicitHeight
+                            radius: 14
+                            color: Theme.card
+                            border.width: 1
+                            border.color: Theme.line
+                            clip: true
+
+                            ColumnLayout {
+                                id: mCardCol
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                spacing: 0
+
+                                Repeater {
+                                    model: mCard.modelData
+                                    delegate: Rectangle {
+                                        id: mRow
+                                        required property var modelData
+                                        required property int index
+                                        readonly property bool last: index === mCard.modelData.length - 1
+                                        Layout.fillWidth: true
+                                        implicitHeight: Math.max(48, Touch.hit(48))
+                                        color: mArea.pressed ? Theme.hover : "transparent"
+                                        Behavior on color { ColorAnimation { duration: 90 } }
+
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 14
+                                            anchors.rightMargin: 14
+                                            spacing: 14
+                                            Image {
+                                                Layout.preferredWidth: 28
+                                                Layout.preferredHeight: 28
+                                                asynchronous: true
+                                                cache: true
+                                                source: "icons/obj-" + mRow.modelData.page.icon + ".svg"
+                                                sourceSize.width: 64
+                                                sourceSize.height: 64
+                                            }
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: mRow.modelData.page.name
+                                                color: Theme.text
+                                                font.family: Theme.sans
+                                                font.pixelSize: 15
+                                                elide: Text.ElideRight
+                                            }
+                                            Text {
+                                                text: "›"
+                                                color: Theme.sub
+                                                font.family: Theme.sans
+                                                font.pixelSize: 20
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            visible: !mRow.last
+                                            height: 1
+                                            color: Theme.line
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: 56
+                                            anchors.right: parent.right
+                                            anchors.bottom: parent.bottom
+                                        }
+
+                                        MouseArea {
+                                            id: mArea
+                                            anchors.fill: parent
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                win.navOpen = false
+                                                win.leave(function () {
+                                                    win.sub = ""
+                                                    win.kcmOpen = ""
+                                                    win.current = mRow.modelData.index
+                                                    win.detailShown = true
+                                                })
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Text {
+                        visible: win.phone && win.mobileGroups.length === 0
+                        Layout.fillWidth: true
+                        Layout.topMargin: 32
+                        horizontalAlignment: Text.AlignHCenter
+                        text: "No matching settings"
+                        color: Theme.sub
+                        font.family: Theme.sans
+                        font.pixelSize: 14
+                    }
+
+                    Text {
+                        visible: win.phone && win.mobileGroups.length > 0
+                        Layout.fillWidth: true
+                        Layout.topMargin: 2
+                        Layout.bottomMargin: 6
+                        horizontalAlignment: Text.AlignHCenter
+                        text: "Layout: " + ({ macos: "Cupertino", windows: "Redmond", linux: "Helsinki" }[Sys.layout] || Sys.layout) + "  •  Effects: " + Sys.preset.charAt(0).toUpperCase() + Sys.preset.slice(1)
+                        color: Theme.sub
+                        font.family: Theme.sans
+                        font.pixelSize: 12
+                        elide: Text.ElideRight
+                    }
+                }
+
                 ColumnLayout {
                     id: navCol
+                    visible: !win.phone
                     width: navFlick.width
                     spacing: 2
                     Repeater {
-                        model: win.pages
+                        model: !win.phone ? win.pages : []
                         delegate: Rectangle {
                             id: item
                             required property var modelData
@@ -608,7 +783,7 @@ ApplicationWindow {
             Item {
                 id: navMask
                 visible: false
-                layer.enabled: !win.efficient && navFlick.contentHeight > navFlick.height
+                layer.enabled: !win.efficient && !win.phone && navFlick.contentHeight > navFlick.height
                 width: navFlick.width
                 height: navFlick.height
                 readonly property real fade: navFlick.contentY + navFlick.height < navFlick.contentHeight - 1 ? Math.min(24, height / 4) : 0
@@ -623,6 +798,7 @@ ApplicationWindow {
             }
 
             Text {
+                visible: !win.phone
                 Layout.fillWidth: true
                 Layout.leftMargin: 6
                 Layout.topMargin: 6

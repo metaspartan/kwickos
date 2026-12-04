@@ -1572,13 +1572,15 @@ ApplicationWindow {
             anchors.bottom: parent.bottom
             anchors.rightMargin: 20
             anchors.bottomMargin: 20 + Math.max(Touch.homeInset, Touch.keyboardInset(Screen.devicePixelRatio, win.height))
-            width: 54
-            height: 54
-            radius: 27
+            width: 56
+            height: 56
+            radius: 28
             scale: fabArea.pressed ? 0.92 : 1.0
             Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
-            color: fabArea.pressed ? Look.accent : Look.accentText
-            Glyph { anchors.centerIn: parent; name: "compose"; size: 22; stroke: 2; color: "#ffffff" }
+            color: fabArea.pressed ? Look.accentText : Look.accent
+            border.width: 1
+            border.color: Qt.rgba(0, 0, 0, 0.16)
+            Glyph { anchors.centerIn: parent; name: "compose"; size: 22; stroke: 2; color: Look.onAccent }
             MouseArea {
                 id: fabArea
                 anchors.fill: parent

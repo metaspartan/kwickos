@@ -898,7 +898,7 @@ ColumnLayout {
                 clip: true
                 onTextChanged: page.hfError = ""
                 onAccepted: { hfSheet.close(); page.addHf() }
-                Text { visible: !hfInput.text.length; anchors.verticalCenter: parent.verticalCenter; text: "hf://unsloth/gemma-4-E4B-it-GGUF:Q4_K_M"; color: Theme.faint; font: hfInput.font }
+                Text { visible: !hfInput.text.length; anchors.verticalCenter: parent.verticalCenter; width: parent.width; elide: Text.ElideRight; text: "hf://owner/model:Q4_K_M"; color: Theme.faint; font: hfInput.font }
             }
         }
         Text {

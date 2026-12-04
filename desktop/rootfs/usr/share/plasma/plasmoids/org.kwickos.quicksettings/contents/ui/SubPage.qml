@@ -50,7 +50,7 @@ Item {
         id: foot
         anchors.bottom: parent.bottom
         width: parent.width
-        height: 48
+        height: Touch.hit(48)
         color: Fluent.footer
         radius: Fluent.overlayRadius - 1
 
@@ -70,7 +70,7 @@ Item {
             id: more
             x: 16
             anchors.verticalCenter: parent.verticalCenter
-            width: label.implicitWidth + 16
+            width: Math.min(parent.width - 32, label.implicitWidth + 16)
             height: Touch.hit(32)
             hoverEnabled: true
             onClicked: page.linkClicked()
@@ -83,8 +83,15 @@ Item {
 
             FluentText {
                 id: label
-                anchors.centerIn: parent
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                anchors.verticalCenter: parent.verticalCenter
+                horizontalAlignment: Text.AlignHCenter
                 text: page.link
+                maximumLineCount: 1
+                elide: Text.ElideRight
             }
         }
     }
