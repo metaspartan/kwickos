@@ -194,7 +194,7 @@ PlasmoidItem {
     Timer {
         id: nmCheck
         interval: root.expanded ? (root.nmRunning ? 30000 : 4000) : 60000
-        running: true
+        running: root.expanded || !root.nmRunning
         repeat: true
         triggeredOnStart: true
         onTriggered: exec.run("nmcli -t -f RUNNING general 2>/dev/null", out => root.nmRunning = out.trim() === "running")

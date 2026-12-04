@@ -201,7 +201,10 @@ Window {
         })
     }
 
-    onActiveChanged: if (active) keys.forceActiveFocus()
+    onActiveChanged: if (active) {
+        keys.forceActiveFocus()
+        refresh()
+    }
     Component.onCompleted: {
         requestActivate()
         keys.forceActiveFocus()
@@ -222,7 +225,7 @@ Window {
     Timer {
         interval: 2000
         repeat: true
-        running: win.visible
+        running: win.visible && Qt.application.state === Qt.ApplicationActive
         triggeredOnStart: true
         onTriggered: win.refresh()
     }

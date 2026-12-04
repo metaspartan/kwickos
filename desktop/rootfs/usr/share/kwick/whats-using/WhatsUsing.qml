@@ -249,10 +249,12 @@ Window {
         }
     }
 
+    onActiveChanged: if (active && statePath !== "") poll()
+
     Timer {
-        interval: win.scanned ? 400 : 150
+        interval: win.scanned ? 1500 : 150
         repeat: true
-        running: win.statePath !== ""
+        running: win.statePath !== "" && win.visible && Qt.application.state === Qt.ApplicationActive
         onTriggered: win.poll()
     }
 
