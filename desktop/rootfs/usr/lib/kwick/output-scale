@@ -28,7 +28,6 @@ placement() {
         dc=${XDG_CONFIG_HOME:-$HOME/.config}/kwick/dock.conf
         want=none
         [ "$(sed -n 's/^autohide=//p' "$dc" 2>/dev/null | tail -n 1)" = on ] && want=autohide
-        [ "$cls" = short ] && [ "$(sed -n 's/^autohideChosen=//p' "$dc" 2>/dev/null)" != 1 ] && want=autohide
         have=$(qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript 'panels().forEach(function (p) { if (p.location !== "top") print(p.hiding); })' 2>/dev/null | head -n 1)
         [ "$have" = "$want" ] || kwick-dock apply >/dev/null 2>&1
         printf '%s\n' "$cls" > "$sc"

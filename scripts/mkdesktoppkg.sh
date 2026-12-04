@@ -68,6 +68,9 @@ if [ "$1" = triggered ]; then
   exit 0
 fi
 [ "$1" = configure ] || exit 0
+if [ ! -e /etc/xdg/kwalletrc ] && [ ! -e /etc/sudoers.d/kwick-live ] && [ -f /usr/share/kwick/kwalletrc ]; then
+  mkdir -p /etc/xdg && install -m 644 /usr/share/kwick/kwalletrc /etc/xdg/kwalletrc
+fi
 FIRST=0; ADOPT=0
 if [ -z "${2:-}" ]; then
   if grep -qs Desktop /etc/kwick-edition; then ADOPT=1; else FIRST=1; fi

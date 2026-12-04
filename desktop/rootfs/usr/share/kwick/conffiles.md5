@@ -69,3 +69,4 @@ bff053b62d864aa469e4584d7b17ddc6  /etc/xdg/plasma-workspace/env/30-kwick-nix.sh
 841c51e522f264d8d868d637baea62ed  /etc/xdg/kdeglobals
 72fe06947661e6aaace7accbdcc9c719  /etc/xdg/mimeapps.list
 2347570d237d47e25176ab0967bc8530  /etc/xdg/haruna/haruna.conf
+cd2b331723c3539e8e9778f271839c2c  /etc/NetworkManager/conf.d/20-kwick-wifi.conf

@@ -56,12 +56,11 @@ ensure() {
 
 short_screen() { [ "$(cat "${XDG_STATE_HOME:-$HOME/.local/state}/kwick/screen-class" 2>/dev/null)" = short ]; }
 eff_size() { v=$(val iconSize 48); [ "$(get sizeChosen)" != 1 ] && [ "$v" = 48 ] && short_screen && v=36; printf '%s' "$v"; }
-eff_autohide() { v=$(val autohide off); [ "$(get autohideChosen)" != 1 ] && [ "$v" = off ] && short_screen && v=on; printf '%s' "$v"; }
+eff_autohide() { val autohide off; }
 
 preamble() {
   sz=$(val iconSize 48); ah=$(val autohide off)
   [ "$(get sizeChosen)" = 1 ] || [ "$sz" != 48 ] || sz='"auto"'
-  [ "$(get autohideChosen)" = 1 ] || [ "$ah" != off ] || ah=auto
   printf 'var KWICK_DOCK = {position: "%s", iconSize: %s, autohide: "%s", floating: "%s", magnify: "%s", pinned: "%s"};\n' \
     "$(val position bottom)" "$sz" "$ah" "$(val floating on)" "$(val magnify on)" "$(val pinned "$default_pinned")"
 }

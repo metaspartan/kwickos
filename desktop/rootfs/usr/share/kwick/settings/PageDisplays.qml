@@ -225,6 +225,11 @@ ColumnLayout {
         wrapMode: Text.WordWrap
     }
 
+    DisplayOutputs {
+        Layout.fillWidth: true
+        visible: page.session === "plasma" || page.session === "kde"
+    }
+
     SectionTitle {
         visible: !page.tiling && page.session !== "none"
         text: "ARRANGEMENT"

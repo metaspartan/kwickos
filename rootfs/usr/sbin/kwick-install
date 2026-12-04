@@ -2223,7 +2223,8 @@ cfg_autologin() {
 }
 
 cfg_liveclean() {
-	rm -f "$T/etc/xdg/kscreenlockerrc" "$T/etc/xdg/powerdevilrc" "$T/etc/sudoers.d/kwick-live" "$T/etc/kwick-live" "$T/etc/xdg/autostart/kwick-installer-live.desktop" "$T/usr/lib/kwick/installer-live"
+	rm -f "$T/etc/xdg/kscreenlockerrc" "$T/etc/xdg/powerdevilrc" "$T/etc/sudoers.d/kwick-live" "$T/etc/kwick-live" "$T/etc/xdg/autostart/kwick-installer-live.desktop" "$T/usr/lib/kwick/installer-live" "$T/etc/xdg/kwalletrc"
+	[ ! -f "$T/usr/share/kwick/kwalletrc" ] || install -m 644 "$T/usr/share/kwick/kwalletrc" "$T/etc/xdg/kwalletrc"
 	: >"$T/etc/machine-id"
 	uuidgen 2>/dev/null | tr -d '-' >"$T/etc/machine-id"
 	[ -s "$T/etc/machine-id" ] || cat /proc/sys/kernel/random/uuid | tr -d '-' >"$T/etc/machine-id"

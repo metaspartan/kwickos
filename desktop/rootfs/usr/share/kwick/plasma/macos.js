@@ -1,7 +1,7 @@
 var dockCfg = {
     position: "bottom",
     iconSize: "auto",
-    autohide: "auto",
+    autohide: "off",
     floating: "on",
     pinned: "org.kde.dolphin.desktop,kwick-apps.desktop,firefox-esr.desktop,org.kde.konsole.desktop,org.kde.kate.desktop,kwick-store.desktop,kwick-settings.desktop"
 };
@@ -16,7 +16,7 @@ try {
     shortScreen = false;
 }
 if (dockCfg.iconSize === "auto") { dockCfg.iconSize = shortScreen ? 36 : 48; }
-if (dockCfg.autohide === "auto") { dockCfg.autohide = shortScreen ? "on" : "off"; }
+if (dockCfg.autohide === "auto") { dockCfg.autohide = "off"; }
 
 var desktopsArray = desktopsForActivity(currentActivity());
 for (var j = 0; j < desktopsArray.length; j++) {
