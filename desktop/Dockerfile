@@ -54,6 +54,7 @@ RUN WALLPAPERS_SRC=/walls/wallpapers bash /walls/scripts/mkwallpapers.sh /walls/
 FROM scratch AS plugins
 COPY --from=kwinflip /flip/out/ /kwin-flip/
 COPY --from=kwinglass /glass/out/ /kwin-liquidglass/
+COPY --from=kwintablet /tablet/out/ /kwin-tablet/
 COPY --from=macstyle /style/out/ /kwin-macstyle/
 COPY --from=spotlight /spot/out/ /kwin-spotlight/
 COPY --from=settingsapp /sapp/out/ /kwin-settings/
