@@ -18,7 +18,17 @@ ColumnLayout {
     property bool noteBad: false
     property var hotspotInfo: ({})
     property double watchStarted: 0
+    property var wifiCheck: ({})
+    property bool checking: false
+    property int checkedFailures: -1
 
+    readonly property var failures: wifi.failures || []
+    readonly property bool flapping: failures.length >= 2
+    readonly property var wifiIssue: {
+        var list = (page.wifiCheck.issues || []).filter(function (i) { return i.severity === "warning" })
+        var fixable = list.filter(function (i) { return i.command !== "" })
+        return fixable.length ? fixable[0] : list.length ? list[0] : null
+    }
     readonly property bool mac: Sys.layout === "macos"
     readonly property bool windows: Sys.layout === "windows"
     readonly property var wifi: st.wifi || ({ available: false, enabled: false, networks: [], known: [] })
@@ -136,6 +146,8 @@ ColumnLayout {
             try {
                 page.st = JSON.parse(out)
                 page.loaded = true
+                if (page.checkedFailures < 0)
+                    page.checkWifi()
             } catch (e) {
                 page.loaded = true
             }
@@ -237,6 +249,31 @@ ColumnLayout {
         page.st = s
         page.act("priority", cmds.join(" && "))
     }
+
+    function checkWifi() {
+        if (page.checking)
+            return
+        page.checking = true
+        page.checkedFailures = page.failures.length
+        var last = page.failures.length ? page.failures[page.failures.length - 1].reason : 0
+        ex.run("kwick-hwcheck wifi --json --reason " + (parseInt(last) || 0) + " 2>/dev/null", function (out) {
+            page.checking = false
+            try { page.wifiCheck = JSON.parse(out) } catch (e) { page.wifiCheck = ({}) }
+        })
+    }
+
+    function fixWifi(issue) {
+        var cmd = issue.command.indexOf("pkexec ") === 0 ? Sys.elevated(issue.command.slice(7)) : issue.command
+        page.act("wififix", cmd, function (out, code) {
+            if (code === 0) {
+                page.note = issue.fix + ": done"
+                page.noteBad = false
+            }
+            page.checkWifi()
+        })
+    }
+
+    onFailuresChanged: if (page.loaded && page.failures.length !== page.checkedFailures) checkWifi()
 
     function loadHotspot() {
         ex.run("kwick-network hotspot status 2>/dev/null", function (out) {
@@ -528,6 +565,21 @@ ColumnLayout {
         font.family: Theme.sans
         font.pixelSize: 12
         wrapMode: Text.WordWrap
+    }
+
+    Banner {
+        visible: page.flapping || page.wifiIssue !== null
+        tone: page.flapping || (page.wifiIssue && page.wifiIssue.severity === "warning") ? "warn" : "info"
+        title: page.flapping ? "Wi-Fi keeps disconnecting: " + page.failures[page.failures.length - 1].text.replace(/\.$/, "") : page.wifiIssue ? page.wifiIssue.text : ""
+        text: page.wifiIssue ? (page.flapping ? page.wifiIssue.text + ". " : "") + page.wifiIssue.fix : page.checking ? "Checking the Wi-Fi driver…" : ""
+        Spinner { visible: page.checking || page.busyKey === "wififix"; Layout.preferredWidth: 14; Layout.preferredHeight: 14 }
+        Btn {
+            visible: page.wifiIssue !== null && page.wifiIssue.command !== ""
+            enabled: page.busyKey !== "wififix"
+            text: "Fix"
+            primary: true
+            onClicked: page.fixWifi(page.wifiIssue)
+        }
     }
 
     SectionTitle { visible: page.wifi.available; text: "WI-FI" }
@@ -1387,6 +1439,7 @@ ColumnLayout {
                 } else {
                     joinPanel.error = page.lastLine(out) || "Could not join the network"
                     pwField.focusField()
+                    page.checkWifi()
                 }
                 page.load()
             })

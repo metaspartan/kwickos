@@ -20,6 +20,8 @@ pub struct Env {
     pub log_file: Option<PathBuf>,
     pub renderer: Option<String>,
     pub modinfo_dir: Option<PathBuf>,
+    pub nm_dir: Option<PathBuf>,
+    pub iw_dir: Option<PathBuf>,
 }
 
 impl Env {
@@ -38,6 +40,8 @@ impl Env {
             log_file: std::env::var("KWICK_HWCHECK_DMESG").ok().filter(|s| !s.is_empty()).map(PathBuf::from),
             renderer: std::env::var("KWICK_HWCHECK_RENDERER").ok(),
             modinfo_dir: std::env::var("KWICK_HWCHECK_MODINFO").ok().filter(|s| !s.is_empty()).map(PathBuf::from),
+            nm_dir: std::env::var("KWICK_HWCHECK_NM").ok().filter(|s| !s.is_empty()).map(PathBuf::from),
+            iw_dir: std::env::var("KWICK_HWCHECK_IW").ok().filter(|s| !s.is_empty()).map(PathBuf::from),
         }
     }
 

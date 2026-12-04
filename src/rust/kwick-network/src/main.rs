@@ -559,6 +559,8 @@ fn parse_devices(status_text: &str, show_text: &str) -> Vec<Value> {
             "connection": rf(&d, "connection"),
             "uuid": rf(&d, "uuid"),
             "driver": driver,
+            "path": rs(r, "GENERAL.DBUS-PATH", ""),
+            "reason": num(&first_word(&rs(r, "GENERAL.REASON", "")), 0),
             "vendor": rs(r, "GENERAL.VENDOR", ""),
             "product": rs(r, "GENERAL.PRODUCT", ""),
             "hwaddr": rs(r, "GENERAL.HWADDR", ""),
@@ -1205,8 +1207,13 @@ fn gather() -> Value {
         });
         let profiles = pout.map(|p| parse_profiles(&p)).unwrap_or_default();
         let aps = aout.map(|a| parse_aps(&a)).unwrap_or_default();
+        let wifi_paths: Vec<String> = devices.iter().filter(|d| gs(d, "type") == "wifi").map(|d| gs(d, "path").to_string()).filter(|p| !p.is_empty()).collect();
         for (k, v) in assemble(&gen, devices, &cons, &profiles, &aps) {
             m.insert(k, v);
+        }
+        let text = failures_path().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+        if let Some(w) = m.get_mut("wifi").and_then(|w| w.as_object_mut()) {
+            w.insert("failures".into(), Value::Array(recent_failures(&text, now_secs(), &wifi_paths)));
         }
     }
     m.insert("dns".into(), json!({"resolved": resolved_active(), "servers": resolv_servers()}));
@@ -1507,12 +1514,14 @@ fn wifi_settings(ssid: &str, kind: &str, secret: &str, o: &JoinOpts) -> dbus::Se
         "wep" => {
             sec.push(("key-mgmt".into(), Var::S("none".into())));
             sec.push(("wep-key0".into(), Var::S(secret.into())));
+            sec.push(("wep-key-flags".into(), Var::U(0)));
             let n = secret.chars().count();
             sec.push(("wep-key-type".into(), Var::U(if (n == 10 || n == 26) && is_hex(secret) { 1 } else { 2 })));
         }
         "psk" | "sae" => {
             sec.push(("key-mgmt".into(), Var::S(if kind == "sae" { "sae" } else { "wpa-psk" }.into())));
             sec.push(("psk".into(), Var::S(secret.into())));
+            sec.push(("psk-flags".into(), Var::U(0)));
             if ap {
                 sec.push(("proto".into(), Var::As(vec!["rsn".into()])));
                 sec.push(("pairwise".into(), Var::As(vec!["ccmp".into()])));
@@ -1536,6 +1545,7 @@ fn wifi_settings(ssid: &str, kind: &str, secret: &str, o: &JoinOpts) -> dbus::Se
             }
             if o.eap != "tls" {
                 x.push(("password".into(), Var::S(secret.into())));
+                x.push(("password-flags".into(), Var::U(0)));
             }
             s.push(("802-1x".into(), x));
         }
@@ -1630,32 +1640,107 @@ fn add_connection(s: &dbus::Settings) -> String {
 }
 
 fn nm_error(text: &str) -> String {
-    let lines: Vec<&str> = splitlines(strip(text)).into_iter().filter(|l| !strip(l).is_empty()).collect();
+    let lines: Vec<&str> = splitlines(strip(text)).into_iter().filter(|l| !strip(l).is_empty() && !strip(l).starts_with("Hint:")).collect();
     let msg = lines.last().map(|s| s.to_string()).unwrap_or_else(|| "NetworkManager reported an error".into());
     let msg = match msg.strip_prefix("Error:") {
         Some(r) => r.trim_start_matches(is_ws).to_string(),
         None => msg,
     };
-    let low = msg.to_lowercase();
-    if low.contains("secrets were required") || low.contains("no secrets") || low.contains("802.1x supplicant") || low.contains("(7)") {
-        return "The password is incorrect or the network refused the login.".into();
+    let low = lines.join("\n").to_lowercase();
+    if let Some(m) = failure_message(&low) {
+        return m.into();
     }
     if low.contains("no suitable device") {
         return "No Wi-Fi device is free to join this network.".into();
     }
-    if low.contains("no network with ssid") {
-        return "The network is out of range.".into();
-    }
     if low.contains("not authorized") || low.contains("insufficient privileges") {
         return "Not allowed to change this network.".into();
     }
-    if low.contains("timeout") || low.contains("timed out") {
-        return "The network did not answer in time.".into();
-    }
-    if low.contains("ip configuration could not be reserved") || low.contains("ip config") {
-        return "Connected, but no IP address was received.".into();
-    }
     msg
+}
+
+const WRONG_PASSWORD: &str = "The password is incorrect or the network refused the login.";
+
+fn failure_message(low: &str) -> Option<&'static str> {
+    let has = |s: &str| low.contains(s);
+    if has("took too long to authenticate") || has("supplicant-timeout") {
+        return Some("The Wi-Fi login timed out: check the password and move closer to the router.");
+    }
+    if has("supplicant configuration failed") {
+        return Some("The Wi-Fi security settings were rejected: forget the network and join it again.");
+    }
+    if has("secrets were required") || has("no valid secrets") || has("invalid secrets") || has("no secrets") || has("802.1x supplicant") || has("(7)") {
+        return Some(WRONG_PASSWORD);
+    }
+    if has("ip configuration could not be reserved") || has("dhcp client") || has("ip config") {
+        return Some("Joined the network, but it gave no IP address (DHCP did not answer).");
+    }
+    if has("no network with ssid") || has("wi-fi network could not be found") {
+        return Some("The network is out of range.");
+    }
+    if has("firmware for the device may be missing") || has("firmware missing") {
+        return Some("The Wi-Fi firmware is missing: open the Wi-Fi check in Settings > Network.");
+    }
+    if has("timeout") || has("timed out") {
+        return Some("The network did not answer in time.");
+    }
+    None
+}
+
+pub fn reason_message(code: u32) -> Option<(&'static str, &'static str)> {
+    Some(match code {
+        7 | 8 | 10 => ("wrong-password", WRONG_PASSWORD),
+        9 => ("bad-settings", "The Wi-Fi security settings were rejected: forget the network and join it again."),
+        11 => ("auth-timeout", "The Wi-Fi login timed out: check the password and move closer to the router."),
+        5 | 15 | 16 | 17 => ("no-dhcp", "Joined the network, but it gave no IP address (DHCP did not answer)."),
+        53 => ("out-of-range", "The network is out of range."),
+        35 => ("firmware", "The Wi-Fi firmware is missing: open the Wi-Fi check in Settings > Network."),
+        36 => ("removed", "The Wi-Fi device disappeared: its driver stopped."),
+        _ => return None,
+    })
+}
+
+const FAILURE_WINDOW: u64 = 900;
+
+fn failures_path() -> Option<String> {
+    env_nonempty("KWICK_NETWORK_FAILURES").or_else(|| env_nonempty("XDG_RUNTIME_DIR").map(|d| format!("{}/kwick-network-failures", d)))
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+pub fn record_failure(path: &str, reason: u32) {
+    let Some(f) = failures_path() else { return };
+    if path.is_empty() || path.contains(char::is_whitespace) {
+        return;
+    }
+    let old = std::fs::read_to_string(&f).unwrap_or_default();
+    let mut lines: Vec<String> = old.lines().filter(|l| !l.trim().is_empty()).map(|l| l.to_string()).collect();
+    lines.push(format!("{} {} {}", now_secs(), path, reason));
+    let keep = lines.len().saturating_sub(20);
+    let body: String = lines[keep..].iter().map(|l| format!("{}\n", l)).collect();
+    let tmp = format!("{}.new", f);
+    if std::fs::write(&tmp, body).is_ok() {
+        let _ = std::fs::rename(&tmp, &f);
+    }
+}
+
+fn recent_failures(text: &str, now: u64, paths: &[String]) -> Vec<Value> {
+    let mut out = Vec::new();
+    for l in text.lines() {
+        let p: Vec<&str> = l.split_whitespace().collect();
+        if p.len() != 3 || !paths.iter().any(|x| x == p[1]) {
+            continue;
+        }
+        let (Ok(t), Ok(code)) = (p[0].parse::<u64>(), p[2].parse::<u32>()) else { continue };
+        if t > now || now - t > FAILURE_WINDOW {
+            continue;
+        }
+        let (id, text) = reason_message(code).unwrap_or(("other", "The connection failed."));
+        out.push(json!({"time": t, "reason": code, "id": id, "text": text}));
+    }
+    out
 }
 
 fn die_nm(out: &str, err: &str) -> ! {
@@ -2499,6 +2584,8 @@ mod tests {
         assert!(matches!(setting(&s, "802-11-wireless", "ssid"), Some(Var::Ay(b)) if b == b"Home"));
         assert_eq!(var_str(setting(&s, "802-11-wireless-security", "key-mgmt")), "wpa-psk");
         assert_eq!(var_str(setting(&s, "802-11-wireless-security", "psk")), "secret123");
+        assert!(matches!(setting(&s, "802-11-wireless-security", "psk-flags"), Some(Var::U(0))));
+        assert!(setting(&s, "connection", "permissions").is_none());
         assert!(setting(&wifi_settings("Cafe", "open", "", &JoinOpts::default()), "802-11-wireless-security", "key-mgmt").is_none());
         let jo = JoinOpts { hidden: true, eap: "ttls".into(), phase2: "pap".into(), identity: "me".into(), anonymous: "anon".into(), ca_cert: "/etc/ca.pem".into(), ..Default::default() };
         let h = wifi_settings("Lab", "eap", "pw", &jo);
@@ -2559,6 +2646,39 @@ mod tests {
         assert_eq!(nm_error("Error: Connection activation failed: Secrets were required, but not provided."), "The password is incorrect or the network refused the login.");
         assert_eq!(nm_error("Error: No network with SSID 'x' found."), "The network is out of range.");
         assert_eq!(nm_error("Error: something odd"), "something odd");
+        let hint = "Error: Connection activation failed: Secrets were required, but not provided\nHint: use 'journalctl -xe NM_CONNECTION=1 + NM_DEVICE=wlan0' to get more details.\n";
+        assert_eq!(nm_error(hint), WRONG_PASSWORD);
+        assert_eq!(
+            nm_error("Error: Connection activation failed: 802.1X supplicant took too long to authenticate\nHint: use 'journalctl -xe' to get more details."),
+            "The Wi-Fi login timed out: check the password and move closer to the router."
+        );
+        assert_eq!(
+            nm_error("Error: Connection activation failed: IP configuration could not be reserved (no available address, timeout, etc.)"),
+            "Joined the network, but it gave no IP address (DHCP did not answer)."
+        );
+        assert_eq!(nm_error("Error: Connection activation failed: The Wi-Fi network could not be found"), "The network is out of range.");
+        assert_eq!(nm_error("Error: Connection activation failed: The connection attempt timed out"), "The network did not answer in time.");
+        assert_eq!(nm_error("Error: Connection activation failed: 802.1X supplicant configuration failed"), "The Wi-Fi security settings were rejected: forget the network and join it again.");
+        assert_eq!(nm_error("Error: Connection activation failed: No valid secrets"), WRONG_PASSWORD);
+        assert_eq!(reason_message(8).unwrap().0, "wrong-password");
+        assert_eq!(reason_message(11).unwrap().0, "auth-timeout");
+        assert_eq!(reason_message(16).unwrap().0, "no-dhcp");
+        assert!(reason_message(0).is_none());
+    }
+
+    #[test]
+    fn recent_wifi_failures() {
+        let w = "/org/freedesktop/NetworkManager/Devices/3".to_string();
+        let text = "1000 /org/freedesktop/NetworkManager/Devices/3 7\n1500 /org/freedesktop/NetworkManager/Devices/3 11\n1600 /org/freedesktop/NetworkManager/Devices/2 17\nbad line\n1700 /org/freedesktop/NetworkManager/Devices/3 99\n";
+        let f = recent_failures(text, 1800, &[w.clone()]);
+        assert_eq!(f.len(), 3);
+        assert_eq!((gs(&f[1], "id"), gi(&f[1], "reason")), ("auth-timeout", 11));
+        assert_eq!(gs(&f[2], "id"), "other");
+        assert_eq!(recent_failures(text, 2450, &[w.clone()]).len(), 1);
+        assert!(recent_failures(text, 1800, &[]).is_empty());
+        assert_eq!(dbus::failed_transition("org.freedesktop.NetworkManager.Device", "StateChanged", 120, 8), Some(8));
+        assert_eq!(dbus::failed_transition("org.freedesktop.NetworkManager.Device", "StateChanged", 30, 8), None);
+        assert_eq!(dbus::failed_transition("org.freedesktop.NetworkManager.Device", "StateChanged", 120, 0), None);
     }
 
     #[test]
