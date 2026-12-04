@@ -219,7 +219,7 @@ ColumnLayout {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 14
-                Image { Layout.preferredWidth: 48; Layout.preferredHeight: 48; source: "/usr/share/kwick/settings/icons/obj-update.svg"; sourceSize.width: 96; sourceSize.height: 96 }
+                Image { Layout.preferredWidth: 48; Layout.preferredHeight: 48; asynchronous: true; cache: true; source: "/usr/share/kwick/settings/icons/obj-update.svg"; sourceSize.width: 96; sourceSize.height: 96 }
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 3

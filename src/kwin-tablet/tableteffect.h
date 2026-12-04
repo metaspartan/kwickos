@@ -13,6 +13,7 @@
 #include <QTimer>
 #include <QVariantList>
 
+#include <array>
 #include <memory>
 
 class QAction;
@@ -45,6 +46,7 @@ class TabletEffect : public QuickSceneEffect
     Q_PROPERTY(int radius READ radius NOTIFY configChanged)
     Q_PROPERTY(QString layout READ layout NOTIFY configChanged)
     Q_PROPERTY(int duration READ duration NOTIFY configChanged)
+    Q_PROPERTY(int transitionDuration READ transitionDuration NOTIFY transitionDurationChanged)
 
 public:
     TabletEffect();
@@ -81,6 +83,7 @@ public:
     int radius() const;
     QString layout() const;
     int duration() const;
+    int transitionDuration() const;
 
     Q_INVOKABLE void activate(KWin::Window *window);
     Q_INVOKABLE void close(KWin::Window *window);
@@ -98,6 +101,7 @@ Q_SIGNALS:
     void dragChanged();
     void touchingChanged();
     void configChanged();
+    void transitionDurationChanged();
 
 private:
     struct Saved
@@ -107,6 +111,9 @@ private:
         QRectF restore;
         bool pending = false;
         QList<QMetaObject::Connection> connections;
+        mutable QRect cachedFrame;
+        mutable int cachedRadius = -1;
+        mutable QRegion cachedCorners;
     };
 
     enum class Source {
@@ -139,7 +146,6 @@ private:
     bool fillable(Window *window) const;
     bool switchable(Window *window) const;
     bool hasSwitchable() const;
-    bool framed(EffectWindow *w) const;
     void windowAdded(Window *window);
     void windowRemoved(Window *window);
     void windowActivated(Window *window);
@@ -149,6 +155,10 @@ private:
     void setPhase(const QString &phase);
     void setTarget(int index);
     void setTouching(bool touching);
+    void setTransitionDuration(int ms);
+    int computeTransitionDuration(qreal remainingDist, qreal velocityToward, int minMs, int maxMs) const;
+    qreal effectiveSlideX(qreal rawX, qreal screenW) const;
+    void updateNeedsPaint();
     void begin(Source source);
     void seedDrag(const QPointF &delta);
     void track(const QPointF &delta);
@@ -156,6 +166,7 @@ private:
     void held();
     void topRelease();
     void complete();
+    void goHome(int durationMs);
     void resetMultiTouch();
     QPointF pinchDrag(const QPointF &centroid, qreal ratio) const;
     static QPointF touchCentroid(const QHash<qint32, QPointF> &points);
@@ -167,10 +178,11 @@ private:
     bool homeBarTracking() const;
     QRectF homeBarRect(Output *output, qreal bottom) const;
     QRectF homeBarRect(Window *window) const;
+    QRect homeBarRepaintRect(const QRectF &bar, bool tracking = false) const;
     QRectF homeBarZone() const;
     bool ensureShader();
     bool ensureCornerTexture(int size, uint format);
-    void drawCorners(const RenderTarget &renderTarget, const RenderViewport &viewport, EffectWindow *w, const QList<QRect> &corners, int texel);
+    void drawCorners(const RenderTarget &renderTarget, const RenderViewport &viewport, EffectWindow *w, const std::array<QRect, 4> &corners, int count, int texel);
     void drawHomeBar(const RenderTarget &renderTarget, const RenderViewport &viewport, Output *screen, const QRectF &baseBar);
 
     bool m_tablet = false;
@@ -182,7 +194,9 @@ private:
     bool m_reduceMotion = false;
     int m_radius = 12;
     QString m_layout;
-    int m_duration = 260;
+    int m_duration = 220;
+    int m_transitionDuration = 220;
+    bool m_needsPaint = false;
 
     QHash<Window *, Saved> m_saved;
     QHash<QString, QString> m_names;
@@ -228,10 +242,20 @@ private:
 
     QPointer<Window> m_homeBarWindow;
     QRectF m_homeBarPainted;
+    QRect m_homeBarDamage;
+    QRectF m_homeBarZoneCached;
     QRectF m_trackBar;
 
     std::unique_ptr<GLShader> m_shader;
     bool m_shaderFailed = false;
+    int m_uMvp = -1;
+    int m_uMode = -1;
+    int m_uRect = -1;
+    int m_uRadius = -1;
+    int m_uScale = -1;
+    int m_uTex = -1;
+    int m_uColor = -1;
+    int m_uEdge = -1;
     std::unique_ptr<GLTexture> m_cornerTexture;
     std::unique_ptr<GLFramebuffer> m_cornerFramebuffer;
 };

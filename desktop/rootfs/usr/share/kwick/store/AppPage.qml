@@ -15,6 +15,7 @@ ColumnLayout {
     readonly property var a: Object.assign({}, seed, d, { key: page.key })
     readonly property bool archLike: a.src === "arch" || a.src === "aur"
     readonly property bool vendor: a.src === "vendor"
+    readonly property bool efficient: typeof Platform !== "undefined" && Platform.efficient === true
     readonly property var perms: d.permissions || []
     readonly property var sec: d.security || null
     readonly property var sandbox: d.sandbox || null
@@ -389,7 +390,7 @@ ColumnLayout {
         orientation: ListView.Horizontal
         spacing: page.width < 480 ? 10 : 14
         clip: true
-        flickDeceleration: 1500
+        flickDeceleration: Touch.pick(1500, 2600)
         boundsBehavior: Flickable.StopAtBounds
         model: page.a.shots || []
         ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
@@ -400,17 +401,20 @@ ColumnLayout {
             width: img.status === Image.Ready && img.implicitHeight > 0 ? Math.min(shots.width * 0.88, height * img.implicitWidth / img.implicitHeight) : Math.min(shots.width * 0.88, height * 16 / 10)
             radius: Look.mac ? 10 : 8
             color: Look.card
+            clip: page.efficient
             Image {
                 id: img
                 anchors.fill: parent
                 source: sh.modelData.thumb
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
-                sourceSize.height: 760
-                smooth: true
-                mipmap: true
-                layer.enabled: true
-                layer.smooth: true
+                cache: true
+                sourceSize.width: page.efficient ? 640 : 1200
+                sourceSize.height: page.efficient ? 420 : 760
+                smooth: !page.efficient
+                mipmap: !page.efficient
+                layer.enabled: !page.efficient
+                layer.smooth: !page.efficient
                 layer.effect: MultiEffect {
                     maskEnabled: true
                     maskSource: shMask
@@ -421,12 +425,12 @@ ColumnLayout {
             Rectangle {
                 id: shMask
                 visible: false
-                layer.enabled: true
-                layer.smooth: true
+                layer.enabled: !page.efficient
+                layer.smooth: !page.efficient
                 width: img.width
                 height: img.height
                 radius: sh.radius
-                antialiasing: true
+                antialiasing: !page.efficient
             }
             Rectangle {
                 anchors.fill: parent
@@ -517,10 +521,10 @@ ColumnLayout {
                 radius: 6
                 color: Look.light ? "#f6f6f8" : "#1a1a1c"
                 clip: true
-                layer.enabled: true
-                layer.smooth: true
+                layer.enabled: !page.efficient
+                layer.smooth: !page.efficient
                 layer.effect: MultiEffect { maskEnabled: true; maskSource: roundMask15; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
-                Rectangle { id: roundMask15; width: parent.width; height: parent.height; radius: parent.radius; visible: false; layer.enabled: true }
+                Rectangle { id: roundMask15; width: parent.width; height: parent.height; radius: parent.radius; visible: false; layer.enabled: !page.efficient }
                 Text {
                     id: pk
                     x: 10

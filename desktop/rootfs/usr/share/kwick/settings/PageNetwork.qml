@@ -21,6 +21,12 @@ ColumnLayout {
     property var wifiCheck: ({})
     property bool checking: false
     property int checkedFailures: -1
+    property var cellular: ({ available: false, enabled: false, modems: [] })
+    property bool cellularLoading: false
+    property bool cellApnOpen: false
+    property bool cellSmsOpen: false
+    property bool cellInfoOpen: false
+    readonly property var modem: (cellular.modems && cellular.modems.length > 0) ? cellular.modems[0] : null
 
     readonly property var failures: wifi.failures || []
     readonly property bool flapping: failures.length >= 2
@@ -45,6 +51,8 @@ ColumnLayout {
         for (var i = 0; i < all.length; i++)
             if (all[i].kind !== "wifi" && (all[i].state === "connected" || (all[i].state === "unmanaged" && all[i].address !== "")))
                 return { kind: all[i].kind, name: all[i].label, device: all[i] }
+        if (page.modem && page.modem.state === "connected")
+            return { kind: "mobile", name: page.modem.carrier || "Cellular", device: null }
         return null
     }
 
@@ -69,7 +77,49 @@ ColumnLayout {
 
     function lastLine(out) {
         var lines = String(out).split("\n").filter(function (l) { return l.trim() !== "" })
-        return lines.length ? lines[lines.length - 1].replace(/^kwick-network: /, "") : ""
+        return lines.length ? lines[lines.length - 1].replace(/^kwick-(?:network|cellular): /, "") : ""
+    }
+
+    function cellularStatusText(m) {
+        if (!m) return ""
+        if (m.sim && m.sim.locked) return "SIM Locked"
+        if (!page.cellular.enabled) return "Mobile Data Off"
+        if (m.state === "connected") return "Connected"
+        if (m.state === "registered") return "Registered"
+        if (m.state === "searching") return "Searching…"
+        if (m.state === "disabled") return "Off"
+        if (m.state === "failed") return "No Service"
+        return "Not connected"
+    }
+
+    function loadCellular() {
+        if (page.cellularLoading)
+            return
+        page.cellularLoading = true
+        ex.run("kwick-cellular status 2>/dev/null", function (out, code) {
+            page.cellularLoading = false
+            if (code !== 0 || out.trim() === "")
+                return
+            try {
+                page.cellular = JSON.parse(out)
+            } catch (e) {
+            }
+        })
+    }
+
+    function actCellular(key, cmd, after) {
+        page.busyKey = key
+        page.note = ""
+        ex.run(cmd + " 2>&1", function (out, code) {
+            page.busyKey = ""
+            if (code !== 0) {
+                page.note = page.lastLine(out) || "Something went wrong"
+                page.noteBad = true
+            }
+            if (after) after(out, code)
+            page.loadCellular()
+            page.load()
+        })
     }
 
     function wifiDevice(name) {
@@ -292,6 +342,7 @@ ColumnLayout {
 
     Component.onCompleted: {
         load()
+        loadCellular()
         arm()
         scanLater.start()
     }
@@ -306,6 +357,31 @@ ColumnLayout {
         repeat: true
         running: page.visible && page.wifi.enabled && Qt.application.state === Qt.ApplicationActive
         onTriggered: page.scan()
+    }
+    Timer {
+        interval: 15000
+        repeat: true
+        running: page.visible && page.cellular.available && Qt.application.state === Qt.ApplicationActive
+        onTriggered: page.loadCellular()
+    }
+
+    component CellBars: Row {
+        id: cb
+        property int level: 0
+        property color ink: Theme.text
+        property color dim: Theme.faint
+        spacing: 2
+        Repeater {
+            model: 4
+            delegate: Rectangle {
+                required property int index
+                width: 3
+                height: 4 + index * 3
+                radius: 1
+                anchors.bottom: parent.bottom
+                color: index < cb.level ? cb.ink : cb.dim
+            }
+        }
     }
 
     component IconRow: Item {
@@ -744,6 +820,210 @@ ColumnLayout {
                     anchors.bottom: parent.bottom
                 }
             }
+        }
+    }
+
+    SectionTitle { visible: page.cellular.available && page.modem !== null; text: "CELLULAR" }
+    Banner {
+        visible: page.cellular.available && page.modem !== null && page.modem.sim && page.modem.sim.locked === true
+        tone: "warn"
+        title: "SIM Card Locked"
+        text: "Enter your SIM PIN to unlock cellular service and mobile data."
+        Field {
+            id: cellPinField
+            Layout.fillWidth: false
+            Layout.preferredWidth: 120
+            password: true
+            maximumLength: 8
+            placeholder: "SIM PIN"
+            onAccepted: {
+                if (/^\d{4,8}$/.test(cellPinField.text.trim()) && page.busyKey !== "cellpin")
+                    page.actCellular("cellpin", "kwick-cellular pin unlock " + page.quote(cellPinField.text.trim()), function (out, code) { if (code === 0) cellPinField.text = "" })
+            }
+        }
+        Btn {
+            text: "Unlock"
+            primary: true
+            enabled: /^\d{4,8}$/.test(cellPinField.text.trim()) && page.busyKey !== "cellpin"
+            onClicked: page.actCellular("cellpin", "kwick-cellular pin unlock " + page.quote(cellPinField.text.trim()), function (out, code) { if (code === 0) cellPinField.text = "" })
+        }
+    }
+    Card {
+        visible: page.cellular.available && page.modem !== null
+        IconRow {
+            title: (page.modem && page.modem.carrier) ? page.modem.carrier : "Cellular"
+            bold: true
+            glyph: "mobile"
+            tint: page.cellular.enabled && page.modem && (page.modem.state === "connected" || page.modem.state === "registered") ? "#30d158" : page.idleTile
+            dot: page.modem && page.modem.state === "connected" ? Theme.good : page.modem && page.modem.sim && page.modem.sim.locked ? Theme.warn : Theme.faint
+            subtitle: page.modem ? [page.cellularStatusText(page.modem), page.modem.phone_number ? "My Number: " + page.modem.phone_number : ""].filter(function (x) { return x }).join(" · ") : ""
+            CellBars {
+                visible: page.modem !== null
+                level: page.modem ? (page.modem.bars || 0) : 0
+                height: 14
+            }
+            Pill {
+                visible: page.modem !== null && (page.modem.tech || "") !== ""
+                text: page.modem ? (page.modem.tech || "") : ""
+                tone: page.modem && String(page.modem.tech || "").indexOf("5G") === 0 ? "good" : "neutral"
+            }
+            Spinner { visible: page.busyKey === "celldata"; Layout.preferredWidth: 14; Layout.preferredHeight: 14 }
+            Toggle {
+                checked: page.cellular.enabled === true
+                enabled: page.busyKey !== "celldata"
+                onToggled: v => page.actCellular("celldata", "kwick-cellular data " + (v ? "on" : "off"))
+            }
+        }
+        IconRow {
+            visible: page.modem !== null
+            title: "Data Roaming"
+            subtitle: "Allow mobile data when outside your carrier's home network"
+            glyph: ""
+            indent: 58
+            Spinner { visible: page.busyKey === "cellroam"; Layout.preferredWidth: 14; Layout.preferredHeight: 14 }
+            Toggle {
+                checked: page.modem ? page.modem.roaming_allowed === true : false
+                enabled: page.busyKey !== "cellroam"
+                onToggled: v => page.actCellular("cellroam", "kwick-cellular roaming " + (v ? "on" : "off"))
+            }
+        }
+        IconRow {
+            visible: page.modem !== null
+            title: "Network Mode"
+            subtitle: "Choose the preferred cellular network generation"
+            glyph: ""
+            indent: 58
+            Spinner { visible: page.busyKey === "cellmode"; Layout.preferredWidth: 14; Layout.preferredHeight: 14 }
+            Seg {
+                current: page.modem ? (page.modem.preferred_mode || "auto") : "auto"
+                options: [
+                    { id: "auto", label: "Automatic" },
+                    { id: "5g", label: "5G" },
+                    { id: "4g", label: "4G LTE" },
+                    { id: "3g", label: "3G" }
+                ]
+                onPicked: id => page.actCellular("cellmode", "kwick-cellular mode " + id)
+            }
+        }
+        IconRow {
+            visible: page.modem !== null
+            title: "Access Point Name (APN)"
+            subtitle: page.modem && page.modem.apn ? page.modem.apn : "Automatic"
+            glyph: ""
+            indent: 58
+            last: !page.cellApnOpen && !page.cellSmsOpen && !page.cellInfoOpen && !(page.modem && (page.modem.sms_supported || page.modem.imei || page.modem.model))
+            Btn {
+                text: page.cellApnOpen ? "Close" : "Configure"
+                onClicked: {
+                    page.cellApnOpen = !page.cellApnOpen
+                    if (page.cellApnOpen && page.modem) {
+                        cellApnField.text = page.modem.apn || ""
+                        cellApnUser.text = ""
+                        cellApnPass.text = ""
+                    }
+                }
+            }
+        }
+        ColumnLayout {
+            visible: page.cellApnOpen && page.modem !== null
+            Layout.fillWidth: true
+            Layout.leftMargin: 58
+            Layout.rightMargin: 16
+            Layout.topMargin: 10
+            Layout.bottomMargin: 12
+            spacing: 8
+            Field { id: cellApnField; placeholder: "Carrier APN (e.g. fast.t-mobile.com)" }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Field { id: cellApnUser; placeholder: "Username (optional)" }
+                Field { id: cellApnPass; placeholder: "Password (optional)"; password: true }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Text { Layout.fillWidth: true; text: "Saves the carrier APN profile and reconnects mobile data."; color: Theme.sub; font.family: Theme.sans; font.pixelSize: 12; wrapMode: Text.WordWrap }
+                Btn {
+                    text: "Save & Apply"
+                    primary: true
+                    enabled: cellApnField.text.trim() !== "" && page.busyKey !== "cellapn"
+                    onClicked: {
+                        var cmd = "kwick-cellular apn " + page.quote(cellApnField.text.trim())
+                        if (cellApnUser.text.trim() !== "" || cellApnPass.text !== "")
+                            cmd += " " + page.quote(cellApnUser.text.trim()) + " " + page.quote(cellApnPass.text)
+                        page.actCellular("cellapn", cmd, function (out, code) {
+                            if (code === 0) {
+                                page.cellApnOpen = false
+                                page.note = "APN updated"
+                                page.noteBad = false
+                            }
+                        })
+                    }
+                }
+            }
+        }
+        Rectangle { visible: page.cellApnOpen; Layout.fillWidth: true; Layout.leftMargin: 58; implicitHeight: 1; color: Theme.line }
+        IconRow {
+            visible: page.modem !== null && (page.modem.sms_supported === true || (page.modem.imei || "") !== "" || (page.modem.model || "") !== "")
+            title: "SIM & Modem Details"
+            subtitle: page.modem ? [page.modem.manufacturer, page.modem.model].filter(function (x) { return x }).join(" ") || "Cellular modem information" : ""
+            glyph: ""
+            indent: 58
+            last: !page.cellSmsOpen && !page.cellInfoOpen
+            Btn {
+                visible: page.modem !== null && page.modem.sms_supported === true
+                text: page.cellSmsOpen ? "Hide SMS" : "Send SMS"
+                onClicked: page.cellSmsOpen = !page.cellSmsOpen
+            }
+            Btn {
+                text: page.cellInfoOpen ? "Hide Info" : "Modem Info"
+                onClicked: page.cellInfoOpen = !page.cellInfoOpen
+            }
+        }
+        ColumnLayout {
+            visible: page.cellSmsOpen && page.modem !== null && page.modem.sms_supported === true
+            Layout.fillWidth: true
+            Layout.leftMargin: 58
+            Layout.rightMargin: 16
+            Layout.topMargin: 10
+            Layout.bottomMargin: 12
+            spacing: 8
+            Field { id: cellSmsTo; placeholder: "Recipient phone number (e.g. +15551234567)" }
+            Field { id: cellSmsBody; placeholder: "Text message" }
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                Btn {
+                    text: "Send"
+                    primary: true
+                    enabled: cellSmsTo.text.trim() !== "" && cellSmsBody.text.trim() !== "" && page.busyKey !== "cellsms"
+                    onClicked: page.actCellular("cellsms", "kwick-cellular sms send " + page.quote(cellSmsTo.text.trim()) + " " + page.quote(cellSmsBody.text.trim()), function (out, code) {
+                        if (code === 0) {
+                            cellSmsBody.text = ""
+                            page.cellSmsOpen = false
+                            page.note = "SMS sent"
+                            page.noteBad = false
+                        }
+                    })
+                }
+            }
+        }
+        Rectangle { visible: page.cellSmsOpen && page.cellInfoOpen; Layout.fillWidth: true; Layout.leftMargin: 58; implicitHeight: 1; color: Theme.line }
+        ColumnLayout {
+            visible: page.cellInfoOpen && page.modem !== null
+            Layout.fillWidth: true
+            Layout.leftMargin: 58
+            Layout.rightMargin: 16
+            Layout.topMargin: 8
+            Layout.bottomMargin: 14
+            spacing: 6
+            InfoRow { label: "My Number"; value: page.modem ? (page.modem.phone_number || "") : ""; labelWidth: 110 }
+            InfoRow { label: "Carrier"; value: page.modem ? (page.modem.carrier || "") : ""; labelWidth: 110 }
+            InfoRow { label: "Modem"; value: page.modem ? [page.modem.manufacturer, page.modem.model].filter(function (x) { return x }).join(" ") : ""; labelWidth: 110 }
+            InfoRow { label: "IMEI"; value: page.modem ? (page.modem.imei || "") : ""; mono: true; labelWidth: 110 }
+            InfoRow { label: "ICCID"; value: page.modem && page.modem.sim ? (page.modem.sim.iccid || "") : ""; mono: true; labelWidth: 110 }
+            InfoRow { label: "IMSI"; value: page.modem && page.modem.sim ? (page.modem.sim.imsi || "") : ""; mono: true; labelWidth: 110 }
+            InfoRow { label: "Interface"; value: page.modem ? (page.modem.primary_port || "") : ""; mono: true; labelWidth: 110 }
+            InfoRow { label: "Signal"; value: page.modem && page.modem.signal > 0 ? page.modem.signal + "%" : ""; labelWidth: 110 }
         }
     }
 

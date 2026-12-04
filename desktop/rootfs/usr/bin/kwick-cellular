@@ -1,0 +1,798 @@
+#!/usr/bin/env python3
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+
+
+def mmcli_bin():
+    return os.environ.get("KWICK_MMCLI", "mmcli")
+
+
+def nmcli_bin():
+    return os.environ.get("KWICK_NMCLI", "nmcli")
+
+
+def apn_xml_path():
+    return os.environ.get("KWICK_APN_XML", "/usr/share/mobile-broadband-provider-info/serviceproviders.xml")
+
+
+def fail(msg, code=1):
+    sys.stderr.write("kwick-cellular: %s\n" % msg)
+    sys.exit(code)
+
+
+def emit(obj):
+    sys.stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
+
+
+def load_fixture():
+    path = os.environ.get("KWICK_CELLULAR_FIXTURE", "")
+    if not path:
+        return None
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError) as e:
+        fail("could not load fixture: %s" % e)
+
+
+def has_bin(cmd):
+    if cmd.endswith(".py"):
+        return os.path.isfile(cmd)
+    if os.path.sep in cmd or (os.altsep and os.altsep in cmd):
+        return os.path.isfile(cmd) and os.access(cmd, os.X_OK)
+    return shutil.which(cmd) is not None
+
+
+def cmd_argv(b, args):
+    if b.endswith(".py"):
+        return [sys.executable, b] + list(args)
+    return [b] + list(args)
+
+
+def run_cmd(argv, timeout=15):
+    try:
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+        return p.returncode, p.stdout, p.stderr
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 127, "", str(e)
+
+
+def run_mm(*args, as_json=False):
+    b = mmcli_bin()
+    if not has_bin(b):
+        return 127, None if as_json else "", "mmcli not found"
+    argv = cmd_argv(b, (["-J"] if as_json else []) + list(args))
+    code, out, err = run_cmd(argv)
+    if as_json:
+        if code != 0 or not out.strip():
+            return code, None, err.strip()
+        try:
+            return 0, json.loads(out), err.strip()
+        except ValueError as e:
+            return 1, None, str(e)
+    return code, out, err.strip()
+
+
+def run_nm(*args):
+    b = nmcli_bin()
+    if not has_bin(b):
+        return 127, "", "nmcli not found"
+    code, out, err = run_cmd(cmd_argv(b, args))
+    return code, out, err.strip()
+
+
+def tail_id(path):
+    s = str(path or "").strip()
+    if not s or s == "--":
+        return ""
+    return s.rsplit("/", 1)[-1]
+
+
+def clean_val(v):
+    if v is None:
+        return ""
+    s = str(v).strip()
+    if s in ("--", "unknown", "none"):
+        return ""
+    return s
+
+
+def signal_bars(pct):
+    if pct <= 0:
+        return 0
+    if pct <= 25:
+        return 1
+    if pct <= 50:
+        return 2
+    if pct <= 75:
+        return 3
+    return 4
+
+
+def format_phone(raw):
+    s = clean_val(raw)
+    if not s:
+        return ""
+    digits = re.sub(r"\D", "", s)
+    if len(digits) == 11 and digits.startswith("1"):
+        return "+1 (%s) %s-%s" % (digits[1:4], digits[4:7], digits[7:11])
+    if len(digits) == 10:
+        return "(%s) %s-%s" % (digits[0:3], digits[3:6], digits[6:10])
+    if s.startswith("+"):
+        return "+" + digits
+    return s
+
+
+def map_tech(techs):
+    if isinstance(techs, str):
+        techs = [t.strip() for t in re.split(r"[,\s]+", techs) if t.strip()]
+    lower = {str(t).strip().lower() for t in (techs or []) if str(t).strip()}
+    if "5gnr" in lower and "lte" in lower:
+        return "5G NSA"
+    if "5gnr" in lower:
+        return "5G"
+    if "lte" in lower:
+        return "LTE"
+    if lower & {"4g"}:
+        return "4G"
+    if lower & {"umts", "hsdpa", "hsupa", "hspa", "hspa-plus", "evdo0", "evdoa", "evdob", "3g"}:
+        return "3G"
+    if lower & {"gsm", "gsm-compact", "gprs", "edge", "1xrtt", "2g"}:
+        return "2G"
+    return ""
+
+
+def map_state(raw_state, sim_locked):
+    if sim_locked:
+        return "locked"
+    s = str(raw_state or "").strip().lower()
+    if s in ("connected", "registered", "searching", "locked", "disabled", "failed"):
+        return s
+    if s in ("connecting", "disconnecting", "enabling", "disabling", "initializing"):
+        return "searching"
+    if s == "enabled":
+        return "searching"
+    return "disabled"
+
+
+def parse_preferred_mode(modes_text):
+    s = str(modes_text or "").lower()
+    m = re.search(r"preferred:\s*([a-z0-9]+)", s)
+    if m:
+        p = m.group(1)
+        if p in ("5g", "4g", "3g"):
+            return p
+    m2 = re.search(r"allowed:\s*([a-z0-9,\s]+)", s)
+    if m2:
+        allowed = {x.strip() for x in m2.group(1).split(",") if x.strip()}
+        if allowed == {"3g"}:
+            return "3g"
+        if allowed <= {"4g", "3g"} and "4g" in allowed:
+            return "4g"
+    return "auto"
+
+
+def wwan_radio_enabled():
+    code, out, _ = run_nm("radio", "wwan")
+    if code != 0:
+        return False
+    return out.strip().lower() == "enabled"
+
+
+def find_cellular_connections():
+    code, out, _ = run_nm("-t", "-f", "UUID,TYPE,NAME,ACTIVE", "connection", "show")
+    if code != 0:
+        return []
+    conns = []
+    for line in out.splitlines():
+        parts = line.split(":")
+        if len(parts) < 4:
+            continue
+        uuid, ctype, name, active = parts[0], parts[1], parts[2], parts[3]
+        if ctype in ("gsm", "cdma"):
+            conns.append({"uuid": uuid, "type": ctype, "name": name, "active": active == "yes"})
+    return conns
+
+
+def read_nm_gsm_props(uuid):
+    if not uuid:
+        return {"apn": "", "roaming_allowed": True}
+    code, out, _ = run_nm("-t", "-f", "gsm.apn,gsm.home-only", "connection", "show", "uuid", uuid)
+    if code != 0:
+        return {"apn": "", "roaming_allowed": True}
+    apn = ""
+    roaming = True
+    for line in out.splitlines():
+        if ":" not in line:
+            continue
+        k, v = line.split(":", 1)
+        k = k.strip()
+        v = v.strip()
+        if k == "gsm.apn" and v != "--":
+            apn = v
+        elif k == "gsm.home-only":
+            roaming = v.lower() not in ("yes", "true", "1")
+    return {"apn": apn, "roaming_allowed": roaming}
+
+
+def parse_sim(sim_path, unlock_required):
+    sid = tail_id(sim_path)
+    lock = clean_val(unlock_required).lower()
+    locked = lock not in ("", "none")
+    sim = {
+        "present": bool(sid),
+        "locked": locked,
+        "lock_reason": lock if locked else "",
+        "iccid": "",
+        "operator_name": "",
+        "imsi": "",
+    }
+    if not sid:
+        return sim
+    code, data, _ = run_mm("-i", sid, as_json=True)
+    if code != 0 or not isinstance(data, dict):
+        return sim
+    props = (data.get("sim") or {}).get("properties") or {}
+    sim["iccid"] = clean_val(props.get("iccid"))
+    sim["operator_name"] = clean_val(props.get("operator-name"))
+    sim["imsi"] = clean_val(props.get("imsi"))
+    return sim
+
+
+def parse_bearer_apn(bearer_paths):
+    for bp in bearer_paths or []:
+        bid = tail_id(bp)
+        if not bid:
+            continue
+        code, data, _ = run_mm("-b", bid, as_json=True)
+        if code == 0 and isinstance(data, dict):
+            apn = clean_val(((data.get("bearer") or {}).get("properties") or {}).get("apn"))
+            if apn:
+                return apn
+    return ""
+
+
+def list_sms_for_modem(mid):
+    code, data, _ = run_mm("-m", mid, "--messaging-list-sms", as_json=True)
+    if code != 0 or not isinstance(data, dict):
+        return False, []
+    paths = data.get("modem.messaging.sms")
+    if paths is None:
+        paths = ((data.get("modem") or {}).get("messaging") or {}).get("sms")
+    if not isinstance(paths, list):
+        return True, []
+    msgs = []
+    for p in paths:
+        sid = tail_id(p)
+        if not sid:
+            continue
+        c2, sdata, _ = run_mm("-m", mid, "-s", sid, as_json=True)
+        if c2 != 0 or not isinstance(sdata, dict):
+            continue
+        sms = sdata.get("sms") or {}
+        content = sms.get("content") or {}
+        props = sms.get("properties") or {}
+        msgs.append({
+            "id": sid,
+            "number": clean_val(content.get("number")),
+            "text": str(content.get("text") or ""),
+            "state": clean_val(props.get("state")),
+            "timestamp": clean_val(props.get("timestamp")),
+        })
+    return True, msgs
+
+
+def list_calls_for_modem(mid):
+    code, data, _ = run_mm("-m", mid, "--voice-list-calls", as_json=True)
+    if code != 0 or not isinstance(data, dict):
+        return False, []
+    paths = data.get("modem.voice.call")
+    if paths is None:
+        paths = ((data.get("modem") or {}).get("voice") or {}).get("call")
+    if not isinstance(paths, list):
+        return True, []
+    calls = []
+    for p in paths:
+        cid = tail_id(p)
+        if not cid:
+            continue
+        c2, cdata, _ = run_mm("-m", mid, "-o", cid, as_json=True)
+        if c2 != 0 or not isinstance(cdata, dict):
+            continue
+        props = (cdata.get("call") or {}).get("properties") or {}
+        state = clean_val(props.get("state")).lower()
+        calls.append({
+            "id": cid,
+            "number": clean_val(props.get("number")),
+            "state": state,
+            "direction": clean_val(props.get("direction")).lower(),
+        })
+    return True, calls
+
+
+def build_modem(mid, wwan_on, nm_props, has_active_nm):
+    code, data, _ = run_mm("-m", mid, as_json=True)
+    if code != 0 or not isinstance(data, dict):
+        return None
+    modem = data.get("modem") or {}
+    gen = modem.get("generic") or {}
+    gpp = modem.get("3gpp") or {}
+
+    sim = parse_sim(gen.get("sim"), gen.get("unlock-required"))
+    state = map_state(gen.get("state"), sim["locked"])
+
+    sq = gen.get("signal-quality")
+    sig_raw = sq.get("value") if isinstance(sq, dict) else sq
+    try:
+        sig = max(0, min(100, int(str(sig_raw or "0").strip())))
+    except ValueError:
+        sig = 0
+
+    own_nums = gen.get("own-numbers") or []
+    phone = ""
+    if isinstance(own_nums, list):
+        for n in own_nums:
+            f = format_phone(n)
+            if f:
+                phone = f
+                break
+    elif isinstance(own_nums, str):
+        phone = format_phone(own_nums)
+
+    carrier = clean_val(gpp.get("operator-name")) or sim["operator_name"]
+    imei = clean_val(gpp.get("imei")) or clean_val(gen.get("equipment-identifier"))
+    eps_apn = clean_val(((gpp.get("eps") or {}).get("initial-bearer-settings") or {}).get("apn"))
+    bearer_apn = parse_bearer_apn(gen.get("bearers"))
+    apn = nm_props.get("apn") or bearer_apn or eps_apn
+
+    sms_ok, msgs = list_sms_for_modem(mid)
+    voice_ok, calls = list_calls_for_modem(mid)
+    active_calls = [c for c in calls if c.get("state") not in ("terminated", "")]
+
+    data_enabled = bool(wwan_on and (state == "connected" or has_active_nm or state in ("registered", "searching")))
+
+    return {
+        "id": str(mid),
+        "manufacturer": clean_val(gen.get("manufacturer")),
+        "model": clean_val(gen.get("model")),
+        "imei": imei,
+        "state": state,
+        "primary_port": clean_val(gen.get("primary-port")),
+        "carrier": carrier,
+        "signal": sig,
+        "bars": signal_bars(sig),
+        "tech": map_tech(gen.get("access-technologies")),
+        "phone_number": phone,
+        "sim": sim,
+        "data_enabled": data_enabled,
+        "roaming_allowed": bool(nm_props.get("roaming_allowed", True)),
+        "apn": apn,
+        "preferred_mode": parse_preferred_mode(gen.get("current-modes")),
+        "sms_supported": sms_ok,
+        "voice_supported": voice_ok,
+        "sms_count": len(msgs),
+        "active_calls": active_calls,
+    }
+
+
+def list_modem_ids():
+    code, data, _ = run_mm("-L", as_json=True)
+    if code != 0 or not isinstance(data, dict):
+        return []
+    paths = data.get("modem-list") or []
+    return [tail_id(p) for p in paths if tail_id(p)]
+
+
+def pick_modem_id(explicit_id=None):
+    if explicit_id is not None and str(explicit_id).strip() != "":
+        return str(explicit_id).strip()
+    ids = list_modem_ids()
+    if not ids:
+        fail("no cellular modem detected")
+    return ids[0]
+
+
+def cmd_status(modem_filter=None):
+    fx = load_fixture()
+    if fx is not None:
+        st = fx.get("status", fx)
+        if modem_filter is not None:
+            st = dict(st)
+            st["modems"] = [m for m in st.get("modems", []) if str(m.get("id")) == str(modem_filter)]
+            st["available"] = len(st["modems"]) > 0
+        emit(st)
+        return
+
+    ids = list_modem_ids()
+    if modem_filter is not None:
+        ids = [i for i in ids if i == str(modem_filter)]
+    if not ids:
+        emit({"available": False, "enabled": False, "modems": []})
+        return
+
+    wwan_on = wwan_radio_enabled()
+    conns = find_cellular_connections()
+    primary_conn = next((c for c in conns if c["active"]), conns[0] if conns else None)
+    nm_props = read_nm_gsm_props(primary_conn["uuid"] if primary_conn else "")
+    has_active_nm = any(c["active"] for c in conns)
+
+    modems = []
+    for mid in ids:
+        m = build_modem(mid, wwan_on, nm_props, has_active_nm)
+        if m is not None:
+            modems.append(m)
+
+    emit({
+        "available": len(modems) > 0,
+        "enabled": wwan_on,
+        "modems": modems,
+    })
+
+
+def ensure_gsm_connection(apn=None, user=None, password=None, home_only=None):
+    conns = find_cellular_connections()
+    target = next((c for c in conns if c["active"]), conns[0] if conns else None)
+    if target is None:
+        argv = ["connection", "add", "type", "gsm", "con-name", "Cellular", "ifname", "*", "connection.autoconnect", "yes"]
+        if apn is not None:
+            argv += ["gsm.apn", apn]
+        if user is not None:
+            argv += ["gsm.username", user]
+        if password is not None:
+            argv += ["gsm.password", password]
+        if home_only is not None:
+            argv += ["gsm.home-only", "yes" if home_only else "no"]
+        code, _, err = run_nm(*argv)
+        if code != 0:
+            fail(err or "could not create cellular connection")
+        conns = find_cellular_connections()
+        return conns[0]["uuid"] if conns else "Cellular"
+
+    argv = ["connection", "modify", "uuid", target["uuid"]]
+    if apn is not None:
+        argv += ["gsm.apn", apn]
+    if user is not None:
+        argv += ["gsm.username", user]
+    if password is not None:
+        argv += ["gsm.password", password]
+    if home_only is not None:
+        argv += ["gsm.home-only", "yes" if home_only else "no"]
+    if len(argv) > 4:
+        code, _, err = run_nm(*argv)
+        if code != 0:
+            fail(err or "could not update cellular connection")
+    return target["uuid"]
+
+
+def cmd_data(action):
+    if action not in ("on", "off"):
+        fail("usage: kwick-cellular data on|off", 2)
+    fx = load_fixture()
+    if fx is not None:
+        emit({"ok": True, "data_enabled": action == "on"})
+        return
+    if action == "on":
+        code, _, err = run_nm("radio", "wwan", "on")
+        if code != 0:
+            fail(err or "could not enable mobile data")
+        conns = find_cellular_connections()
+        if conns:
+            run_nm("connection", "up", "uuid", conns[0]["uuid"])
+    else:
+        for c in find_cellular_connections():
+            if c["active"]:
+                run_nm("connection", "down", "uuid", c["uuid"])
+        code, _, err = run_nm("radio", "wwan", "off")
+        if code != 0:
+            fail(err or "could not disable mobile data")
+    emit({"ok": True, "data_enabled": action == "on"})
+
+
+def cmd_roaming(action):
+    if action not in ("on", "off"):
+        fail("usage: kwick-cellular roaming on|off", 2)
+    fx = load_fixture()
+    if fx is not None:
+        emit({"ok": True, "roaming_allowed": action == "on"})
+        return
+    ensure_gsm_connection(home_only=(action == "off"))
+    emit({"ok": True, "roaming_allowed": action == "on"})
+
+
+def cmd_apn(args):
+    if len(args) < 1 or len(args) > 3:
+        fail("usage: kwick-cellular apn <apn> [user] [password]", 2)
+    apn = args[0].strip()
+    if not apn or re.search(r"[\r\n\x00]", apn):
+        fail("invalid APN", 2)
+    user = args[1] if len(args) >= 2 else None
+    password = args[2] if len(args) >= 3 else None
+    fx = load_fixture()
+    if fx is not None:
+        emit({"ok": True, "apn": apn})
+        return
+    ident = ensure_gsm_connection(apn=apn, user=user, password=password)
+    if re.match(r"^[0-9a-fA-F-]{36}$", ident):
+        run_nm("connection", "up", "uuid", ident)
+    else:
+        run_nm("connection", "up", ident)
+    emit({"ok": True, "apn": apn})
+
+
+def cmd_pin(args, modem_filter=None):
+    if len(args) != 2 or args[0] != "unlock":
+        fail("usage: kwick-cellular pin unlock <pin>", 2)
+    pin = args[1].strip()
+    if not re.match(r"^\d{4,8}$", pin):
+        fail("SIM PIN must be 4 to 8 digits", 2)
+    fx = load_fixture()
+    if fx is not None:
+        emit({"ok": True, "unlocked": True})
+        return
+    mid = pick_modem_id(modem_filter)
+    code, data, err = run_mm("-m", mid, as_json=True)
+    if code != 0 or not isinstance(data, dict):
+        fail(err or "could not inspect modem")
+    sim_id = tail_id(((data.get("modem") or {}).get("generic") or {}).get("sim"))
+    if not sim_id:
+        fail("no SIM card detected")
+    code, _, err = run_mm("--sim=%s" % sim_id, "--pin=%s" % pin)
+    if code != 0:
+        fail(err or "incorrect SIM PIN")
+    emit({"ok": True, "unlocked": True, "sim": sim_id})
+
+
+def cmd_mode(mode, modem_filter=None):
+    if mode not in ("auto", "5g", "4g", "3g"):
+        fail("usage: kwick-cellular mode auto|5g|4g|3g", 2)
+    fx = load_fixture()
+    if fx is not None:
+        emit({"ok": True, "preferred_mode": mode})
+        return
+    mid = pick_modem_id(modem_filter)
+    attempts = {
+        "auto": [["--set-allowed-modes=any"]],
+        "5g": [["--set-allowed-modes=5g|4g|3g", "--set-preferred-mode=5g"], ["--set-allowed-modes=5g|4g", "--set-preferred-mode=5g"], ["--set-allowed-modes=5g"]],
+        "4g": [["--set-allowed-modes=4g|3g", "--set-preferred-mode=4g"], ["--set-allowed-modes=4g"]],
+        "3g": [["--set-allowed-modes=3g", "--set-preferred-mode=none"], ["--set-allowed-modes=3g"]],
+    }[mode]
+    last_err = ""
+    for flags in attempts:
+        code, _, err = run_mm("-m", mid, *flags)
+        if code == 0:
+            emit({"ok": True, "preferred_mode": mode})
+            return
+        last_err = err
+    fail(last_err or "could not change network mode")
+
+
+def escape_mm_kv(text):
+    return str(text).replace("\\", "\\\\").replace("'", "\\'").replace(",", "\\,")
+
+
+def cmd_sms(args, modem_filter=None):
+    if not args:
+        fail("usage: kwick-cellular sms list | send <number> <text>", 2)
+    sub = args[0]
+    fx = load_fixture()
+    if sub == "list":
+        if fx is not None:
+            emit({"messages": fx.get("messages", [])})
+            return
+        mid = pick_modem_id(modem_filter)
+        ok, msgs = list_sms_for_modem(mid)
+        if not ok:
+            fail("SMS is not supported on this modem")
+        emit({"messages": msgs})
+        return
+    if sub == "send":
+        if len(args) < 3:
+            fail("usage: kwick-cellular sms send <number> <text>", 2)
+        number = args[1].strip()
+        text = " ".join(args[2:])
+        if not number or not re.match(r"^[+0-9*#() -]{3,32}$", number):
+            fail("invalid phone number", 2)
+        if not text:
+            fail("message text cannot be empty", 2)
+        if fx is not None:
+            emit({"ok": True, "sent": True, "number": number})
+            return
+        mid = pick_modem_id(modem_filter)
+        kv = "text='%s',number='%s'" % (escape_mm_kv(text), escape_mm_kv(number))
+        code, out, err = run_mm("-m", mid, "--messaging-create-sms=%s" % kv)
+        if code != 0:
+            fail(err or "could not create SMS")
+        m = re.search(r"/SMS/(\d+)", out)
+        if not m:
+            fail("could not determine created SMS ID")
+        sid = m.group(1)
+        code, _, err = run_mm("-m", mid, "-s", sid, "--send")
+        if code != 0:
+            fail(err or "could not send SMS")
+        emit({"ok": True, "sent": True, "id": sid, "number": number})
+        return
+    fail("usage: kwick-cellular sms list | send <number> <text>", 2)
+
+
+def cmd_call(args, modem_filter=None):
+    if not args:
+        fail("usage: kwick-cellular call list | dial <number> | hangup [id]", 2)
+    sub = args[0]
+    fx = load_fixture()
+    if sub == "list":
+        if fx is not None:
+            emit({"calls": fx.get("calls", [])})
+            return
+        mid = pick_modem_id(modem_filter)
+        ok, calls = list_calls_for_modem(mid)
+        if not ok:
+            fail("voice calls are not supported on this modem")
+        emit({"calls": calls})
+        return
+    if sub == "dial":
+        if len(args) != 2:
+            fail("usage: kwick-cellular call dial <number>", 2)
+        number = args[1].strip()
+        if not re.match(r"^[+0-9*#() -]{3,32}$", number):
+            fail("invalid phone number", 2)
+        if fx is not None:
+            emit({"ok": True, "dialing": True, "number": number})
+            return
+        mid = pick_modem_id(modem_filter)
+        code, out, err = run_mm("-m", mid, "--voice-create-call=number=%s" % number)
+        if code != 0:
+            fail(err or "could not create voice call")
+        m = re.search(r"/Call/(\d+)", out)
+        if not m:
+            fail("could not determine call ID")
+        cid = m.group(1)
+        code, _, err = run_mm("-m", mid, "-o", cid, "--start")
+        if code != 0:
+            fail(err or "could not start voice call")
+        emit({"ok": True, "dialing": True, "id": cid, "number": number})
+        return
+    if sub == "hangup":
+        if len(args) > 2:
+            fail("usage: kwick-cellular call hangup [id]", 2)
+        cid = args[1].strip() if len(args) == 2 else ""
+        if fx is not None:
+            emit({"ok": True, "hung_up": True})
+            return
+        mid = pick_modem_id(modem_filter)
+        if cid:
+            code, _, err = run_mm("-m", mid, "-o", cid, "--hangup")
+        else:
+            code, _, err = run_mm("-m", mid, "--voice-hangup-all")
+        if code != 0:
+            fail(err or "could not hang up call")
+        emit({"ok": True, "hung_up": True})
+        return
+    fail("usage: kwick-cellular call list | dial <number> | hangup [id]", 2)
+
+
+def cmd_apn_presets(query=None):
+    xml_file = apn_xml_path()
+    presets = []
+    q = (query or "").strip().lower()
+    if os.path.isfile(xml_file):
+        try:
+            tree = ET.parse(xml_file)
+            root = tree.getroot()
+            for country in root.findall("country"):
+                cc = (country.attrib.get("code") or "").lower()
+                for prov in country.findall("provider"):
+                    pname = (prov.findtext("name") or "").strip()
+                    gsm = prov.find("gsm")
+                    if gsm is None:
+                        continue
+                    ids = []
+                    for nid in gsm.findall("network-id"):
+                        mcc = nid.attrib.get("mcc", "")
+                        mnc = nid.attrib.get("mnc", "")
+                        if mcc and mnc:
+                            ids.append(mcc + mnc)
+                    for apn_el in gsm.findall("apn"):
+                        val = (apn_el.attrib.get("value") or "").strip()
+                        if not val:
+                            continue
+                        aname = (apn_el.findtext("name") or pname).strip()
+                        user = (apn_el.findtext("username") or "").strip()
+                        pw = (apn_el.findtext("password") or "").strip()
+                        if q:
+                            hay = " ".join([cc, pname.lower(), aname.lower(), val.lower()] + ids)
+                            if q not in hay:
+                                continue
+                        presets.append({
+                            "country": cc,
+                            "provider": pname,
+                            "name": aname,
+                            "apn": val,
+                            "username": user,
+                            "password": pw,
+                            "mccmnc": ids,
+                        })
+                        if len(presets) >= 200:
+                            break
+                    if len(presets) >= 200:
+                        break
+                if len(presets) >= 200:
+                    break
+        except ET.ParseError:
+            presets = []
+    else:
+        fx = load_fixture()
+        if fx is not None:
+            for item in fx.get("apn_presets", []):
+                if not q or q in json.dumps(item).lower():
+                    presets.append(item)
+    emit({"presets": presets})
+
+
+def usage():
+    return (
+        "usage: kwick-cellular <command> [args]\n\n"
+        "  status [--modem ID]\n"
+        "  data on|off\n"
+        "  roaming on|off\n"
+        "  apn <apn> [user] [password]\n"
+        "  pin unlock <pin>\n"
+        "  mode auto|5g|4g|3g\n"
+        "  sms list | send <number> <text>\n"
+        "  call list | dial <number> | hangup [id]\n"
+        "  apn-presets [query]\n"
+    )
+
+
+def extract_modem_flag(argv):
+    out = []
+    modem_id = None
+    i = 0
+    while i < len(argv):
+        if argv[i] == "--modem" and i + 1 < len(argv):
+            modem_id = argv[i + 1]
+            i += 2
+        elif argv[i].startswith("--modem="):
+            modem_id = argv[i].split("=", 1)[1]
+            i += 1
+        else:
+            out.append(argv[i])
+            i += 1
+    return out, modem_id
+
+
+def main():
+    argv, modem_id = extract_modem_flag(sys.argv[1:])
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        sys.stdout.write(usage())
+        return
+    cmd = argv[0]
+    rest = argv[1:]
+    if cmd == "status":
+        cmd_status(modem_id)
+    elif cmd == "data":
+        cmd_data(rest[0] if len(rest) == 1 else "")
+    elif cmd == "roaming":
+        cmd_roaming(rest[0] if len(rest) == 1 else "")
+    elif cmd == "apn":
+        cmd_apn(rest)
+    elif cmd == "pin":
+        cmd_pin(rest, modem_id)
+    elif cmd == "mode":
+        cmd_mode(rest[0] if len(rest) == 1 else "", modem_id)
+    elif cmd == "sms":
+        cmd_sms(rest, modem_id)
+    elif cmd == "call":
+        cmd_call(rest, modem_id)
+    elif cmd == "apn-presets":
+        cmd_apn_presets(" ".join(rest) if rest else None)
+    else:
+        fail(usage().strip(), 2)
+
+
+if __name__ == "__main__":
+    main()

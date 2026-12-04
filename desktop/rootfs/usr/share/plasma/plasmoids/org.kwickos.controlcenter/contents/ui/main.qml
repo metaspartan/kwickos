@@ -19,6 +19,7 @@ PlasmoidItem {
     readonly property var sound: soundSource.item
     readonly property var media: playerSource.item
     readonly property var nearby: nearbySource.item
+    readonly property var cell: cellSource.item
     property double now: Date.now()
     property string page: ""
     property bool rotationLocked: false
@@ -81,6 +82,8 @@ PlasmoidItem {
             readRotation()
             if (root.nearby)
                 root.nearby.refresh()
+            if (root.cell)
+                root.cell.refresh()
         }
     }
 
@@ -111,6 +114,7 @@ PlasmoidItem {
     Loader { id: soundSource; source: "SoundSource.qml" }
     Loader { id: playerSource; source: "PlayerSource.qml" }
     Loader { id: nearbySource; source: "NearbySource.qml"; onLoaded: item.watching = Qt.binding(() => root.expanded) }
+    Loader { id: cellSource; source: "file:///usr/share/plasma/plasmoids/org.kwickos.quicksettings/contents/ui/CellularSource.qml"; onLoaded: item.watching = Qt.binding(() => root.expanded) }
 
     Connections {
         target: root.display
@@ -121,16 +125,59 @@ PlasmoidItem {
 
     compactRepresentation: MouseArea {
         id: compact
+        readonly property bool showCell: !!root.cell && root.cell.available
+        Layout.minimumWidth: showCell ? compactRow.implicitWidth + Kirigami.Units.smallSpacing * 2 : Kirigami.Units.iconSizes.smallMedium + Kirigami.Units.smallSpacing
+        Layout.preferredWidth: Layout.minimumWidth
         hoverEnabled: true
         onClicked: root.expanded = !root.expanded
 
-        Kirigami.Icon {
+        Row {
+            id: compactRow
             anchors.centerIn: parent
-            width: Kirigami.Units.iconSizes.smallMedium
-            height: width
-            source: "kwick-controlcenter-symbolic"
-            isMask: true
-            color: Kirigami.Theme.textColor
+            spacing: 6
+
+            Row {
+                visible: compact.showCell
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 3
+
+                Row {
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: 11
+                    spacing: 1.5
+
+                    Repeater {
+                        model: 4
+                        delegate: Rectangle {
+                            required property int index
+                            width: 2.5
+                            height: 2.5 + index * 2.8
+                            radius: 1
+                            anchors.bottom: parent.bottom
+                            color: Kirigami.Theme.textColor
+                            opacity: root.cell && root.cell.enabled && index < root.cell.bars ? 1.0 : 0.28
+                        }
+                    }
+                }
+
+                PlasmaComponents3.Label {
+                    visible: !!root.cell && root.cell.enabled && root.cell.tech !== ""
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.cell ? root.cell.tech : ""
+                    font.pixelSize: 10
+                    font.weight: Font.DemiBold
+                    textFormat: Text.PlainText
+                }
+            }
+
+            Kirigami.Icon {
+                anchors.verticalCenter: parent.verticalCenter
+                width: Kirigami.Units.iconSizes.smallMedium
+                height: width
+                source: "kwick-controlcenter-symbolic"
+                isMask: true
+                color: Kirigami.Theme.textColor
+            }
         }
     }
 
@@ -197,6 +244,14 @@ PlasmoidItem {
                         on: !!root.net && root.net.wifiOn
                         subtitle: !root.net ? "" : root.net.wifiName || (root.net.wifiOn ? "On" : "Off")
                         onClicked: root.net.setWifi(!root.net.wifiOn)
+                    }
+                    ToggleRow {
+                        visible: !!root.cell && root.cell.available
+                        icon: "network-mobile-100-symbolic"
+                        title: "Cellular"
+                        on: !!root.cell && root.cell.enabled
+                        subtitle: root.cell ? root.cell.subtitle : ""
+                        onClicked: root.cell.toggle()
                     }
                     ToggleRow {
                         visible: !!root.bt

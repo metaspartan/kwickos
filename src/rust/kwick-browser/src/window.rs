@@ -16,8 +16,10 @@ pub struct Win {
     pub window: gtk::ApplicationWindow,
     pub private: bool,
     pub layout: Layout,
+    pub tab_overview: adw::TabOverview,
     pub tab_view: adw::TabView,
     pub tab_bar: adw::TabBar,
+    pub new_tab_btn: Option<gtk::Button>,
     pub tabstrip: gtk::Box,
     pub vtabs: gtk::ListBox,
     pub vtabs_box: gtk::Box,
@@ -56,6 +58,8 @@ pub struct Win {
     pub closed: RefCell<Vec<String>>,
     pub logins: RefCell<Vec<crate::passwords::Login>>,
     pub fullscreen: Cell<bool>,
+    pub compact: Cell<bool>,
+    pub narrow: Cell<bool>,
     pub me: RefCell<Weak<Win>>,
 }
 
@@ -75,6 +79,7 @@ fn main_menu(private: bool) -> gio::Menu {
     let m = gio::Menu::new();
     let s1 = gio::Menu::new();
     s1.append(Some("New Tab"), Some("win.new-tab"));
+    s1.append(Some("Tab Overview"), Some("win.tab-overview"));
     s1.append(Some("New Window"), Some("win.new-window"));
     s1.append(Some("New Private Window"), Some("win.new-private"));
     s1.append(Some("Reopen Closed Tab"), Some("win.reopen-tab"));
@@ -87,6 +92,7 @@ fn main_menu(private: bool) -> gio::Menu {
     let s2 = gio::Menu::new();
     s2.append(Some("Find in Page\u{2026}"), Some("win.find"));
     s2.append(Some("Reader View"), Some("win.reader"));
+    s2.append(Some("Request Mobile Site"), Some("win.mobile-site"));
     s2.append(Some("Print\u{2026}"), Some("win.print"));
     s2.append(Some("Save as PDF"), Some("win.save-pdf"));
     m.append_section(None, &s2);
@@ -128,6 +134,18 @@ impl Win {
         tab_view.set_hexpand(true);
         tab_view.set_vexpand(true);
         tab_view.set_shortcuts(adw::TabViewShortcuts::empty());
+        let tab_overview = adw::TabOverview::new();
+        tab_overview.set_view(Some(&tab_view));
+        tab_overview.set_enable_new_tab(true);
+        tab_overview.set_enable_search(true);
+        tab_overview.set_show_start_title_buttons(false);
+        tab_overview.set_show_end_title_buttons(false);
+        let tab_btn = adw::TabButton::new();
+        tab_btn.set_view(Some(&tab_view));
+        tab_btn.add_css_class("kb-tab-btn");
+        tab_btn.set_tooltip_text(Some("Tab Overview"));
+        tab_btn.set_valign(gtk::Align::Center);
+        tab_btn.set_action_name(Some("win.tab-overview"));
         let tab_bar = adw::TabBar::new();
         tab_bar.set_view(Some(&tab_view));
         tab_bar.set_autohide(layout != Layout::Redmond);
@@ -164,6 +182,7 @@ impl Win {
         sec_icon.add_css_class("kb-sec");
         let url = gtk::Entry::new();
         url.set_hexpand(true);
+        url.set_width_chars(4);
         url.add_css_class("kb-url");
         url.set_placeholder_text(Some("Search or enter address"));
         url.set_input_purpose(gtk::InputPurpose::Url);
@@ -295,10 +314,12 @@ impl Win {
         vtabs_box.append(&vnew);
         vtabs_box.append(&vscroll);
         let menu_end = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+        menu_end.append(&tab_btn);
         menu_end.append(&downloads_btn);
         menu_end.append(&menu_btn);
         let chrome = gtk::Box::new(gtk::Orientation::Vertical, 0);
         let mut titlebar = None;
+        let mut new_tab_btn = None;
         match layout {
             Layout::Cupertino => {
                 urlbox.append(&reload);
@@ -310,6 +331,7 @@ impl Win {
                 tb.append(&clamp);
                 let nt = icon_button("kb-new-tab-symbolic", "New Tab", Some("win.new-tab"));
                 menu_end.prepend(&nt);
+                new_tab_btn = Some(nt);
                 tb.append(&menu_end);
                 chrome.append(&tb);
                 tabstrip.append(&tab_bar);
@@ -346,6 +368,7 @@ impl Win {
                 hb.pack_end(&menu_end);
                 let nt = icon_button("kb-new-tab-symbolic", "New Tab", Some("win.new-tab"));
                 hb.pack_end(&nt);
+                new_tab_btn = Some(nt);
                 window.set_titlebar(Some(&hb));
                 titlebar = Some(hb);
                 tabstrip.append(&tab_bar);
@@ -366,13 +389,31 @@ impl Win {
         root.append(&infobar);
         root.append(&overlay);
         root.append(&findbar);
-        window.set_child(Some(&root));
+        tab_overview.set_child(Some(&root));
+        let bp_bin = adw::BreakpointBin::new();
+        bp_bin.set_size_request(320, 320);
+        bp_bin.set_child(Some(&tab_overview));
+        let compact_bp = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+            adw::BreakpointConditionLengthType::MaxWidth,
+            760.0,
+            adw::LengthUnit::Px,
+        ));
+        let narrow_bp = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+            adw::BreakpointConditionLengthType::MaxWidth,
+            680.0,
+            adw::LengthUnit::Px,
+        ));
+        bp_bin.add_breakpoint(compact_bp.clone());
+        bp_bin.add_breakpoint(narrow_bp.clone());
+        window.set_child(Some(&bp_bin));
         let w = Rc::new(Win {
             window,
             private,
             layout,
+            tab_overview,
             tab_view,
             tab_bar,
+            new_tab_btn,
             tabstrip,
             vtabs,
             vtabs_box,
@@ -411,13 +452,25 @@ impl Win {
             closed: RefCell::new(Vec::new()),
             logins: RefCell::new(Vec::new()),
             fullscreen: Cell::new(false),
+            compact: Cell::new(false),
+            narrow: Cell::new(false),
             me: RefCell::new(Weak::new()),
         });
         w.me.replace(Rc::downgrade(&w));
+        let me = w.weak();
+        bp_bin.connect_current_breakpoint_notify(move |bin| {
+            let Some(w) = me.upgrade() else { return };
+            let cur = bin.current_breakpoint();
+            let narrow = cur.as_ref() == Some(&narrow_bp);
+            let compact = narrow || cur.as_ref() == Some(&compact_bp);
+            w.compact.set(compact);
+            w.narrow.set(narrow);
+            w.update_adaptive();
+        });
         sh.windows.borrow_mut().push(w.clone());
         sh.last_window.replace(Rc::downgrade(&w));
         w.setup();
-        w.apply_vertical(sh.prefs.borrow().vertical_tabs);
+        w.update_adaptive();
         w.refresh_downloads();
         crate::agent::refresh_banners();
         w
@@ -474,6 +527,10 @@ impl Win {
             }
         });
         self.action("stop", |w| {
+            if w.tab_overview.is_open() {
+                w.tab_overview.set_open(false);
+                return;
+            }
             if w.findbar.reveals_child() {
                 w.close_find();
                 return;
@@ -487,6 +544,9 @@ impl Win {
                     v.stop_loading();
                 }
             }
+        });
+        self.action("tab-overview", |w| {
+            w.tab_overview.set_open(!w.tab_overview.is_open());
         });
         self.action("back", |w| {
             if let Some(v) = w.current_view() {
@@ -621,6 +681,24 @@ impl Win {
             }
         });
         self.window.add_action(&vt);
+        let ms = gio::SimpleAction::new_stateful("mobile-site", None, &false.to_variant());
+        let me = self.weak();
+        ms.connect_activate(move |a, _| {
+            let Some(w) = me.upgrade() else { return };
+            let Some(t) = w.current_tab() else { return };
+            let next = !t.mobile_ua.get();
+            a.set_state(&next.to_variant());
+            t.set_mobile_ua(next);
+        });
+        self.window.add_action(&ms);
+
+        let me = self.weak();
+        self.tab_overview.connect_create_tab(move |_| {
+            let w = me.upgrade().expect("window");
+            let t = w.add_tab(None, true, false);
+            let page = t.page.borrow().clone().expect("tab page");
+            page
+        });
 
         let me = self.weak();
         self.tab_view.connect_selected_page_notify(move |tv| {
@@ -914,6 +992,31 @@ impl Win {
                 w.navigate(&u);
             }
         });
+        let swipe = gtk::GestureSwipe::new();
+        swipe.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let me = self.weak();
+        swipe.connect_swipe(move |_, vx, vy| {
+            let Some(w) = me.upgrade() else { return };
+            if (w.editing.get() && w.url_focused()) || w.tab_view.n_pages() < 2 {
+                return;
+            }
+            if vx.abs() < 180.0 || vx.abs() < vy.abs() * 1.4 {
+                return;
+            }
+            if vx < 0.0 {
+                if !w.tab_view.select_next_page() {
+                    if let Some(first) = w.tab_view.pages().item(0).and_downcast::<adw::TabPage>() {
+                        w.tab_view.set_selected_page(&first);
+                    }
+                }
+            } else if !w.tab_view.select_previous_page() {
+                let n = w.tab_view.n_pages();
+                if let Some(last) = w.tab_view.pages().item((n - 1).max(0) as u32).and_downcast::<adw::TabPage>() {
+                    w.tab_view.set_selected_page(&last);
+                }
+            }
+        });
+        self.urlbox.add_controller(swipe);
     }
 
     fn url_focused(&self) -> bool {
@@ -1032,6 +1135,20 @@ impl Win {
         let entries = if self.private { Vec::new() } else { sh.store.borrow().candidates(&q, 40) };
         let engine = crate::urlx::engine(&sh.prefs.borrow().search_engine);
         let local = crate::urlx::suggestions(&q, &entries, &[], engine.search, now(), 8);
+        if let Some(top) = local.first() {
+            if matches!(top.kind, Kind::Navigate | Kind::Bookmark | Kind::History) {
+                let top_url = top.url.clone();
+                let me_dns = self.weak();
+                let priv_win = self.private;
+                glib::timeout_add_local_once(Duration::from_millis(80), move || {
+                    if let Some(w) = me_dns.upgrade() {
+                        if w.suggest_gen.get() == gen && w.editing.get() {
+                            shared().prefetch_dns_url(&top_url, priv_win);
+                        }
+                    }
+                });
+            }
+        }
         self.show_suggestions(local);
         let remote_ok = sh.prefs.borrow().search_suggestions && !self.private && !engine.suggest.is_empty() && matches!(crate::urlx::classify(&q), Some(crate::urlx::Target::Search(_)));
         if !remote_ok {
@@ -1151,6 +1268,7 @@ impl Win {
         };
         page.set_title(&t.display_title());
         page.set_tooltip(&t.display_title());
+        page.set_keyword(&t.url.borrow());
         t.page.replace(Some(page.clone()));
         t.win.replace(Rc::downgrade(self));
         self.tabs.borrow_mut().push(t.clone());
@@ -1234,11 +1352,15 @@ impl Win {
         let (back, fwd, loading) = v.as_ref().map(|v| (v.can_go_back(), v.can_go_forward(), v.is_loading())).unwrap_or((false, false, false));
         self.back.set_sensitive(back);
         self.forward.set_sensitive(fwd);
+        self.forward.set_visible(!self.narrow.get() || fwd);
         if let Some(a) = self.window.lookup_action("back").and_downcast::<gio::SimpleAction>() {
             a.set_enabled(back);
         }
         if let Some(a) = self.window.lookup_action("forward").and_downcast::<gio::SimpleAction>() {
             a.set_enabled(fwd);
+        }
+        if let Some(a) = self.window.lookup_action("mobile-site").and_downcast::<gio::SimpleAction>() {
+            a.set_state(&t.mobile_ua.get().to_variant());
         }
         self.reload.set_icon_name(if loading { "kb-stop-symbolic" } else { "kb-reload-symbolic" });
         self.reload.set_tooltip_text(Some(if loading { "Stop" } else { "Reload" }));
@@ -1363,13 +1485,47 @@ impl Win {
         });
     }
 
+    pub fn update_adaptive(&self) {
+        let touch = shared().tablet_mode.get();
+        let compact = self.compact.get();
+        let narrow = self.narrow.get();
+        if touch {
+            self.window.add_css_class("kb-touch");
+        } else {
+            self.window.remove_css_class("kb-touch");
+        }
+        if compact {
+            self.window.add_css_class("kb-compact");
+        } else {
+            self.window.remove_css_class("kb-compact");
+        }
+        if narrow {
+            self.window.add_css_class("kb-narrow");
+        } else {
+            self.window.remove_css_class("kb-narrow");
+        }
+        if let Some(hb) = &self.titlebar {
+            hb.set_show_title_buttons(!touch);
+        }
+        if let Some(nt) = &self.new_tab_btn {
+            nt.set_visible(!narrow);
+        }
+        let can_fwd = self.current_view().map(|v| v.can_go_forward()).unwrap_or(false);
+        self.forward.set_visible(!narrow || can_fwd);
+        self.apply_vertical(shared().prefs.borrow().vertical_tabs);
+    }
+
     pub fn apply_vertical(&self, on: bool) {
-        self.vtabs_box.set_visible(on);
+        let narrow = self.narrow.get();
+        self.vtabs_box.set_visible(on && !narrow);
         match self.layout {
             Layout::Redmond => {
-                self.tab_bar.set_visible(!on);
+                self.tab_bar.set_visible(!on && !narrow);
+                if let Some(hb) = &self.titlebar {
+                    hb.set_visible(!self.fullscreen.get() && !(narrow && shared().tablet_mode.get()));
+                }
             }
-            _ => self.tabstrip.set_visible(!on && self.tab_bar.is_tabs_revealed()),
+            _ => self.tabstrip.set_visible(!on && !narrow && self.tab_bar.is_tabs_revealed()),
         }
         if let Some(a) = self.window.lookup_action("vertical-tabs").and_downcast::<gio::SimpleAction>() {
             a.set_state(&on.to_variant());
@@ -1724,10 +1880,6 @@ pub fn permission_request(t: &Rc<Tab>, v: &webkit::WebView, req: &webkit::Permis
     }
     if decisions.iter().all(|d| d.as_deref() == Some("allow")) {
         req.allow();
-        return true;
-    }
-    if kinds.contains(&"drm") || kinds.contains(&"screen") {
-        req.deny();
         return true;
     }
     let Some(w) = t.win() else {

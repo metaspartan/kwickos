@@ -10,11 +10,12 @@ Rectangle {
     implicitHeight: 6
     radius: 3
     color: Theme.track
+    readonly property bool efficient: typeof Platform !== "undefined" && Platform.efficient === true
     clip: true
-    layer.enabled: true
-    layer.smooth: true
+    layer.enabled: !efficient
+    layer.smooth: !efficient
     layer.effect: MultiEffect { maskEnabled: true; maskSource: roundMask7; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
-    Rectangle { id: roundMask7; width: parent.width; height: parent.height; radius: parent.radius; visible: false; layer.enabled: true }
+    Rectangle { id: roundMask7; width: parent.width; height: parent.height; radius: parent.radius; visible: false; layer.enabled: !meter.efficient }
 
     Rectangle {
         visible: meter.value >= 0

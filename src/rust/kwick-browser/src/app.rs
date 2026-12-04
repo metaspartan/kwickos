@@ -3,7 +3,7 @@ use gtk::{gdk, gio, glib};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use webkit::prelude::*;
 
 use crate::look::{self, Layout, Look, Palette};
@@ -13,6 +13,8 @@ use crate::tab::Tab;
 use crate::window::Win;
 
 pub const APP_ID: &str = "org.kwickos.Browser";
+pub const DESKTOP_UA: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Safari/605.1.15";
+pub const MOBILE_UA: &str = "Mozilla/5.0 (Linux; Mobile) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1";
 
 pub struct Dl {
     pub id: u64,
@@ -47,6 +49,7 @@ pub struct Profile {
     pub session: webkit::NetworkSession,
     pub ucm: webkit::UserContentManager,
     pub settings: webkit::Settings,
+    pub mobile_settings: webkit::Settings,
 }
 
 pub struct Shared {
@@ -68,6 +71,13 @@ pub struct Shared {
     pub http: webkit::soup::Session,
     pub leaders: RefCell<Vec<(u64, u32)>>,
     pub session_dirty: Cell<bool>,
+    pub session_save_scheduled: Cell<bool>,
+    pub tablet_mode: Cell<bool>,
+    pub efficient_mode: Cell<bool>,
+    pub config_monitor: RefCell<Option<gio::FileMonitor>>,
+    pub config_reload_pending: Cell<bool>,
+    pub config_sig: RefCell<String>,
+    pub dns_cache: RefCell<Vec<(String, Instant)>>,
     pub agents: crate::agent::Agents,
 }
 
@@ -100,7 +110,12 @@ impl Shared {
 
     pub fn profile(&self, private: bool) -> Rc<Profile> {
         if !private {
-            return Rc::new(Profile { session: self.normal.session.clone(), ucm: self.normal.ucm.clone(), settings: self.normal.settings.clone() });
+            return Rc::new(Profile {
+                session: self.normal.session.clone(),
+                ucm: self.normal.ucm.clone(),
+                settings: self.normal.settings.clone(),
+                mobile_settings: self.normal.mobile_settings.clone(),
+            });
         }
         if let Some(p) = self.private.borrow().as_ref() {
             return p.clone();
@@ -117,7 +132,14 @@ impl Shared {
                 ucm.add_filter(f);
             }
         }
-        let p = Rc::new(Profile { session, ucm, settings: make_settings(&self.prefs.borrow()) });
+        let prefs = self.prefs.borrow();
+        let eff = self.efficient_mode.get();
+        let p = Rc::new(Profile {
+            session,
+            ucm,
+            settings: make_settings(&prefs, eff, false),
+            mobile_settings: make_settings(&prefs, eff, true),
+        });
         self.private.replace(Some(p.clone()));
         p
     }
@@ -141,6 +163,58 @@ impl Shared {
 
     pub fn mark_session_dirty(&self) {
         self.session_dirty.set(true);
+        if !self.session_save_scheduled.replace(true) {
+            glib::timeout_add_seconds_local_once(3, || {
+                let sh = shared();
+                sh.session_save_scheduled.set(false);
+                if sh.session_dirty.replace(false) {
+                    save_session();
+                }
+            });
+        }
+    }
+
+    pub fn apply_engine_settings(&self) {
+        let p = self.prefs.borrow().clone();
+        let eff = self.efficient_mode.get();
+        let mut list = vec![self.normal.settings.clone(), self.normal.mobile_settings.clone()];
+        if let Some(pp) = self.private.borrow().as_ref() {
+            list.push(pp.settings.clone());
+            list.push(pp.mobile_settings.clone());
+        }
+        for s in list {
+            s.set_enable_smooth_scrolling(p.smooth_scrolling && !eff);
+            s.set_enable_javascript(p.javascript);
+        }
+    }
+
+    pub fn prefetch_dns_url(&self, url: &str, private: bool) {
+        if !(url.starts_with("http://") || url.starts_with("https://")) {
+            return;
+        }
+        let host = crate::urlx::host(url);
+        if host.is_empty() || host == "localhost" || host.ends_with(".localhost") || host.starts_with('[') || host.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+            return;
+        }
+        let now = Instant::now();
+        let ttl = Duration::from_secs(120);
+        let mut cache = self.dns_cache.borrow_mut();
+        cache.retain(|(_, t)| now.duration_since(*t) < ttl);
+        if cache.iter().any(|(h, _)| h == &host) {
+            return;
+        }
+        if cache.len() >= 64 {
+            cache.remove(0);
+        }
+        cache.push((host.clone(), now));
+        drop(cache);
+        if private {
+            if let Some(p) = self.private.borrow().as_ref() {
+                p.session.prefetch_dns(&host);
+            }
+        } else {
+            self.normal.session.prefetch_dns(&host);
+        }
     }
 
     pub fn search_url(&self, q: &str) -> String {
@@ -160,21 +234,74 @@ impl Shared {
     }
 }
 
-pub fn make_settings(p: &Prefs) -> webkit::Settings {
+pub fn is_tablet_mode() -> bool {
+    if let Ok(v) = std::env::var("KWICK_BROWSER_TABLET") {
+        return matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "yes" | "true");
+    }
+    std::fs::read_to_string(crate::paths::kwick_config("touch"))
+        .map(|s| s.lines().any(|l| l.trim() == "tabletnow=yes"))
+        .unwrap_or(false)
+}
+
+pub fn is_efficient_mode() -> bool {
+    if let Ok(v) = std::env::var("KWICK_BROWSER_EFFICIENT") {
+        return matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "yes" | "true");
+    }
+    std::fs::read_to_string(crate::paths::kwick_config("performance"))
+        .map(|s| s.lines().any(|l| l.trim() == "efficient=true"))
+        .unwrap_or(false)
+}
+
+fn has_gpu_device() -> bool {
+    if std::path::Path::new("/dev/nvidia0").exists() {
+        return true;
+    }
+    std::fs::read_dir("/dev/dri")
+        .map(|rd| rd.flatten().any(|e| e.file_name().to_str().map(|n| n.starts_with("renderD")).unwrap_or(false)))
+        .unwrap_or(false)
+}
+
+fn is_software_renderer() -> bool {
+    if let Ok(v) = std::env::var("LIBGL_ALWAYS_SOFTWARE") {
+        if matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes") {
+            return true;
+        }
+    }
+    if let Ok(v) = std::env::var("GALLIUM_DRIVER") {
+        if matches!(v.trim().to_ascii_lowercase().as_str(), "llvmpipe" | "softpipe") {
+            return true;
+        }
+    }
+    !has_gpu_device()
+}
+
+pub fn make_settings(p: &Prefs, efficient: bool, mobile: bool) -> webkit::Settings {
     let s = webkit::Settings::new();
-    s.set_enable_smooth_scrolling(p.smooth_scrolling);
+    let sw = is_software_renderer();
+    s.set_enable_smooth_scrolling(p.smooth_scrolling && !efficient);
     s.set_enable_back_forward_navigation_gestures(true);
     s.set_enable_developer_extras(true);
     s.set_enable_fullscreen(true);
+    s.set_enable_media(true);
     s.set_enable_media_stream(true);
+    s.set_enable_mediasource(true);
+    s.set_enable_media_capabilities(true);
+    s.set_enable_webaudio(true);
+    s.set_enable_webgl(true);
+    s.set_enable_2d_canvas_acceleration(!sw);
     s.set_enable_webrtc(true);
-    s.set_enable_encrypted_media(false);
+    s.set_enable_encrypted_media(true);
+    s.set_enable_page_cache(true);
+    s.set_enable_html5_local_storage(true);
+    s.set_enable_html5_database(true);
+    s.set_enable_site_specific_quirks(true);
+    s.set_enable_resizable_text_areas(true);
+    s.set_media_playback_allows_inline(true);
     s.set_enable_javascript(p.javascript);
     s.set_javascript_can_open_windows_automatically(false);
     s.set_media_playback_requires_user_gesture(false);
-    s.set_enable_page_cache(true);
-    s.set_hardware_acceleration_policy(webkit::HardwareAccelerationPolicy::Always);
-    s.set_user_agent_with_application_details(Some("KBrowser"), Some(env!("CARGO_PKG_VERSION")));
+    s.set_hardware_acceleration_policy(if sw { webkit::HardwareAccelerationPolicy::Never } else { webkit::HardwareAccelerationPolicy::Always });
+    s.set_user_agent(Some(if mobile { MOBILE_UA } else { DESKTOP_UA }));
     s
 }
 
@@ -201,16 +328,18 @@ pub fn make_ucm(private: bool) -> webkit::UserContentManager {
 
 fn memory_settings() -> webkit::MemoryPressureSettings {
     let mut m = webkit::MemoryPressureSettings::new();
-    let total_mb = std::fs::read_to_string("/proc/meminfo")
-        .ok()
-        .and_then(|s| s.lines().find(|l| l.starts_with("MemTotal:")).and_then(|l| l.split_whitespace().nth(1)).and_then(|v| v.parse::<u64>().ok()))
-        .map(|kb| kb / 1024)
-        .unwrap_or(8192);
+    let total_mb = total_mem_mb();
     let limit = (total_mb / 3).clamp(768, 3072) as u32;
     m.set_memory_limit(limit);
-    m.set_conservative_threshold(0.33);
-    m.set_strict_threshold(0.5);
-    m.set_poll_interval(5.0);
+    if total_mb <= 4096 {
+        m.set_conservative_threshold(0.30);
+        m.set_strict_threshold(0.48);
+        m.set_poll_interval(3.0);
+    } else {
+        m.set_conservative_threshold(0.35);
+        m.set_strict_threshold(0.55);
+        m.set_poll_interval(5.0);
+    }
     m
 }
 
@@ -454,7 +583,39 @@ pub fn apply_look() {
 
 fn look_signature() -> String {
     let rd = |n: &str| std::fs::read_to_string(crate::paths::kwick_config(n)).unwrap_or_default();
-    format!("{}|{}|{}|{}", rd("layout"), rd("appearance"), rd("colors.json"), adw::StyleManager::default().is_dark())
+    format!("{}|{}|{}|{}|{}|{}", rd("layout"), rd("appearance"), rd("colors.json"), rd("touch"), rd("performance"), adw::StyleManager::default().is_dark())
+}
+
+fn reload_system_config() {
+    let sh = shared();
+    let sig = look_signature();
+    if *sh.config_sig.borrow() == sig {
+        return;
+    }
+    sh.config_sig.replace(sig);
+    let tablet = is_tablet_mode();
+    let eff = is_efficient_mode();
+    let eff_changed = sh.efficient_mode.replace(eff) != eff;
+    sh.tablet_mode.set(tablet);
+    apply_look();
+    if eff_changed {
+        sh.apply_engine_settings();
+    }
+    let wins = sh.windows.borrow().clone();
+    for w in wins {
+        w.look_changed();
+        w.update_adaptive();
+    }
+}
+
+fn schedule_config_reload() {
+    let sh = shared();
+    if !sh.config_reload_pending.replace(true) {
+        glib::timeout_add_local_once(Duration::from_millis(80), || {
+            shared().config_reload_pending.set(false);
+            reload_system_config();
+        });
+    }
 }
 
 pub fn current_layout() -> Layout {
@@ -479,17 +640,22 @@ fn process_limit_check(private: bool) -> Option<(webkit::WebView, u64)> {
     sh.tab(lid).and_then(|t| t.view.borrow().clone().map(|v| (v, t.group.get())))
 }
 
-pub fn new_view(private: bool, related: Option<(&webkit::WebView, u64)>, tab_id: u64) -> (webkit::WebView, u64) {
+pub fn new_view(private: bool, related: Option<(&webkit::WebView, u64)>, tab_id: u64, mobile: bool) -> (webkit::WebView, u64) {
     let sh = shared();
     let prof = sh.profile(private);
+    let settings = if mobile { &prof.mobile_settings } else { &prof.settings };
     let share = match related {
         Some((r, g)) => Some((r.clone(), g)),
         None => process_limit_check(private),
     };
     match share {
-        Some((r, g)) => (webkit::WebView::builder().related_view(&r).build(), g),
+        Some((r, g)) => {
+            let v = webkit::WebView::builder().related_view(&r).build();
+            v.set_settings(settings);
+            (v, g)
+        }
         None => {
-            let v = webkit::WebView::builder().web_context(&sh.context).network_session(&prof.session).user_content_manager(&prof.ucm).settings(&prof.settings).build();
+            let v = webkit::WebView::builder().web_context(&sh.context).network_session(&prof.session).user_content_manager(&prof.ucm).settings(settings).build();
             sh.leaders.borrow_mut().push((tab_id, 0));
             (v, tab_id)
         }
@@ -614,7 +780,7 @@ fn startup(app: &adw::Application) {
     }
     webkit::NetworkSession::set_memory_pressure_settings(&mut memory_settings());
     let context = webkit::WebContext::builder().memory_pressure_settings(&memory_settings()).build();
-    context.set_cache_model(if total_mem_mb() > 6144 { webkit::CacheModel::WebBrowser } else { webkit::CacheModel::DocumentBrowser });
+    context.set_cache_model(webkit::CacheModel::WebBrowser);
     context.set_spell_checking_enabled(true);
     let langs: Vec<String> = glib::language_names().iter().map(|s| s.to_string()).filter(|l| !l.contains('.') && !l.contains('@') && l != "C").collect();
     let lrefs: Vec<&str> = langs.iter().map(|s| s.as_str()).take(3).collect();
@@ -653,7 +819,14 @@ fn startup(app: &adw::Application) {
         }
     }
     gtk::Window::set_default_icon_name("kwick-browser");
-    let normal = Profile { session, ucm: make_ucm(false), settings: make_settings(&prefs) };
+    let tablet_mode = is_tablet_mode();
+    let efficient_mode = is_efficient_mode();
+    let normal = Profile {
+        session,
+        ucm: make_ucm(false),
+        settings: make_settings(&prefs, efficient_mode, false),
+        mobile_settings: make_settings(&prefs, efficient_mode, true),
+    };
     let look = Look::read();
     let pal = look::palette(&look, false);
     let http = webkit::soup::Session::new();
@@ -678,31 +851,43 @@ fn startup(app: &adw::Application) {
         http,
         leaders: RefCell::new(Vec::new()),
         session_dirty: Cell::new(false),
+        session_save_scheduled: Cell::new(false),
+        tablet_mode: Cell::new(tablet_mode),
+        efficient_mode: Cell::new(efficient_mode),
+        config_monitor: RefCell::new(None),
+        config_reload_pending: Cell::new(false),
+        config_sig: RefCell::new(look_signature()),
+        dns_cache: RefCell::new(Vec::new()),
         agents: crate::agent::Agents::default(),
     });
     SHARED.with(|s| {
         let _ = s.set(sh.clone());
     });
     apply_look();
+    sh.config_sig.replace(look_signature());
     let sm = adw::StyleManager::default();
     sm.connect_dark_notify(|_| {
         apply_look();
+        shared().config_sig.replace(look_signature());
         for w in shared().windows.borrow().iter() {
             w.look_changed();
         }
     });
-    let sig = RefCell::new(look_signature());
-    glib::timeout_add_seconds_local(2, move || {
-        let s = look_signature();
-        if *sig.borrow() != s {
-            sig.replace(s);
-            apply_look();
-            for w in shared().windows.borrow().iter() {
-                w.look_changed();
+    let cfg_dir = crate::paths::kwick_config_dir();
+    let _ = std::fs::create_dir_all(&cfg_dir);
+    if let Ok(mon) = gio::File::for_path(&cfg_dir).monitor_directory(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE) {
+        mon.connect_changed(|_, file, other, _| {
+            let matches = |f: &gio::File| {
+                f.basename()
+                    .and_then(|b| b.to_str().map(|n| matches!(n, "layout" | "appearance" | "colors.json" | "touch" | "performance")))
+                    .unwrap_or(false)
+            };
+            if matches(file) || other.map(matches).unwrap_or(false) {
+                schedule_config_reload();
             }
-        }
-        glib::ControlFlow::Continue
-    });
+        });
+        sh.config_monitor.replace(Some(mon));
+    }
     sh.context.connect_initialize_notification_permissions(|ctx| {
         let perms = shared().store.borrow().perms();
         let allowed: Vec<webkit::SecurityOrigin> = perms.iter().filter(|p| p.kind == "notifications" && p.decision == "allow").map(|p| webkit::SecurityOrigin::for_uri(&p.origin)).collect();
@@ -712,15 +897,15 @@ fn startup(app: &adw::Application) {
         ctx.initialize_notification_permissions(&a, &d);
     });
     crate::blocking::init();
-    glib::timeout_add_seconds_local(30, || {
-        suspend_idle_tabs();
-        glib::ControlFlow::Continue
-    });
-    glib::timeout_add_seconds_local(3, || {
+    glib::idle_add_local_once(|| {
         let sh = shared();
-        if sh.session_dirty.replace(false) {
-            save_session();
+        let top = sh.store.borrow().top_sites(8);
+        for v in top {
+            sh.prefetch_dns_url(&v.url, false);
         }
+    });
+    glib::timeout_add_seconds_local(60, || {
+        suspend_idle_tabs();
         glib::ControlFlow::Continue
     });
     crate::agent::start_server();
@@ -734,9 +919,24 @@ pub fn suspend_idle_tabs() {
         return;
     }
     let limit = Duration::from_secs(minutes as u64 * 60);
+    let active_dl_views: Vec<webkit::WebView> = sh
+        .downloads
+        .borrow()
+        .iter()
+        .filter(|d| d.state.get() == DlState::Running)
+        .filter_map(|d| d.download.web_view())
+        .collect();
     let tabs: Vec<Rc<Tab>> = sh.tabs.borrow().values().filter_map(|w| w.upgrade()).collect();
     for t in tabs {
-        if t.is_selected() || t.view.borrow().is_none() || t.agent.borrow().is_some() {
+        if t.is_selected() || t.agent.borrow().is_some() {
+            continue;
+        }
+        if t.page.borrow().as_ref().map(|p| p.is_pinned()).unwrap_or(false) {
+            continue;
+        }
+        let view = t.view.borrow().clone();
+        let Some(v) = view else { continue };
+        if v.is_playing_audio() || active_dl_views.iter().any(|dv| dv == &v) {
             continue;
         }
         if t.last_active.get().elapsed() < limit {
@@ -776,6 +976,7 @@ fn install_accels(app: &adw::Application) {
         ("win.downloads", &["<Primary><Shift>y", "<Primary>j"]),
         ("win.next-tab", &["<Primary>Tab", "<Primary>Page_Down"]),
         ("win.prev-tab", &["<Primary><Shift>Tab", "<Primary>Page_Up"]),
+        ("win.tab-overview", &["<Primary><Shift>e"]),
         ("win.fullscreen", &["F11"]),
         ("win.settings", &["<Primary>comma"]),
         ("win.inspector", &["<Primary><Shift>i", "F12"]),

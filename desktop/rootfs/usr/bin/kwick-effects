@@ -32,7 +32,7 @@ STYLE: none scale fade glide flip flame dissolve fallapart, and the Burn My Wind
        incinerate matrix mushroom paint-brush pixelate pixel-wheel pixel-wipe portal rgbwarp
        snap team-rocket trex tv tv-glitch wisps (open-close list shows which work here)
   off      no animations
-  efficient  short scale and fade animations without blur, glass, rounded-corner shaders or dock magnification
+  efficient  short scale and fade animations without blur, glass or dock magnification
   subtle   scale open/close, fades, blur, sliding popups, magic lamp
   fluid    plus curvy wobbly windows, sheets, 3D flip open/close and Clear Glass
   full     plus flame open/close, translucency, dimmed inactive windows, 3D cube
@@ -124,6 +124,7 @@ reload() {
     fi
   done
   if isplug kwick_cubeslide false; then rcfg kwick_cubeslide; fi
+  if isplug kwick_tablet true; then rcfg kwick_tablet; fi
 }
 
 gl() {
@@ -319,6 +320,7 @@ kde_unefficient() {
   plugs=
   corners_ok && pl kwin4_effect_shapecorners 1
   kwriteconfig6 --file kdeglobals --group KDE --key AnimationDurationFactor --delete
+  kwriteconfig6 --file kwinrc --group Effect-scale --key Duration --delete
   kwriteconfig6 --file kwinrc --group TabBox --key LayoutName --delete
   baloo_light 0
 }
@@ -328,7 +330,7 @@ preset_kde() {
   [ "$1" = efficient ] || { baloo_light 0; pl shakecursor 1; }
   case $1 in
     efficient) oc scale; lamp 0; pl cube 0; pl wobblywindows 0; blurfx 0; glass 0; if [ "$(render)" = software ]; then pl kwin4_effect_shapecorners 0; elif corners_ok; then pl kwin4_effect_shapecorners 1; fi; pl translucency 0; pl sheet 0; pl diminactive 0
-            pl slidingpopups 0; pl fadingpopups 1; helpers 1; pl shakecursor 0; kde_switch_set slide; kde_tabbox_set grid || kde_tabbox_set windows; baloo_light 1; factor=0.5
+            pl slidingpopups 0; pl fadingpopups 1; helpers 1; pl shakecursor 0; kde_switch_set slide; kde_tabbox_set grid || kde_tabbox_set windows; baloo_light 1; kw kwinrc Effect-scale Duration 150; factor=0.55
             [ "$(render)" = software ] && factor=0 ;;
     off)    oc none; lamp 0; pl cube 0; pl wobblywindows 0; blurfx 0; glass 0; pl translucency 0; pl sheet 0; pl diminactive 0; popups 0; helpers 0; kde_switch_set none; factor=0 ;;
     subtle) oc scale; lamp 1; pl cube 0; pl wobblywindows 0; blurfx 1; glass 0; pl translucency 0; pl sheet 0; pl diminactive 0; popups 1; helpers 1; kde_switch_set slide; kde_tabbox_set windows; factor=0.7 ;;
@@ -344,6 +346,7 @@ preset_kde() {
             isplug kwick_liquidglass false || kw kwinrc Effect-translucency Menus 95
             kw kwinrc Effect-diminactive Strength 22 ;;
   esac
+  [ "$1" != efficient ] && kwriteconfig6 --file kwinrc --group Effect-scale --key Duration --delete
   [ "$1" != full ] && { kw kwinrc Effect-blur BlurStrength 7; kw kwinrc Effect-blur NoiseStrength 2; }
   if [ "$1" = efficient ] || [ "$(render)" = software ]; then kw kwinrc Effect-kwick_cubeslide Lite true; else kw kwinrc Effect-kwick_cubeslide Lite false; fi
   reduced_motion && { a=$(a11yconf); { grep -v '^motion_factor=' "$a"; echo "motion_factor=$factor"; } > "$a.new" && mv -f "$a.new" "$a"; factor=0; }
@@ -646,13 +649,13 @@ perf_write() {
   { if [ -s "$cfg/hwtier" ]; then cat "$cfg/hwtier"; else printf '[General]\ntier=standard\n'; fi; printf 'efficient=%s\n' "$1"; } > "$cfg/performance.new" && mv -f "$cfg/performance.new" "$cfg/performance"
 }
 apply_preset() {
+  perf_write "$([ "$1" = efficient ] && echo true || echo false)"
   case $be in
     kde) preset_kde "$1"; [ "$2" = 1 ] && { reload; need_gpu || true; } ;;
     gnome) preset_gnome "$1" ;;
     hyprland|sway) preset_tiling "$1" ;;
     *) echo "saved; applied at next login" ;;
   esac
-  perf_write "$([ "$1" = efficient ] && echo true || echo false)"
 }
 auto_apply() {
   have=$(get_fx auto_applied)
@@ -662,6 +665,7 @@ auto_apply() {
     set_fx auto_applied efficient
     return 0
   fi
+  perf_write false
   if [ "$have" = efficient ] || [ "$have" = reset ]; then
     case $be in
       kde) kde_unefficient; [ "$1" = 1 ] && reload ;;
@@ -670,7 +674,6 @@ auto_apply() {
     esac
   fi
   set_fx auto_applied standard
-  perf_write false
 }
 
 p=${1:-}

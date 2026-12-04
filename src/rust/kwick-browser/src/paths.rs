@@ -36,8 +36,12 @@ pub fn cache_dir() -> PathBuf {
     d
 }
 
+pub fn kwick_config_dir() -> PathBuf {
+    config_home().join("kwick")
+}
+
 pub fn kwick_config(name: &str) -> PathBuf {
-    config_home().join("kwick").join(name)
+    kwick_config_dir().join(name)
 }
 
 pub fn runtime_dir() -> PathBuf {

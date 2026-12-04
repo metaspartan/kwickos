@@ -22,6 +22,7 @@ Item {
     property string name: ""
     property real pull: 0
     property bool closing: false
+    readonly property bool masked: !lean && radius > 0.5
     readonly property bool narrow: width < 260
     readonly property real dismissProgress: Math.max(0, Math.min(1, -pull / Math.max(1, height * 0.75)))
     readonly property real restoreProgress: centered ? Math.max(0, Math.min(1, pull / 110)) : 0
@@ -71,7 +72,7 @@ Item {
         target: card
         property: "pull"
         to: 0
-        duration: card.reduceMotion ? 80 : 220
+        duration: card.reduceMotion ? 1 : (card.lean ? 145 : 175)
         easing.type: Easing.OutCubic
     }
 
@@ -79,8 +80,8 @@ Item {
         id: fling
         target: card
         property: "pull"
-        duration: card.reduceMotion ? 80 : 200
-        easing.type: Easing.InCubic
+        duration: card.reduceMotion ? 1 : (card.lean ? 145 : 175)
+        easing.type: Easing.OutCubic
         onFinished: card.dismissed()
     }
 
@@ -146,7 +147,7 @@ Item {
                 font.family: Kirigami.Theme.defaultFont.family
                 font.pixelSize: card.narrow ? 14 : 15
                 font.weight: Font.DemiBold
-                style: Text.Raised
+                style: card.lean ? Text.Normal : Text.Raised
                 styleColor: Qt.rgba(0, 0, 0, 0.28)
             }
 
@@ -187,7 +188,7 @@ Item {
                         onTapped: {
                             card.closing = true
                             fling.to = -(card.y + card.height + 120)
-                            fling.duration = card.reduceMotion ? 80 : 190
+                            fling.duration = card.reduceMotion ? 1 : (card.lean ? 145 : 170)
                             fling.restart()
                             comeBack.restart()
                         }
@@ -196,19 +197,21 @@ Item {
             }
         }
 
-        Compat.RectangularGlow {
+        Loader {
             anchors.fill: parent
-            visible: !card.lean && card.chrome > 0.01
-            opacity: card.chrome
-            glowRadius: 18
-            spread: 0.08
-            cornerRadius: card.radius + glowRadius
-            color: Qt.rgba(0, 0, 0, 0.32)
+            active: !card.lean && card.chrome > 0.01
+            sourceComponent: Compat.RectangularGlow {
+                opacity: card.chrome
+                glowRadius: 18
+                spread: 0.08
+                cornerRadius: card.radius + glowRadius
+                color: Qt.rgba(0, 0, 0, 0.32)
+            }
         }
 
         Rectangle {
             anchors.fill: parent
-            radius: card.radius
+            radius: card.masked ? card.radius : 0
             color: card.dark ? "#1c1c1e" : "#f2f2f4"
             visible: card.chrome > 0.01
             opacity: card.chrome
@@ -218,33 +221,36 @@ Item {
             id: thumb
             anchors.fill: parent
             client: card.window
-            opacity: 0
+            opacity: card.masked ? 0 : 1
         }
 
         Rectangle {
             id: shape
             anchors.fill: parent
-            radius: card.radius
+            radius: Math.round(card.radius * 2) / 2
             antialiasing: true
             visible: false
-            layer.enabled: true
+            layer.enabled: card.masked
         }
 
-        MultiEffect {
+        Loader {
             anchors.fill: parent
-            source: thumb
-            maskEnabled: true
-            maskSource: shape
-            maskThresholdMin: 0.5
-            maskSpreadAtMin: 1.0
+            active: card.masked
+            sourceComponent: MultiEffect {
+                source: thumb
+                maskEnabled: true
+                maskSource: shape
+                maskThresholdMin: 0.5
+                maskSpreadAtMin: 1.0
+            }
         }
 
         Rectangle {
             anchors.fill: parent
-            radius: card.radius
+            radius: card.masked ? card.radius : 0
             color: "transparent"
             border.width: 1
-            border.color: Qt.rgba(1, 1, 1, card.dark ? 0.12 : 0.3)
+            border.color: card.lean ? (card.dark ? Qt.rgba(1, 1, 1, 0.2) : Qt.rgba(0, 0, 0, 0.18)) : Qt.rgba(1, 1, 1, card.dark ? 0.12 : 0.3)
             opacity: card.chrome
             visible: opacity > 0.01
         }
@@ -280,9 +286,10 @@ Item {
                 const v = centroid.velocity.y
                 const threshold = Math.min(card.height * 0.28, 130)
                 if (card.pull < -threshold || (v < -650 && card.pull < -24)) {
+                    const baseDur = card.lean ? 160 : 195
                     card.closing = true
                     fling.to = -(card.y + card.height + 120)
-                    fling.duration = card.reduceMotion ? 80 : Math.max(110, Math.min(240, 240 * (1 - Math.min(1, -v / 4000))))
+                    fling.duration = card.reduceMotion ? 1 : Math.max(95, Math.min(baseDur, baseDur * (1 - Math.min(0.55, -v / 3600))))
                     fling.restart()
                     comeBack.restart()
                 } else if (card.centered && (card.pull >= 68 || (v > 550 && card.pull > 24))) {

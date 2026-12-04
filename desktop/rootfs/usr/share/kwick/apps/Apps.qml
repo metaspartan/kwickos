@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import org.kde.kirigami as Kirigami
 import "file:///usr/share/kwick/qml/touch"
 
@@ -33,8 +34,10 @@ Item {
     readonly property int chipTop: fieldTop + fieldHeight + (home ? 10 : 14)
     readonly property int gridTop: chipTop + chipHeight + Math.round(Math.max(home ? 10 : 16, fh * (home ? 0.02 : 0.03)))
     readonly property int dotsArea: Math.round(Math.max(home ? 52 : windowed ? 44 : 56, fh * (home ? 0.075 : 0.075)))
+    readonly property real keyboardInset: Touch.keyboardInset(Screen.devicePixelRatio, fh)
+    readonly property real bottomInset: Math.max(home ? Touch.homeInset : 0, (searching || input.activeFocus) ? keyboardInset : 0)
     readonly property real availW: Math.round(home ? (phone && items.length >= 60 ? Math.max(220, sw - 44) : sw * (phone ? 0.94 : sw > 1200 ? 0.84 : 0.92)) : windowed ? fw * 0.9 : sw * (sw > 1200 ? 0.8 : 0.92))
-    readonly property real availH: Math.max(180, fh - gridTop - dotsArea - (home ? Touch.homeInset : 0))
+    readonly property real availH: Math.max(180, fh - gridTop - dotsArea - bottomInset)
     readonly property int cols: home ? (phone ? Math.max(4, Math.min(5, Math.floor(availW / 84))) : Math.max(4, Math.min(7, Math.floor(availW / 120)))) : Math.max(4, Math.min(7, Math.floor(availW / 130)))
     readonly property int rows: home ? Math.max(3, Math.min(phone ? 6 : 5, Math.floor(availH / (phone ? 94 : 110)))) : Math.max(3, Math.min(5, Math.floor(availH / 115)))
     readonly property bool heroShown: home && !searching && apps.group === "all" && rows >= 4 && availH >= 380
@@ -42,7 +45,7 @@ Item {
     readonly property int per0: heroShown ? Math.max(cols, cols * (rows - 1)) : per
     readonly property real cellW: Math.floor(availW / cols)
     readonly property real cellH: Math.floor(availH / rows)
-    readonly property int labelSize: Math.round(Math.max(11, Math.min(14, cellW * (phone ? 0.13 : 0.065))))
+    readonly property int labelSize: Math.round(Math.max(home ? 12 : 11, Math.min(14, cellW * (phone ? 0.13 : 0.085))))
     readonly property int iconSize: Math.round(Math.max(48, Math.min(home ? (phone ? 58 : 76) : 128, cellW * (home ? 0.56 : 0.5), (cellH - labelSize * 2 - 12) * 0.86)))
     readonly property int pages: items.length <= per0 ? 1 : 1 + Math.ceil((items.length - per0) / per)
     readonly property var alphaChars: ["#", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z"]
@@ -642,17 +645,17 @@ Item {
 
     ParallelAnimation {
         id: opening
-        NumberAnimation { target: backdrop; property: "opacity"; to: 1; duration: root.reduce || root.lean ? 140 : 220; easing.type: Easing.OutCubic }
-        NumberAnimation { target: content; property: "opacity"; to: 1; duration: root.reduce || root.lean ? 140 : 260; easing.type: Easing.OutCubic }
-        NumberAnimation { target: content; property: "scale"; to: 1; duration: root.reduce || root.lean ? 0 : 320; easing.type: Easing.OutCubic }
+        NumberAnimation { target: backdrop; property: "opacity"; to: 1; duration: root.reduce ? 0 : (root.lean ? 110 : 170); easing.type: Easing.OutCubic }
+        NumberAnimation { target: content; property: "opacity"; to: 1; duration: root.reduce ? 0 : (root.lean ? 110 : 180); easing.type: Easing.OutCubic }
+        NumberAnimation { target: content; property: "scale"; to: 1; duration: root.reduce || root.lean ? 0 : 210; easing.type: Easing.OutCubic }
     }
 
     SequentialAnimation {
         id: closing
         ParallelAnimation {
-            NumberAnimation { target: backdrop; property: "opacity"; to: 0; duration: root.reduce ? 140 : 220; easing.type: Easing.InCubic }
-            NumberAnimation { target: content; property: "opacity"; to: 0; duration: root.reduce ? 120 : 180; easing.type: Easing.InCubic }
-            NumberAnimation { target: content; property: "scale"; to: root.reduce || root.lean ? 1 : (root.windowed ? 0.96 : 1.06); duration: root.reduce || root.lean ? 0 : 220; easing.type: Easing.InCubic }
+            NumberAnimation { target: backdrop; property: "opacity"; to: 0; duration: root.reduce ? 0 : (root.lean ? 100 : 150); easing.type: Easing.InCubic }
+            NumberAnimation { target: content; property: "opacity"; to: 0; duration: root.reduce ? 0 : (root.lean ? 90 : 140); easing.type: Easing.InCubic }
+            NumberAnimation { target: content; property: "scale"; to: root.reduce || root.lean ? 1 : (root.windowed ? 0.96 : 1.05); duration: root.reduce || root.lean ? 0 : 160; easing.type: Easing.InCubic }
         }
         ScriptAction { script: if (!apps.shown) apps.finishHide() }
     }
@@ -678,8 +681,11 @@ Item {
             Image {
                 anchors.fill: parent
                 source: apps.wallpaper
+                sourceSize.width: Math.round(root.sw)
+                sourceSize.height: Math.round(root.sh)
                 fillMode: Image.Stretch
-                smooth: true
+                asynchronous: true
+                smooth: !root.lean
                 cache: false
                 visible: status === Image.Ready
             }
@@ -725,7 +731,7 @@ Item {
             transformOrigin: Item.Center
 
             Repeater {
-                model: root.windowed ? [{ s: 36, o: 0.022 }, { s: 22, o: 0.032 }, { s: 12, o: 0.045 }, { s: 4, o: 0.06 }] : []
+                model: root.windowed ? (root.lean ? [{ s: 4, o: 0.08 }] : [{ s: 36, o: 0.022 }, { s: 22, o: 0.032 }, { s: 12, o: 0.045 }, { s: 4, o: 0.06 }]) : []
                 delegate: Rectangle {
                     required property var modelData
                     x: -modelData.s / 2
@@ -901,10 +907,12 @@ Item {
                 opacity: root.editing ? 1 : 0
                 visible: opacity > 0.01
                 enabled: root.editing
+                scale: doneArea.pressed ? 0.94 : 1.0
                 color: doneArea.pressed ? Qt.rgba(1, 1, 1, 0.42) : Qt.rgba(0.16, 0.16, 0.2, root.dark ? 0.68 : 0.5)
                 border.width: 1
                 border.color: Qt.rgba(1, 1, 1, 0.32)
-                Behavior on opacity { enabled: !root.reduce; NumberAnimation { duration: 150 } }
+                Behavior on opacity { enabled: !root.reduce; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                Behavior on scale { enabled: !root.reduce; NumberAnimation { duration: 80; easing.type: Easing.OutCubic } }
 
                 Text {
                     id: doneLabel
@@ -950,6 +958,8 @@ Item {
                             height: root.chipHeight
                             width: Math.round(chipLabel.implicitWidth + 28)
                             radius: height / 2
+                            scale: chipArea.pressed ? 0.95 : 1.0
+                            Behavior on scale { enabled: !root.reduce; NumberAnimation { duration: 80; easing.type: Easing.OutCubic } }
                             color: on ? (root.dark || root.home ? Qt.rgba(1, 1, 1, 0.92) : Qt.rgba(0, 0, 0, 0.76))
                                       : root.home ? Qt.rgba(0.12, 0.12, 0.15, chipArea.pressed ? 0.56 : 0.36)
                                       : (root.dark ? Qt.rgba(1, 1, 1, chipArea.pressed ? 0.24 : chipArea.containsMouse ? 0.18 : 0.12)
@@ -994,10 +1004,12 @@ Item {
                 highlightRangeMode: ListView.StrictlyEnforceRange
                 preferredHighlightBegin: 0
                 preferredHighlightEnd: width
-                highlightMoveDuration: root.reduce ? 0 : 340
+                highlightMoveDuration: root.reduce ? 0 : (root.lean ? 150 : 190)
                 highlightMoveVelocity: -1
+                flickDeceleration: 2800
+                maximumFlickVelocity: 4200
                 boundsBehavior: Flickable.DragOverBounds
-                cacheBuffer: Math.round(root.fw * (root.dragActive ? Math.max(2, root.pages) : 2))
+                cacheBuffer: Math.round(root.fw * (root.dragActive ? Math.min(4, Math.max(2, root.pages)) : (root.lean ? 1 : 2)))
                 model: root.pages
                 currentIndex: 0
                 visible: root.items.length > 0
@@ -1172,9 +1184,9 @@ Item {
                                     width: root.iconSize
                                     height: root.iconSize
                                     transformOrigin: Item.Center
-                                    scale: cell.isMergeTarget ? 1.08 : (hit.pressed ? 0.93 : 1)
-                                    opacity: hit.pressed ? 0.78 : 1
-                                    Behavior on scale { enabled: !root.reduce; NumberAnimation { duration: 100 } }
+                                    scale: cell.isMergeTarget ? 1.08 : (hit.pressed ? 0.90 : 1.0)
+                                    opacity: hit.pressed ? 0.82 : 1
+                                    Behavior on scale { enabled: !root.reduce; NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
 
                                     SequentialAnimation {
                                         id: wiggleAnim
@@ -1197,6 +1209,7 @@ Item {
                                         fallback: "application-x-executable"
                                         roundToIconSize: false
                                         animated: false
+                                        smooth: !root.lean
                                     }
 
                                     Rectangle {
@@ -1356,7 +1369,7 @@ Item {
 
                 Timer {
                     id: wheelGate
-                    interval: root.reduce ? 200 : 380
+                    interval: root.reduce ? 140 : (root.lean ? 200 : 240)
                 }
             }
 
@@ -1488,9 +1501,9 @@ Item {
                 readonly property int slotCount: Math.min(root.pages, maxSlots)
                 readonly property int startPage: Math.max(0, Math.min(root.pages - slotCount, pager.currentIndex - Math.floor(slotCount / 2)))
                 anchors.horizontalCenter: parent.horizontalCenter
-                y: Math.round(root.fh - (root.home ? Touch.homeInset : 0) - root.dotsArea / 2 - height / 2)
+                y: Math.round(root.fh - root.bottomInset - root.dotsArea / 2 - height / 2)
                 width: dots.width + (root.home ? 16 : 0)
-                height: root.home ? Math.max(26, dots.height) : dots.height
+                height: root.home ? Math.max(28, dots.height) : dots.height
                 radius: height / 2
                 color: root.home ? Qt.rgba(0.12, 0.12, 0.15, root.scrubbing ? 0.56 : 0.32) : "transparent"
                 border.width: root.home ? 1 : 0
@@ -1529,7 +1542,7 @@ Item {
 
                 MouseArea {
                     anchors.fill: parent
-                    anchors.margins: root.home ? -8 : 0
+                    anchors.margins: root.home ? -10 : 0
                     property bool dragged: false
                     property real startX: 0
                     function scrubTo(mx) {
@@ -1670,7 +1683,7 @@ Item {
             readonly property int folderCols: root.phone ? 3 : 4
             opacity: open ? 1 : 0
             visible: opacity > 0.01
-            Behavior on opacity { enabled: !root.reduce; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            Behavior on opacity { enabled: !root.reduce; NumberAnimation { duration: root.lean ? 130 : 170; easing.type: Easing.OutCubic } }
 
             function openFolder(id, editTitle) {
                 menu.close()
@@ -1732,11 +1745,13 @@ Item {
                 width: cardW
                 height: cardH
                 anchors.centerIn: parent
-                scale: folderOverlay.open ? 1 : (root.reduce ? 1 : 0.92)
-                Behavior on scale { enabled: !root.reduce; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                anchors.verticalCenterOffset: folderTitleInput.activeFocus ? -Math.round(root.keyboardInset * 0.45) : 0
+                scale: folderOverlay.open ? 1 : (root.reduce ? 1 : 0.90)
+                Behavior on scale { enabled: !root.reduce; NumberAnimation { duration: root.lean ? 130 : 170; easing.type: Easing.OutCubic } }
+                Behavior on anchors.verticalCenterOffset { enabled: !root.reduce; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
                 Repeater {
-                    model: [{ s: 32, o: 0.025 }, { s: 18, o: 0.038 }, { s: 8, o: 0.055 }]
+                    model: root.lean ? [{ s: 6, o: 0.08 }] : [{ s: 32, o: 0.025 }, { s: 18, o: 0.038 }, { s: 8, o: 0.055 }]
                     delegate: Rectangle {
                         required property var modelData
                         x: -modelData.s / 2
@@ -1824,6 +1839,7 @@ Item {
                         width: parent.width - 36
                         height: parent.height - 96
                         clip: true
+                        flickDeceleration: 2600
                         cellWidth: folderCardWrap.cellSideW
                         cellHeight: folderCardWrap.cellSideH
                         model: folderOverlay.folderApps
@@ -1846,9 +1862,10 @@ Item {
                                 fallback: "application-x-executable"
                                 roundToIconSize: false
                                 animated: false
-                                scale: fHit.pressed ? 0.92 : 1
-                                opacity: fHit.pressed ? 0.78 : 1
-                                Behavior on scale { enabled: !root.reduce; NumberAnimation { duration: 90 } }
+                                smooth: !root.lean
+                                scale: fHit.pressed ? 0.90 : 1.0
+                                opacity: fHit.pressed ? 0.82 : 1
+                                Behavior on scale { enabled: !root.reduce; NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
                             }
 
                             Text {
@@ -2107,14 +2124,23 @@ Item {
                 list.push({ id: "uninstall", text: "Uninstall…" })
                 return list
             }
-            readonly property int rowHeight: Touch.hit(24)
+            readonly property int rowHeight: Math.max(Touch.hit(24), root.home ? 44 : 24)
+            readonly property int headerHeight: root.home && app && app.name ? 36 : 0
+            readonly property int cornerRadius: root.home ? 16 : 11
             visible: false
-            width: Math.max(204, Math.ceil(menuMetrics.advanceWidth) + 52)
+            width: Math.max(root.home ? 228 : 204, Math.ceil(menuMetrics.advanceWidth) + 56)
             height: menuColumn.height + 12
+            transformOrigin: Item.Center
+
+            ParallelAnimation {
+                id: menuPopAnim
+                NumberAnimation { target: menu; property: "opacity"; from: 0; to: 1; duration: root.reduce ? 0 : (root.lean ? 100 : 130); easing.type: Easing.OutCubic }
+                NumberAnimation { target: menu; property: "scale"; from: root.reduce ? 1 : 0.94; to: 1; duration: root.reduce ? 0 : (root.lean ? 100 : 140); easing.type: Easing.OutCubic }
+            }
 
             TextMetrics {
                 id: menuMetrics
-                font.pixelSize: 13
+                font.pixelSize: root.home ? 14 : 13
                 text: "Remove from Folder"
             }
 
@@ -2126,16 +2152,26 @@ Item {
                 menu.inFolder = folderId || ""
                 menu.pinned = app.type === "folder" ? false : apps.pinned(app.id)
                 menu.current = -1
-                let estH = 12
+                let estH = 12 + menu.headerHeight
                 for (let i = 0; i < menu.rows.length; i++)
                     estH += menu.rows[i].id === "-" ? 11 : menu.rowHeight
+                const maxY = stage.height - root.bottomInset - 8
                 x = Math.round(Math.max(8, Math.min(px, stage.width - width - 8)))
-                y = Math.round(py + estH + 8 > stage.height ? Math.max(8, py - estH) : py)
+                y = Math.round(py + estH > maxY ? Math.max(8, Math.min(maxY - estH, py - estH)) : Math.max(8, py))
                 visible = true
+                if (root.reduce) {
+                    opacity = 1
+                    scale = 1
+                } else {
+                    menuPopAnim.restart()
+                }
             }
 
             function close() {
+                menuPopAnim.stop()
                 visible = false
+                opacity = 1
+                scale = 1
             }
 
             function activate(id) {
@@ -2210,21 +2246,21 @@ Item {
             }
 
             Repeater {
-                model: [{ s: 28, o: 0.018 }, { s: 20, o: 0.024 }, { s: 13, o: 0.032 }, { s: 7, o: 0.042 }, { s: 2, o: 0.06 }]
+                model: root.lean ? [{ s: 4, o: 0.09 }] : [{ s: 28, o: 0.018 }, { s: 20, o: 0.024 }, { s: 13, o: 0.032 }, { s: 7, o: 0.042 }, { s: 2, o: 0.06 }]
                 delegate: Rectangle {
                     required property var modelData
                     x: -modelData.s / 2
                     y: -modelData.s / 2 + modelData.s / 4
                     width: menu.width + modelData.s
                     height: menu.height + modelData.s
-                    radius: 11 + modelData.s / 2
+                    radius: menu.cornerRadius + modelData.s / 2
                     color: Qt.rgba(0, 0, 0, root.dark ? modelData.o * 2 : modelData.o)
                 }
             }
 
             Rectangle {
                 anchors.fill: parent
-                radius: 11
+                radius: menu.cornerRadius
                 color: root.dark ? Qt.rgba(0.17, 0.17, 0.18, 0.97) : Qt.rgba(0.965, 0.965, 0.97, 0.98)
                 border.width: 1
                 border.color: root.dark ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(0, 0, 0, 0.1)
@@ -2240,6 +2276,35 @@ Item {
                 x: 6
                 y: 6
 
+                Item {
+                    visible: menu.headerHeight > 0
+                    width: menu.width - 12
+                    height: menu.headerHeight
+
+                    Text {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.leftMargin: 14
+                        anchors.rightMargin: 14
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: menu.app && menu.app.name ? menu.app.name : ""
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                        color: root.dark ? Qt.rgba(1, 1, 1, 0.62) : Qt.rgba(0, 0, 0, 0.54)
+                    }
+
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        anchors.bottom: parent.bottom
+                        height: 1
+                        color: root.dark ? Qt.rgba(1, 1, 1, 0.1) : Qt.rgba(0, 0, 0, 0.08)
+                    }
+                }
+
                 Repeater {
                     model: menu.rows
                     delegate: Item {
@@ -2247,7 +2312,7 @@ Item {
                         required property var modelData
                         required property int index
                         readonly property bool sep: modelData.id === "-"
-                        readonly property bool hot: menu.current === index
+                        readonly property bool hot: menu.current === index || rowArea.pressed
                         width: menu.width - 12
                         height: sep ? 11 : menu.rowHeight
 
@@ -2263,7 +2328,7 @@ Item {
                         Rectangle {
                             anchors.fill: parent
                             visible: !row.sep && row.hot
-                            radius: 6
+                            radius: root.home ? 10 : 6
                             color: root.accent
                         }
 
@@ -2280,14 +2345,15 @@ Item {
                         Text {
                             id: rowText
                             visible: !row.sep
-                            x: 24
+                            x: root.home ? 14 : 24
                             anchors.verticalCenter: parent.verticalCenter
                             text: row.modelData.text || ""
-                            font.pixelSize: 13
+                            font.pixelSize: root.home ? 14 : 13
                             color: row.hot ? "#ffffff" : (root.dark ? Qt.rgba(1, 1, 1, 0.9) : Qt.rgba(0, 0, 0, 0.86))
                         }
 
                         MouseArea {
+                            id: rowArea
                             anchors.fill: parent
                             enabled: !row.sep
                             hoverEnabled: true

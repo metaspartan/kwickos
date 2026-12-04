@@ -20,6 +20,7 @@ FocusScope {
     readonly property int count: cards.count
     readonly property int focusIndex: Math.max(0, Math.min(count - 1, effect.cursor >= 0 ? effect.cursor : 0))
     readonly property int duration: Math.max(1, effect.duration)
+    readonly property int animDuration: Math.max(1, effect.transitionDuration)
     readonly property bool reduceMotion: effect.reduceMotion
     readonly property string look: effect.layout
     readonly property bool compact: width < 520
@@ -51,12 +52,14 @@ FocusScope {
 
     Behavior on depthWeight {
         NumberAnimation {
-            duration: root.reduceMotion ? 1 : Math.round(root.duration * 0.75)
+            duration: root.reduceMotion ? 1 : Math.round(root.animDuration * 0.75)
             easing.type: Easing.OutCubic
         }
     }
 
     function sync() {
+        const hadCards = cards.count > 0
+        const oldOffset = flick.contentX - flick.baseX
         const list = effect.windows
         const map = {}
         const ids = []
@@ -85,6 +88,25 @@ FocusScope {
             else
                 cards.insert(i, { wid: ids[i] })
         }
+        if (hadCards && !root.live) {
+            const maxX = Math.max(0, flick.contentWidth - flick.width)
+            flick.contentX = Math.max(0, Math.min(maxX, flick.baseX + oldOffset))
+        }
+    }
+
+    function rubberBand(dx) {
+        return dx * 0.22 / (1 + Math.abs(dx) / Math.max(1, width))
+    }
+
+    function slideOffset(rawX) {
+        if (!hasApp) {
+            if (count === 0 || (homeSlideSign > 0 && rawX < 0) || (homeSlideSign < 0 && rawX > 0))
+                return rubberBand(rawX)
+            return rawX
+        }
+        if ((focusIndex === 0 && rawX < 0) || (focusIndex >= count - 1 && rawX > 0))
+            return rubberBand(rawX)
+        return rawX
     }
 
     function base(win) {
@@ -124,7 +146,7 @@ FocusScope {
             return shifted(base(win), (t - i) * away, 0)
         }
         if (p === "slide" || p === "settle") {
-            const off = p === "slide" ? effect.dragX : slideTo
+            const off = p === "slide" ? slideOffset(effect.dragX) : slideTo
             const lifted = p === "slide" ? Math.min(up, height * 0.2) * 0.35 : 0
             if (!hasApp) {
                 const slot = homeSlideSign > 0 ? (-1 - i) : (1 + i)
@@ -163,6 +185,8 @@ FocusScope {
     }
 
     onPhaseChanged: {
+        if (phase !== "switcher")
+            flickSnap.stop()
         if (phase === "slide" && !hasApp)
             homeSlideSign = effect.dragX < 0 ? -1 : 1
         if (phase === "settle")
@@ -189,7 +213,7 @@ FocusScope {
 
     Timer {
         id: finisher
-        interval: root.duration + 40
+        interval: root.reduceMotion ? 16 : (root.animDuration + 16)
         onTriggered: root.effect.finish()
     }
 
@@ -225,7 +249,7 @@ FocusScope {
             Behavior on opacity {
                 enabled: !root.live
                 NumberAnimation {
-                    duration: root.duration
+                    duration: root.animDuration
                     easing.type: Easing.OutCubic
                 }
             }
@@ -240,10 +264,11 @@ FocusScope {
         anchors.fill: parent
         color: "#000000"
         opacity: root.dim * (root.effect.dark ? 0.55 : 0.42)
+        visible: opacity > 0.005
         Behavior on opacity {
             enabled: !root.live
             NumberAnimation {
-                duration: root.duration
+                duration: root.animDuration
                 easing.type: Easing.OutCubic
             }
         }
@@ -258,9 +283,33 @@ FocusScope {
         flickableDirection: Flickable.HorizontalFlick
         boundsBehavior: Flickable.DragAndOvershootBounds
         interactive: root.switcher && !root.effect.touching
-        maximumFlickVelocity: 6000
-        flickDeceleration: 1800
+        maximumFlickVelocity: 7500
+        flickDeceleration: 2800
         pressDelay: 0
+
+        NumberAnimation {
+            id: flickSnap
+            target: flick
+            property: "contentX"
+            duration: root.reduceMotion ? 1 : (root.effect.lean ? 145 : 175)
+            easing.type: Easing.OutCubic
+        }
+
+        onDraggingChanged: {
+            if (dragging)
+                flickSnap.stop()
+        }
+
+        onMovementEnded: {
+            if (!root.switcher || root.count <= 1 || root.pitch <= 0)
+                return
+            const maxX = Math.max(0, contentWidth - width)
+            const targetX = Math.max(0, Math.min(maxX, Math.round(contentX / root.pitch) * root.pitch))
+            if (Math.abs(targetX - contentX) > 1) {
+                flickSnap.to = targetX
+                flickSnap.restart()
+            }
+        }
 
         Binding {
             target: flick
@@ -299,17 +348,19 @@ FocusScope {
                 readonly property rect spot: root.place(index, window)
                 readonly property rect full: root.base(window)
                 readonly property real visualDist: Math.min(1.5, Math.abs((x - flick.contentX + width / 2) - root.width / 2) / Math.max(1, root.pitch))
+                readonly property bool onScreen: (x - flick.contentX + width) > -48 && (x - flick.contentX) < root.width + 48
                 x: spot.x + flick.contentX
                 y: spot.y
                 width: spot.width
                 height: spot.height
+                visible: onScreen && opacity > 0.005
                 z: root.switcher ? Math.round((2 - visualDist) * 10) : (index === root.focusIndex ? 2 : (root.effect.target === index ? 3 : 1))
                 opacity: root.opacityOf(index)
                 depthScale: 1 - root.depthWeight * Math.min(0.08, visualDist * 0.065)
                 depthOpacity: 1 - root.depthWeight * Math.min(0.28, visualDist * 0.22)
                 centered: visualDist < 0.45
                 animate: !root.live
-                duration: root.duration
+                duration: root.animDuration
                 reduceMotion: root.reduceMotion
                 lean: root.effect.lean
                 dark: root.effect.dark
@@ -343,7 +394,7 @@ FocusScope {
         visible: opacity > 0
         Behavior on opacity {
             NumberAnimation {
-                duration: root.reduceMotion ? 1 : root.duration
+                duration: root.reduceMotion ? 1 : root.animDuration
                 easing.type: Easing.OutCubic
             }
         }
@@ -381,7 +432,7 @@ FocusScope {
         visible: opacity > 0.01
         Behavior on opacity {
             NumberAnimation {
-                duration: root.reduceMotion ? 1 : root.duration
+                duration: root.reduceMotion ? 1 : root.animDuration
                 easing.type: Easing.OutCubic
             }
         }

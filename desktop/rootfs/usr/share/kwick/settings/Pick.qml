@@ -27,7 +27,7 @@ Rectangle {
         return out
     }
     implicitWidth: Math.min(Math.max(170, label.implicitWidth + (dot.visible ? 61 : 44)), pick.Overlay.overlay ? Math.max(120, pick.Overlay.overlay.width - 64) : 320)
-    implicitHeight: Touch.pick(26, 34)
+    implicitHeight: Touch.hit(26)
     radius: Touch.pick(7, 9)
     color: area.pressed ? Theme.controlPressed : area.containsMouse ? Theme.controlHover : Theme.control
     border.width: Theme.light ? 1 : 0

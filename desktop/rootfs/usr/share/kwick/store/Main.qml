@@ -21,7 +21,10 @@ ApplicationWindow {
     property bool sized: false
     readonly property bool compact: width < 680
     readonly property bool sideDocked: width >= 780 && !compact
+    readonly property bool efficient: typeof Platform !== "undefined" && Platform.efficient === true
+    readonly property real kbInset: Touch.keyboardInset(Screen.devicePixelRatio, height)
     property bool sideOpen: false
+    property bool homeRefreshing: false
     readonly property bool railCompact: height < 560
     onSideDockedChanged: sideOpen = false
 
@@ -216,8 +219,10 @@ ApplicationWindow {
     }
 
     function loadHome() {
+        win.homeRefreshing = true
         Store.call("home", function (j) {
             win.homeLoading = false
+            win.homeRefreshing = false
             if (j && !j.error) win.home = j
             else if (j && j.error) Store.say("Could not read the catalog: " + j.error, true)
         })
@@ -641,30 +646,63 @@ ApplicationWindow {
                     MouseArea { id: mb; anchors.fill: parent; anchors.leftMargin: (parent.width - Touch.hit(parent.width)) / 2; anchors.rightMargin: (parent.width - Touch.hit(parent.width)) / 2; anchors.topMargin: (parent.height - Touch.hit(parent.height)) / 2; anchors.bottomMargin: (parent.height - Touch.hit(parent.height)) / 2; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.back() }
                 }
 
-                Item {
+                Rectangle {
+                    anchors.fill: parent
+                    z: 1
+                    visible: edgeSwipe.active
+                    color: Qt.rgba(0, 0, 0, Look.light ? 0.14 : 0.28)
+                    opacity: 1 - edgeSwipe.progress
+                }
+
+                SwipeBack {
+                    id: edgeSwipe
                     visible: win.stack.length > 1 && (win.compact || Touch.tablet)
-                    anchors.left: parent.left
-                    anchors.top: parent.top
-                    anchors.bottom: parent.bottom
-                    width: 22
-                    z: 4
-                    DragHandler {
-                        target: null
-                        yAxis.enabled: false
-                        onActiveChanged: if (!active && translation.x > 64) win.back()
+                    span: contentArea.width
+                    efficient: win.efficient
+                    onTriggered: win.back()
+                }
+
+                PullRefresh {
+                    view: flick
+                    enabled: (Touch.active || win.compact) && (win.cur.view === "home" || win.cur.view === "updates")
+                    refreshing: win.cur.view === "updates" ? (Store.updatesLoading || Store.checking) : win.homeRefreshing
+                    accent: Look.accent
+                    surface: Look.card
+                    borderColor: Look.line
+                    onTriggered: {
+                        if (win.cur.view === "updates") {
+                            if (!Store.checking)
+                                Store.checkUpdates()
+                        } else if (win.cur.view === "home") {
+                            win.loadHome()
+                        }
                     }
                 }
 
                 Flickable {
                     id: flick
+                    z: 2
                     visible: !win.catalogWait
                     anchors.fill: parent
                     anchors.topMargin: !win.compact && Look.mac && (win.stack.length > 1 || !win.sideDocked) ? 40 : 0
+                    anchors.bottomMargin: win.compact ? Math.max(0, win.kbInset - mobileTabs.height) : win.kbInset
                     clip: true
                     contentWidth: width
-                    contentHeight: pageLoader.y + pageLoader.implicitHeight + 40 + (win.compact ? 0 : Touch.homeInset)
-                    boundsBehavior: Flickable.StopAtBounds
+                    contentHeight: pageLoader.y + pageLoader.implicitHeight + 40 + (win.kbInset > 0 ? 12 : (win.compact ? 0 : Touch.homeInset))
+                    flickDeceleration: Touch.pick(1500, 2600)
+                    maximumFlickVelocity: Touch.pick(2500, 3800)
+                    boundsBehavior: (Touch.active || win.compact) && (win.cur.view === "home" || win.cur.view === "updates") ? Flickable.DragOverBounds : Flickable.StopAtBounds
                     ScrollBar.vertical: ScrollBar { }
+                    transform: Translate { x: edgeSwipe.offset }
+
+                    Rectangle {
+                        visible: edgeSwipe.active
+                        x: -1
+                        y: flick.contentY
+                        width: 1
+                        height: flick.height
+                        color: Look.line
+                    }
 
                     Loader {
                         id: pageLoader
@@ -723,6 +761,7 @@ ApplicationWindow {
                             Column {
                                 anchors.centerIn: parent
                                 spacing: 3
+                                opacity: mtArea.pressed ? 0.65 : 1.0
                                 Item {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     width: 24
@@ -748,7 +787,7 @@ ApplicationWindow {
                                     font.weight: mt.on ? Font.DemiBold : Font.Normal
                                 }
                             }
-                            MouseArea { anchors.fill: parent; onClicked: win.pick(mt.modelData.id) }
+                            MouseArea { id: mtArea; anchors.fill: parent; onClicked: win.pick(mt.modelData.id) }
                         }
                     }
                 }
@@ -765,7 +804,7 @@ ApplicationWindow {
             visible: opacity > 0
             opacity: win.sideOpen && !win.sideDocked ? 1 : 0
             color: Qt.rgba(0, 0, 0, Look.light ? 0.18 : 0.4)
-            Behavior on opacity { NumberAnimation { duration: 180 } }
+            Behavior on opacity { NumberAnimation { duration: Touch.navMs(win.efficient, false); easing.type: Easing.OutCubic } }
             MouseArea { anchors.fill: parent; onClicked: win.sideOpen = false }
         }
         Rectangle {
@@ -776,7 +815,7 @@ ApplicationWindow {
             width: 230
             height: sideLayer.height
             color: Look.sidebar
-            Behavior on x { enabled: !win.sideDocked; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            Behavior on x { enabled: !win.sideDocked; NumberAnimation { duration: Touch.navMs(win.efficient, false); easing.type: Easing.OutCubic } }
             Rectangle { width: 1; height: parent.height; anchors.right: parent.right; color: Look.line }
             ColumnLayout {
                 anchors.fill: parent
@@ -1014,22 +1053,27 @@ ApplicationWindow {
             anchors.margins: 50
             anchors.bottomMargin: 70
             source: shotView.opened ? shotView.url : ""
+            sourceSize.width: Math.min(1920, Math.round(win.width * Screen.devicePixelRatio))
+            sourceSize.height: Math.min(1200, Math.round(win.height * Screen.devicePixelRatio))
             fillMode: Image.PreserveAspectFit
             asynchronous: true
-            smooth: true
-            mipmap: true
+            cache: true
+            smooth: !win.efficient
+            mipmap: !win.efficient
         }
         BusyIndicator { anchors.centerIn: parent; running: big.status === Image.Loading }
         Text { anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: 26; width: parent.width - 100; horizontalAlignment: Text.AlignHCenter; text: shotView.caption; color: "#dddddd"; font.family: Look.sans; font.pixelSize: 13; elide: Text.ElideRight }
         MouseArea { anchors.fill: parent; onClicked: shotView.close() }
         Rectangle {
-            x: parent.width - 52
+            anchors.right: parent.right
+            anchors.rightMargin: 16
             y: 16
-            width: 32
-            height: 32
-            radius: 16
+            width: Touch.hit(32)
+            height: Touch.hit(32)
+            radius: width / 2
             color: Qt.rgba(1, 1, 1, 0.15)
             Glyph { anchors.centerIn: parent; name: "close"; size: 14; stroke: 2; color: "#ffffff" }
+            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: shotView.close() }
         }
     }
 

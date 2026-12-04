@@ -32,12 +32,22 @@ pub struct SitePerm {
     pub decision: String,
 }
 
-const SCHEMA: &str = "
+const FILE_PRAGMAS: &str = "
 PRAGMA journal_mode=WAL;
 PRAGMA synchronous=NORMAL;
+PRAGMA temp_store=MEMORY;
+PRAGMA cache_size=-8000;
+PRAGMA mmap_size=33554432;
+";
+
+const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY, url TEXT NOT NULL UNIQUE, title TEXT NOT NULL DEFAULT '', visits INTEGER NOT NULL DEFAULT 0, last_visit INTEGER NOT NULL DEFAULT 0);
-CREATE INDEX IF NOT EXISTS history_last ON history(last_visit);
+CREATE INDEX IF NOT EXISTS history_last ON history(last_visit DESC);
+CREATE INDEX IF NOT EXISTS history_visits ON history(visits DESC, last_visit DESC);
+CREATE INDEX IF NOT EXISTS history_title ON history(title);
 CREATE TABLE IF NOT EXISTS bookmarks(id INTEGER PRIMARY KEY, url TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', folder TEXT NOT NULL DEFAULT '', added INTEGER NOT NULL DEFAULT 0, UNIQUE(url, folder));
+CREATE INDEX IF NOT EXISTS bookmarks_url ON bookmarks(url);
+CREATE INDEX IF NOT EXISTS bookmarks_folder ON bookmarks(folder, added, id);
 CREATE TABLE IF NOT EXISTS site_perms(origin TEXT NOT NULL, kind TEXT NOT NULL, decision TEXT NOT NULL, PRIMARY KEY(origin, kind));
 CREATE TABLE IF NOT EXISTS site_zoom(host TEXT PRIMARY KEY, level REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS agents(agent TEXT PRIMARY KEY, decision TEXT NOT NULL, js INTEGER NOT NULL DEFAULT 0);
@@ -51,12 +61,14 @@ impl Store {
     pub fn open(path: &Path) -> rusqlite::Result<Store> {
         let db = Connection::open(path)?;
         db.busy_timeout(std::time::Duration::from_secs(3))?;
+        db.execute_batch(FILE_PRAGMAS)?;
         db.execute_batch(SCHEMA)?;
         Ok(Store { db })
     }
 
     pub fn memory() -> Store {
         let db = Connection::open_in_memory().expect("in-memory sqlite");
+        db.execute_batch("PRAGMA temp_store=MEMORY;").expect("pragmas");
         db.execute_batch(SCHEMA).expect("schema");
         Store { db }
     }
@@ -93,7 +105,7 @@ impl Store {
                 out.extend(rows.flatten());
             }
         }
-        let sql = "SELECT url, title FROM bookmarks WHERE (url LIKE ?1 ESCAPE '\\' OR title LIKE ?1 ESCAPE '\\') AND url NOT IN (SELECT url FROM history) LIMIT ?2";
+        let sql = "SELECT url, title FROM bookmarks b WHERE (b.url LIKE ?1 ESCAPE '\\' OR b.title LIKE ?1 ESCAPE '\\') AND NOT EXISTS (SELECT 1 FROM history h WHERE h.url = b.url) LIMIT ?2";
         if let Ok(mut st) = self.db.prepare_cached(sql) {
             if let Ok(rows) = st.query_map(params![like, limit as i64], |r| {
                 Ok(Entry { url: r.get(0)?, title: r.get(1)?, visits: 0, last_visit: 0, bookmarked: true })
@@ -320,5 +332,26 @@ mod tests {
         s.set_agent("claude", Some("allow"), true);
         assert_eq!(s.agent("claude"), Some(("allow".into(), true)));
         assert_eq!(s.agents().len(), 1);
+    }
+
+    #[test]
+    fn file_store_uses_wal_and_fast_queries() {
+        let p = std::env::temp_dir().join(format!("kb-store-test-{}.sqlite", std::process::id()));
+        let _ = std::fs::remove_file(&p);
+        let s = Store::open(&p).unwrap();
+        let mode: String = s.db.query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
+        assert_eq!(mode.to_ascii_lowercase(), "wal");
+        for i in 0..500 {
+            s.record_visit(&format!("https://site{i}.example.org/page/{i}"), &format!("Page {i}"), 1_700_000_000 + i);
+        }
+        let start = std::time::Instant::now();
+        let c = s.candidates("site42", 20);
+        let elapsed = start.elapsed();
+        assert!(!c.is_empty());
+        assert!(elapsed.as_millis() < 200, "took {:?}", elapsed);
+        drop(s);
+        let _ = std::fs::remove_file(&p);
+        let _ = std::fs::remove_file(p.with_extension("sqlite-wal"));
+        let _ = std::fs::remove_file(p.with_extension("sqlite-shm"));
     }
 }

@@ -13,6 +13,7 @@ ColumnLayout {
     readonly property var featured: catsOnly ? [] : home.featured || []
     readonly property var sections: catsOnly ? [] : (home.sections || []).filter(function (s) { return !page.only || page.only.indexOf(s.id) >= 0 })
     readonly property var cats: home.categories || []
+    readonly property bool efficient: typeof Platform !== "undefined" && Platform.efficient === true
     readonly property int cols: width < 460 ? 1 : Look.mac ? (width > 1060 ? 3 : 2) : Look.win ? Math.max(2, Math.floor((width + 12) / 200)) : (width > 900 ? 3 : 2)
     property int heroIndex: 0
     spacing: Look.mac ? 30 : Look.win ? 28 : 26
@@ -74,6 +75,7 @@ ColumnLayout {
         spacing: 16
         clip: true
         snapMode: ListView.SnapToItem
+        flickDeceleration: Touch.pick(1500, 2600)
         boundsBehavior: Flickable.StopAtBounds
         model: Look.mac ? page.featured : []
         delegate: Item {
@@ -84,19 +86,20 @@ ColumnLayout {
             Rectangle {
                 id: hcMask
                 visible: false
-                layer.enabled: true
-                layer.smooth: true
+                layer.enabled: !page.efficient
+                layer.smooth: !page.efficient
                 width: hc.width
                 height: hc.height
                 radius: 14
-                antialiasing: true
+                antialiasing: !page.efficient
             }
             Rectangle {
                 id: hcard
                 anchors.fill: parent
                 radius: 14
-                layer.enabled: true
-                layer.smooth: true
+                clip: page.efficient
+                layer.enabled: !page.efficient
+                layer.smooth: !page.efficient
                 layer.effect: MultiEffect {
                     maskEnabled: true
                     maskSource: hcMask
@@ -120,12 +123,14 @@ ColumnLayout {
                     source: hc.modelData.hero || ""
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
-                    sourceSize.width: 900
-                    layer.enabled: true
+                    cache: true
+                    sourceSize.width: page.efficient ? 480 : 900
+                    sourceSize.height: page.efficient ? 320 : 540
+                    layer.enabled: !page.efficient
                     layer.effect: MultiEffect {
                         maskEnabled: true
                         maskSource: shotMask
-                        shadowEnabled: true
+                        shadowEnabled: !page.efficient
                         shadowBlur: 0.8
                         shadowOpacity: 0.5
                     }
@@ -134,7 +139,7 @@ ColumnLayout {
                 Rectangle {
                     id: shotMask
                     visible: false
-                    layer.enabled: true
+                    layer.enabled: !page.efficient
                     width: shot.width
                     height: shot.height
                     radius: 10
@@ -203,7 +208,7 @@ ColumnLayout {
             clip: true
             color: banner.brand !== "" && Look.gnu ? banner.brand : (banner.cur && banner.cur.tint ? banner.cur.tint[1] || "#333" : "#333")
             Behavior on color { ColorAnimation { duration: 300 } }
-            layer.enabled: true
+            layer.enabled: !page.efficient
             layer.effect: MultiEffect { maskEnabled: true; maskSource: bannerMask; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
 
             Image {
@@ -212,7 +217,9 @@ ColumnLayout {
                 source: Look.win && banner.cur ? banner.cur.hero || "" : ""
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
-                sourceSize.width: 1600
+                cache: true
+                sourceSize.width: page.efficient ? 800 : 1400
+                sourceSize.height: page.efficient ? 400 : 600
                 opacity: 0.95
             }
             Rectangle {
@@ -272,7 +279,7 @@ ColumnLayout {
         Rectangle {
             id: bannerMask
             visible: false
-            layer.enabled: true
+            layer.enabled: !page.efficient
             width: bannerCard.width
             height: bannerCard.height
             radius: bannerCard.radius

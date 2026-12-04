@@ -11,17 +11,20 @@ Item {
     implicitWidth: size
     implicitHeight: size
 
+    readonly property bool efficient: typeof Platform !== "undefined" && Platform.efficient === true
+
     Image {
         id: img
         anchors.fill: parent
         visible: !ai.themed && status === Image.Ready
         source: ai.themed ? "" : ai.source
-        sourceSize.width: Math.ceil(ai.size * 2)
-        sourceSize.height: Math.ceil(ai.size * 2)
+        sourceSize.width: Math.ceil(ai.size * (ai.efficient ? 1.5 : 2))
+        sourceSize.height: Math.ceil(ai.size * (ai.efficient ? 1.5 : 2))
         fillMode: Image.PreserveAspectFit
         asynchronous: true
-        smooth: true
-        mipmap: true
+        cache: true
+        smooth: !ai.efficient
+        mipmap: !ai.efficient
     }
 
     Kirigami.Icon {
@@ -30,6 +33,8 @@ Item {
         visible: ai.themed && valid
         source: ai.themed ? ai.source.slice(6) : ""
         fallback: "package-x-generic"
+        roundToIconSize: false
+        animated: false
     }
 
     Rectangle {

@@ -17,6 +17,8 @@ ApplicationWindow {
     font.family: Look.sans
 
     readonly property bool compact: width < 680
+    readonly property bool efficient: typeof Platform !== "undefined" && Platform.efficient === true
+    readonly property real kbInset: Touch.keyboardInset(Screen.devicePixelRatio, height)
 
     property string macTab: Mon.prefs.macTab
     property string winPage: Mon.prefs.winPage
@@ -448,6 +450,7 @@ ApplicationWindow {
     Item {
         id: macRoot
         anchors.fill: parent
+        anchors.bottomMargin: win.kbInset
         visible: Look.mac
 
         Rectangle {
@@ -521,6 +524,7 @@ ApplicationWindow {
                     contentWidth: macSegCompact.implicitWidth
                     contentHeight: height
                     clip: true
+                    flickDeceleration: Touch.pick(1500, 2600)
                     boundsBehavior: Flickable.StopAtBounds
                     Seg {
                         id: macSegCompact
@@ -597,6 +601,7 @@ ApplicationWindow {
     Item {
         id: winRoot
         anchors.fill: parent
+        anchors.bottomMargin: win.kbInset
         visible: Look.win
 
         Item {
@@ -635,7 +640,7 @@ ApplicationWindow {
             anchors.left: parent.left
             anchors.bottom: parent.bottom
             width: win.railOpen && !win.railOver ? 220 : 56
-            Behavior on width { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+            Behavior on width { NumberAnimation { duration: Touch.navMs(win.efficient, false); easing.type: Easing.OutCubic } }
         }
 
         Rectangle {
@@ -647,7 +652,7 @@ ApplicationWindow {
             visible: opacity > 0
             opacity: win.railOver && win.railOpen ? 1 : 0
             color: Look.light ? Qt.rgba(0, 0, 0, 0.18) : Qt.rgba(0, 0, 0, 0.4)
-            Behavior on opacity { NumberAnimation { duration: 160 } }
+            Behavior on opacity { NumberAnimation { duration: Touch.navMs(win.efficient, false); easing.type: Easing.OutCubic } }
             MouseArea {
                 anchors.fill: parent
                 onClicked: win.railOpen = false
@@ -684,7 +689,7 @@ ApplicationWindow {
             anchors.bottom: parent.bottom
             width: win.railOpen ? 220 : 56
             spacing: 2
-            Behavior on width { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+            Behavior on width { NumberAnimation { duration: Touch.navMs(win.efficient, false); easing.type: Easing.OutCubic } }
             Repeater {
                 model: [{ id: "processes", label: "Processes", glyph: "app" }, { id: "performance", label: "Performance", glyph: "performance" },
                         { id: "details", label: "Details", glyph: "details" }]
@@ -795,6 +800,7 @@ ApplicationWindow {
                     Layout.fillHeight: true
                     clip: true
                     spacing: 2
+                    flickDeceleration: Touch.pick(1500, 2600)
                     boundsBehavior: Flickable.StopAtBounds
                     model: win.perfShown ? win.perfItems.length : 0
                     delegate: Rectangle {
@@ -855,6 +861,7 @@ ApplicationWindow {
                     contentHeight: Math.max(height, perfDetail.implicitHeight)
                     interactive: contentHeight > height + 1
                     clip: interactive
+                    flickDeceleration: Touch.pick(1500, 2600)
                     boundsBehavior: Flickable.StopAtBounds
                     ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
                     PerfDetail {
@@ -871,6 +878,7 @@ ApplicationWindow {
     Item {
         id: gnuRoot
         anchors.fill: parent
+        anchors.bottomMargin: win.kbInset
         visible: Look.gnu
 
         Rectangle {
@@ -985,6 +993,7 @@ ApplicationWindow {
             visible: win.gnuPage === "resources"
             contentHeight: resCol.implicitHeight + 40
             clip: true
+            flickDeceleration: Touch.pick(1500, 2600)
             boundsBehavior: Flickable.StopAtBounds
             ColumnLayout {
                 id: resCol

@@ -84,10 +84,10 @@ IA32=""
 live_ia32 "$ARCH" "$W" && IA32="$W/bootia32.efi"
 live_esp "$W/efiboot.img" "$EFII" "$EFINAME" "$IA32"
 live_iso() {
-  local name=$1 lr="$W/live"
+  local name=$1 label=${2:-} lr="$W/live"
   rm -rf "$lr"; mkdir -p "$lr/kwick"
   live_erofs "$KI/config" "$lr/kwick/root.erofs" "$RI"
-  echo "KwickOS $(cat "$RI/etc/kwick-release" 2>/dev/null) live ($(cat "$KI/version"))" > "$lr/kwick/README"
+  echo "KwickOS $(cat "$RI/etc/kwick-release" 2>/dev/null)${label:+ $label} live ($(cat "$KI/version"))" > "$lr/kwick/README"
   [ -z "$IA32" ] || cp "$KI/vmlinuz" "$lr/kwick/vmlinuz"
   xorriso -as mkisofs -quiet -V KWICKOS -J -joliet-long -r \
     -append_partition 2 0xef "$W/efiboot.img" -appended_part_as_gpt \
@@ -95,12 +95,19 @@ live_iso() {
     -o "$D/$name" "$lr" 2>/dev/null
   echo ">> $name: $(stat -c %s "$D/$name") bytes"
 }
+echo headless > "$RI/etc/kwick-edition"
 live_iso "kwickos-$ARCH.iso"
-DRV=""
-if [ "${KWICK_HEADLESS_DRIVERS:-1}" != 0 ]; then
+EXTRA=()
+if [ "${KWICK_HEADLESS_DRIVERS:-0}" != 0 ]; then
   bash "$SRC/scripts/fetch-firmware.sh" "$ARCH" "$RI" drivers
-  live_iso "kwickos-$ARCH-headless-drivers.iso"
-  DRV="$D/kwickos-$ARCH-headless-drivers.iso"
+  live_iso "kwickos-$ARCH-headless-drivers.iso" drivers
+  EXTRA+=("$D/kwickos-$ARCH-headless-drivers.iso")
+fi
+if [ "${KWICK_HEADLESS_SERVER:-1}" != 0 ]; then
+  bash "$SRC/scripts/fetch-firmware.sh" "$ARCH" "$RI" drivers
+  bash "$SRC/scripts/mkserver-packages.sh" "$ARCH" "$RI"
+  live_iso "kwickos-$ARCH-server.iso" server
+  EXTRA+=("$D/kwickos-$ARCH-server.iso")
 fi
 rm -rf "$W"
-ls -l "$D"/kwickos-$ARCH.{efi,img,qcow2,iso} "$D/kwickos-$ARCH-initramfs.cpio.zst" $DRV
+ls -l "$D"/kwickos-$ARCH.{efi,img,qcow2,iso} "$D/kwickos-$ARCH-initramfs.cpio.zst" ${EXTRA[@]+"${EXTRA[@]}"}

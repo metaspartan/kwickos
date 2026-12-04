@@ -99,19 +99,24 @@ pub fn newtab(p: &Palette, top: &[Visit], engine_name: &str, search_url: &str, p
     };
     let css = format!(
         "body {{ min-height: 100vh; display: flex; align-items: flex-start; justify-content: center; }}\n\
-         .home {{ width: min(640px, 92vw); margin-top: 18vh; text-align: center; }}\n\
-         .mark {{ font-size: 26px; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 22px; color: var(--text); }}\n\
+         .home {{ width: min(640px, calc(100vw - 24px)); margin-top: clamp(36px, 16vh, 160px); padding-bottom: 32px; text-align: center; }}\n\
+         .mark {{ font-size: clamp(22px, 5vw, 28px); font-weight: 700; letter-spacing: -0.02em; margin-bottom: 22px; color: var(--text); }}\n\
          .mark b {{ color: var(--accent); }}\n\
          form {{ position: relative; }}\n\
-         .home form input[type=search] {{ font-size: 16px; padding: 12px 18px 12px 44px; border-radius: 999px; background: var(--card); box-shadow: 0 1px 3px rgba(0,0,0,.08), inset 0 0 0 1px var(--line); }}\n\
+         .home form input[type=search] {{ font-size: 16px; min-height: 46px; padding: 12px 18px 12px 44px; border-radius: 999px; background: var(--card); box-shadow: 0 1px 3px rgba(0,0,0,.08), inset 0 0 0 1px var(--line); }}\n\
          .home form input[type=search]:focus {{ box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); }}\n\
-         form svg {{ position: absolute; left: 17px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: var(--sub); }}\n\
-         .tiles {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 34px; }}\n\
-         .tile {{ display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 6px 10px; border-radius: var(--radius); color: var(--text); text-decoration: none; }}\n\
+         form svg {{ position: absolute; left: 17px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: var(--sub); pointer-events: none; }}\n\
+         .tiles {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-top: 32px; }}\n\
+         .tile {{ display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 6px 10px; min-height: 44px; border-radius: var(--radius); color: var(--text); text-decoration: none; }}\n\
          .tile:hover {{ background: var(--card); text-decoration: none; }}\n\
          .ic {{ width: 48px; height: 48px; border-radius: 12px; display: grid; place-items: center; font-size: 20px; font-weight: 650; color: #fff; background: hsl(var(--h) 55% {l}%); }}\n\
          .tt {{ font-size: 12px; color: var(--sub); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}\n\
-         .note {{ color: var(--sub); font-size: 13px; margin-top: 28px; }}\n",
+         .note {{ color: var(--sub); font-size: 13px; margin-top: 28px; }}\n\
+         @media (max-width: 520px) {{\n\
+           .home {{ margin-top: 28px; }}\n\
+           .tiles {{ grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 24px; }}\n\
+           .tile {{ padding: 12px 8px; }}\n\
+         }}\n",
         l = if p.dark { 42 } else { 48 }
     );
     let body = format!(

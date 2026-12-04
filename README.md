@@ -67,10 +67,12 @@ root@kwick:/# systemctl enable --now nginx      # works in containers too
 | image | use |
 |---|---|
 | [`kwickos-amd64-desktop.iso`](https://github.com/metaspartan/kwickos/releases/latest/download/kwickos-amd64-desktop.iso) | KDE Plasma 6 live and installer ISO, UEFI and BIOS (also [arm64](https://github.com/metaspartan/kwickos/releases/latest/download/kwickos-arm64-desktop.iso), UEFI) |
-| [`kwickos-amd64.iso`](https://github.com/metaspartan/kwickos/releases/latest/download/kwickos-amd64.iso) | headless live ISO, runs from RAM; processor microcode, wired Ethernet and storage firmware |
-| [`kwickos-amd64-headless-drivers.iso`](https://github.com/metaspartan/kwickos/releases/latest/download/kwickos-amd64-headless-drivers.iso) | the same with Wi-Fi, Bluetooth and the rest of the network firmware for machines that need it (also [arm64](https://github.com/metaspartan/kwickos/releases/latest/download/kwickos-arm64-headless-drivers.iso), [riscv64](https://github.com/metaspartan/kwickos/releases/latest/download/kwickos-riscv64-headless-drivers.iso)) |
+| [`kwickos-amd64-server.iso`](https://github.com/metaspartan/kwickos/releases/latest/download/kwickos-amd64-server.iso) | Headless Server edition: OpenSSH enabled at boot, server deployment tools (`sudo`, `curl`, `bash`, `nftables`, `wireguard-tools`, `chrony`, `tmux`, `rsync`, `jq`, disk and hardware utilities) and full NIC/Wi-Fi/Bluetooth firmware (also [arm64](https://github.com/metaspartan/kwickos/releases/latest/download/kwickos-arm64-server.iso), [riscv64](https://github.com/metaspartan/kwickos/releases/latest/download/kwickos-riscv64-server.iso)) |
+| [`kwickos-amd64.iso`](https://github.com/metaspartan/kwickos/releases/latest/download/kwickos-amd64.iso) | Headless Minimal live ISO for tiny VMs and containers, runs from RAM; processor microcode, wired Ethernet and storage firmware only |
 | [`kwickos-amd64.qcow2`](https://github.com/metaspartan/kwickos/releases/latest/download/kwickos-amd64.qcow2) | VM and cloud disk |
 | [`SHA256SUMS`](https://github.com/metaspartan/kwickos/releases/latest/download/SHA256SUMS) | checksums |
+
+Use **Headless Minimal** (`kwickos-<arch>.iso` or `ghcr.io/metaspartan/kwickos`) when you want the smallest possible base for containers and microVMs, and **Headless Server** (`kwickos-<arch>-server.iso`) when deploying bare-metal or VM servers that need OpenSSH, admin utilities and full network hardware firmware out of the box.
 
 Replace `amd64` with `arm64` or `riscv64`. Raw disks, the kernel as a UEFI app, an initramfs and a rootfs tarball are listed in
 [docs/INSTALL.md](docs/INSTALL.md#downloads).

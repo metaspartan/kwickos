@@ -21,16 +21,7 @@ fn set<F: FnOnce(&mut crate::prefs::Prefs)>(f: F) {
 }
 
 fn apply_settings() {
-    let sh = shared();
-    let p = sh.prefs.borrow().clone();
-    let mut list = vec![sh.normal.settings.clone()];
-    if let Some(pp) = sh.private.borrow().as_ref() {
-        list.push(pp.settings.clone());
-    }
-    for s in list {
-        s.set_enable_smooth_scrolling(p.smooth_scrolling);
-        s.set_enable_javascript(p.javascript);
-    }
+    shared().apply_engine_settings();
 }
 
 pub fn settings_dialog(w: &Rc<Win>) {

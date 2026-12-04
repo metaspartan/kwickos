@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
 import QtQuick.Effects
@@ -9,6 +10,8 @@ Rectangle {
     property var app
     readonly property alias search: searchField
     readonly property alias view: lv
+    readonly property bool efficient: typeof Platform !== "undefined" && Platform.efficient === true
+    readonly property real kbInset: Touch.keyboardInset(Screen.devicePixelRatio, height)
     color: Look.listBg
 
     function focusList() {
@@ -125,19 +128,34 @@ Rectangle {
             onAccepted: function () { list.app.openFirst() }
         }
 
-        ListView {
-            id: lv
+        Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            clip: true
-            focus: true
-            activeFocusOnTab: true
-            boundsBehavior: Flickable.StopAtBounds
-            model: list.app.rows
-            reuseItems: true
-            cacheBuffer: 600
-            footer: Item { width: lv.width; height: Touch.homeInset + (list.app.compact ? 84 : 16) }
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+            PullRefresh {
+                view: lv
+                enabled: Touch.active || list.app.compact
+                refreshing: list.app.reloading
+                accent: Look.accent
+                surface: Look.card
+                borderColor: Look.line
+                onTriggered: list.app.reload()
+            }
+
+            ListView {
+                id: lv
+                anchors.fill: parent
+                clip: true
+                focus: true
+                activeFocusOnTab: true
+                flickDeceleration: Touch.pick(1500, 2600)
+                maximumFlickVelocity: Touch.pick(2500, 3800)
+                boundsBehavior: (Touch.active || list.app.compact) ? Flickable.DragOverBounds : Flickable.StopAtBounds
+                model: list.app.rows
+                reuseItems: true
+                cacheBuffer: 600
+                footer: Item { width: lv.width; height: Math.max(Touch.homeInset, list.kbInset) + (list.app.compact ? 84 : 16) }
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
             Keys.onUpPressed: list.step(-1)
             Keys.onDownPressed: list.step(1)
             Keys.onDeletePressed: list.app.deleteNote(list.app.selected)
@@ -281,12 +299,13 @@ Rectangle {
                                 anchors.fill: parent
                                 radius: 6
                                 visible: false
-                                layer.enabled: true
+                                layer.enabled: !list.efficient && thumbBox.visible
                             }
                             Item {
                                 anchors.fill: parent
-                                layer.enabled: true
-                                layer.smooth: true
+                                clip: list.efficient
+                                layer.enabled: !list.efficient && thumbBox.visible
+                                layer.smooth: !list.efficient
                                 layer.effect: MultiEffect { maskEnabled: true; maskSource: thumbMask; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
                                 Rectangle { anchors.fill: parent; color: Look.code }
                                 Image {
@@ -387,6 +406,7 @@ Rectangle {
                     font.pixelSize: 12
                 }
             }
+        }
         }
     }
 }

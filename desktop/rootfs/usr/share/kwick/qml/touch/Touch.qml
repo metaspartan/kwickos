@@ -19,6 +19,8 @@ QtObject {
     readonly property int gap: active ? (size === "large" ? 12 : 8) : 0
     readonly property real knob: active ? (size === "large" ? 1.5 : 1.35) : 1
     readonly property int homeInset: tablet ? 20 : 0
+    readonly property bool keyboardVisible: Qt.inputMethod ? Qt.inputMethod.visible : false
+    readonly property real keyboardHeight: keyboardVisible ? Qt.inputMethod.keyboardRectangle.height : 0
 
     function hit(n) {
         return active ? Math.max(n, target) : n
@@ -30,6 +32,19 @@ QtObject {
 
     function grow(n, extra) {
         return active ? n + extra : n
+    }
+
+    function navMs(efficient, reduce) {
+        return reduce ? 0 : efficient ? 130 : 180
+    }
+
+    function keyboardInset(dpr, maxHeight) {
+        if (!keyboardVisible)
+            return 0
+        var scale = dpr > 0 ? dpr : 1
+        var raw = Math.round(keyboardHeight / scale)
+        var cap = maxHeight > 0 ? Math.round(maxHeight * 0.55) : raw
+        return Math.max(0, Math.min(cap, raw))
     }
 
     function read() {

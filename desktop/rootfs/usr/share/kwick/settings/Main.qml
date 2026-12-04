@@ -18,6 +18,8 @@ ApplicationWindow {
 
     readonly property bool phone: width < 600
     readonly property bool narrow: width < 860
+    readonly property bool efficient: typeof Platform !== "undefined" && Platform.efficient === true
+    readonly property real kbInset: Touch.keyboardInset(Screen.devicePixelRatio, height)
     readonly property int pageMargin: phone ? 16 : 36
     property bool navOpen: false
     property bool detailShown: false
@@ -298,6 +300,7 @@ ApplicationWindow {
 
     RowLayout {
         anchors.fill: parent
+        z: win.phone && edgeSwipe.active ? 2 : 0
         spacing: 0
 
         Item {
@@ -305,141 +308,154 @@ ApplicationWindow {
             Layout.preferredWidth: win.narrow ? 0 : 252
         }
 
-        ColumnLayout {
+        Rectangle {
+            id: detailPane
             Layout.fillWidth: true
             Layout.fillHeight: true
-            spacing: 0
+            color: Theme.bg
+            transform: Translate { x: edgeSwipe.offset }
 
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.leftMargin: win.pageMargin
-                Layout.rightMargin: win.pageMargin
-                Layout.topMargin: win.phone ? 14 : 28
-                Layout.bottomMargin: win.phone ? 10 : 14
-                spacing: 12
-                Rectangle {
-                    visible: win.narrow && !win.phone
-                    Layout.preferredWidth: Touch.hit(32)
-                    Layout.preferredHeight: Touch.hit(32)
-                    radius: 9
-                    color: navArea.pressed ? Theme.controlPressed : navArea.containsMouse ? Theme.controlHover : Theme.control
-                    border.width: Theme.light ? 1 : 0
-                    border.color: Theme.lineStrong
+            Rectangle {
+                visible: edgeSwipe.active
+                x: -1
+                width: 1
+                height: parent.height
+                color: Theme.lineStrong
+            }
+
+            ColumnLayout {
+                anchors.fill: parent
+                spacing: 0
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: win.pageMargin
+                    Layout.rightMargin: win.pageMargin
+                    Layout.topMargin: win.phone ? 14 : 28
+                    Layout.bottomMargin: win.phone ? 10 : 14
+                    spacing: 12
                     Rectangle {
-                        anchors.centerIn: parent
-                        width: 16
-                        height: 13
-                        radius: 3
-                        color: "transparent"
-                        border.width: 1.5
-                        border.color: Theme.controlText
-                        Rectangle { x: 5; y: 1; width: 1.5; height: parent.height - 2; color: Theme.controlText }
+                        visible: win.narrow && !win.phone
+                        Layout.preferredWidth: Touch.hit(32)
+                        Layout.preferredHeight: Touch.hit(32)
+                        radius: 9
+                        color: navArea.pressed ? Theme.controlPressed : navArea.containsMouse ? Theme.controlHover : Theme.control
+                        border.width: Theme.light ? 1 : 0
+                        border.color: Theme.lineStrong
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: 16
+                            height: 13
+                            radius: 3
+                            color: "transparent"
+                            border.width: 1.5
+                            border.color: Theme.controlText
+                            Rectangle { x: 5; y: 1; width: 1.5; height: parent.height - 2; color: Theme.controlText }
+                        }
+                        MouseArea { id: navArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.navOpen = !win.navOpen }
                     }
-                    MouseArea { id: navArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.navOpen = !win.navOpen }
-                }
-                Rectangle {
-                    visible: win.sub !== "" || win.kcmOpen !== "" || (win.phone && win.detailShown)
-                    Layout.preferredWidth: Touch.hit(32)
-                    Layout.preferredHeight: Touch.hit(32)
-                    radius: 9
-                    color: backArea.pressed ? Theme.controlPressed : backArea.containsMouse ? Theme.controlHover : Theme.control
-                    border.width: Theme.light ? 1 : 0
-                    border.color: Theme.lineStrong
-                    Text { anchors.centerIn: parent; anchors.verticalCenterOffset: -1; text: "‹"; color: Theme.controlText; font.family: Theme.sans; font.pixelSize: 24 }
-                    MouseArea {
-                        id: backArea
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            if (win.sub !== "" || win.kcmOpen !== "")
-                                win.leave(function () { win.sub = ""; win.kcmOpen = "" })
-                            else if (win.phone)
-                                win.leave(function () { win.detailShown = false })
+                    Rectangle {
+                        visible: win.sub !== "" || win.kcmOpen !== "" || (win.phone && win.detailShown)
+                        Layout.preferredWidth: Touch.hit(32)
+                        Layout.preferredHeight: Touch.hit(32)
+                        radius: 9
+                        color: backArea.pressed ? Theme.controlPressed : backArea.containsMouse ? Theme.controlHover : Theme.control
+                        border.width: Theme.light ? 1 : 0
+                        border.color: Theme.lineStrong
+                        Text { anchors.centerIn: parent; anchors.verticalCenterOffset: -1; text: "‹"; color: Theme.controlText; font.family: Theme.sans; font.pixelSize: 24 }
+                        MouseArea {
+                            id: backArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (win.sub !== "" || win.kcmOpen !== "")
+                                    win.leave(function () { win.sub = ""; win.kcmOpen = "" })
+                                else if (win.phone)
+                                    win.leave(function () { win.detailShown = false })
+                            }
                         }
                     }
+                    Text {
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                        text: win.kcmOpen !== "" ? (Platform.kcmInfo(win.kcmOpen).name || win.kcmOpen) : win.sub !== "" ? win.subs[win.sub].name : win.pages[win.current].name
+                        color: Theme.text
+                        font.family: Theme.sans
+                        font.pixelSize: win.phone ? 22 : 26
+                        font.weight: Font.DemiBold
+                    }
                 }
-                Text {
-                    Layout.fillWidth: true
-                    elide: Text.ElideRight
-                    text: win.kcmOpen !== "" ? (Platform.kcmInfo(win.kcmOpen).name || win.kcmOpen) : win.sub !== "" ? win.subs[win.sub].name : win.pages[win.current].name
-                    color: Theme.text
-                    font.family: Theme.sans
-                    font.pixelSize: win.phone ? 22 : 26
-                    font.weight: Font.DemiBold
-                }
-            }
 
-            Flickable {
-                id: flick
-                visible: win.activeKcm === ""
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                clip: true
-                contentWidth: width
-                contentHeight: loader.implicitHeight + 40 + Touch.homeInset
-                boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: ScrollBar { }
+                Flickable {
+                    id: flick
+                    visible: win.activeKcm === ""
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.bottomMargin: win.kbInset
+                    clip: true
+                    contentWidth: width
+                    contentHeight: loader.implicitHeight + 40 + (win.kbInset > 0 ? 12 : Touch.homeInset)
+                    flickDeceleration: Touch.pick(1500, 2600)
+                    maximumFlickVelocity: Touch.pick(2500, 3800)
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: ScrollBar { }
+
+                    Loader {
+                        id: loader
+                        x: win.pageMargin
+                        width: flick.width - win.pageMargin * 2
+                        source: win.activeKcm !== "" ? "" : win.sub !== "" ? win.sub : win.pages[win.current].page
+                        onLoaded: flick.contentY = 0
+                    }
+                }
 
                 Loader {
-                    id: loader
-                    x: win.pageMargin
-                    width: flick.width - win.pageMargin * 2
-                    source: win.activeKcm !== "" ? "" : win.sub !== "" ? win.sub : win.pages[win.current].page
-                    onLoaded: flick.contentY = 0
+                    id: kcmHost
+                    visible: win.activeKcm !== ""
+                    active: win.activeKcm !== "" || status === Loader.Ready
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.bottomMargin: win.kbInset
+                    source: "KcmHost.qml"
+                    Binding { target: kcmHost.item; property: "kcmId"; value: win.activeKcm; when: kcmHost.item !== null }
                 }
-            }
-
-            Loader {
-                id: kcmHost
-                visible: win.activeKcm !== ""
-                active: win.activeKcm !== "" || status === Loader.Ready
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                source: "KcmHost.qml"
-                Binding { target: kcmHost.item; property: "kcmId"; value: win.activeKcm; when: kcmHost.item !== null }
             }
         }
     }
 
     Rectangle {
         anchors.fill: parent
-        visible: win.narrow && !win.phone && opacity > 0
+        z: 1
+        visible: (win.narrow && !win.phone && opacity > 0) || (win.phone && edgeSwipe.active)
         color: Qt.rgba(0, 0, 0, Theme.light ? 0.18 : 0.32)
-        opacity: win.narrow && !win.phone && win.navOpen ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-        MouseArea { anchors.fill: parent; onClicked: win.navOpen = false }
+        opacity: win.phone && edgeSwipe.active ? 0.72 * (1 - edgeSwipe.progress) : (win.narrow && !win.phone && win.navOpen ? 1 : 0)
+        Behavior on opacity { enabled: !edgeSwipe.active; NumberAnimation { duration: Touch.navMs(win.efficient, false); easing.type: Easing.OutCubic } }
+        MouseArea { anchors.fill: parent; enabled: !edgeSwipe.active; onClicked: win.navOpen = false }
     }
 
-    Item {
-        visible: win.phone && win.detailShown
-        anchors.left: parent.left
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        width: 24
-        z: 4
-        DragHandler {
-            target: null
-            yAxis.enabled: false
-            onActiveChanged: {
-                if (!active && translation.x > 64) {
-                    if (win.sub !== "" || win.kcmOpen !== "")
-                        win.leave(function () { win.sub = ""; win.kcmOpen = "" })
-                    else
-                        win.leave(function () { win.detailShown = false })
-                }
-            }
+    SwipeBack {
+        id: edgeSwipe
+        visible: (win.phone && win.detailShown) || ((win.sub !== "" || win.kcmOpen !== "") && (win.phone || Touch.tablet))
+        span: detailPane.width
+        efficient: win.efficient
+        onTriggered: {
+            if (win.sub !== "" || win.kcmOpen !== "")
+                win.leave(function () { win.sub = ""; win.kcmOpen = "" })
+            else
+                win.leave(function () { win.detailShown = false })
         }
     }
 
     Rectangle {
         id: sidebar
+        z: win.phone && edgeSwipe.active ? 0 : 2
         width: win.phone ? parent.width : 252
         height: parent.height
-        x: win.phone ? (win.detailShown ? -width - 1 : 0) : (!win.narrow || win.navOpen ? 0 : -width - 1)
-        visible: !win.narrow || x > -width - 1
+        x: win.phone ? (win.detailShown ? (edgeSwipe.active ? -Math.round(width * 0.24 * (1 - edgeSwipe.progress)) : -width - 1) : 0) : (!win.narrow || win.navOpen ? 0 : -width - 1)
+        visible: !win.narrow || x > -width - 1 || (win.phone && edgeSwipe.active)
         color: Theme.tint && !win.narrow ? Qt.rgba(Theme.sidebar.r, Theme.sidebar.g, Theme.sidebar.b, Theme.light ? 0.84 : 0.82) : Theme.sidebar
-        Behavior on x { enabled: win.narrow; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        Behavior on x { enabled: win.narrow && !edgeSwipe.active; NumberAnimation { duration: Touch.navMs(win.efficient, false); easing.type: Easing.OutCubic } }
 
         Rectangle {
             width: 1
@@ -451,7 +467,7 @@ ApplicationWindow {
         ColumnLayout {
             anchors.fill: parent
             anchors.margins: 14
-            anchors.bottomMargin: 14 + Touch.homeInset
+            anchors.bottomMargin: 14 + Math.max(Touch.homeInset, win.kbInset)
             spacing: 4
 
             RowLayout {
@@ -459,7 +475,7 @@ ApplicationWindow {
                 Layout.topMargin: 4
                 Layout.bottomMargin: 12
                 spacing: 10
-                Image { asynchronous: true; source: "icons/app.svg"; sourceSize.width: 80; sourceSize.height: 80; Layout.preferredWidth: 40; Layout.preferredHeight: 40 }
+                Image { asynchronous: true; cache: true; source: "icons/app.svg"; sourceSize.width: 80; sourceSize.height: 80; Layout.preferredWidth: 40; Layout.preferredHeight: 40 }
                 ColumnLayout {
                     spacing: 0
                     Text { text: "KwickOS"; color: Theme.text; font.family: Theme.sans; font.pixelSize: 15; font.weight: Font.DemiBold }
@@ -487,7 +503,7 @@ ApplicationWindow {
                     id: searchField
                     anchors.fill: parent
                     anchors.leftMargin: 30
-                    anchors.rightMargin: 8
+                    anchors.rightMargin: searchClear.visible ? 30 : 8
                     verticalAlignment: TextInput.AlignVCenter
                     color: Theme.text
                     font.family: Theme.sans
@@ -498,6 +514,24 @@ ApplicationWindow {
                     onTextChanged: win.query = text.toLowerCase()
                     Text { visible: !searchField.text.length; anchors.verticalCenter: parent.verticalCenter; text: "Search"; color: Theme.sub; font: searchField.font }
                 }
+                Rectangle {
+                    id: searchClear
+                    visible: searchField.text.length > 0
+                    anchors.right: parent.right
+                    anchors.rightMargin: 7
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 16
+                    height: 16
+                    radius: 8
+                    color: Theme.faint
+                    Text { anchors.centerIn: parent; text: "×"; color: Theme.field; font.pixelSize: 12; font.weight: Font.Bold }
+                    MouseArea {
+                        anchors.fill: parent
+                        anchors.margins: (16 - Touch.hit(24)) / 2
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: { searchField.text = ""; searchField.forceActiveFocus() }
+                    }
+                }
             }
 
             Flickable {
@@ -507,7 +541,9 @@ ApplicationWindow {
                 contentWidth: width
                 contentHeight: navCol.implicitHeight + 6
                 clip: true
-                layer.enabled: contentHeight > height
+                flickDeceleration: Touch.pick(1500, 2600)
+                maximumFlickVelocity: Touch.pick(2500, 3800)
+                layer.enabled: !win.efficient && contentHeight > height
                 layer.effect: MultiEffect {
                     maskEnabled: true
                     maskSource: navMask
@@ -549,6 +585,7 @@ ApplicationWindow {
                                     Layout.preferredWidth: 20
                                     Layout.preferredHeight: 20
                                     asynchronous: true
+                                    cache: true
                                     source: "icons/obj-" + item.modelData.icon + ".svg"
                                     sourceSize.width: 64
                                     sourceSize.height: 64
@@ -571,7 +608,7 @@ ApplicationWindow {
             Item {
                 id: navMask
                 visible: false
-                layer.enabled: true
+                layer.enabled: !win.efficient && navFlick.contentHeight > navFlick.height
                 width: navFlick.width
                 height: navFlick.height
                 readonly property real fade: navFlick.contentY + navFlick.height < navFlick.contentHeight - 1 ? Math.min(24, height / 4) : 0

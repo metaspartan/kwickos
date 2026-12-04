@@ -30,3 +30,4 @@ gstreamer1.0-plugins-ugly vainfo
 haruna elisa vlc-plugin-base libvlc-bin vlc-plugin-fluidsynth fluidsynth timgm6mb-soundfont
 okular-extra-backends djvulibre-bin ghostscript gnome-epub-thumbnailer ffmpegthumbnailer gnome-font-viewer
 7zip unzip zip bzip2 zstd lzip lz4 libarchive-tools
+modemmanager mobile-broadband-provider-info libqmi-utils libmbim-utils usb-modeswitch-data

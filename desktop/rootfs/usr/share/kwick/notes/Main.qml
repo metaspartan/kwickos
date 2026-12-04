@@ -43,8 +43,10 @@ ApplicationWindow {
     readonly property bool compact: width < 680
     readonly property bool sidebarDocked: width >= 800
     readonly property bool sidebarShown: sidebarWanted && sidebarDocked
+    readonly property bool efficient: typeof Platform !== "undefined" && Platform.efficient === true
     property bool sidebarDrawer: false
     property bool editingMobile: false
+    property bool reloading: false
     readonly property bool drawerOpen: sidebarDrawer && !sidebarDocked
     onSidebarDockedChanged: sidebarDrawer = false
     onCompactChanged: if (!compact) editingMobile = false
@@ -300,7 +302,9 @@ ApplicationWindow {
     }
 
     function reload(cb) {
+        reloading = true
         Backend.call("list", {}, function (j, err) {
+            reloading = false
             if (!j) {
                 say(err, true)
                 return
@@ -1309,27 +1313,53 @@ ApplicationWindow {
                 Rectangle { visible: Look.win; anchors.right: parent.right; anchors.top: parent.top; width: 10; height: parent.height; color: parent.color }
                 Rectangle { visible: Look.win; anchors.left: parent.left; anchors.bottom: parent.bottom; height: 10; width: parent.width; color: parent.color }
 
-                RowLayout {
+                Item {
+                    id: cardBody
                     anchors.fill: parent
                     anchors.leftMargin: Look.win ? 1 : 0
                     anchors.topMargin: Look.win ? 1 : 0
-                    spacing: 0
+                    clip: true
 
                     NoteList {
                         id: list
                         app: win
-                        visible: !win.compact || !win.editingMobile
-                        Layout.fillWidth: win.compact
-                        Layout.fillHeight: true
-                        Layout.preferredWidth: win.compact ? card.width : Math.max(240, Math.min(Look.listWidth, card.width * 0.36))
+                        visible: !win.compact || !win.editingMobile || edgeSwipe.active
+                        x: 0
+                        y: 0
+                        width: win.compact ? cardBody.width : Math.max(240, Math.min(Look.listWidth, card.width * 0.36))
+                        height: cardBody.height
                         color: Look.win ? Look.window : Look.listBg
                     }
 
-                    ColumnLayout {
+                    Rectangle {
+                        anchors.fill: list
+                        z: 1
+                        visible: win.compact && edgeSwipe.active
+                        color: Qt.rgba(0, 0, 0, Look.light ? 0.14 : 0.28)
+                        opacity: 1 - edgeSwipe.progress
+                    }
+
+                    Rectangle {
+                        id: editorPane
+                        z: 2
                         visible: !win.compact || win.editingMobile
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        spacing: 0
+                        x: win.compact ? edgeSwipe.offset : list.width
+                        y: 0
+                        width: win.compact ? cardBody.width : Math.max(0, cardBody.width - list.width)
+                        height: cardBody.height
+                        color: Look.editorBg
+
+                        Rectangle {
+                            visible: win.compact && edgeSwipe.active
+                            x: -1
+                            width: 1
+                            height: parent.height
+                            color: Look.line
+                        }
+
+                        ColumnLayout {
+                            anchors.fill: parent
+                            spacing: 0
 
                         HeaderBar {
                             id: editorHeader
@@ -1521,23 +1551,18 @@ ApplicationWindow {
                                 menu.show(editor, x, y)
                             }
                         }
+                        }
                     }
                 }
             }
         }
 
-        Item {
+        SwipeBack {
+            id: edgeSwipe
             visible: win.compact && win.editingMobile
-            anchors.left: parent.left
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            width: 22
-            z: 4
-            DragHandler {
-                target: null
-                yAxis.enabled: false
-                onActiveChanged: if (!active && translation.x > 64) win.editingMobile = false
-            }
+            span: cardBody.width
+            efficient: win.efficient
+            onTriggered: win.editingMobile = false
         }
 
         Rectangle {
@@ -1546,10 +1571,12 @@ ApplicationWindow {
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             anchors.rightMargin: 20
-            anchors.bottomMargin: 20 + Touch.homeInset
+            anchors.bottomMargin: 20 + Math.max(Touch.homeInset, Touch.keyboardInset(Screen.devicePixelRatio, win.height))
             width: 54
             height: 54
             radius: 27
+            scale: fabArea.pressed ? 0.92 : 1.0
+            Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
             color: fabArea.pressed ? Look.accent : Look.accentText
             Glyph { anchors.centerIn: parent; name: "compose"; size: 22; stroke: 2; color: "#ffffff" }
             MouseArea {
@@ -1571,7 +1598,7 @@ ApplicationWindow {
                 visible: opacity > 0
                 opacity: win.drawerOpen ? 1 : 0
                 color: Qt.rgba(0, 0, 0, Look.light ? 0.18 : 0.4)
-                Behavior on opacity { NumberAnimation { duration: 180 } }
+                Behavior on opacity { NumberAnimation { duration: Touch.navMs(win.efficient, false); easing.type: Easing.OutCubic } }
                 MouseArea { anchors.fill: parent; onClicked: win.sidebarDrawer = false }
             }
             Sidebar {
@@ -1582,7 +1609,7 @@ ApplicationWindow {
                 width: Look.sidebarWidth
                 height: sideLayer.height
                 app: win
-                Behavior on x { enabled: !win.sidebarDocked; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                Behavior on x { enabled: !win.sidebarDocked; NumberAnimation { duration: Touch.navMs(win.efficient, false); easing.type: Easing.OutCubic } }
                 Rectangle {
                     visible: Look.win && !win.sidebarDocked
                     anchors.right: parent.right

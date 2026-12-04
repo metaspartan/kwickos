@@ -131,11 +131,12 @@ Item {
         color: Look.win ? (Look.light ? "#ffffff" : "#2d2d2d") : Look.openBg
         border.width: Look.win ? 1 : 0
         border.color: Look.fieldStroke
+        readonly property bool efficient: typeof Platform !== "undefined" && Platform.efficient === true
         clip: true
-        layer.enabled: true
-        layer.smooth: true
+        layer.enabled: !efficient
+        layer.smooth: !efficient
         layer.effect: MultiEffect { maskEnabled: true; maskSource: roundMask16; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
-        Rectangle { id: roundMask16; width: parent.width; height: parent.height; radius: parent.radius; visible: false; layer.enabled: true }
+        Rectangle { id: roundMask16; width: parent.width; height: parent.height; radius: parent.radius; visible: false; layer.enabled: !parent.efficient }
         Rectangle {
             anchors.left: parent.left
             anchors.bottom: parent.bottom

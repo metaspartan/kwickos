@@ -461,7 +461,8 @@ mod tests {
     #[test]
     fn builtin_list_compiles() {
         let c = compile(&[BUILTIN], MAX_RULES);
-        assert!(c.rules > 50, "{} rules", c.rules);
+        assert!(c.rules >= 300, "{} rules", c.rules);
+        assert_eq!(c.skipped, 0, "{} skipped", c.skipped);
         let v: Vec<Value> = serde_json::from_str(&c.json).unwrap();
         for r in v {
             let f = r["trigger"]["url-filter"].as_str().unwrap();

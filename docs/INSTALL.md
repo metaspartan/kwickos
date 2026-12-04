@@ -8,9 +8,10 @@ Every file is on the [latest release](https://github.com/metaspartan/kwickos/rel
 | file | what |
 |---|---|
 | `kwickos-amd64-desktop.iso` | KDE Plasma 6 desktop live ISO, boots in **UEFI and BIOS** (also `arm64`, UEFI) |
-| `kwickos-amd64.iso` | headless live ISO (UEFI, generic kernel, broad hardware), runs from RAM; microcode, wired Ethernet and storage firmware only |
-| `kwickos-amd64-headless-drivers.iso` | headless drivers edition: the same plus Wi-Fi, Bluetooth and the rest of the network firmware, for machines without wired networking (`make headless-drivers-iso` builds the BIOS-capable variant) |
-| `kwickos-amd64-headless.iso` | headless live and installer ISO, boots in **UEFI and BIOS** (`make headless-iso`) |
+| `kwickos-amd64-server.iso` | Headless Server edition: OpenSSH enabled at boot, curated server tools (`sudo`, `curl`, `bash`, `iproute2`, `nftables`, `ethtool`, `bind9-dnsutils`, `iputils-ping`, `tmux`, `nano`, `less`, `htop`, `rsync`, `jq`, `pciutils`, `usbutils`, `util-linux`, `e2fsprogs`, `dosfstools`, `fdisk`, `wireguard-tools`, `chrony`, archivers) and full NIC/Wi-Fi/Bluetooth hardware firmware (`make server-iso` builds the BIOS-capable variant; also `arm64`, `riscv64`) |
+| `kwickos-amd64.iso` | Headless Minimal live ISO (UEFI, generic kernel), kept ultra-small for containers and minimal VMs, runs from RAM; microcode, wired Ethernet and storage firmware only |
+| `kwickos-amd64-headless-drivers.iso` | optional minimal headless ISO with extra Wi-Fi and Bluetooth firmware only (`make headless-drivers-iso` builds the BIOS-capable variant) |
+| `kwickos-amd64-headless.iso` | Headless Minimal live and installer ISO, boots in **UEFI and BIOS** (`make headless-iso`) |
 | `kwickos-amd64.qcow2` / `.img.zst` | VM/cloud disk: ESP (kernel) + ext4 root, 1 GiB; grow the disk (`qemu-img resize`, a bigger cloud volume) and `kwick-growroot.service` grows the GPT partition and ext4 to fill it at boot |
 | `kwickos-amd64.efi` | the kernel itself (virt flavor), a UEFI app and `-kernel` image for QEMU/Firecracker |
 | `kwickos-amd64-initramfs.cpio.zst` | the whole OS as an initramfs (microVMs, CI sandboxes) |
@@ -139,7 +140,7 @@ kwick-install run --yes --disk /dev/vda --fs btrfs --encrypt --passphrase-file /
 * btrfs, xfs and LUKS roots get a small generated initramfs. ext4 does not need one.
 * btrfs is the default file system when the running kernel can mount it: a flat subvolume layout (`@`, `@home`, `@var_log`, ...) with snapshots before and after every update, an hourly timeline and rollback from the boot menu or the live ISO ([SNAPSHOTS](SNAPSHOTS.md)). ext4 and XFS stay available and have no snapshots. On BIOS a btrfs install gets an ext4 `/boot`.
 * GRUB and systemd-boot installs pin `root=UUID=`.
-* `make headless-iso ARCH=amd64` builds `kwickos-amd64-headless.iso` (UEFI and BIOS). `make headless-iso-grub` adds a GRUB menu
+* `make headless-iso ARCH=amd64` builds `kwickos-amd64-headless.iso` (UEFI and BIOS), and `make server-iso ARCH=amd64` (or `make headless-server-iso ARCH=amd64`) builds `kwickos-amd64-server.iso` with UEFI and BIOS boot. `make headless-iso-grub` adds a GRUB menu
   with live, safe graphics (`nomodeset`) and install entries. The default boot path stays the EFI stub.
 * Every live boot path (EFI image, isolinux, GRUB) passes `kwick.live`, which makes kinit mount the live medium before any installed
   KwickOS. Without it kinit prefers the `kwick-root` partition, so a live USB left plugged in never hijacks an installed machine.
@@ -189,6 +190,8 @@ qemu-system-x86_64 -M microvm,accel=kvm -cpu host -m 256 -nodefaults -nographic 
 
   ... -append "console=ttyS0 kwick.run=apt+update;apt+install+-y+jq"
 ```
+
+On the **Headless Server ISO** (`kwickos-<arch>-server.iso`), `ssh.service` starts automatically at boot (generating host keys on first boot with post-quantum ML-KEM key exchange enabled) under hostname `kwick-server`. Set a password with `passwd` or add `~/.ssh/authorized_keys` to connect remotely, or run `kwick-installer` to install to disk.
 
 ## Virtual machines
 

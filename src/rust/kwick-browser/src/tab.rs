@@ -32,6 +32,7 @@ pub struct Tab {
     pub pending: Cell<bool>,
     pub nav_seq: Cell<u64>,
     pub group: Cell<u64>,
+    pub mobile_ua: Cell<bool>,
 }
 
 fn is_internal(u: &str) -> bool {
@@ -66,6 +67,7 @@ impl Tab {
             pending: Cell::new(false),
             nav_seq: Cell::new(0),
             group: Cell::new(0),
+            mobile_ua: Cell::new(sh.tablet_mode.get() && win.narrow.get()),
         });
         sh.tabs.borrow_mut().insert(t.id, Rc::downgrade(&t));
         if let Some(r) = related {
@@ -131,7 +133,7 @@ impl Tab {
     }
 
     fn create_view(self: &Rc<Self>, related: Option<(&webkit::WebView, u64)>) -> webkit::WebView {
-        let (v, group) = crate::app::new_view(self.private, related, self.id);
+        let (v, group) = crate::app::new_view(self.private, related, self.id, self.mobile_ua.get());
         self.group.set(group);
         v.set_hexpand(true);
         v.set_vexpand(true);
@@ -174,6 +176,20 @@ impl Tab {
         self.last_active.set(Instant::now());
         if self.view.borrow().is_none() {
             self.ensure_view();
+        }
+    }
+
+    pub fn set_mobile_ua(self: &Rc<Self>, on: bool) {
+        if self.mobile_ua.replace(on) == on {
+            return;
+        }
+        if let Some(v) = self.view.borrow().clone() {
+            let prof = shared().profile(self.private);
+            v.set_settings(if on { &prof.mobile_settings } else { &prof.settings });
+            v.reload();
+        }
+        if let Some(w) = self.win() {
+            w.tab_changed(self);
         }
     }
 
@@ -365,6 +381,9 @@ impl Tab {
             let Some(t) = me.upgrade() else { return };
             if let Some(u) = v.uri() {
                 t.url.replace(u.to_string());
+                if let Some(p) = t.page.borrow().as_ref() {
+                    p.set_keyword(&u);
+                }
             }
             if let Some(w) = t.win() {
                 w.tab_changed(&t);
@@ -450,8 +469,11 @@ impl Tab {
         let me = Rc::downgrade(self);
         v.connect_mouse_target_changed(move |_, hit, _| {
             let Some(t) = me.upgrade() else { return };
+            let link = if hit.context_is_link() { hit.link_uri().map(|u| u.to_string()) } else { None };
+            if let Some(u) = link.as_deref() {
+                shared().prefetch_dns_url(u, t.private);
+            }
             if let Some(w) = t.win() {
-                let link = if hit.context_is_link() { hit.link_uri().map(|u| u.to_string()) } else { None };
                 w.show_status(link);
             }
         });

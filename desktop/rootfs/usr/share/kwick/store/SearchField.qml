@@ -76,6 +76,6 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         color: Look.faint
         Glyph { anchors.centerIn: parent; name: "close"; size: 10; stroke: 2; color: Look.field }
-        MouseArea { anchors.fill: parent; anchors.margins: Touch.pick(-4, -14); cursorShape: Qt.PointingHandCursor; onClicked: { input.text = ""; sf.cleared() } }
+        MouseArea { anchors.fill: parent; anchors.margins: (16 - Touch.hit(24)) / 2; cursorShape: Qt.PointingHandCursor; onClicked: { input.text = ""; sf.cleared() } }
     }
 }

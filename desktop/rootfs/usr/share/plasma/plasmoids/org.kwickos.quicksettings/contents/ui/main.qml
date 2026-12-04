@@ -21,6 +21,7 @@ PlasmoidItem {
     readonly property var media: make(cc + "PlayerSource.qml")
     readonly property var vpn: make(vpnDir + "NmBackend.qml")
     readonly property var vpnExec: make(vpnDir + "Exec.qml")
+    readonly property alias cell: cellSource
     readonly property var vpnProfiles: vpn ? vpn.profiles : []
     readonly property var vpnUp: vpnProfiles.filter(p => p.state === "connected" || p.state === "connecting")
     readonly property bool airplane: PlasmaNM.Configuration.airplaneModeEnabled
@@ -111,7 +112,7 @@ PlasmoidItem {
     fullRepresentation: Item {}
     Plasmoid.icon: "systemsettings-quick-settings"
     Plasmoid.title: "Quick Settings"
-    toolTipMainText: flyout.visible ? "" : net && net.wifiName ? net.wifiName : net && net.wiredName ? "Ethernet" : "Not connected"
+    toolTipMainText: flyout.visible ? "" : net && net.wifiName ? net.wifiName : net && net.wiredName ? "Ethernet" : cellSource.available && cellSource.enabled ? (cellSource.carrier || "Mobile Data") : "Not connected"
     toolTipSubText: sound && sound.available ? "Volume " + Math.round(sound.value * 100) + "%" : ""
 
     Component.onCompleted: readRotation()
@@ -143,6 +144,11 @@ PlasmoidItem {
         id: battery
     }
 
+    CellularSource {
+        id: cellSource
+        watching: flyout.visible
+    }
+
     Timer {
         id: reconfigure
         interval: 300
@@ -168,6 +174,39 @@ PlasmoidItem {
         Row {
             spacing: 8
 
+            Row {
+                visible: cellSource.available
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 4
+
+                Row {
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: 12
+                    spacing: 1.5
+
+                    Repeater {
+                        model: 4
+                        delegate: Rectangle {
+                            required property int index
+                            width: 2.5
+                            height: 3 + index * 3
+                            radius: 1
+                            anchors.bottom: parent.bottom
+                            color: Fluent.text
+                            opacity: cellSource.enabled && index < cellSource.bars ? 1.0 : 0.28
+                        }
+                    }
+                }
+
+                FluentText {
+                    visible: cellSource.enabled && cellSource.tech !== ""
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: cellSource.tech
+                    font.pixelSize: 10
+                    font.weight: Font.DemiBold
+                }
+            }
+
             Repeater {
                 model: [root.vpnUp.length > 0 ? "network-vpn" : root.netIcon,
                         root.sound ? root.sound.icon.replace("-symbolic", "") : "audio-volume-high",
@@ -192,6 +231,7 @@ PlasmoidItem {
             if (visible) {
                 panel.page = ""
                 root.readRotation()
+                cellSource.refresh()
             }
         }
         mainItem: QuickPanel {

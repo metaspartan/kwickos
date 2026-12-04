@@ -412,6 +412,8 @@ FocusScope {
         anchors.topMargin: Look.mac ? 0 : 4
         clip: true
         model: rowsModel
+        flickDeceleration: Touch.pick(1500, 2600)
+        maximumFlickVelocity: Touch.pick(2500, 3800)
         boundsBehavior: Flickable.StopAtBounds
         reuseItems: true
         cacheBuffer: 200
@@ -543,6 +545,7 @@ FocusScope {
                                         sourceSize.width: 48
                                         sourceSize.height: 48
                                         asynchronous: true
+                                        cache: true
                                         smooth: true
                                         mipmap: true
                                     }

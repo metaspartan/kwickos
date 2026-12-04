@@ -23,7 +23,10 @@ f() {
 
 rel=; [ -r /etc/kwick-release ] && read -r rel < /etc/kwick-release
 ed=headless
-[ -e /etc/kwick-edition ] && ed=desktop
+if [ -r /etc/kwick-edition ]; then
+	read -r ed < /etc/kwick-edition
+	[ -n "$ed" ] || ed=desktop
+fi
 read -r kr < /proc/sys/kernel/osrelease
 arch=$(uname -m)
 read -r up _ < /proc/uptime

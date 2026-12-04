@@ -1,2 +1,4 @@
 singleton Touch 1.0 Touch.qml
 Hold 1.0 Hold.qml
+SwipeBack 1.0 SwipeBack.qml
+PullRefresh 1.0 PullRefresh.qml

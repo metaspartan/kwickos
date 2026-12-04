@@ -257,7 +257,20 @@ pub fn gtk_css(p: &Palette) -> String {
          .kb-private .kb-toolbar {{ background: {ptb}; color: #ffffff; }}\n\
          .kb-private .kb-urlbox {{ background: rgba(255,255,255,0.14); }}\n\
          .kb-private .kb-urlbox entry.kb-url, .kb-private .kb-urlbox .kb-sec, .kb-private .kb-urlbox button {{ color: #ffffff; }}\n\
-         .kb-private .kb-toolbar button.flat {{ color: #ffffff; }}\n\
+         .kb-private .kb-toolbar button.flat, .kb-private .kb-tab-btn button {{ color: #ffffff; }}\n\
+         .kb-tab-btn button {{ min-width: 28px; min-height: 26px; padding: 0 4px; border-radius: {cr}px; color: {t}; }}\n\
+         .kb-tab-btn button:hover {{ background: {hover}; }}\n\
+         .kb-touch .kb-toolbar {{ padding: 6px 8px; min-height: 46px; }}\n\
+         .kb-touch .kb-toolbar button.flat, .kb-touch headerbar.kb-header button, .kb-touch .kb-tab-btn button {{ min-width: 44px; min-height: 44px; border-radius: 10px; }}\n\
+         .kb-touch .kb-urlbox {{ min-height: 44px; border-radius: 12px; padding: 0 6px 0 12px; }}\n\
+         .kb-touch .kb-urlbox entry.kb-url {{ min-height: 40px; font-size: 15px; }}\n\
+         .kb-touch .kb-urlbox button {{ min-width: 36px; min-height: 36px; border-radius: 9px; }}\n\
+         .kb-touch .kb-tabstrip tabbar tab {{ min-height: 40px; }}\n\
+         .kb-touch .kb-suggest row {{ min-height: 44px; padding: 8px 12px; }}\n\
+         .kb-touch .kb-findbar {{ padding: 6px 8px; }}\n\
+         .kb-touch .kb-findbar entry {{ min-height: 40px; }}\n\
+         .kb-compact .kb-toolbar {{ padding: 4px 6px; }}\n\
+         .kb-narrow .kb-toolbar {{ padding: 4px; }}\n\
          .kb-badge {{ background: {a}; color: {af}; border-radius: 9px; padding: 0 6px; font-size: 11px; font-weight: 700; }}\n\
          .kb-sad {{ padding: 48px; }}\n",
         tb = p.toolbar,
@@ -349,7 +362,16 @@ pub fn page_css(p: &Palette) -> String {
          .row:hover .x {{ visibility: visible; }}\n\
          .fav {{ width: 16px; height: 16px; border-radius: 4px; flex: none; background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); font-size: 10px; font-weight: 700; display: grid; place-items: center; text-transform: uppercase; }}\n\
          .empty {{ color: var(--sub); padding: 40px 0; text-align: center; }}\n\
-         .bar {{ display: flex; gap: 8px; align-items: center; margin-bottom: 16px; }}\n",
+         .bar {{ display: flex; gap: 8px; align-items: center; margin-bottom: 16px; flex-wrap: wrap; }}\n\
+         .bar input[type=search], .bar input[type=text] {{ flex: 1; min-width: 180px; }}\n\
+         @media (max-width: 640px), (pointer: coarse) {{\n\
+           .wrap {{ padding: 18px 14px 36px; }}\n\
+           input[type=search], input[type=text], button {{ min-height: 44px; padding: 10px 14px; font-size: 15px; }}\n\
+           .row {{ min-height: 44px; padding: 10px 12px; gap: 10px; }}\n\
+           .row .u {{ display: none; }}\n\
+           .row .x {{ visibility: visible; min-width: 36px; min-height: 36px; display: inline-grid; place-items: center; }}\n\
+           .fav {{ width: 22px; height: 22px; font-size: 12px; border-radius: 6px; }}\n\
+         }}\n",
         cs = if p.dark { "dark" } else { "light" },
         a = p.accent,
         af = p.accent_fg,
@@ -396,6 +418,8 @@ mod tests {
         let h = palette(&Look::parse("linux", Some("light"), None), true);
         assert_eq!(h.accent, "#3584e4");
         assert!(gtk_css(&h).contains(".kb-helsinki"));
+        assert!(gtk_css(&h).contains(".kb-touch .kb-urlbox"));
         assert!(page_css(&h).contains("color-scheme: light"));
+        assert!(page_css(&h).contains("@media (max-width: 640px)"));
     }
 }

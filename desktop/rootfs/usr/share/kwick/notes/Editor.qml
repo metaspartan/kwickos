@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import "file:///usr/share/kwick/qml/touch"
@@ -30,8 +31,10 @@ Item {
     readonly property bool hasNote: noteId !== ""
     readonly property bool canFormat: hasNote && rich && !readOnly
     readonly property int margin: width < 460 ? 20 : (Look.mac ? 26 : 30)
-    readonly property int bottomSafe: Touch.homeInset + 16
+    readonly property real kbInset: Touch.keyboardInset(Screen.devicePixelRatio, height)
+    readonly property int bottomSafe: Math.max(Touch.homeInset, kbInset) + 16
     readonly property int maxText: 860
+    onKbInsetChanged: if (area.activeFocus && kbInset > 0) Qt.callLater(ed.ensureVisible)
 
     signal edited()
     signal filesDropped(var urls, int position)
@@ -306,10 +309,13 @@ Item {
         id: flick
         anchors.fill: parent
         anchors.topMargin: bannerBox.visible ? bannerBox.height + 10 : 0
-        bottomMargin: ed.bottomSafe
+        anchors.bottomMargin: ed.kbInset
+        bottomMargin: ed.kbInset > 0 ? 16 : ed.bottomSafe
         contentWidth: width
         contentHeight: column.height
         clip: true
+        flickDeceleration: Touch.pick(1500, 2600)
+        maximumFlickVelocity: Touch.pick(2500, 3800)
         boundsBehavior: Flickable.StopAtBounds
         interactive: Touch.active
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }

@@ -70,6 +70,15 @@ FocusScope {
             }
 
             QuickTile {
+                visible: !!panel.qs.cell && panel.qs.cell.available
+                label: panel.qs.cell && panel.qs.cell.carrier ? panel.qs.cell.carrier : "Mobile data"
+                icon: panel.qs.cell && panel.qs.cell.enabled ? "network-mobile-100-symbolic" : "network-mobile-0-symbolic"
+                fallbackIcon: "network-wireless-signal-good-symbolic"
+                on: !!panel.qs.cell && panel.qs.cell.enabled
+                onToggled: panel.qs.cell.toggle()
+            }
+
+            QuickTile {
                 label: "Airplane mode"
                 icon: "network-flightmode-on-symbolic"
                 on: panel.qs.airplane

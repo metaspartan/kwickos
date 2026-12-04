@@ -48,7 +48,7 @@ detect_vendors() {
   printf '%s\n' $found | sort -u
 }
 
-is_desktop() { [ -e /etc/kwick-edition ] || [ -n "${KWICK_GPU_DESKTOP:-}" ]; }
+is_desktop() { { [ -r /etc/kwick-edition ] && grep -qi desktop /etc/kwick-edition; } || [ -n "${KWICK_GPU_DESKTOP:-}" ]; }
 
 jstr() { printf '%s' "$1" | tr -d '"\\' | tr -c '[:print:]' ' '; }
 
