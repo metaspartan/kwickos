@@ -781,7 +781,7 @@ snaplayouts() {
 corners() {
   rad=$(curradius); [ -n "$rad" ] || rad=$(defrad)
   g=Round-Corners
-  if [ "$(kreadconfig6 --file kwinrc --group Plugins --key kwick_liquidglassEnabled --default false)" = true ] || grep -qsx 'efficient=true' "$cfg/performance"; then
+  if [ "$(kreadconfig6 --file kwinrc --group Plugins --key kwick_liquidglassEnabled --default false)" = true ] || grep -qsx 'render=software' "$cfg/hwtier"; then
     kw kwinrc Plugins kwin4_effect_shapecornersEnabled false
     qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect kwin4_effect_shapecorners >/dev/null 2>&1 || true
   else

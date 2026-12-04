@@ -327,7 +327,7 @@ preset_kde() {
   set_fx liquidglass_user ""
   [ "$1" = efficient ] || { baloo_light 0; pl shakecursor 1; }
   case $1 in
-    efficient) oc scale; lamp 0; pl cube 0; pl wobblywindows 0; blurfx 0; glass 0; pl kwin4_effect_shapecorners 0; pl translucency 0; pl sheet 0; pl diminactive 0
+    efficient) oc scale; lamp 0; pl cube 0; pl wobblywindows 0; blurfx 0; glass 0; if [ "$(render)" = software ]; then pl kwin4_effect_shapecorners 0; elif corners_ok; then pl kwin4_effect_shapecorners 1; fi; pl translucency 0; pl sheet 0; pl diminactive 0
             pl slidingpopups 0; pl fadingpopups 1; helpers 1; pl shakecursor 0; kde_switch_set slide; kde_tabbox_set grid || kde_tabbox_set windows; baloo_light 1; factor=0.5
             [ "$(render)" = software ] && factor=0 ;;
     off)    oc none; lamp 0; pl cube 0; pl wobblywindows 0; blurfx 0; glass 0; pl translucency 0; pl sheet 0; pl diminactive 0; popups 0; helpers 0; kde_switch_set none; factor=0 ;;
