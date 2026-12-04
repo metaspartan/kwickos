@@ -52,7 +52,7 @@
     </entry>
     <entry name="PauseOnBattery" type="Bool">
       <label>Hold a still frame on battery power</label>
-      <default>true</default>
+      <default>false</default>
     </entry>
     <entry name="PauseIdle" type="Bool">
       <label>Hold a still frame while the session is idle or locked</label>

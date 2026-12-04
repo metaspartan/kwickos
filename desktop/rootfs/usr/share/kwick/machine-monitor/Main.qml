@@ -62,9 +62,21 @@ ApplicationWindow {
         winMem.setValue(screenKey + "/height", height)
     }
     Timer { id: memTimer; interval: 400; onTriggered: win.rememberSize() }
-    onWidthChanged: if (sized) memTimer.restart()
-    onHeightChanged: if (sized) memTimer.restart()
-    onVisibilityChanged: if (sized) memTimer.restart()
+    onWidthChanged: {
+        if (sized)
+            memTimer.restart()
+        Mon.scrolled()
+    }
+    onHeightChanged: {
+        if (sized)
+            memTimer.restart()
+        Mon.scrolled()
+    }
+    onVisibilityChanged: {
+        if (sized)
+            memTimer.restart()
+        Mon.hidden = win.visibility === Window.Minimized || win.visibility === Window.Hidden
+    }
 
     readonly property var macTabs: [
         { id: "cpu", label: "CPU" }, { id: "memory", label: "Memory" }, { id: "energy", label: "Energy" },
@@ -150,9 +162,6 @@ ApplicationWindow {
             visible = true
         sized = true
     }
-    onVisibilityChanged: Mon.hidden = win.visibility === Window.Minimized || win.visibility === Window.Hidden
-    onWidthChanged: Mon.scrolled()
-    onHeightChanged: Mon.scrolled()
 
     Connections {
         target: typeof Platform !== "undefined" ? Platform : null

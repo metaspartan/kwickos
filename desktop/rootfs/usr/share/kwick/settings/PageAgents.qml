@@ -50,6 +50,8 @@ ColumnLayout {
             page.loading = false
             var d
             try { d = JSON.parse(out) } catch (e) { return }
+            if (!d || typeof d !== "object")
+                return
             page.available = d.available !== false
             page.loaded = true
             if (!page.available) return

@@ -168,7 +168,7 @@ WallpaperItem {
     }
 
     Timer {
-        interval: Math.round(1000 / Math.max(15, Math.min(60, root.cfg.Fps)))
+        interval: Math.round(1000 / Math.max(15, Math.min(root.onBattery ? 20 : 60, root.cfg.Fps)))
         repeat: true
         running: root.animating || (root.easing && root.interactive)
         onRunningChanged: root.lastTick = Date.now()

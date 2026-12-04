@@ -270,7 +270,7 @@ Kirigami.FormLayout {
     }
 
     QQC2.CheckBox {
-        text: "On battery power"
+        text: "On battery power (otherwise it runs at up to 20 fps)"
         checked: root.cfg_PauseOnBattery
         onToggled: root.cfg_PauseOnBattery = checked
     }

@@ -3,7 +3,7 @@ for (var j = 0; j < desktopsArray.length; j++) {
     var d = desktopsArray[j];
     d.wallpaperPlugin = "org.kde.image";
     d.currentConfigGroup = ["Wallpaper", "org.kde.image", "General"];
-    d.writeConfig("Image", "file:///usr/share/wallpapers/KwickFluent/contents/images/2560x1440.png");
+    d.writeConfig("Image", "file:///usr/share/wallpapers/KwickFluent/");
     d.writeConfig("FillMode", "2");
 }
 panels().forEach(function (p) { p.remove(); });
