@@ -361,14 +361,14 @@ PlasmoidItem {
         flags: Qt.WindowDoesNotAcceptFocus | Qt.WindowStaysOnTopHint
         location: Plasmoid.location
         visualParent: root.tipItem
-        visible: root.tipItem !== null && root.tipName.length > 0 && !root.menuOpen
+        visible: root.tipItem !== null && root.tipName.length > 0 && tipText.text.length > 0 && tipText.implicitWidth > 12 && !root.menuOpen
         mainItem: Item {
             width: tipText.implicitWidth
             height: tipText.implicitHeight
             PlasmaComponents3.Label {
                 id: tipText
                 anchors.fill: parent
-                text: root.hoveredName
+                text: root.tipName
                 leftPadding: 4
                 rightPadding: 4
                 font.weight: Font.Medium
