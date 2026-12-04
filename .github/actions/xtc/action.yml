@@ -1,0 +1,33 @@
+name: xtc
+description: x86_64 builds of the Alpine gcc and binutils for a foreign architecture, so emulated Alpine builds compile natively
+inputs:
+  arch:
+    description: Alpine target architecture (riscv64)
+    required: true
+outputs:
+  tarball:
+    description: Path of the toolchain tarball for scripts/xtc-overlay.sh, empty when it could not be built
+    value: ${{ steps.o.outputs.tarball }}
+runs:
+  using: composite
+  steps:
+    - id: c
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: xtc-out
+        key: xtc-${{ inputs.arch }}-${{ hashFiles('config/xtc/sources', 'scripts/build-xtc.sh') }}
+    - if: steps.c.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        XARCH: ${{ inputs.arch }}
+      run: |
+        mkdir -p xtc-out
+        docker run --rm --platform linux/amd64 -e JOBS="$(nproc)" -v "$PWD:/src:ro" -v "$PWD/xtc-out:/out" alpine:3.22 \
+          sh -c "apk add -q --no-cache bash && bash /src/scripts/build-xtc.sh $XARCH" ||
+          { echo "::warning::the native $XARCH toolchain did not build; the Alpine $XARCH builds compile under emulation"; rm -rf xtc-out/*; }
+    - id: o
+      shell: bash
+      env:
+        XARCH: ${{ inputs.arch }}
+      run: |
+        if [ -s "xtc-out/xtc-$XARCH.tar.gz" ]; then echo "tarball=$PWD/xtc-out/xtc-$XARCH.tar.gz" >> "$GITHUB_OUTPUT"; else echo "tarball=" >> "$GITHUB_OUTPUT"; fi
