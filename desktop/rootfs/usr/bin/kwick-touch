@@ -10,6 +10,8 @@ usage: kwick-touch [status]                   current settings, devices and gest
        kwick-touch hold on|off                touch and hold to right-click in Qt apps
        kwick-touch edges on|off               swipe in from the screen edges
        kwick-touch tap on|off                 tap the touchpad to click
+       kwick-touch apps on|off                apps fill the screen without a title bar in tablet mode
+       kwick-touch swipes on|off              tablet swipes: home, app switcher, switch apps, quick settings
        kwick-touch large                      yes when larger touch targets are in effect now
        kwick-touch keyboard show|hide|toggle  show or hide the on-screen keyboard now
        kwick-touch apply                      apply the settings to the running session
@@ -35,6 +37,8 @@ size=$(get size standard)
 hold=$(get hold on)
 edges_on=$(get edges on)
 tap=$(get tap on)
+apps=$(get apps on)
+swipes=$(get swipes on)
 layout=$(kwick-layout 2>/dev/null || echo macos)
 
 session() {
@@ -72,8 +76,25 @@ tabletactive() {
   esac
 }
 
+tabletplugin() {
+  for f in ${KWICK_TABLET_SO:-/usr/lib/*/qt6/plugins/kwin/effects/plugins/kwick_tablet.so}; do
+    [ -f "$f" ] && return 0
+  done
+  return 1
+}
+
+swipesnow() { [ "$de" = kde ] && [ "$swipes" = on ] && [ "$edges_on" = on ] && tabletplugin && tabletactive; }
+
 edges() {
   [ "$edges_on" = off ] && { echo "- None None None"; return; }
+  if swipesnow; then
+    case $layout in
+      macos) echo "- None None None" ;;
+      windows) echo "6 None None None" ;;
+      *) echo "- ApplicationLauncher None None" ;;
+    esac
+    return
+  fi
   case $layout in
     macos) echo "4 None None None search" ;;
     windows) echo "6 None None ApplicationLauncher" ;;
@@ -110,7 +131,16 @@ gestures() {
       echo "touchscreen|Swipe up with three fingers|Overview"
       echo "touchscreen|Swipe left or right with three fingers|Switch desktop"
       echo "touchscreen|Touch and hold|Right-click in KDE and GTK apps"
-      echo "touchscreen|Tap a text field|Keyboard" ;;
+      echo "touchscreen|Tap a text field|Keyboard"
+      if [ "$swipes" = on ] && tabletplugin; then
+        echo "tablet|Swipe up from the bottom edge|Home"
+        echo "tablet|Swipe up from the bottom edge and hold|App switcher"
+        echo "tablet|Swipe left or right along the bottom edge|Previous or next app"
+        echo "tablet|Flick an app up in the app switcher|Close the app"
+        echo "tablet|Swipe down from the top edge|Notifications"
+        echo "tablet|Swipe down from the top right|Quick settings"
+        echo "tablet|Swipe up with three fingers on the touchpad|Home or app switcher"
+      fi ;;
     gnome)
       echo "touchpad|Swipe up with three fingers|Activities"
       echo "touchpad|Swipe left or right with three fingers|Switch workspace"
@@ -155,9 +185,23 @@ pad_actions() {
   esac
 }
 
+widget() {
+  case $layout:$1 in
+    macos:quick) w=org.kwickos.controlcenter ;;
+    macos:*) w=org.kwickos.clock ;;
+    windows:quick) w=org.kwickos.quicksettings ;;
+    windows:*) w=org.kwickos.notificationcenter ;;
+    *) w=org.kde.plasma.systemtray ;;
+  esac
+  kwick-keys widget "$w" >/dev/null 2>&1
+}
+
 do_action() {
   case $1 in
-    overview) kwq org.kde.kglobalaccel /component/kwin org.kde.kglobalaccel.Component.invokeShortcut Overview ;;
+    overview) swipesnow || kwq org.kde.kglobalaccel /component/kwin org.kde.kglobalaccel.Component.invokeShortcut Overview ;;
+    home) command -v kwick-apps >/dev/null 2>&1 && kwick-apps show >/dev/null 2>&1 ;;
+    quicksettings) widget quick ;;
+    notifications) widget notes ;;
     exposeclass) kwq org.kde.kglobalaccel /component/kwin org.kde.kglobalaccel.Component.invokeShortcut ExposeClass ;;
     desktop) kwq org.kde.kglobalaccel /component/kwin org.kde.kglobalaccel.Component.invokeShortcut "Show Desktop" ;;
     search) kwq org.kde.kglobalaccel /component/kwick_spotlight org.kde.kglobalaccel.Component.invokeShortcut toggle || kwq org.kde.krunner /App org.kde.krunner.App.display ;;
@@ -194,10 +238,51 @@ tabletd() {
   watch_session
   dbus-monitor --session "type='signal',interface='org.kde.KWin.TabletModeManager',member='tabletModeChanged'" 2>/dev/null | while read -r l; do
     case $l in
-      *boolean\ true*) deco_kde yes; mark_tablet yes ;;
-      *boolean\ false*) deco_kde no; mark_tablet no ;;
+      *boolean\ true*) [ "$targets" = auto ] && deco_kde yes; mark_tablet yes; swipesd ;;
+      *boolean\ false*) [ "$targets" = auto ] && deco_kde no; mark_tablet no; swipesd ;;
     esac
   done
+}
+
+swipesd() {
+  [ "$swipes" = on ] && tabletplugin || return 0
+  edges_kde
+  kwq org.kde.KWin /KWin reconfigure
+  kwq org.kde.KWin /Effects org.kde.kwin.Effects.reconfigureEffect overview
+  scripts_kde
+}
+
+edges_kde() {
+  set -- $(edges)
+  kw Effect-overview TouchBorderActivate "${1#-}"
+  kw TouchEdges Left "$2"
+  kw TouchEdges Top "$3"
+  kw TouchEdges Bottom "$4"
+  kw TouchEdges Right None
+  kw Plugins kwick_touchsearchEnabled "$([ "${5:-}" = search ] && echo true || echo false)"
+}
+
+scripts_kde() {
+  set -- $(edges)
+  if [ "${5:-}" = search ]; then
+    kwq org.kde.KWin /Scripting org.kde.kwin.Scripting.start
+  else
+    kwq org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript kwick_touchsearch
+  fi
+}
+
+tablet_kde() {
+  tabletplugin || return 0
+  a=$([ "$apps" = off ] && echo false || echo true)
+  g=$({ [ "$swipes" = off ] || [ "$edges_on" = off ]; } && echo false || echo true)
+  kw Plugins kwick_tabletEnabled true
+  [ "$(kreadconfig6 --file kwinrc --group Effect-kwick_tablet --key FullScreen 2>/dev/null)" = "$a" ] &&
+    [ "$(kreadconfig6 --file kwinrc --group Effect-kwick_tablet --key Gestures 2>/dev/null)" = "$g" ] &&
+    [ "$(kreadconfig6 --file kwinrc --group Effect-kwick_tablet --key Layout 2>/dev/null)" = "$layout" ] && return 0
+  kw Effect-kwick_tablet FullScreen "$a"
+  kw Effect-kwick_tablet Gestures "$g"
+  kw Effect-kwick_tablet Layout "$layout"
+  kwq org.kde.KWin /Effects org.kde.kwin.Effects.reconfigureEffect kwick_tablet
 }
 
 gestured() {
@@ -350,18 +435,13 @@ apply_kde() {
       kw Wayland InputMethod ""; kw Wayland VirtualKeyboardEnabled false
     fi
     kwq org.kde.KWin /VirtualKeyboard org.freedesktop.DBus.Properties.Set org.kde.kwin.VirtualKeyboard enabled "$vk"
-    set -- $(edges)
-    kw Effect-overview TouchBorderActivate "${1#-}"
-    kw TouchEdges Left "$2"
-    kw TouchEdges Top "$3"
-    kw TouchEdges Bottom "$4"
-    kw TouchEdges Right None
-    kw Plugins kwick_touchsearchEnabled "$([ "${5:-}" = search ] && echo true || echo false)"
+    edges_kde
     changed=1
   fi
   kde_rotation && changed=1
   tap_kde
-  [ -n "$changed" ] && { kwq org.kde.KWin /KWin reconfigure; kwq org.kde.KWin /Effects org.kde.kwin.Effects.reconfigureEffect overview; kwq org.kde.KWin /Scripting org.kde.kwin.Scripting.start; }
+  tablet_kde
+  [ -n "$changed" ] && { kwq org.kde.KWin /KWin reconfigure; kwq org.kde.KWin /Effects org.kde.kwin.Effects.reconfigureEffect overview; scripts_kde; }
   [ -n "$changed" ] && { mkdir -p "${stamp%/*}"; echo "$state" > "$stamp"; }
   g=on
   [ "$(pad_actions)" = "- - - -" ] && g=off
@@ -370,6 +450,7 @@ apply_kde() {
   { [ "$targets" != auto ] || [ "$how" != session ] || hasdev TOUCHSCREEN; } && deco_kde "$(yn large)"
   t=off
   [ "$targets" = auto ] && hasdev TOUCHSCREEN && command -v dbus-monitor >/dev/null 2>&1 && t=on
+  [ "$tablet" = auto ] && [ "$swipes" = on ] && hasdev TOUCHSCREEN && command -v dbus-monitor >/dev/null 2>&1 && tabletplugin && t=on
   daemon tabletd "$t"
 }
 
@@ -439,6 +520,9 @@ status() {
   echo "hold|$hold"
   echo "edges|$edges_on"
   echo "tap|$tap"
+  echo "apps|$apps"
+  echo "swipes|$swipes"
+  echo "tabletapps|$(yn tabletplugin)"
   echo "touchscreen|$(yn hasdev TOUCHSCREEN)"
   echo "touchpad|$(yn hasdev TOUCHPAD)"
   echo "pen|$(yn hasdev TABLET)"
@@ -462,6 +546,8 @@ case ${1:-status} in
   hold) case ${2:-} in on|off) put hold "$2" ;; *) usage >&2; exit 1 ;; esac ;;
   edges) case ${2:-} in on|off) put edges "$2"; edges_on=$2; apply ;; *) usage >&2; exit 1 ;; esac ;;
   tap) case ${2:-} in on|off) put tap "$2"; tap=$2; apply ;; *) usage >&2; exit 1 ;; esac ;;
+  apps) case ${2:-} in on|off) put apps "$2"; apps=$2; apply ;; *) usage >&2; exit 1 ;; esac ;;
+  swipes) case ${2:-} in on|off) put swipes "$2"; swipes=$2; apply ;; *) usage >&2; exit 1 ;; esac ;;
   large) if large; then echo yes; else echo no; exit 1; fi ;;
   apply) apply ;;
   session) apply session ;;

@@ -96,6 +96,37 @@ ColumnLayout {
         }
     }
 
+    SectionTitle {
+        visible: tabletApps.visible
+        text: "TABLET APPS"
+    }
+    Card {
+        id: tabletApps
+        visible: page.kde && page.found("tabletapps")
+        Cell {
+            title: "Full-screen apps in tablet mode"
+            subtitle: "Apps fill the screen without a title bar and keep rounded corners. Dialogs float on top. Leaving tablet mode brings back the title bars and window sizes."
+            Toggle {
+                checked: page.st.apps !== "off"
+                onToggled: (v) => page.set("apps", v ? "on" : "off")
+            }
+        }
+        Cell {
+            title: "Tablet swipes"
+            subtitle: page.st.edges === "off" ? "Turn on Swipe in from the screen edges below to use these."
+                      : "A home bar sits at the bottom. Swipe up to go home, swipe up and hold for the app switcher, swipe along the bottom to switch apps, swipe down from the top for notifications and quick settings."
+            Toggle {
+                checked: page.st.swipes !== "off"
+                onToggled: (v) => page.set("swipes", v ? "on" : "off")
+            }
+        }
+        TabletHint {
+            visible: page.st.swipes !== "off"
+            Layout.topMargin: 6
+            Layout.bottomMargin: 10
+        }
+    }
+
     SectionTitle { text: "TOUCH TARGETS" }
     Card {
         Cell {
@@ -219,7 +250,8 @@ ColumnLayout {
     Repeater {
         model: [
             { device: "touchpad", title: page.padName.toUpperCase() + " GESTURES", have: "touchpad" },
-            { device: "touchscreen", title: "TOUCHSCREEN GESTURES", have: "touchscreen" }
+            { device: "touchscreen", title: "TOUCHSCREEN GESTURES", have: "touchscreen" },
+            { device: "tablet", title: "TABLET MODE GESTURES", have: "touchscreen" }
         ]
         delegate: ColumnLayout {
             id: grp

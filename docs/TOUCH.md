@@ -42,6 +42,50 @@ KDE: `kwick-touch tablet auto|on|off` writes `[Input] TabletMode` in `kwinrc` (t
 Automatic follows the hardware tablet-mode switch of 2-in-1s and turns tablet mode off when a touchpad or keyboard is attached. In
 tablet mode Plasma and Kirigami apps use larger controls and spacing and KWin rotates the screen.
 
+## Tablet apps
+
+In tablet mode (KDE Plasma) apps behave like on a tablet. It is one native KWin effect, `kwick_tablet` (source in `src/kwin-tablet`,
+C++ with a QML scene, built like the other KWin plugins by `scripts/mktabletpkg.sh`), enabled by default and idle outside tablet
+mode. It follows KWin's tablet mode, so Settings > Touch & Tablet > Tablet mode Automatic and On both work, and it switches live.
+
+* **Full-screen apps** (`kwick-touch apps on|off`, Settings > Full-screen apps in tablet mode). Resizable normal windows are maximized
+  to the work area and lose their title bar. Fixed-size windows, dialogs, keep-above windows and picture-in-picture windows stay
+  floating with their frame. A window that opens in tablet mode is held back until it has drawn at full size, so it does not jump.
+  The window corners stay rounded: before a full-screen app is drawn the effect copies the four small corner squares of what is
+  behind it and draws them back through a rounded mask afterwards (4 blits of 16x16 pixels and one draw call per window, no
+  offscreen window copy, so it costs the same with Efficient effects and works whether Round Corners or Clear Glass is on). The
+  radius is the layout's window radius, 1.6 times larger in the Cupertino layout. Leaving tablet mode puts back each window's title
+  bar, maximize state and size.
+* **Home bar.** A slim bar sits at the bottom of the active full-screen app (above the dock when the dock is shown). It is white in
+  dark mode and near-black in light mode, with a thin contrasting outline so it reads on any app.
+* **Swipes** (`kwick-touch swipes on|off`, Settings > Tablet swipes, also off when edge swipes are off). Start on the home bar or at
+  the bottom edge of the screen:
+  * swipe up: the app shrinks into a card that follows the finger; let go to go home (all apps on the desktop are minimized and
+    Apps opens),
+  * swipe up and hold, or let go slowly half way up: the app switcher,
+  * swipe left or right along the bottom: the previous or next app slides in. Swipes in a row walk through the apps in order; the
+    order settles 2.5 s after the last switch,
+  * swipe down from the top edge: notifications (the clock or notification center of the layout), from the right third: quick
+    settings (the layout's quick settings panel or the system tray).
+  * three fingers up on a touchpad: the same as a swipe up from the bottom.
+
+  While tablet swipes are on and tablet mode is active `kwick-touch` takes the top and bottom edge away from Overview, Search and the
+  launcher (the left edge keeps its action) and gives them back when tablet mode ends (`tabletd` watches the KWin signal).
+* **App switcher.** The apps of the current desktop as cards, most recent first, each with a live window thumbnail, its icon and
+  name. Swipe the row sideways, it keeps its momentum. Tap a card to open the app, flick a card up to close the app (a normal close
+  request, so apps can still ask to save), Close All closes every app and goes home, tap the empty area or swipe up from the bottom
+  again to go home, Escape goes back to the app. A dialog that an app opens while it closes (unsaved changes) comes to the front.
+
+Thumbnails are KWin's own window textures, nothing is copied per frame and there is no blur: the background is the wallpaper dimmed.
+Card corners are a single mask pass, the card glow is dropped with Efficient effects. Tuning lives in `kwinrc` `[Effect-kwick_tablet]`:
+`FullScreen`, `Gestures`, `HomeApps` (open Apps when going home, on), `Radius`, `Duration` (280 ms, scaled by the animation speed).
+`qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.debug kwick_tablet x` prints the managed windows and the switcher order.
+
+| | |
+| --- | --- |
+| ![Full-screen app with rounded corners and the home bar](img/tablet-apps.png) | ![App switcher](img/tablet-switcher.png) |
+| ![Swiping up from the home bar](img/tablet-drag.png) | ![After tablet mode, title bars are back](img/tablet-desktop.png) |
+
 ## Larger touch targets
 
 One setting decides whether KwickOS is sized for a finger or for a pointer: `targets` in `~/.config/kwick/touch`
@@ -125,6 +169,8 @@ kwick-touch size standard|large        44 or 52 px
 kwick-touch hold on|off                touch and hold to right-click in Qt apps and KwickOS
 kwick-touch edges on|off               edge swipes
 kwick-touch tap on|off                 tap the touchpad to click
+kwick-touch apps on|off                full-screen apps without title bars in tablet mode
+kwick-touch swipes on|off              tablet swipes: home, app switcher, switch apps, notifications and quick settings
 kwick-touch large                      prints yes when touch targets are in effect now
 kwick-touch keyboard show|hide|toggle
 kwick-touch apply                      apply to the running session

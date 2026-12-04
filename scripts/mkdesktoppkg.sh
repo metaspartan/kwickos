@@ -39,6 +39,7 @@ kwin_plugin() {
 kwin_plugin rounded mkroundedpkg.sh
 kwin_plugin flip mkflippkg.sh
 kwin_plugin liquidglass mkglasspkg.sh
+kwin_plugin tablet mktabletpkg.sh
 kwin_plugin macstyle mkmacstylepkg.sh
 kwin_plugin spotlight mkspotlightpkg.sh
 kwin_plugin native mknativepkg.sh

@@ -10,6 +10,11 @@ COPY --from=kwinglasssrc . /glass/src/kwin-liquidglass
 COPY --from=kwickscripts mkglasspkg.sh kwin-plugin.sh /glass/scripts/
 RUN bash /glass/scripts/mkglasspkg.sh /glass/out
 
+FROM debian:trixie AS kwintablet
+COPY --from=kwintabletsrc . /tablet/src/kwin-tablet
+COPY --from=kwickscripts mktabletpkg.sh kwin-plugin.sh /tablet/scripts/
+RUN bash /tablet/scripts/mktabletpkg.sh /tablet/out
+
 FROM debian:trixie AS macstyle
 COPY --from=macstylesrc . /style/src/kwick-macstyle
 COPY --from=kwickscripts mkmacstylepkg.sh kwin-plugin.sh /style/scripts/
@@ -65,6 +70,7 @@ COPY rootfs/ /
 COPY gaming/rootfs/ /
 COPY --from=kwinflip /flip/out/ /
 COPY --from=kwinglass /glass/out/ /
+COPY --from=kwintablet /tablet/out/ /
 COPY --from=macstyle /style/out/ /
 COPY --from=spotlight /spot/out/ /
 COPY --from=settingsapp /sapp/out/ /

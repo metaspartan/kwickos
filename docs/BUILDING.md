@@ -47,6 +47,7 @@ Optional packages are built by their own scripts in `scripts/` (`mkdesktoppkg.sh
 | `src/kinit/` | init system (C) |
 | `src/kpkg/` | package manager (Go) |
 | `src/kwin-flip/` | native KWin Flip effect plugin (C++) |
+| `src/kwin-tablet/` | native KWin Tablet Apps effect: full-screen apps, home bar and app switcher in tablet mode (C++ and QML, [TOUCH.md](TOUCH.md#tablet-apps)) |
 | `src/rust/` | desktop tools written in Rust, one crate each, built by `scripts/build-rust.sh` ([RUST.md](RUST.md)) |
 | `config/kernel/` | kernel config fragments (common, per-arch, `virt`/`generic`/`apple`/`gb10`) |
 | `config/busybox/` | BusyBox config + GNU-compatibility patches |

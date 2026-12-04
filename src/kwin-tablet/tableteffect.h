@@ -1,0 +1,204 @@
+#pragma once
+
+#include "effect/globals.h"
+#include "effect/quickeffect.h"
+
+#include <QElapsedTimer>
+#include <QHash>
+#include <QList>
+#include <QMetaObject>
+#include <QPointF>
+#include <QPointer>
+#include <QRectF>
+#include <QTimer>
+#include <QVariantList>
+
+#include <memory>
+
+class QAction;
+
+namespace KWin
+{
+
+class EffectWindow;
+class GLFramebuffer;
+class GLShader;
+class GLTexture;
+class Output;
+class Window;
+
+class TabletEffect : public QuickSceneEffect
+{
+    Q_OBJECT
+    Q_PROPERTY(QVariantList windows READ windows NOTIFY windowsChanged)
+    Q_PROPERTY(int cursor READ cursor NOTIFY cursorChanged)
+    Q_PROPERTY(int target READ target NOTIFY targetChanged)
+    Q_PROPERTY(QString phase READ phase NOTIFY phaseChanged)
+    Q_PROPERTY(qreal dragX READ dragX NOTIFY dragChanged)
+    Q_PROPERTY(qreal dragY READ dragY NOTIFY dragChanged)
+    Q_PROPERTY(qreal velocityX READ velocityX NOTIFY dragChanged)
+    Q_PROPERTY(qreal velocityY READ velocityY NOTIFY dragChanged)
+    Q_PROPERTY(bool touching READ touching NOTIFY touchingChanged)
+    Q_PROPERTY(bool lean READ lean NOTIFY configChanged)
+    Q_PROPERTY(bool dark READ dark NOTIFY configChanged)
+    Q_PROPERTY(int radius READ radius NOTIFY configChanged)
+    Q_PROPERTY(QString layout READ layout NOTIFY configChanged)
+    Q_PROPERTY(int duration READ duration NOTIFY configChanged)
+
+public:
+    TabletEffect();
+    ~TabletEffect() override;
+
+    static bool supported();
+
+    void reconfigure(ReconfigureFlags flags) override;
+    int requestedEffectChainPosition() const override;
+    bool isActive() const override;
+    void prePaintScreen(ScreenPrePaintData &data, std::chrono::milliseconds presentTime) override;
+    void paintScreen(const RenderTarget &renderTarget, const RenderViewport &viewport, int mask, const QRegion &region, Output *screen) override;
+    void prePaintWindow(EffectWindow *w, WindowPrePaintData &data, std::chrono::milliseconds presentTime) override;
+    void paintWindow(const RenderTarget &renderTarget, const RenderViewport &viewport, EffectWindow *w, int mask, QRegion region, WindowPaintData &data) override;
+    void grabbedKeyboardEvent(QKeyEvent *keyEvent) override;
+    QString debug(const QString &parameter) const override;
+    bool touchDown(qint32 id, const QPointF &pos, std::chrono::microseconds time) override;
+    bool touchMotion(qint32 id, const QPointF &pos, std::chrono::microseconds time) override;
+    bool touchUp(qint32 id, std::chrono::microseconds time) override;
+    void touchCancel() override;
+
+    QVariantList windows() const;
+    int cursor() const;
+    int target() const;
+    QString phase() const;
+    qreal dragX() const;
+    qreal dragY() const;
+    qreal velocityX() const;
+    qreal velocityY() const;
+    bool touching() const;
+    bool lean() const;
+    bool dark() const;
+    int radius() const;
+    QString layout() const;
+    int duration() const;
+
+    Q_INVOKABLE void activate(KWin::Window *window);
+    Q_INVOKABLE void close(KWin::Window *window);
+    Q_INVOKABLE void closeAll();
+    Q_INVOKABLE void home();
+    Q_INVOKABLE void dismiss();
+    Q_INVOKABLE void finish();
+    Q_INVOKABLE QString appName(KWin::Window *window);
+
+Q_SIGNALS:
+    void windowsChanged();
+    void cursorChanged();
+    void targetChanged();
+    void phaseChanged();
+    void dragChanged();
+    void touchingChanged();
+    void configChanged();
+
+private:
+    struct Saved
+    {
+        bool noBorder = false;
+        int mode = 0;
+        QRectF restore;
+        bool pending = false;
+        QList<QMetaObject::Connection> connections;
+    };
+
+    enum class Source {
+        None,
+        Edge,
+        Touchpad,
+        Zone,
+    };
+
+    void updateTablet();
+    void setTablet(bool on);
+    void updateBorders();
+    void manage(Window *window, bool fresh);
+    void unmanage(Window *window);
+    void enforce(Window *window);
+    void reveal(Window *window);
+    bool fillable(Window *window) const;
+    bool switchable(Window *window) const;
+    bool framed(EffectWindow *w) const;
+    void windowAdded(Window *window);
+    void windowRemoved(Window *window);
+    void windowActivated(Window *window);
+    void rebuildOrder();
+    void commitOrder();
+    Window *activeApp() const;
+    void setPhase(const QString &phase);
+    void setTarget(int index);
+    void setTouching(bool touching);
+    void begin(Source source);
+    void track(const QPointF &delta);
+    void release();
+    void held();
+    void topRelease();
+    void complete();
+    void startScene();
+    void preload();
+    void run(const QString &action);
+    void updateHomeBar();
+    QRectF homeBarRect(Window *window) const;
+    QRectF homeBarZone() const;
+    bool ensureShader();
+    bool ensureCornerTexture(int size, uint format);
+    void drawCorners(const RenderTarget &renderTarget, const RenderViewport &viewport, EffectWindow *w, const QList<QRect> &corners, int texel);
+    void drawHomeBar(const RenderTarget &renderTarget, const RenderViewport &viewport, Output *screen);
+
+    bool m_tablet = false;
+    bool m_fullScreen = true;
+    bool m_gestures = true;
+    bool m_homeApps = true;
+    bool m_lean = false;
+    bool m_dark = true;
+    int m_radius = 12;
+    QString m_layout;
+    int m_duration = 260;
+
+    QHash<Window *, Saved> m_saved;
+    QHash<QString, QString> m_names;
+    QList<QPointer<Window>> m_order;
+    int m_visible = 0;
+    int m_cursor = 0;
+    int m_target = -1;
+    QString m_phase = QStringLiteral("idle");
+    QTimer m_session;
+
+    Source m_source = Source::None;
+    bool m_fromScene = false;
+    bool m_touching = false;
+    QPointF m_drag;
+    QPointF m_velocity;
+    QPointF m_lastDrag;
+    qint64 m_lastTime = 0;
+    QPointF m_holdAnchor;
+    QElapsedTimer m_clock;
+    QTimer m_hold;
+    QString m_axis;
+    qint32 m_zoneId = -1;
+    QPointF m_zoneStart;
+
+    std::unique_ptr<QAction> m_bottomAction;
+    std::unique_ptr<QAction> m_topAction;
+    std::unique_ptr<QAction> m_padAction;
+    bool m_bordersOn = false;
+    bool m_topTracking = false;
+    QPointF m_topStart;
+    QPointF m_topDelta;
+    QPointer<Output> m_topOutput;
+
+    QPointer<Window> m_homeBarWindow;
+    QRectF m_homeBarPainted;
+
+    std::unique_ptr<GLShader> m_shader;
+    bool m_shaderFailed = false;
+    std::unique_ptr<GLTexture> m_cornerTexture;
+    std::unique_ptr<GLFramebuffer> m_cornerFramebuffer;
+};
+
+}

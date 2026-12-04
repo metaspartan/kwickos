@@ -1,0 +1,18 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Email": "dev@kwickos.org",
+                "Name": "KwickOS"
+            }
+        ],
+        "Category": "Window Management",
+        "Description": "In tablet mode apps fill the screen without a title bar and with rounded corners, a swipe up from the bottom edge goes home or opens the app switcher, and a swipe along the bottom edge switches apps",
+        "EnabledByDefault": true,
+        "Icon": "kwick-effects",
+        "License": "MIT",
+        "Name": "Tablet Apps",
+        "Version": "1.0"
+    },
+    "X-KDE-Ordering": "70"
+}
