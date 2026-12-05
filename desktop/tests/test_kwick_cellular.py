@@ -592,8 +592,10 @@ class CellularIntegration(unittest.TestCase):
         touch_script = os.path.join(ROOT, "usr", "bin", "kwick-touch")
         text = read_text(touch_script)
         for needle in (
+            "sync_tablet_desktop()",
             "sync_phone_desktop()",
             "kwick-phone.desktop",
+            "kwick-messages.desktop",
             "NoDisplay=true",
             "Hidden=true",
             "sync_phone_desktop \"$1\"",
@@ -622,7 +624,9 @@ class CellularIntegration(unittest.TestCase):
         udev = os.path.join(tmp, "udev")
         os.makedirs(udev)
         sys_phone = os.path.join(tmp, "sys-kwick-phone.desktop")
+        sys_msgs = os.path.join(tmp, "sys-kwick-messages.desktop")
         override = os.path.join(data_home, "applications", "kwick-phone.desktop")
+        msg_override = os.path.join(data_home, "applications", "kwick-messages.desktop")
 
         env = dict(
             os.environ,
@@ -633,6 +637,7 @@ class CellularIntegration(unittest.TestCase):
             XDG_CURRENT_DESKTOP="KDE",
             KWICK_UDEV_DATA=udev,
             KWICK_PHONE_DESKTOP=sys_phone,
+            KWICK_MESSAGES_DESKTOP=sys_msgs,
             PATH=bin_dir + ":/usr/bin:/bin",
         )
         for k in ("SWAYSOCK", "HYPRLAND_INSTANCE_SIGNATURE", "WAYLAND_DISPLAY"):
@@ -641,23 +646,31 @@ class CellularIntegration(unittest.TestCase):
         r = subprocess.run(["sh", touch_script, "apply"], capture_output=True, text=True, env=env, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertFalse(os.path.exists(override))
+        self.assertFalse(os.path.exists(msg_override))
 
         with open(sys_phone, "w", encoding="utf-8") as f:
             f.write("[Desktop Entry]\nName=Phone\nExec=kwick-phone\n")
+        with open(sys_msgs, "w", encoding="utf-8") as f:
+            f.write("[Desktop Entry]\nName=Messages\nExec=kwick-messages\n")
 
         r = subprocess.run(["sh", touch_script, "apply"], capture_output=True, text=True, env=env, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue(os.path.isfile(override))
+        self.assertTrue(os.path.isfile(msg_override))
         self.assertEqual(read_text(override), "[Desktop Entry]\nNoDisplay=true\nHidden=true\n")
+        self.assertEqual(read_text(msg_override), "[Desktop Entry]\nNoDisplay=true\nHidden=true\n")
 
         r = subprocess.run(["sh", touch_script, "tablet", "on"], capture_output=True, text=True, env=env, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertFalse(os.path.exists(override))
+        self.assertFalse(os.path.exists(msg_override))
 
         r = subprocess.run(["sh", touch_script, "tablet", "off"], capture_output=True, text=True, env=env, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue(os.path.isfile(override))
+        self.assertTrue(os.path.isfile(msg_override))
         self.assertEqual(read_text(override), "[Desktop Entry]\nNoDisplay=true\nHidden=true\n")
+        self.assertEqual(read_text(msg_override), "[Desktop Entry]\nNoDisplay=true\nHidden=true\n")
 
     def test_zero_comments_in_new_and_modified_files(self):
         qml_files = (

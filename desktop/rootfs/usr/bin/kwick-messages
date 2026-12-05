@@ -1,0 +1,39 @@
+#!/bin/sh
+set -u
+dir=${KWICK_MESSAGES_QML:-/usr/share/kwick/messages}
+app=${KWICK_SETTINGS_APP:-/usr/lib/kwick/kwick-settings-app}
+page=""
+case ${1:-} in
+  -h|--help|help)
+    cat <<'EOF'
+usage: kwick-messages [sms:NUMBER | --to NUMBER | --page PAGE]
+  opens Messages for SMS conversations
+EOF
+    exit 0 ;;
+  --page)
+    shift
+    page=${1:-} ;;
+  --to)
+    shift
+    [ -n "${1:-}" ] && page="sms:$1" ;;
+  sms:*)
+    page=$1 ;;
+  "") ;;
+  *)
+    page="sms:$1" ;;
+esac
+if [ ! -x "$app" ]; then
+  echo "kwick-messages needs $app (the KwickOS app host)" >&2
+  exit 1
+fi
+export QT_QUICK_CONTROLS_STYLE=Basic
+export QML_XHR_ALLOW_FILE_READ=1
+export KWICK_APP_ID=kwick-messages
+export KWICK_APP_NAME=Messages
+export KWICK_APP_ICON=kwick-messages
+export KWICK_APP_SINGLE=1
+export KWICK_APP_QML="$dir/Main.qml"
+if [ -n "$page" ]; then
+  exec "$app" --page "$page"
+fi
+exec "$app"

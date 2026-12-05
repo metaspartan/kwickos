@@ -17,6 +17,10 @@ LAUNCHER = os.path.join(ROOT, "usr", "bin", "kwick-phone")
 DESKTOP = os.path.join(ROOT, "usr", "share", "applications", "kwick-phone.desktop")
 ICON = os.path.join(ROOT, "usr", "share", "icons", "hicolor", "scalable", "apps", "kwick-phone.svg")
 PHONE_QML = os.path.join(ROOT, "usr", "share", "kwick", "phone")
+MSG_LAUNCHER = os.path.join(ROOT, "usr", "bin", "kwick-messages")
+MSG_DESKTOP = os.path.join(ROOT, "usr", "share", "applications", "kwick-messages.desktop")
+MSG_ICON = os.path.join(ROOT, "usr", "share", "icons", "hicolor", "scalable", "apps", "kwick-messages.svg")
+MSG_QML = os.path.join(ROOT, "usr", "share", "kwick", "messages")
 APPINDEX_H = os.path.join(REPO, "src", "kwick-spotlight", "apps", "appindex.h")
 APPINDEX_CPP = os.path.join(REPO, "src", "kwick-spotlight", "apps", "appindex.cpp")
 
@@ -284,22 +288,38 @@ class PhoneCliTests(unittest.TestCase):
 
 
 class PhoneIntegrationTests(unittest.TestCase):
-    def test_desktop_entry_has_tablet_only_gating_and_handlers(self):
-        text = read_text(DESKTOP)
+    def test_desktop_entries_have_tablet_only_gating_and_separate_handlers(self):
+        phone_text = read_text(DESKTOP)
         for needle in (
             "Name=Phone",
-            "GenericName=Calls and Messages",
+            "GenericName=Voice Calls",
             "Icon=kwick-phone",
             "Exec=kwick-phone %u",
             "Categories=Network;Telephony;Utility;",
-            "MimeType=x-scheme-handler/tel;x-scheme-handler/sms;",
+            "MimeType=x-scheme-handler/tel;",
             "X-Kwick-TabletOnly=true",
             "StartupWMClass=kwick-phone",
             "Terminal=false",
         ):
-            self.assertIn(needle, text)
+            self.assertIn(needle, phone_text)
+        self.assertNotIn("x-scheme-handler/sms;", phone_text)
 
-    def test_launcher_and_svg_icon(self):
+        msg_text = read_text(MSG_DESKTOP)
+        for needle in (
+            "Name=Messages",
+            "GenericName=SMS Messaging",
+            "Comment=Send and receive SMS text messages",
+            "Icon=kwick-messages",
+            "Exec=kwick-messages %u",
+            "Categories=Network;InstantMessaging;Telephony;",
+            "MimeType=x-scheme-handler/sms;",
+            "X-Kwick-TabletOnly=true",
+            "StartupWMClass=kwick-messages",
+            "Terminal=false",
+        ):
+            self.assertIn(needle, msg_text)
+
+    def test_launchers_and_svg_icons(self):
         sh = read_text(LAUNCHER)
         self.assertTrue(sh.startswith("#!/bin/sh\n"))
         for needle in (
@@ -309,9 +329,24 @@ class PhoneIntegrationTests(unittest.TestCase):
             "KWICK_APP_SINGLE=1",
             "KWICK_APP_QML=",
             "QT_QUICK_CONTROLS_STYLE=Basic",
-            "tel:*|sms:*",
+            "tel:*",
+            "exec kwick-messages",
         ):
             self.assertIn(needle, sh)
+
+        msg_sh = read_text(MSG_LAUNCHER)
+        self.assertTrue(msg_sh.startswith("#!/bin/sh\n"))
+        for needle in (
+            "KWICK_APP_ID=kwick-messages",
+            "KWICK_APP_NAME=Messages",
+            "KWICK_APP_ICON=kwick-messages",
+            "KWICK_APP_SINGLE=1",
+            "KWICK_APP_QML=",
+            "QT_QUICK_CONTROLS_STYLE=Basic",
+            "--to)",
+            "sms:*",
+        ):
+            self.assertIn(needle, msg_sh)
 
         svg = read_text(ICON)
         self.assertNotIn("<!--", svg)
@@ -319,6 +354,13 @@ class PhoneIntegrationTests(unittest.TestCase):
         self.assertIn("#18A84B", svg)
         root = ET.fromstring(svg)
         self.assertEqual(root.attrib.get("viewBox"), "0 0 128 128")
+
+        msg_svg = read_text(MSG_ICON)
+        self.assertNotIn("<!--", msg_svg)
+        self.assertIn("#32D74B", msg_svg)
+        self.assertIn("#1DB954", msg_svg)
+        msg_root = ET.fromstring(msg_svg)
+        self.assertEqual(msg_root.attrib.get("viewBox"), "0 0 128 128")
 
     def test_appindex_tablet_only_gating(self):
         hdr = read_text(APPINDEX_H)
@@ -345,14 +387,40 @@ class PhoneIntegrationTests(unittest.TestCase):
         main_qml = read_text(os.path.join(PHONE_QML, "Main.qml"))
         for needle in (
             "No SIM / Modem",
-            "SwipeBack",
             "ActiveCallOverlay",
             "Keypad",
             "Recents",
-            "Messages",
             "Contacts",
+            "kwick-messages",
+            "Layout.preferredHeight: 20",
+            "verticalAlignment: Text.AlignVCenter",
         ):
             self.assertIn(needle, main_qml)
+        self.assertNotIn('{ id: "messages"', main_qml)
+
+    def test_messages_qml_structure_and_idle_discipline(self):
+        look = read_text(os.path.join(MSG_QML, "Look.qml"))
+        self.assertIn("onConfigChanged", look)
+        self.assertNotIn("Timer", look)
+
+        qmldir = read_text(os.path.join(MSG_QML, "qmldir"))
+        self.assertIn("singleton Look 1.0 Look.qml", qmldir)
+
+        main_qml = read_text(os.path.join(MSG_QML, "Main.qml"))
+        for needle in (
+            'title: "Messages"',
+            "width > 680",
+            "SwipeBack",
+            "New Message",
+            "Text Message (SMS)",
+            "Search messages",
+            "kwick-phone",
+            "Touch.keyboardInset",
+            "Layout.preferredHeight: 20",
+            "verticalAlignment: Text.AlignVCenter",
+        ):
+            self.assertIn(needle, main_qml)
+        self.assertNotIn("repeat: true", main_qml)
 
     def test_zero_comments_in_all_owned_files(self):
         qml_and_cpp = (
@@ -361,6 +429,10 @@ class PhoneIntegrationTests(unittest.TestCase):
             os.path.join(PHONE_QML, "CellularBridge.qml"),
             os.path.join(PHONE_QML, "ActiveCallOverlay.qml"),
             os.path.join(PHONE_QML, "Main.qml"),
+            os.path.join(MSG_QML, "Look.qml"),
+            os.path.join(MSG_QML, "Glyph.qml"),
+            os.path.join(MSG_QML, "CellularBridge.qml"),
+            os.path.join(MSG_QML, "Main.qml"),
             APPINDEX_H,
             APPINDEX_CPP,
         )
@@ -369,7 +441,7 @@ class PhoneIntegrationTests(unittest.TestCase):
             self.assertNotRegex(t, r"(?m)^\s*//", path)
             self.assertNotIn("/*", t, path)
 
-        hash_files = (CLI, LAUNCHER, DESKTOP, os.path.abspath(__file__))
+        hash_files = (CLI, LAUNCHER, DESKTOP, MSG_LAUNCHER, MSG_DESKTOP, os.path.abspath(__file__))
         for path in hash_files:
             lines = read_text(path).splitlines()
             for idx, line in enumerate(lines, 1):

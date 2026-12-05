@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Messages
+GenericName=SMS Messaging
+Comment=Send and receive SMS text messages
+Icon=kwick-messages
+Exec=kwick-messages %u
+TryExec=kwick-messages
+Categories=Network;InstantMessaging;Telephony;
+Keywords=messages;sms;text;chat;messaging;cellular;mobile;
+MimeType=x-scheme-handler/sms;
+X-Kwick-TabletOnly=true
+StartupNotify=true
+StartupWMClass=kwick-messages
+Terminal=false

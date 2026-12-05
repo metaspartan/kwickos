@@ -5,10 +5,23 @@ QtObject {
 
     property string bin: "kwick-cellular"
     property var worker: null
+    property var launcher: null
     property var queue: []
     property var activeJob: null
     property var chunks: []
     readonly property bool available: typeof KwickWorkers !== "undefined" && !!KwickWorkers
+
+    function launch(program, args) {
+        if (!bridge.available || !program)
+            return false
+        if (!bridge.launcher)
+            bridge.launcher = KwickWorkers.create()
+        if (!bridge.launcher)
+            return false
+        const list = Array.isArray(args) ? args : []
+        const cmd = "if command -v setsid >/dev/null 2>&1; then setsid \"$@\" >/dev/null 2>&1 </dev/null & else \"$@\" >/dev/null 2>&1 </dev/null & fi"
+        return bridge.launcher.start("sh", ["-c", cmd, "_", String(program)].concat(list))
+    }
 
     function ensureWorker() {
         if (!bridge.available)

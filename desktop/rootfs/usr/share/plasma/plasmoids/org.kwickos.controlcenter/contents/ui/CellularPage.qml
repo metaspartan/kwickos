@@ -118,17 +118,20 @@ ColumnLayout {
                         visible: page.dataOn && !!page.cell && page.cell.tech !== ""
                         Layout.alignment: Qt.AlignVCenter
                         Layout.preferredHeight: 20
-                        Layout.preferredWidth: techText.implicitWidth + 14
+                        Layout.preferredWidth: Math.max(28, techText.implicitWidth + 14)
                         radius: 10
                         color: page.accentBlue
 
                         Text {
                             id: techText
-                            anchors.centerIn: parent
+                            anchors.fill: parent
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
                             text: page.cell ? page.cell.tech : ""
                             color: "#ffffff"
                             font.pixelSize: 11
                             font.weight: Font.Bold
+                            lineHeight: 1.0
                             textFormat: Text.PlainText
                         }
                     }

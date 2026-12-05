@@ -1,14 +1,14 @@
 [Desktop Entry]
 Type=Application
 Name=Phone
-GenericName=Calls and Messages
-Comment=Make phone calls and send SMS messages
+GenericName=Voice Calls
+Comment=Make phone calls and manage contacts
 Icon=kwick-phone
 Exec=kwick-phone %u
 TryExec=kwick-phone
 Categories=Network;Telephony;Utility;
-Keywords=phone;call;dial;dialer;sms;text;messages;contacts;cellular;mobile;
-MimeType=x-scheme-handler/tel;x-scheme-handler/sms;
+Keywords=phone;call;dial;dialer;contacts;cellular;mobile;
+MimeType=x-scheme-handler/tel;
 X-Kwick-TabletOnly=true
 StartupNotify=true
 StartupWMClass=kwick-phone

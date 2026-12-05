@@ -872,13 +872,31 @@ ColumnLayout {
             subtitle: page.modem ? [page.cellularStatusText(page.modem), page.modem.phone_number ? "My Number: " + page.modem.phone_number : ""].filter(function (x) { return x }).join(" · ") : ""
             CellBars {
                 visible: page.modem !== null
+                Layout.alignment: Qt.AlignVCenter
                 level: page.modem ? (page.modem.bars || 0) : 0
                 height: 14
             }
-            Pill {
+            Rectangle {
                 visible: page.modem !== null && (page.modem.tech || "") !== ""
-                text: page.modem ? (page.modem.tech || "") : ""
-                tone: page.modem && String(page.modem.tech || "").indexOf("5G") === 0 ? "good" : "neutral"
+                Layout.alignment: Qt.AlignVCenter
+                Layout.preferredWidth: Math.max(28, cellTechTxt.implicitWidth + 14)
+                Layout.preferredHeight: 20
+                radius: 10
+                color: page.modem && String(page.modem.tech || "").indexOf("5G") === 0 ? "#0A84FF" : Theme.line
+
+                Text {
+                    id: cellTechTxt
+                    anchors.fill: parent
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    text: page.modem ? (page.modem.tech || "") : ""
+                    color: page.modem && String(page.modem.tech || "").indexOf("5G") === 0 ? "#ffffff" : Theme.sub
+                    font.family: Theme.sans
+                    font.pixelSize: 11
+                    font.weight: Font.Bold
+                    lineHeight: 1.0
+                    textFormat: Text.PlainText
+                }
             }
             Spinner { visible: page.busyKey === "celldata"; Layout.preferredWidth: 14; Layout.preferredHeight: 14 }
             Toggle {

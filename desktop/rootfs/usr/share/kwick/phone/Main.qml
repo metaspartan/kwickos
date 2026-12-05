@@ -25,11 +25,9 @@ ApplicationWindow {
     property string dialNumber: ""
     property var cellular: ({ available: false, enabled: false, modems: [] })
     readonly property var modem: (cellular.modems && cellular.modems.length > 0) ? cellular.modems[0] : null
+    readonly property bool hasTech: !!modem && String(modem.tech || "") !== ""
     property var recentsList: []
-    property var threadsList: []
     property var contactsList: []
-    property string selectedThreadNumber: ""
-    property string draftMessageText: ""
     property string contactQuery: ""
     property bool addingContact: false
     property string newContactName: ""
@@ -37,32 +35,6 @@ ApplicationWindow {
     property string statusToast: ""
     property bool statusToastBad: false
     property bool explicitSize: false
-
-    readonly property int totalUnread: {
-        let sum = 0
-        for (let i = 0; i < threadsList.length; i++)
-            sum += Number(threadsList[i].unread || 0)
-        return sum
-    }
-
-    readonly property var selectedThread: {
-        if (selectedThreadNumber === "")
-            return null
-        const target = numberKey(selectedThreadNumber)
-        for (let i = 0; i < threadsList.length; i++) {
-            if (numberKey(threadsList[i].number) === target)
-                return threadsList[i]
-        }
-        return {
-            number: selectedThreadNumber,
-            formatted: formatNumber(selectedThreadNumber),
-            name: findContactName(selectedThreadNumber),
-            lastText: "",
-            lastTime: "",
-            unread: 0,
-            messages: []
-        }
-    }
 
     readonly property var filteredContacts: {
         const q = contactQuery.trim().toLowerCase()
@@ -76,24 +48,23 @@ ApplicationWindow {
     }
 
     readonly property var dialKeys: [
-        { digit: "1", letters: "" },
-        { digit: "2", letters: "ABC" },
-        { digit: "3", letters: "DEF" },
-        { digit: "4", letters: "GHI" },
-        { digit: "5", letters: "JKL" },
-        { digit: "6", letters: "MNO" },
-        { digit: "7", letters: "PQRS" },
-        { digit: "8", letters: "TUV" },
-        { digit: "9", letters: "WXYZ" },
-        { digit: "*", letters: "" },
-        { digit: "0", letters: "+" },
-        { digit: "#", letters: "" }
+        { digit: "1", sub: "", sym: false },
+        { digit: "2", sub: "ABC", sym: false },
+        { digit: "3", sub: "DEF", sym: false },
+        { digit: "4", sub: "GHI", sym: false },
+        { digit: "5", sub: "JKL", sym: false },
+        { digit: "6", sub: "MNO", sym: false },
+        { digit: "7", sub: "PQRS", sym: false },
+        { digit: "8", sub: "TUV", sym: false },
+        { digit: "9", sub: "WXYZ", sym: false },
+        { digit: "*", sub: "", sym: true },
+        { digit: "0", sub: "+", sym: false },
+        { digit: "#", sub: "", sym: true }
     ]
 
     readonly property var navItems: [
         { id: "keypad", label: "Keypad", icon: "keypad" },
         { id: "recents", label: "Recents", icon: "recents" },
-        { id: "messages", label: "Messages", icon: "messages" },
         { id: "contacts", label: "Contacts", icon: "contacts" }
     ]
 
@@ -198,22 +169,6 @@ ApplicationWindow {
         return (dt.getMonth() + 1) + "/" + dt.getDate()
     }
 
-    function shortClock(iso) {
-        const s = String(iso || "").trim()
-        if (s === "")
-            return ""
-        const dt = new Date(s)
-        if (isNaN(dt.getTime()))
-            return ""
-        let h = dt.getHours()
-        const m = dt.getMinutes()
-        const ap = h >= 12 ? "PM" : "AM"
-        h = h % 12
-        if (h === 0)
-            h = 12
-        return h + ":" + (m < 10 ? "0" : "") + m + " " + ap
-    }
-
     function formatDuration(sec) {
         const n = Number(sec || 0)
         if (n <= 0)
@@ -237,13 +192,6 @@ ApplicationWindow {
         cell.run(["recents"], function (data, code) {
             if (code === 0 && data && Array.isArray(data.recents))
                 win.recentsList = data.recents
-        })
-        cell.run(["messages"], function (data, code) {
-            if (code === 0 && data && Array.isArray(data.threads)) {
-                win.threadsList = data.threads
-                if (win.wide && win.selectedThreadNumber === "" && data.threads.length > 0)
-                    win.selectedThreadNumber = data.threads[0].number
-            }
         })
         cell.run(["calls"], function (data, code) {
             if (code === 0 && data && Array.isArray(data.calls) && data.calls.length > 0) {
@@ -290,6 +238,13 @@ ApplicationWindow {
         })
     }
 
+    function openMessages(number) {
+        const clean = String(number || "").trim()
+        const args = clean !== "" ? ["sms:" + clean] : []
+        if (!cell.launch("kwick-messages", args))
+            showToast("Could not open Messages", true)
+    }
+
     function endActiveCall() {
         dialConnectTimer.stop()
         const cid = callOverlay.callId
@@ -321,43 +276,10 @@ ApplicationWindow {
         })
     }
 
-    function refreshMessages() {
-        cell.run(["messages"], function (data, code) {
-            if (code === 0 && data && Array.isArray(data.threads))
-                win.threadsList = data.threads
-        })
-    }
-
     function refreshContacts() {
         cell.run(["contacts"], function (data, code) {
             if (code === 0 && data && Array.isArray(data.contacts))
                 win.contactsList = data.contacts
-        })
-    }
-
-    function openThread(number) {
-        const clean = String(number || "").trim()
-        if (clean === "")
-            return
-        selectedThreadNumber = clean
-        currentTab = "messages"
-        cell.run(["messages-read", clean], function () {
-            win.refreshMessages()
-        })
-    }
-
-    function sendMessage(number, text) {
-        const cleanNum = String(number || "").trim()
-        const cleanText = String(text || "").trim()
-        if (cleanNum === "" || cleanText === "")
-            return
-        draftMessageText = ""
-        cell.run(["sms", "send", cleanNum, cleanText], function (data, code) {
-            if (code === 0) {
-                win.refreshMessages()
-            } else {
-                win.showToast("Could not send SMS (no modem)", true)
-            }
         })
     }
 
@@ -375,7 +297,6 @@ ApplicationWindow {
                 win.addingContact = false
                 win.refreshContacts()
                 win.refreshRecents()
-                win.refreshMessages()
                 win.showToast("Contact saved", false)
             } else {
                 win.showToast("Invalid phone number", true)
@@ -426,23 +347,12 @@ ApplicationWindow {
             return
         }
         if (p.startsWith("sms:")) {
-            const raw = p.slice(4)
-            const qIdx = raw.indexOf("?")
-            const num = decodeURIComponent(qIdx >= 0 ? raw.slice(0, qIdx) : raw).trim()
-            if (qIdx >= 0) {
-                const bodyMatch = /(?:^|&)body=([^&]*)/.exec(raw.slice(qIdx + 1))
-                if (bodyMatch)
-                    draftMessageText = decodeURIComponent(bodyMatch[1].replace(/\+/g, " "))
-            }
-            if (num !== "")
-                openThread(num)
-            else
-                currentTab = "messages"
+            openMessages(decodeURIComponent(p.slice(4)).trim())
             return
         }
         if (p.startsWith("tab:")) {
             const t = p.slice(4).toLowerCase()
-            if (t === "keypad" || t === "recents" || t === "messages" || t === "contacts")
+            if (t === "keypad" || t === "recents" || t === "contacts")
                 currentTab = t
             return
         }
@@ -478,11 +388,6 @@ ApplicationWindow {
         refreshAll()
     }
 
-    onWideChanged: {
-        if (wide && selectedThreadNumber === "" && threadsList.length > 0)
-            selectedThreadNumber = threadsList[0].number
-    }
-
     ColumnLayout {
         anchors.fill: parent
         anchors.bottomMargin: win.kbInset
@@ -509,10 +414,10 @@ ApplicationWindow {
                 spacing: 10
 
                 Text {
+                    Layout.alignment: Qt.AlignVCenter
                     text: {
                         if (win.currentTab === "keypad") return "Phone"
                         if (win.currentTab === "recents") return "Recents"
-                        if (win.currentTab === "messages") return "Messages"
                         return "Contacts"
                     }
                     font.family: Look.sansFont
@@ -525,6 +430,7 @@ ApplicationWindow {
 
                 Rectangle {
                     visible: win.currentTab === "recents" && win.recentsList.length > 0
+                    Layout.alignment: Qt.AlignVCenter
                     Layout.preferredWidth: clearLbl.implicitWidth + 20
                     Layout.preferredHeight: 32
                     radius: 16
@@ -532,7 +438,9 @@ ApplicationWindow {
 
                     Text {
                         id: clearLbl
-                        anchors.centerIn: parent
+                        anchors.fill: parent
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
                         text: "Clear"
                         font.family: Look.sansFont
                         font.pixelSize: 13
@@ -549,6 +457,7 @@ ApplicationWindow {
 
                 Rectangle {
                     visible: win.currentTab === "contacts"
+                    Layout.alignment: Qt.AlignVCenter
                     Layout.preferredWidth: 34
                     Layout.preferredHeight: 34
                     radius: 17
@@ -570,7 +479,8 @@ ApplicationWindow {
                 }
 
                 Rectangle {
-                    Layout.preferredWidth: statusPillRow.implicitWidth + 18
+                    Layout.alignment: Qt.AlignVCenter
+                    Layout.preferredWidth: statusPillRow.implicitWidth + (win.hasTech ? 15 : 20)
                     Layout.preferredHeight: 30
                     radius: 15
                     color: win.modem ? Look.accentSoft : Look.field
@@ -579,11 +489,14 @@ ApplicationWindow {
 
                     RowLayout {
                         id: statusPillRow
-                        anchors.centerIn: parent
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.left: parent.left
+                        anchors.leftMargin: 10
                         spacing: 6
 
                         Row {
                             visible: !!win.modem
+                            Layout.preferredHeight: 14
                             spacing: 2
                             Layout.alignment: Qt.AlignVCenter
 
@@ -602,6 +515,7 @@ ApplicationWindow {
 
                         Glyph {
                             visible: !win.modem
+                            Layout.alignment: Qt.AlignVCenter
                             name: "sim"
                             size: 14
                             stroke: 1.8
@@ -609,11 +523,12 @@ ApplicationWindow {
                         }
 
                         Text {
+                            Layout.alignment: Qt.AlignVCenter
+                            verticalAlignment: Text.AlignVCenter
                             text: {
                                 if (!win.modem)
                                     return "No SIM / Modem"
-                                const carrier = String(win.modem.carrier || "Cellular")
-                                return carrier
+                                return String(win.modem.carrier || "Cellular")
                             }
                             font.family: Look.sansFont
                             font.pixelSize: 12
@@ -622,19 +537,23 @@ ApplicationWindow {
                         }
 
                         Rectangle {
-                            visible: !!win.modem && String(win.modem.tech || "") !== ""
-                            Layout.preferredWidth: techTxt.implicitWidth + 10
-                            Layout.preferredHeight: 18
-                            radius: 9
+                            visible: win.hasTech
+                            Layout.alignment: Qt.AlignVCenter
+                            Layout.preferredWidth: Math.max(28, techTxt.implicitWidth + 14)
+                            Layout.preferredHeight: 20
+                            radius: 10
                             color: Look.accent
 
                             Text {
                                 id: techTxt
-                                anchors.centerIn: parent
+                                anchors.fill: parent
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
                                 text: win.modem ? String(win.modem.tech || "") : ""
                                 font.family: Look.sansFont
-                                font.pixelSize: 10
+                                font.pixelSize: 11
                                 font.weight: Font.Bold
+                                lineHeight: 1.0
                                 color: "#ffffff"
                             }
                         }
@@ -659,63 +578,36 @@ ApplicationWindow {
 
                     ColumnLayout {
                         anchors.centerIn: parent
-                        width: Math.min(parent.width - 28, 360)
+                        width: Math.min(parent.width - 32, 360)
                         height: Math.min(parent.height - 16, 660)
                         spacing: win.compact ? 10 : 14
 
-                        Item { Layout.fillHeight: true; Layout.maximumHeight: 16 }
+                        Item { Layout.fillHeight: true; Layout.maximumHeight: 18 }
 
                         ColumnLayout {
                             Layout.fillWidth: true
-                            spacing: 4
+                            spacing: 6
 
-                            RowLayout {
+                            Text {
                                 Layout.fillWidth: true
-                                spacing: 4
-
-                                Item { Layout.preferredWidth: 36; Layout.preferredHeight: 40 }
-
-                                Text {
-                                    Layout.fillWidth: true
-                                    horizontalAlignment: Text.AlignHCenter
-                                    text: win.dialNumber !== "" ? win.formatNumber(win.dialNumber) : "Enter Number"
-                                    font.family: Look.sansFont
-                                    font.pixelSize: 30
-                                    minimumPixelSize: 18
-                                    fontSizeMode: Text.HorizontalFit
-                                    font.weight: win.dialNumber !== "" ? Font.Medium : Font.Normal
-                                    color: win.dialNumber !== "" ? Look.text : Look.faint
-                                    elide: Text.ElideLeft
-                                }
-
-                                Rectangle {
-                                    Layout.preferredWidth: 36
-                                    Layout.preferredHeight: 40
-                                    radius: 18
-                                    color: bkspArea.pressed ? Look.pressed : "transparent"
-                                    opacity: win.dialNumber !== "" ? 1.0 : 0.0
-                                    enabled: win.dialNumber !== ""
-
-                                    Glyph {
-                                        anchors.centerIn: parent
-                                        name: "backspace"
-                                        size: 22
-                                        stroke: 1.9
-                                        color: Look.sub
-                                    }
-
-                                    MouseArea {
-                                        id: bkspArea
-                                        anchors.fill: parent
-                                        onClicked: win.dialNumber = win.dialNumber.slice(0, -1)
-                                        onPressAndHold: win.dialNumber = ""
-                                    }
-                                }
+                                Layout.preferredHeight: 40
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                text: win.dialNumber !== "" ? win.formatNumber(win.dialNumber) : "Enter Number"
+                                font.family: Look.sansFont
+                                font.pixelSize: 31
+                                minimumPixelSize: 18
+                                fontSizeMode: Text.HorizontalFit
+                                font.weight: win.dialNumber !== "" ? Font.Medium : Font.Normal
+                                color: win.dialNumber !== "" ? Look.text : Look.faint
+                                elide: Text.ElideLeft
                             }
 
                             Text {
                                 Layout.fillWidth: true
+                                Layout.preferredHeight: 20
                                 horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
                                 readonly property string matchName: win.findContactName(win.dialNumber)
                                 text: matchName !== "" ? matchName : (win.dialNumber !== "" ? "Add to Contacts" : "")
                                 font.family: Look.sansFont
@@ -750,7 +642,7 @@ ApplicationWindow {
                                 delegate: Rectangle {
                                     id: keyBtn
                                     required property var modelData
-                                    readonly property int keySize: win.compact ? 70 : 76
+                                    readonly property int keySize: win.compact ? 72 : 76
                                     Layout.preferredWidth: keySize
                                     Layout.preferredHeight: keySize
                                     radius: keySize / 2
@@ -762,21 +654,26 @@ ApplicationWindow {
 
                                     ColumnLayout {
                                         anchors.centerIn: parent
-                                        spacing: 0
+                                        spacing: 1
 
                                         Text {
                                             Layout.alignment: Qt.AlignHCenter
                                             text: keyBtn.modelData.digit
                                             font.family: Look.sansFont
-                                            font.pixelSize: keyBtn.modelData.digit === "*" || keyBtn.modelData.digit === "#" ? 26 : 30
+                                            font.pixelSize: keyBtn.modelData.sym ? 28 : 30
                                             font.weight: Font.Medium
+                                            lineHeight: 0.95
+                                            topPadding: keyBtn.modelData.digit === "*" ? 6 : 0
                                             color: Look.text
                                         }
 
                                         Text {
                                             Layout.alignment: Qt.AlignHCenter
-                                            visible: keyBtn.modelData.letters !== ""
-                                            text: keyBtn.modelData.letters
+                                            Layout.preferredHeight: 12
+                                            visible: !keyBtn.modelData.sym
+                                            text: keyBtn.modelData.sub
+                                            horizontalAlignment: Text.AlignHCenter
+                                            verticalAlignment: Text.AlignVCenter
                                             font.family: Look.sansFont
                                             font.pixelSize: 10
                                             font.weight: Font.DemiBold
@@ -806,15 +703,20 @@ ApplicationWindow {
 
                         RowLayout {
                             Layout.alignment: Qt.AlignHCenter
-                            spacing: 24
+                            spacing: win.compact ? 24 : 30
 
                             Rectangle {
+                                Layout.alignment: Qt.AlignVCenter
                                 Layout.preferredWidth: 48
                                 Layout.preferredHeight: 48
                                 radius: 24
-                                color: smsQuickArea.pressed ? Look.pressed : Look.accentSoft
+                                color: smsQuickArea.pressed ? Look.pressed : (smsQuickArea.containsMouse ? Look.dialKeyHover : Look.accentSoft)
+                                border.width: 1
+                                border.color: Qt.rgba(Look.accent.r, Look.accent.g, Look.accent.b, 0.22)
                                 opacity: win.dialNumber !== "" ? 1.0 : 0.0
                                 enabled: win.dialNumber !== ""
+                                scale: smsQuickArea.pressed ? 0.92 : 1.0
+                                Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
 
                                 Glyph {
                                     anchors.centerIn: parent
@@ -827,11 +729,13 @@ ApplicationWindow {
                                 MouseArea {
                                     id: smsQuickArea
                                     anchors.fill: parent
-                                    onClicked: win.openThread(win.dialNumber)
+                                    hoverEnabled: true
+                                    onClicked: win.openMessages(win.dialNumber)
                                 }
                             }
 
                             Rectangle {
+                                Layout.alignment: Qt.AlignVCenter
                                 Layout.preferredWidth: 74
                                 Layout.preferredHeight: 74
                                 radius: 37
@@ -859,7 +763,35 @@ ApplicationWindow {
                                 }
                             }
 
-                            Item { Layout.preferredWidth: 48; Layout.preferredHeight: 48 }
+                            Rectangle {
+                                Layout.alignment: Qt.AlignVCenter
+                                Layout.preferredWidth: 48
+                                Layout.preferredHeight: 48
+                                radius: 24
+                                color: bkspArea.pressed ? Look.dialKeyPressed : (bkspArea.containsMouse ? Look.dialKeyHover : Look.dialKey)
+                                border.width: 1
+                                border.color: Look.dialKeyStroke
+                                opacity: win.dialNumber !== "" ? 1.0 : 0.0
+                                enabled: win.dialNumber !== ""
+                                scale: bkspArea.pressed ? 0.92 : 1.0
+                                Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
+
+                                Glyph {
+                                    anchors.centerIn: parent
+                                    name: "backspace"
+                                    size: 21
+                                    stroke: 1.9
+                                    color: Look.sub
+                                }
+
+                                MouseArea {
+                                    id: bkspArea
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    onClicked: win.dialNumber = win.dialNumber.slice(0, -1)
+                                    onPressAndHold: win.dialNumber = ""
+                                }
+                            }
                         }
 
                         Item { Layout.fillHeight: true; Layout.maximumHeight: 12 }
@@ -928,7 +860,9 @@ ApplicationWindow {
                                             color: win.avatarTint(sideRecent.modelData.name || sideRecent.modelData.number)
 
                                             Text {
-                                                anchors.centerIn: parent
+                                                anchors.fill: parent
+                                                horizontalAlignment: Text.AlignHCenter
+                                                verticalAlignment: Text.AlignVCenter
                                                 text: win.avatarInitials(sideRecent.modelData.name, sideRecent.modelData.number)
                                                 font.family: Look.sansFont
                                                 font.pixelSize: 13
@@ -1169,7 +1103,7 @@ ApplicationWindow {
                                 MouseArea {
                                     id: recSmsArea
                                     anchors.fill: parent
-                                    onClicked: win.openThread(recCard.modelData.number)
+                                    onClicked: win.openMessages(recCard.modelData.number)
                                 }
                             }
 
@@ -1229,437 +1163,6 @@ ApplicationWindow {
                 }
             }
 
-            RowLayout {
-                anchors.fill: parent
-                visible: win.currentTab === "messages"
-                spacing: 0
-
-                Item {
-                    visible: win.wide || win.selectedThreadNumber === ""
-                    Layout.preferredWidth: win.wide ? Math.min(360, win.width * 0.34) : win.width
-                    Layout.fillWidth: !win.wide
-                    Layout.fillHeight: true
-
-                    ListView {
-                        anchors.fill: parent
-                        anchors.margins: 12
-                        spacing: 8
-                        clip: true
-                        model: win.threadsList
-
-                        delegate: Rectangle {
-                            id: threadCard
-                            required property var modelData
-                            readonly property bool isSelected: win.wide && win.numberKey(win.selectedThreadNumber) === win.numberKey(modelData.number)
-                            width: ListView.view.width
-                            height: 74
-                            radius: Look.cardRadius
-                            color: isSelected ? Look.accentSoft : (thArea.pressed ? Look.pressed : Look.card)
-                            border.width: 1
-                            border.color: isSelected ? Qt.rgba(Look.accent.r, Look.accent.g, Look.accent.b, 0.35) : Look.cardStroke
-
-                            MouseArea {
-                                id: thArea
-                                anchors.fill: parent
-                                onClicked: win.openThread(threadCard.modelData.number)
-                            }
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 12
-                                anchors.rightMargin: 12
-                                spacing: 12
-
-                                Item {
-                                    Layout.preferredWidth: 46
-                                    Layout.preferredHeight: 46
-
-                                    Rectangle {
-                                        anchors.fill: parent
-                                        radius: 23
-                                        color: win.avatarTint(threadCard.modelData.name || threadCard.modelData.number)
-
-                                        Text {
-                                            anchors.centerIn: parent
-                                            text: win.avatarInitials(threadCard.modelData.name, threadCard.modelData.number)
-                                            font.family: Look.sansFont
-                                            font.pixelSize: 15
-                                            font.weight: Font.DemiBold
-                                            color: "#ffffff"
-                                        }
-                                    }
-
-                                    Rectangle {
-                                        visible: Number(threadCard.modelData.unread || 0) > 0
-                                        anchors.right: parent.right
-                                        anchors.top: parent.top
-                                        width: 12
-                                        height: 12
-                                        radius: 6
-                                        color: Look.accent
-                                        border.width: 2
-                                        border.color: Look.card
-                                    }
-                                }
-
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 3
-
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 8
-
-                                        Text {
-                                            Layout.fillWidth: true
-                                            text: threadCard.modelData.name || threadCard.modelData.formatted || threadCard.modelData.number
-                                            font.family: Look.sansFont
-                                            font.pixelSize: 15
-                                            font.weight: Number(threadCard.modelData.unread || 0) > 0 ? Font.Bold : Font.DemiBold
-                                            color: Look.text
-                                            elide: Text.ElideRight
-                                        }
-
-                                        Text {
-                                            text: win.relativeTime(threadCard.modelData.lastTime)
-                                            font.family: Look.sansFont
-                                            font.pixelSize: 12
-                                            color: Number(threadCard.modelData.unread || 0) > 0 ? Look.accent : Look.faint
-                                        }
-                                    }
-
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: String(threadCard.modelData.lastText || "")
-                                        font.family: Look.sansFont
-                                        font.pixelSize: 13
-                                        font.weight: Number(threadCard.modelData.unread || 0) > 0 ? Font.Medium : Font.Normal
-                                        color: Number(threadCard.modelData.unread || 0) > 0 ? Look.text : Look.sub
-                                        elide: Text.ElideRight
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    ColumnLayout {
-                        anchors.centerIn: parent
-                        visible: win.threadsList.length === 0
-                        spacing: 10
-
-                        Glyph {
-                            Layout.alignment: Qt.AlignHCenter
-                            name: "messages"
-                            size: 40
-                            stroke: 1.5
-                            color: Look.faint
-                        }
-
-                        Text {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: "No Messages"
-                            font.family: Look.sansFont
-                            font.pixelSize: 17
-                            font.weight: Font.DemiBold
-                            color: Look.text
-                        }
-
-                        Text {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: "Start a conversation from Contacts or Keypad."
-                            font.family: Look.sansFont
-                            font.pixelSize: 13
-                            color: Look.sub
-                        }
-                    }
-                }
-
-                Rectangle {
-                    visible: win.wide
-                    Layout.preferredWidth: 1
-                    Layout.fillHeight: true
-                    color: Look.line
-                }
-
-                Item {
-                    id: convoPane
-                    visible: win.wide || win.selectedThreadNumber !== ""
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    transform: Translate { x: convoSwipe.offset }
-
-                    ColumnLayout {
-                        anchors.fill: parent
-                        visible: !!win.selectedThread
-                        spacing: 0
-
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 58
-                            color: Look.surfaceAlt
-
-                            Rectangle {
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.bottom: parent.bottom
-                                height: 1
-                                color: Look.line
-                            }
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 10
-                                anchors.rightMargin: 14
-                                spacing: 10
-
-                                Rectangle {
-                                    visible: !win.wide
-                                    Layout.preferredWidth: 40
-                                    Layout.preferredHeight: 40
-                                    radius: 20
-                                    color: backArea.pressed ? Look.pressed : "transparent"
-
-                                    Glyph {
-                                        anchors.centerIn: parent
-                                        name: "back"
-                                        size: 22
-                                        stroke: 2.2
-                                        color: Look.accent
-                                    }
-
-                                    MouseArea {
-                                        id: backArea
-                                        anchors.fill: parent
-                                        onClicked: win.selectedThreadNumber = ""
-                                    }
-                                }
-
-                                Rectangle {
-                                    Layout.preferredWidth: 36
-                                    Layout.preferredHeight: 36
-                                    radius: 18
-                                    color: win.selectedThread ? win.avatarTint(win.selectedThread.name || win.selectedThread.number) : Look.accent
-
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: win.selectedThread ? win.avatarInitials(win.selectedThread.name, win.selectedThread.number) : ""
-                                        font.family: Look.sansFont
-                                        font.pixelSize: 13
-                                        font.weight: Font.DemiBold
-                                        color: "#ffffff"
-                                    }
-                                }
-
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 1
-
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: win.selectedThread ? (win.selectedThread.name || win.selectedThread.formatted || win.selectedThread.number) : ""
-                                        font.family: Look.sansFont
-                                        font.pixelSize: 15
-                                        font.weight: Font.DemiBold
-                                        color: Look.text
-                                        elide: Text.ElideRight
-                                    }
-
-                                    Text {
-                                        visible: !!win.selectedThread && String(win.selectedThread.name || "") !== ""
-                                        text: win.selectedThread ? (win.selectedThread.formatted || win.selectedThread.number) : ""
-                                        font.family: Look.sansFont
-                                        font.pixelSize: 12
-                                        color: Look.sub
-                                    }
-                                }
-
-                                Rectangle {
-                                    Layout.preferredWidth: 40
-                                    Layout.preferredHeight: 40
-                                    radius: 20
-                                    color: convoCallArea.pressed ? Look.callGreenPressed : Qt.rgba(0.15, 0.79, 0.36, 0.16)
-
-                                    Glyph {
-                                        anchors.centerIn: parent
-                                        name: "handset"
-                                        size: 19
-                                        filled: true
-                                        color: Look.callGreen
-                                    }
-
-                                    MouseArea {
-                                        id: convoCallArea
-                                        anchors.fill: parent
-                                        onClicked: if (win.selectedThread) win.placeCall(win.selectedThread.number, win.selectedThread.name)
-                                    }
-                                }
-                            }
-                        }
-
-                        ListView {
-                            id: msgList
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            topMargin: 14
-                            bottomMargin: 14
-                            leftMargin: 16
-                            rightMargin: 16
-                            spacing: 10
-                            clip: true
-                            model: win.selectedThread ? win.selectedThread.messages : []
-                            onCountChanged: Qt.callLater(function () { msgList.positionViewAtEnd() })
-
-                            delegate: Item {
-                                id: msgRow
-                                required property var modelData
-                                readonly property bool outgoing: modelData.direction === "outgoing"
-                                width: ListView.view.width - 32
-                                height: bubbleCol.implicitHeight
-
-                                Column {
-                                    id: bubbleCol
-                                    anchors.right: msgRow.outgoing ? parent.right : undefined
-                                    anchors.left: msgRow.outgoing ? undefined : parent.left
-                                    spacing: 4
-
-                                    Rectangle {
-                                        width: Math.min(msgRow.width * 0.78, Math.max(54, msgTxt.implicitWidth + 28))
-                                        height: msgTxt.implicitHeight + 20
-                                        radius: 18
-                                        color: msgRow.outgoing ? Look.bubbleOut : Look.bubbleIn
-
-                                        Text {
-                                            id: msgTxt
-                                            anchors.fill: parent
-                                            anchors.leftMargin: 14
-                                            anchors.rightMargin: 14
-                                            anchors.topMargin: 10
-                                            anchors.bottomMargin: 10
-                                            text: String(msgRow.modelData.text || "")
-                                            wrapMode: Text.Wrap
-                                            font.family: Look.sansFont
-                                            font.pixelSize: 14
-                                            color: msgRow.outgoing ? Look.bubbleOutText : Look.bubbleInText
-                                        }
-                                    }
-
-                                    Text {
-                                        anchors.right: msgRow.outgoing ? parent.right : undefined
-                                        anchors.left: msgRow.outgoing ? undefined : parent.left
-                                        leftPadding: 6
-                                        rightPadding: 6
-                                        text: win.shortClock(msgRow.modelData.timestamp) || win.relativeTime(msgRow.modelData.timestamp)
-                                        font.family: Look.sansFont
-                                        font.pixelSize: 11
-                                        color: Look.faint
-                                    }
-                                }
-                            }
-                        }
-
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 64
-                            color: Look.surface
-
-                            Rectangle {
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.top: parent.top
-                                height: 1
-                                color: Look.line
-                            }
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 14
-                                anchors.rightMargin: 14
-                                spacing: 10
-
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: 42
-                                    radius: 21
-                                    color: Look.field
-                                    border.width: 1
-                                    border.color: smsInput.activeFocus ? Look.accent : Look.fieldStroke
-
-                                    TextInput {
-                                        id: smsInput
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 16
-                                        anchors.rightMargin: 16
-                                        verticalAlignment: TextInput.AlignVCenter
-                                        text: win.draftMessageText
-                                        onTextEdited: win.draftMessageText = text
-                                        color: Look.text
-                                        selectionColor: Look.accent
-                                        font.family: Look.sansFont
-                                        font.pixelSize: 14
-                                        clip: true
-                                        Keys.onReturnPressed: {
-                                            if (win.selectedThread)
-                                                win.sendMessage(win.selectedThread.number, smsInput.text)
-                                        }
-
-                                        Text {
-                                            anchors.fill: parent
-                                            verticalAlignment: Text.AlignVCenter
-                                            visible: smsInput.text === ""
-                                            text: "Text Message (SMS)"
-                                            font.family: Look.sansFont
-                                            font.pixelSize: 14
-                                            color: Look.faint
-                                        }
-                                    }
-                                }
-
-                                Rectangle {
-                                    Layout.preferredWidth: 42
-                                    Layout.preferredHeight: 42
-                                    radius: 21
-                                    readonly property bool canSend: win.draftMessageText.trim() !== ""
-                                    color: canSend ? (sendArea.pressed ? Look.accent : Look.bubbleOut) : Look.field
-                                    scale: sendArea.pressed && canSend ? 0.92 : 1.0
-                                    Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
-
-                                    Glyph {
-                                        anchors.centerIn: parent
-                                        name: "send"
-                                        size: 19
-                                        stroke: 2.2
-                                        color: parent.canSend ? "#ffffff" : Look.faint
-                                    }
-
-                                    MouseArea {
-                                        id: sendArea
-                                        anchors.fill: parent
-                                        enabled: parent.canSend
-                                        onClicked: if (win.selectedThread) win.sendMessage(win.selectedThread.number, win.draftMessageText)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Text {
-                        anchors.centerIn: parent
-                        visible: !win.selectedThread && win.wide
-                        text: "Select a conversation to view messages"
-                        font.family: Look.sansFont
-                        font.pixelSize: 15
-                        color: Look.faint
-                    }
-
-                    SwipeBack {
-                        id: convoSwipe
-                        visible: !win.wide && win.selectedThreadNumber !== ""
-                        span: convoPane.width
-                        onTriggered: win.selectedThreadNumber = ""
-                    }
-                }
-            }
-
             Item {
                 anchors.fill: parent
                 visible: win.currentTab === "contacts"
@@ -1708,7 +1211,7 @@ ApplicationWindow {
 
                                 Text {
                                     anchors.fill: parent
-                                    verticalAlignment: TextInput.AlignVCenter
+                                    verticalAlignment: Text.AlignVCenter
                                     visible: searchInput.text === ""
                                     text: "Search contacts"
                                     font.family: Look.sansFont
@@ -1786,7 +1289,7 @@ ApplicationWindow {
 
                                     Text {
                                         anchors.fill: parent
-                                        verticalAlignment: TextInput.AlignVCenter
+                                        verticalAlignment: Text.AlignVCenter
                                         visible: addNameInput.text === ""
                                         text: "Full name"
                                         font.family: Look.sansFont
@@ -1820,7 +1323,7 @@ ApplicationWindow {
 
                                     Text {
                                         anchors.fill: parent
-                                        verticalAlignment: TextInput.AlignVCenter
+                                        verticalAlignment: Text.AlignVCenter
                                         visible: addNumInput.text === ""
                                         text: "Phone number (e.g. +1 555 019 2834)"
                                         font.family: Look.sansFont
@@ -1843,7 +1346,9 @@ ApplicationWindow {
                                     color: cancelAddArea.pressed ? Look.pressed : Look.field
 
                                     Text {
-                                        anchors.centerIn: parent
+                                        anchors.fill: parent
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
                                         text: "Cancel"
                                         font.family: Look.sansFont
                                         font.pixelSize: 13
@@ -1865,7 +1370,9 @@ ApplicationWindow {
                                     color: saveAddArea.pressed ? Look.callGreenPressed : Look.accent
 
                                     Text {
-                                        anchors.centerIn: parent
+                                        anchors.fill: parent
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
                                         text: "Save"
                                         font.family: Look.sansFont
                                         font.pixelSize: 13
@@ -1913,7 +1420,9 @@ ApplicationWindow {
                                     color: win.avatarTint(conCard.modelData.name)
 
                                     Text {
-                                        anchors.centerIn: parent
+                                        anchors.fill: parent
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
                                         text: win.avatarInitials(conCard.modelData.name, conCard.modelData.number)
                                         font.family: Look.sansFont
                                         font.pixelSize: 14
@@ -1984,7 +1493,7 @@ ApplicationWindow {
                                     MouseArea {
                                         id: conSmsArea
                                         anchors.fill: parent
-                                        onClicked: win.openThread(conCard.modelData.number)
+                                        onClicked: win.openMessages(conCard.modelData.number)
                                     }
                                 }
 
@@ -2060,7 +1569,9 @@ ApplicationWindow {
 
                 Text {
                     id: toastLbl
-                    anchors.centerIn: parent
+                    anchors.fill: parent
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
                     text: win.statusToast
                     font.family: Look.sansFont
                     font.pixelSize: 13
@@ -2087,7 +1598,7 @@ ApplicationWindow {
             RowLayout {
                 anchors.top: parent.top
                 anchors.horizontalCenter: parent.horizontalCenter
-                width: Math.min(parent.width, 520)
+                width: Math.min(parent.width, 440)
                 height: 66
                 spacing: 4
 
@@ -2102,7 +1613,7 @@ ApplicationWindow {
 
                         Rectangle {
                             anchors.centerIn: parent
-                            width: Math.min(parent.width - 10, 108)
+                            width: Math.min(parent.width - 12, 118)
                             height: 50
                             radius: 16
                             color: navBtn.active ? Look.accentSoft : (navArea.pressed ? Look.pressed : "transparent")
@@ -2125,18 +1636,6 @@ ApplicationWindow {
                                         stroke: navBtn.active ? 2.1 : 1.8
                                         color: navBtn.active ? Look.accent : Look.sub
                                     }
-
-                                    Rectangle {
-                                        visible: navBtn.modelData.id === "messages" && win.totalUnread > 0
-                                        anchors.right: parent.right
-                                        anchors.top: parent.top
-                                        anchors.rightMargin: -4
-                                        anchors.topMargin: -2
-                                        width: 9
-                                        height: 9
-                                        radius: 4.5
-                                        color: Look.accent
-                                    }
                                 }
 
                                 Text {
@@ -2156,8 +1655,6 @@ ApplicationWindow {
                                     win.currentTab = navBtn.modelData.id
                                     if (navBtn.modelData.id === "recents")
                                         win.refreshRecents()
-                                    else if (navBtn.modelData.id === "messages")
-                                        win.refreshMessages()
                                     else if (navBtn.modelData.id === "contacts")
                                         win.refreshContacts()
                                 }

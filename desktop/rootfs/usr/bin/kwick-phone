@@ -6,8 +6,8 @@ page=""
 case ${1:-} in
   -h|--help|help)
     cat <<'EOF'
-usage: kwick-phone [tel:NUMBER | sms:NUMBER | --page PAGE | --tab TAB]
-  opens Phone for voice calls, call history, SMS messages, and contacts
+usage: kwick-phone [tel:NUMBER | --page PAGE | --tab TAB]
+  opens Phone for voice calls, call history, and contacts
 EOF
     exit 0 ;;
   --page)
@@ -16,7 +16,9 @@ EOF
   --tab)
     shift
     page="tab:${1:-keypad}" ;;
-  tel:*|sms:*)
+  sms:*)
+    exec kwick-messages "$1" ;;
+  tel:*)
     page=$1 ;;
   "") ;;
   *)
