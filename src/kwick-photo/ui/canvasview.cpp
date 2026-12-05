@@ -164,13 +164,16 @@ CanvasView::CanvasView(Editor *editor, Document *document, QWidget *parent)
     connect(document, &Document::sizeChanged, this, &CanvasView::onSize);
     connect(document, &Document::selectionChanged, this, &CanvasView::onSelection);
     connect(document, &Document::guidesChanged, this, qOverload<>(&CanvasView::update));
-    m_ants.setInterval(140);
+    m_ants.setInterval(Theme::instance()->efficient() ? 280 : 140);
     connect(&m_ants, &QTimer::timeout, this, [this] {
         m_antsPhase = (m_antsPhase + 1) % 8;
         if (!m_selectionPath.isEmpty() && isVisible()) {
             update(docToView().mapRect(m_selectionPath.boundingRect()).toAlignedRect().adjusted(-2, -2, 2, 2));
         }
     });
+    if (qGuiApp) {
+        connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState) { syncAnts(); });
+    }
     onSelection();
 }
 
@@ -438,12 +441,25 @@ void CanvasView::onSize()
 void CanvasView::onSelection()
 {
     m_selectionPath = m_doc && m_doc->hasSelection() ? maskOutline(m_doc->selection()) : QPainterPath();
-    if (m_selectionPath.isEmpty()) {
+    syncAnts();
+    update();
+}
+
+void CanvasView::syncAnts()
+{
+    const bool active = !qGuiApp || qGuiApp->applicationState() == Qt::ApplicationActive;
+    const bool want = !m_selectionPath.isEmpty() && isVisible() && active && !Theme::instance()->reduceMotion();
+    if (!want) {
         m_ants.stop();
-    } else if (!m_ants.isActive()) {
+        return;
+    }
+    const int ms = Theme::instance()->efficient() ? 280 : 140;
+    if (m_ants.interval() != ms) {
+        m_ants.setInterval(ms);
+    }
+    if (!m_ants.isActive()) {
         m_ants.start();
     }
-    update();
 }
 
 void CanvasView::clampPan()
@@ -678,13 +694,19 @@ void CanvasView::paintEvent(QPaintEvent *event)
         return;
     }
     p.save();
-    p.setRenderHint(QPainter::Antialiasing);
-    QColor shadow(0, 0, 0, theme->dark() ? 90 : 40);
-    for (int i = 1; i <= 3; ++i) {
-        shadow.setAlpha((theme->dark() ? 34 : 14) / i);
-        p.setPen(QPen(shadow, i * 2.0));
+    if (theme->efficient()) {
+        p.setPen(QPen(QColor(0, 0, 0, theme->dark() ? 80 : 36), 1.0));
         p.setBrush(Qt::NoBrush);
-        p.drawPolygon(area.translated(0, i * 0.6));
+        p.drawPolygon(area);
+    } else {
+        p.setRenderHint(QPainter::Antialiasing);
+        QColor shadow(0, 0, 0, theme->dark() ? 90 : 40);
+        for (int i = 1; i <= 3; ++i) {
+            shadow.setAlpha((theme->dark() ? 34 : 14) / i);
+            p.setPen(QPen(shadow, i * 2.0));
+            p.setBrush(Qt::NoBrush);
+            p.drawPolygon(area.translated(0, i * 0.6));
+        }
     }
     p.restore();
     paintChecker(p, area);
@@ -1042,6 +1064,18 @@ void CanvasView::enterEvent(QEnterEvent *event)
     QWidget::enterEvent(event);
 }
 
+void CanvasView::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    syncAnts();
+}
+
+void CanvasView::hideEvent(QHideEvent *event)
+{
+    m_ants.stop();
+    QWidget::hideEvent(event);
+}
+
 void CanvasView::focusOutEvent(QFocusEvent *event)
 {
     m_space = false;
@@ -1102,11 +1136,26 @@ bool CanvasView::handleTouch(QTouchEvent *event)
         if (event->type() == QEvent::TouchEnd) {
             m_touching = false;
             m_touchPoints = 0;
+        } else {
+            m_touchPoints = active;
         }
         return true;
     }
-    QPointF a = points.at(0).position();
-    QPointF b = points.at(1).position();
+    QPointF a;
+    QPointF b;
+    int found = 0;
+    for (const QEventPoint &pt : points) {
+        if (pt.state() == QEventPoint::Released) {
+            continue;
+        }
+        if (found == 0) {
+            a = pt.position();
+        } else if (found == 1) {
+            b = pt.position();
+            break;
+        }
+        ++found;
+    }
     const QPointF mid = (a + b) / 2.0;
     const qreal dist = std::max<qreal>(1.0, QLineF(a, b).length());
     const qreal ang = QLineF(a, b).angle();

@@ -15,8 +15,10 @@ Item {
 
     Look { id: look }
 
+    readonly property bool isStacked: stacked || (width < 460 && slot.childrenRect.width > width * 0.42)
+
     width: parent ? parent.width : 400
-    implicitHeight: Math.max(look.rowHeight, stacked ? texts.implicitHeight + slot.childrenRect.height + 30 : Math.max(texts.implicitHeight, slot.childrenRect.height) + 18)
+    implicitHeight: Math.max(look.rowHeight, isStacked ? texts.implicitHeight + slot.childrenRect.height + 30 : Math.max(texts.implicitHeight, slot.childrenRect.height) + 18)
 
     Rectangle {
         anchors.fill: parent
@@ -28,7 +30,7 @@ Item {
         visible: row.icon !== ""
         id: badge
         x: 14
-        y: row.stacked ? 14 : (row.height - height) / 2
+        y: row.isStacked ? 14 : (row.height - height) / 2
         width: 28
         height: 28
         radius: look.mac ? 7 : look.win ? 4 : 14
@@ -45,8 +47,8 @@ Item {
     Column {
         id: texts
         x: row.icon !== "" ? 54 : 16
-        y: row.stacked ? 14 : (row.height - implicitHeight) / 2
-        width: row.stacked ? row.width - x - 16 : Math.max(80, row.width - x - slot.childrenRect.width - 32)
+        y: row.isStacked ? 14 : (row.height - implicitHeight) / 2
+        width: row.isStacked ? row.width - x - 16 : Math.max(80, row.width - x - slot.childrenRect.width - 32)
         spacing: 2
         Text {
             width: parent.width
@@ -70,9 +72,9 @@ Item {
 
     Item {
         id: slot
-        x: row.stacked ? texts.x : row.width - childrenRect.width - 16
-        y: row.stacked ? texts.y + texts.implicitHeight + 10 : (row.height - childrenRect.height) / 2
-        width: row.stacked ? row.width - texts.x - 16 : childrenRect.width
+        x: row.isStacked ? texts.x : row.width - childrenRect.width - 16
+        y: row.isStacked ? texts.y + texts.implicitHeight + 10 : (row.height - childrenRect.height) / 2
+        width: row.isStacked ? row.width - texts.x - 16 : childrenRect.width
         height: childrenRect.height
     }
 

@@ -5,7 +5,7 @@ Item {
     id: view
     required property var theme
     readonly property bool comic: ql.kind === "comic"
-    readonly property real pageWidth: Math.min(list.width - 48, 1400)
+    readonly property real pageWidth: view.theme.compact ? Math.max(240, list.width - 16) : Math.min(list.width - 48, 1400)
     readonly property real aspect: ql.pageSize.width > 0 ? ql.pageSize.height / ql.pageSize.width : 1.414
 
     ListView {
@@ -16,7 +16,7 @@ Item {
         topMargin: 20
         bottomMargin: 20
         clip: true
-        cacheBuffer: 2000
+        cacheBuffer: view.theme.efficient ? 600 : 2000
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
@@ -48,7 +48,7 @@ Item {
                     asynchronous: true
                     cache: false
                     fillMode: Image.PreserveAspectFit
-                    sourceSize.width: Math.round(view.pageWidth * Screen.devicePixelRatio)
+                    sourceSize.width: Math.min(view.theme.efficient ? 1200 : 2400, Math.round(view.pageWidth * Math.max(1, Screen.devicePixelRatio)))
                     source: view.comic ? (ql.pageUrls[slot.index] || "") : "image://pdf/" + slot.index + "/" + encodeURIComponent(ql.pdf)
                 }
             }

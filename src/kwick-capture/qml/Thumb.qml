@@ -74,6 +74,7 @@ Item {
                         sourceSize: Qt.size(160, 100)
                         smooth: true
                         asynchronous: true
+                        cache: true
                     }
                     Rectangle {
                         anchors.fill: parent
@@ -155,7 +156,7 @@ Item {
         onYChanged: root.syncMask()
         onWidthChanged: root.syncMask()
         onHeightChanged: root.syncMask()
-        Behavior on x { enabled: !area.pressed; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        Behavior on x { enabled: !area.pressed; NumberAnimation { duration: pal.efficient || pal.reduceMotion ? 0 : 180; easing.type: Easing.OutCubic } }
 
         Drag.active: area.dragging
         Drag.dragType: Drag.Automatic
@@ -169,7 +170,7 @@ Item {
         }
 
         Repeater {
-            model: 6
+            model: pal.efficient ? 0 : 6
             Rectangle {
                 required property int index
                 readonly property real spread: (index + 1) * 2.5
@@ -189,8 +190,9 @@ Item {
             visible: !Capture.thumbVideo
             source: Capture.thumbSource
             sourceSize: Qt.size(root.fit.width * 2, root.fit.height * 2)
+            asynchronous: true
             smooth: true
-            mipmap: true
+            mipmap: !pal.efficient
             cache: false
         }
 

@@ -20,9 +20,9 @@ Item {
 
     PanelBox {
         id: pill
-        width: row.implicitWidth + 22
-        height: 40
-        radius: 20
+        width: Math.min(root.width - 16, row.implicitWidth + 22)
+        height: pal.touch ? 52 : 40
+        radius: height / 2
         rings: 4
         x: Math.round((root.width - width) / 2)
         y: 10 + root.edge
@@ -43,7 +43,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 color: "#ff3b30"
                 SequentialAnimation on opacity {
-                    running: !root.counting
+                    running: !root.counting && root.visible && Qt.application.state === Qt.ApplicationActive && !pal.efficient && !pal.reduceMotion
                     loops: Animation.Infinite
                     NumberAnimation { to: 0.35; duration: 700; easing.type: Easing.InOutSine }
                     NumberAnimation { to: 1; duration: 700; easing.type: Easing.InOutSine }
@@ -67,9 +67,9 @@ Item {
                 font.features: { "tnum": 1 }
             }
             Rectangle {
-                width: actionRow.implicitWidth + 20
-                height: 28
-                radius: 14
+                width: actionRow.implicitWidth + (pal.touch ? 24 : 20)
+                height: pal.touch ? 40 : 28
+                radius: height / 2
                 anchors.verticalCenter: parent.verticalCenter
                 color: actionArea.pressed ? pal.pressed : actionArea.containsMouse ? pal.selected : pal.hover
                 Row {
@@ -89,13 +89,15 @@ Item {
                         text: root.counting ? "Cancel" : "Stop"
                         color: pal.label
                         font.family: pal.sans
-                        font.pixelSize: 12
+                        font.pixelSize: pal.touch ? 13 : 12
                         font.weight: Font.Medium
                     }
                 }
                 MouseArea {
                     id: actionArea
-                    anchors.fill: parent
+                    anchors.centerIn: parent
+                    width: Math.max(parent.width, 44)
+                    height: Math.max(parent.height, 44)
                     hoverEnabled: true
                     onClicked: root.counting ? Capture.cancelCountdown() : Capture.stopRecording()
                 }

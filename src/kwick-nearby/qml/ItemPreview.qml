@@ -46,6 +46,7 @@ Item {
             source: !preview.text && preview.first && preview.first.thumb ? preview.first.thumb : ""
             sourceSize: Qt.size(112, 112)
             asynchronous: true
+            cache: true
             smooth: true
         }
 

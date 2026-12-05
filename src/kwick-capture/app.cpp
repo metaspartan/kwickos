@@ -119,6 +119,18 @@ QString normalLayout(const QString &raw)
     return QStringLiteral("macos");
 }
 
+QString keyValue(const QString &text, const QString &key)
+{
+    const QString prefix = key + QLatin1Char('=');
+    for (const QString &line : text.split(QLatin1Char('\n'))) {
+        const QString trimmed = line.trimmed();
+        if (trimmed.startsWith(prefix)) {
+            return trimmed.mid(prefix.size()).trimmed();
+        }
+    }
+    return {};
+}
+
 QString shellQuote(const QString &text)
 {
     QString out = text;
@@ -351,6 +363,21 @@ int App::radius() const
     return m_radius;
 }
 
+bool App::efficient() const
+{
+    return m_efficient;
+}
+
+bool App::reduceMotion() const
+{
+    return m_reduceMotion;
+}
+
+bool App::touchMode() const
+{
+    return m_touchMode;
+}
+
 bool App::layered() const
 {
     return m_layered;
@@ -552,11 +579,22 @@ void App::refreshTheme()
     }
     const QString forced = qEnvironmentVariable("KWICK_CAPTURE_LAYOUT");
     const QString layout = normalLayout(forced.isEmpty() ? readKwick(QStringLiteral("layout")) : forced);
-    if (dark != m_dark || radius != m_radius || accent != m_accent || layout != m_layout) {
+    const bool efficient = keyValue(readKwick(QStringLiteral("performance")), QStringLiteral("efficient")) == QLatin1String("true");
+    const QString touchText = readKwick(QStringLiteral("touch"));
+    const QString targets = keyValue(touchText, QStringLiteral("targets"));
+    const bool touchMode = targets == QLatin1String("on") || ((targets.isEmpty() || targets == QLatin1String("auto")) && keyValue(touchText, QStringLiteral("tabletnow")) == QLatin1String("yes"));
+    const QString factor = KConfigGroup(globals, QStringLiteral("KDE")).readEntry("AnimationDurationFactor", QString()).trimmed();
+    bool factorNum = false;
+    const double animFactor = factor.toDouble(&factorNum);
+    const bool reduceMotion = keyValue(readKwick(QStringLiteral("a11y")), QStringLiteral("motion")) == QLatin1String("reduced") || (factorNum && animFactor <= 0.0);
+    if (dark != m_dark || radius != m_radius || accent != m_accent || layout != m_layout || efficient != m_efficient || reduceMotion != m_reduceMotion || touchMode != m_touchMode) {
         m_dark = dark;
         m_radius = radius;
         m_accent = accent;
         m_layout = layout;
+        m_efficient = efficient;
+        m_reduceMotion = reduceMotion;
+        m_touchMode = touchMode;
         Q_EMIT themeChanged();
     }
 }
@@ -629,7 +667,12 @@ void App::present(QQuickView *view, const Surface &surface)
         if (surface.fill && surface.screen) {
             view->resize(surface.screen->geometry().size());
         } else {
-            view->resize(surface.size);
+            QScreen *scr = surface.screen ? surface.screen : QGuiApplication::primaryScreen();
+            QSize sz = surface.size;
+            if (scr) {
+                sz = sz.boundedTo(scr->geometry().size());
+            }
+            view->resize(sz);
         }
         view->show();
     } else {
@@ -776,7 +819,8 @@ void App::showBar()
     Surface surface;
     surface.scope = QStringLiteral("kwick-capture-bar");
     surface.anchors = LayerShellQt::Window::AnchorBottom;
-    surface.margins = QMargins(0, 0, 0, 84);
+    QScreen *scr = QGuiApplication::primaryScreen();
+    surface.margins = QMargins(0, 0, 0, scr && scr->geometry().width() < 600 ? 24 : 84);
     surface.size = QSize(980, 540);
     surface.keyboard = true;
     surface.exclusive = true;
@@ -1715,9 +1759,11 @@ void App::openMarkup(const QString &path, const QImage &image)
     const QSize room = screen ? screen->availableGeometry().size() * 0.86 : QSize(1200, 800);
     QSize size = source.size() / (screen ? screen->devicePixelRatio() : 1.0);
     size = size.grownBy(QMargins(24, 76, 24, 24));
-    size = size.boundedTo(room).expandedTo(QSize(860, 520));
+    const QSize floorSize = QSize(860, 520).boundedTo(room);
+    const QSize minSize = QSize(360, 400).boundedTo(room);
+    size = size.boundedTo(room).expandedTo(floorSize);
     view->resize(size);
-    view->setMinimumSize(QSize(760, 420));
+    view->setMinimumSize(minSize);
     m_markups.append(view);
     if (trace) {
         auto *once = new QObject(view);
@@ -1920,7 +1966,7 @@ QQuickView *App::openWindow(QPointer<QQuickView> &slot, const QString &type, con
 void App::openHistory()
 {
     history();
-    openWindow(m_historyWindow, QStringLiteral("History"), QStringLiteral("Capture History"), QSize(1060, 700), QSize(560, 420), {});
+    openWindow(m_historyWindow, QStringLiteral("History"), QStringLiteral("Capture History"), QSize(1060, 700), QSize(340, 400), {});
 }
 
 void App::openSettings(const QString &page)
@@ -1932,7 +1978,7 @@ void App::openSettings(const QString &page)
     if (qEnvironmentVariableIsSet("KWICK_CAPTURE_DEMO") && !m_settingsWindow) {
         properties.insert(QStringLiteral("demo"), qEnvironmentVariable("KWICK_CAPTURE_DEMO"));
     }
-    openWindow(m_settingsWindow, QStringLiteral("Settings"), QStringLiteral("Capture Settings"), QSize(900, 680), QSize(520, 440), properties);
+    openWindow(m_settingsWindow, QStringLiteral("Settings"), QStringLiteral("Capture Settings"), QSize(900, 680), QSize(340, 400), properties);
 }
 
 void App::closeWindow(QWindow *window)

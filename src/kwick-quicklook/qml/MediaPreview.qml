@@ -75,6 +75,7 @@ Item {
     Column {
         anchors.centerIn: parent
         anchors.verticalCenterOffset: -24
+        width: Math.max(120, view.width - 48)
         spacing: 14
         visible: !view.video
         Image {
@@ -82,24 +83,30 @@ Item {
             width: 128
             height: 128
             sourceSize: Qt.size(256, 256)
+            asynchronous: true
+            cache: true
             source: "image://icon/" + ql.iconName
         }
         Text {
-            anchors.horizontalCenter: parent.horizontalCenter
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
             text: player.metaData.stringValue(MediaMetaData.Title) || ql.name
             color: view.theme.label
             font.family: view.theme.sans
             font.pixelSize: 16
             font.weight: Font.DemiBold
+            elide: Text.ElideMiddle
             renderType: Text.NativeRendering
         }
         Text {
-            anchors.horizontalCenter: parent.horizontalCenter
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
             text: player.metaData.stringValue(MediaMetaData.ContributingArtist) || player.metaData.stringValue(MediaMetaData.AlbumArtist) || ""
             visible: text !== ""
             color: view.theme.secondary
             font.family: view.theme.sans
             font.pixelSize: 13
+            elide: Text.ElideRight
             renderType: Text.NativeRendering
         }
     }
@@ -122,7 +129,8 @@ Item {
         height: 44
         radius: 22
         opacity: !view.video || hoverWatch.hovered || player.playbackState !== MediaPlayer.PlayingState ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 180 } }
+        enabled: opacity > 0.1
+        Behavior on opacity { NumberAnimation { duration: view.theme.efficient ? 0 : 180 } }
         color: view.theme.dark || view.video ? Qt.rgba(0.16, 0.16, 0.17, 0.88) : Qt.rgba(1, 1, 1, 0.94)
         border.width: 1
         border.color: view.theme.dark || view.video ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(0, 0, 0, 0.1)
@@ -135,6 +143,8 @@ Item {
             width: 20
             height: 20
             sourceSize: Qt.size(40, 40)
+            asynchronous: true
+            cache: true
             source: view.theme.glyph(player.playbackState === MediaPlayer.PlayingState ? "pause" : "play", controls.fg)
             MouseArea {
                 anchors.fill: parent

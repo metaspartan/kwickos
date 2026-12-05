@@ -251,7 +251,7 @@ MainWindow::MainWindow(QWidget *parent)
     split->setChildrenCollapsible(false);
     split->setHandleWidth(1);
     auto *docArea = new QWidget(split);
-    docArea->setMinimumWidth(260);
+    docArea->setMinimumWidth(200);
     auto *docLayout = new QVBoxLayout(docArea);
     docLayout->setContentsMargins(0, 0, 0, 0);
     docLayout->setSpacing(0);
@@ -287,7 +287,7 @@ MainWindow::MainWindow(QWidget *parent)
     body->addWidget(split, 1);
     outer->addLayout(body, 1);
     setCentralWidget(central);
-    setMinimumSize(520, 420);
+    setMinimumSize(360, 400);
 
     buildActions();
     buildMenus();
@@ -655,6 +655,8 @@ void MainWindow::buildHeader()
     auto *zoomOut = new IconButton(QStringLiteral("zoom-out"), tr("Zoom Out"), m_header);
     auto *zoomIn = new IconButton(QStringLiteral("zoom-in"), tr("Zoom In"), m_header);
     auto *fit = new IconButton(QStringLiteral("fit"), tr("Fit on Screen"), m_header);
+    m_zoomOutBtn = zoomOut;
+    m_zoomInBtn = zoomIn;
     connect(zoomOut, &QToolButton::clicked, this, [this] { action(QStringLiteral("view.zoomOut"))->trigger(); });
     connect(zoomIn, &QToolButton::clicked, this, [this] { action(QStringLiteral("view.zoomIn"))->trigger(); });
     connect(fit, &QToolButton::clicked, this, [this] { action(QStringLiteral("view.fit"))->trigger(); });
@@ -709,7 +711,8 @@ void MainWindow::buildToolRail()
     auto *l = new QGridLayout(railInner);
     l->setContentsMargins(6, 8, 6, 4);
     l->setSpacing(t->touch() ? 4 : 2);
-    const int cols = t->touch() ? 2 : 1;
+    QScreen *scr = QGuiApplication::primaryScreen();
+    const int cols = (t->touch() && (!scr || scr->availableSize().width() >= 600)) ? 2 : 1;
     int row = 0;
     int col = 0;
     const QList<QStringList> sections = {
@@ -921,7 +924,7 @@ void MainWindow::buildWelcome()
     auto *pasteBtn = new QPushButton(Theme::instance()->icon(QStringLiteral("image")), tr("From Clipboard"), m_welcome);
     for (QPushButton *b : {newBtn, openBtn, pasteBtn}) {
         b->setMinimumHeight(Theme::instance()->touch() ? Theme::instance()->target() : 32);
-        b->setMinimumWidth(96);
+        b->setMinimumWidth(0);
         buttons->addWidget(b);
     }
     openBtn->setDefault(true);
@@ -1546,6 +1549,12 @@ void MainWindow::updateResponsiveLayout()
     m_wasNarrow = narrow;
     if (m_toolLabel) {
         m_toolLabel->setVisible(w >= 720);
+    }
+    if (m_zoomOutBtn) {
+        m_zoomOutBtn->setVisible(w >= 540);
+    }
+    if (m_zoomInBtn) {
+        m_zoomInBtn->setVisible(w >= 540);
     }
     if (m_zoomLabel) {
         m_zoomLabel->setVisible(w >= 640);

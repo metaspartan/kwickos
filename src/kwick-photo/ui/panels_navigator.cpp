@@ -52,7 +52,13 @@ public:
         update();
     }
 
-    void scheduleThumbnail() { m_timer.start(); }
+    void scheduleThumbnail()
+    {
+        if (!isVisible()) {
+            return;
+        }
+        m_timer.start();
+    }
 
 protected:
     QRectF imageRect() const

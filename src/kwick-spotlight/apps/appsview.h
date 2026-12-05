@@ -140,7 +140,9 @@ private:
     void rebuildFolders();
     QString homeLayoutPath() const;
     void loadHomeLayout();
+    void parseHomeLayout(const QByteArray &raw);
     void saveHomeLayout();
+    void onConfigChanged();
     void reconcileHomeLayout();
     int homeItemIndex(const QString &id) const;
     QString nextFolderId() const;
@@ -174,6 +176,7 @@ private:
     QTimer m_unmapTimer;
     QTimer m_reloadTimer;
     QTimer m_tokenTimer;
+    QTimer m_configTimer;
     QElapsedTimer m_clock;
     KService::Ptr m_pending;
     QString m_query;
@@ -185,6 +188,9 @@ private:
     QString m_wallpaperKey;
     QString m_wallpaperProbe;
     QString m_fingerprint;
+    QString m_lookStamp;
+    QString m_dockStamp;
+    QString m_homeStamp;
     QColor m_accent;
     QSizeF m_stage;
     int m_wallpaperGeneration = 0;

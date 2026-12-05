@@ -33,6 +33,7 @@ pub struct Tab {
     pub nav_seq: Cell<u64>,
     pub group: Cell<u64>,
     pub mobile_ua: Cell<bool>,
+    pub bookmarked: Cell<Option<(u64, bool)>>,
 }
 
 fn is_internal(u: &str) -> bool {
@@ -68,6 +69,7 @@ impl Tab {
             nav_seq: Cell::new(0),
             group: Cell::new(0),
             mobile_ua: Cell::new(sh.tablet_mode.get() && win.narrow.get()),
+            bookmarked: Cell::new(None),
         });
         sh.tabs.borrow_mut().insert(t.id, Rc::downgrade(&t));
         if let Some(r) = related {
@@ -141,11 +143,7 @@ impl Tab {
             self.container.remove(&c);
         }
         self.container.append(&v);
-        let sh = shared();
-        let pal = sh.palette();
-        if let Ok(rgba) = gtk::gdk::RGBA::parse(&pal.window) {
-            v.set_background_color(&rgba);
-        }
+        v.set_background_color(&shared().window_rgba.get());
         self.view.replace(Some(v.clone()));
         self.connect(&v);
         v
@@ -160,10 +158,6 @@ impl Tab {
         v.stop_loading();
         self.container.remove(&v);
         self.release_process(&v);
-        let ph = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        ph.set_hexpand(true);
-        ph.set_vexpand(true);
-        self.container.append(&ph);
         for w in self.waiters.borrow_mut().drain(..) {
             let _ = w.try_send(Err("the tab was suspended".into()));
         }
@@ -195,6 +189,7 @@ impl Tab {
 
     pub fn load(self: &Rc<Self>, url: &str) {
         self.url.replace(url.to_string());
+        self.bookmarked.set(None);
         self.reader_on.set(false);
         self.pending.set(true);
         let v = self.ensure_view();
@@ -260,12 +255,16 @@ impl Tab {
         let Some(v) = self.view.borrow().clone() else { return };
         if self.reader_on.get() {
             self.reader_on.set(false);
+            if let Some(w) = self.win() {
+                w.tab_changed(self);
+            }
             v.reload();
             return;
         }
+        let dark = shared().palette.borrow().dark;
         let me = Rc::downgrade(self);
         glib::spawn_future_local(async move {
-            let script = format!("globalThis.__kbReaderProbe = false;\n{READER_JS}");
+            let script = format!("globalThis.__kbReaderProbe = false;\nglobalThis.__kbReaderDark = {dark};\n{READER_JS}");
             let r = v.evaluate_javascript_future(&script, Some("kwick-reader"), None).await;
             if let (Ok(val), Some(t)) = (r, me.upgrade()) {
                 if val.to_boolean() {
@@ -307,7 +306,10 @@ impl Tab {
                 }
                 webkit::LoadEvent::Committed => {
                     let u = v.uri().map(|u| u.to_string()).unwrap_or_default();
-                    t.url.replace(u.clone());
+                    if *t.url.borrow() != u {
+                        t.url.replace(u.clone());
+                        t.bookmarked.set(None);
+                    }
                     let sh = shared();
                     let host = crate::urlx::host(&u);
                     let z = if t.private { None } else { sh.store.borrow().zoom(&host) };
@@ -380,7 +382,10 @@ impl Tab {
         v.connect_uri_notify(move |v| {
             let Some(t) = me.upgrade() else { return };
             if let Some(u) = v.uri() {
-                t.url.replace(u.to_string());
+                if *t.url.borrow() != u.as_str() {
+                    t.url.replace(u.to_string());
+                    t.bookmarked.set(None);
+                }
                 if let Some(p) = t.page.borrow().as_ref() {
                     p.set_keyword(&u);
                 }
@@ -556,5 +561,27 @@ impl Drop for Tab {
                 t.remove(&self.id);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::READER_JS;
+
+    #[test]
+    fn reader_script_includes_controls_themes_and_responsive_layout() {
+        assert!(READER_JS.contains("max-width: 680px"));
+        assert!(READER_JS.contains("padding: 20px 18px 72px"));
+        assert!(READER_JS.contains("padding: 36px 28px 96px"));
+        assert!(READER_JS.contains("line-height: 1.65"));
+        assert!(READER_JS.contains("border-radius: 10px"));
+        assert!(READER_JS.contains("kb-table-wrap"));
+        assert!(READER_JS.contains("data-kb-act"));
+        assert!(READER_JS.contains("data-kb-font"));
+        assert!(READER_JS.contains("data-kb-theme"));
+        assert!(READER_JS.contains("\"Light\""));
+        assert!(READER_JS.contains("\"Sepia\""));
+        assert!(READER_JS.contains("\"Dark\""));
+        assert!(READER_JS.contains("localStorage"));
     }
 }

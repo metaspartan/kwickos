@@ -58,9 +58,11 @@ pub struct Shared {
     pub store: RefCell<Store>,
     pub look: RefCell<Look>,
     pub palette: RefCell<Palette>,
+    pub window_rgba: Cell<gdk::RGBA>,
     pub css: gtk::CssProvider,
+    pub css_loaded: Cell<bool>,
     pub context: webkit::WebContext,
-    pub normal: Profile,
+    pub normal: Rc<Profile>,
     pub private: RefCell<Option<Rc<Profile>>>,
     pub filter: RefCell<Option<webkit::UserContentFilter>>,
     pub blocker_rules: Cell<usize>,
@@ -111,12 +113,7 @@ impl Shared {
 
     pub fn profile(&self, private: bool) -> Rc<Profile> {
         if !private {
-            return Rc::new(Profile {
-                session: self.normal.session.clone(),
-                ucm: self.normal.ucm.clone(),
-                settings: self.normal.settings.clone(),
-                mobile_settings: self.normal.mobile_settings.clone(),
-            });
+            return self.normal.clone();
         }
         if let Some(p) = self.private.borrow().as_ref() {
             return p.clone();
@@ -263,17 +260,20 @@ fn has_gpu_device() -> bool {
 }
 
 fn is_software_renderer() -> bool {
-    if let Ok(v) = std::env::var("LIBGL_ALWAYS_SOFTWARE") {
-        if matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes") {
-            return true;
+    static SW: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SW.get_or_init(|| {
+        if let Ok(v) = std::env::var("LIBGL_ALWAYS_SOFTWARE") {
+            if matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes") {
+                return true;
+            }
         }
-    }
-    if let Ok(v) = std::env::var("GALLIUM_DRIVER") {
-        if matches!(v.trim().to_ascii_lowercase().as_str(), "llvmpipe" | "softpipe") {
-            return true;
+        if let Ok(v) = std::env::var("GALLIUM_DRIVER") {
+            if matches!(v.trim().to_ascii_lowercase().as_str(), "llvmpipe" | "softpipe") {
+                return true;
+            }
         }
-    }
-    !has_gpu_device()
+        !has_gpu_device()
+    })
 }
 
 pub fn make_settings(p: &Prefs, efficient: bool, mobile: bool) -> webkit::Settings {
@@ -581,9 +581,20 @@ pub fn apply_look() {
         None => adw::ColorScheme::Default,
     });
     let pal = look::palette(&look, sm.is_dark());
-    sh.css.load_from_string(&look::gtk_css(&pal));
+    if let Some(gs) = gtk::Settings::default() {
+        if gs.is_gtk_application_prefer_dark_theme() != pal.dark {
+            gs.set_gtk_application_prefer_dark_theme(pal.dark);
+        }
+    }
+    if let Ok(rgba) = gdk::RGBA::parse(&pal.window) {
+        sh.window_rgba.set(rgba);
+    }
+    let need_css = !sh.css_loaded.replace(true) || *sh.palette.borrow() != pal;
+    if need_css {
+        sh.css.load_from_string(&look::gtk_css(&pal));
+        sh.palette.replace(pal);
+    }
     sh.look.replace(look);
-    sh.palette.replace(pal);
 }
 
 fn look_signature() -> String {
@@ -826,14 +837,15 @@ fn startup(app: &adw::Application) {
     gtk::Window::set_default_icon_name("kwick-browser");
     let tablet_mode = is_tablet_mode();
     let efficient_mode = is_efficient_mode();
-    let normal = Profile {
+    let normal = Rc::new(Profile {
         session,
         ucm: make_ucm(false),
         settings: make_settings(&prefs, efficient_mode, false),
         mobile_settings: make_settings(&prefs, efficient_mode, true),
-    };
+    });
     let look = Look::read();
     let pal = look::palette(&look, false);
+    let window_rgba = gdk::RGBA::parse(&pal.window).unwrap_or(gdk::RGBA::WHITE);
     let http = webkit::soup::Session::new();
     http.set_timeout(20);
     http.set_user_agent(&format!("KBrowser/{}", env!("CARGO_PKG_VERSION")));
@@ -843,7 +855,9 @@ fn startup(app: &adw::Application) {
         store: RefCell::new(store),
         look: RefCell::new(look),
         palette: RefCell::new(pal),
+        window_rgba: Cell::new(window_rgba),
         css,
+        css_loaded: Cell::new(false),
         context,
         normal,
         private: RefCell::new(None),

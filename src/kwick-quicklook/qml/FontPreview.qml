@@ -30,9 +30,9 @@ Item {
 
         Column {
             id: col
-            x: 32
+            x: view.theme.compact ? 16 : 32
             y: 26
-            width: parent.width - 64
+            width: parent.width - x * 2
             spacing: 14
 
             Text {

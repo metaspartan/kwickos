@@ -59,10 +59,33 @@ QString configDir()
     return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
 }
 
-QString readFile(const QString &path)
+QByteArray readBytes(const QString &path)
 {
     QFile file(path);
-    return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+QString readFile(const QString &path)
+{
+    return QString::fromUtf8(readBytes(path));
+}
+
+QString fileStamp(const QString &path)
+{
+    const QFileInfo info(path);
+    if (!info.exists()) {
+        return QStringLiteral("-");
+    }
+    return QString::number(info.lastModified().toMSecsSinceEpoch()) + QLatin1Char(':') + QString::number(info.size());
+}
+
+QString filesStamp(const QStringList &paths)
+{
+    QString out;
+    for (const QString &path : paths) {
+        out += fileStamp(path) + QLatin1Char(';');
+    }
+    return out;
 }
 
 QString readKwick(const QString &name)
@@ -319,6 +342,9 @@ AppsView::AppsView(bool warm, QObject *parent)
     connect(&m_tokenTimer, &QTimer::timeout, this, [this]() {
         startLaunch(QString());
     });
+    m_configTimer.setSingleShot(true);
+    m_configTimer.setInterval(50);
+    connect(&m_configTimer, &QTimer::timeout, this, &AppsView::onConfigChanged);
     connect(KSycoca::self(), &KSycoca::databaseChanged, this, [this]() {
         m_reloadTimer.start();
     });
@@ -336,21 +362,12 @@ AppsView::AppsView(bool warm, QObject *parent)
     refreshLook();
     m_watcher = new QFileSystemWatcher(this);
     watchConfig();
-    auto onConfigChanged = [this]() {
-        watchConfig();
-        refreshLook();
-        rebuildFavorites();
-        const QByteArray raw = readFile(homeLayoutPath()).toUtf8();
-        if (raw != m_lastHomeJson) {
-            loadHomeLayout();
-            if (m_loaded) {
-                reconcileHomeLayout();
-                rebuild();
-            }
-        }
-    };
-    connect(m_watcher, &QFileSystemWatcher::directoryChanged, this, onConfigChanged);
-    connect(m_watcher, &QFileSystemWatcher::fileChanged, this, onConfigChanged);
+    connect(m_watcher, &QFileSystemWatcher::directoryChanged, this, [this]() {
+        m_configTimer.start();
+    });
+    connect(m_watcher, &QFileSystemWatcher::fileChanged, this, [this]() {
+        m_configTimer.start();
+    });
     if (m_kde) {
         QDBusConnection::sessionBus().connect(
             QStringLiteral("org.kde.KWin"),
@@ -435,20 +452,47 @@ QString AppsView::style() const
 void AppsView::watchConfig()
 {
     const QString dir = configDir() + QStringLiteral("/kwick");
-    QDir().mkpath(dir);
+    if (!QFileInfo::exists(dir)) {
+        QDir().mkpath(dir);
+    }
     const QStringList paths = {
         dir,
         dir + QStringLiteral("/layout"),
         dir + QStringLiteral("/apps-style"),
         dir + QStringLiteral("/appearance"),
+        dir + QStringLiteral("/a11y"),
         dir + QStringLiteral("/performance"),
         dir + QStringLiteral("/touch"),
         dir + QStringLiteral("/dock.conf"),
         dir + QStringLiteral("/homescreen.json"),
     };
+    const QStringList watchedFiles = m_watcher->files();
+    const QStringList watchedDirs = m_watcher->directories();
     for (const QString &path : paths) {
-        if (QFileInfo::exists(path) && !m_watcher->files().contains(path) && !m_watcher->directories().contains(path)) {
+        if (QFileInfo::exists(path) && !watchedFiles.contains(path) && !watchedDirs.contains(path)) {
             m_watcher->addPath(path);
+        }
+    }
+}
+
+void AppsView::onConfigChanged()
+{
+    watchConfig();
+    refreshLook();
+    if (m_loaded && fileStamp(configDir() + QStringLiteral("/kwick/dock.conf")) != m_dockStamp) {
+        rebuildFavorites();
+    }
+    const QString path = homeLayoutPath();
+    const QString stamp = fileStamp(path);
+    if (stamp != m_homeStamp) {
+        m_homeStamp = stamp;
+        const QByteArray raw = readBytes(path);
+        if (raw != m_lastHomeJson) {
+            parseHomeLayout(raw);
+            if (m_loaded) {
+                reconcileHomeLayout();
+                rebuild();
+            }
         }
     }
 }
@@ -557,7 +601,7 @@ QSizeF AppsView::stage() const
 void AppsView::reload()
 {
     const QStringList extra = AppIndex::extraDirs();
-    m_fingerprint = AppIndex::fingerprint(extra);
+    m_fingerprint = AppIndex::fingerprint(AppIndex::sourceDirs(extra));
     m_entries = AppIndex::load(extra, {SelfId});
     m_entryIndex.clear();
     m_entryIndex.reserve(m_entries.size());
@@ -598,7 +642,13 @@ QString AppsView::homeLayoutPath() const
 
 void AppsView::loadHomeLayout()
 {
-    const QByteArray raw = readFile(homeLayoutPath()).toUtf8();
+    const QString path = homeLayoutPath();
+    m_homeStamp = fileStamp(path);
+    parseHomeLayout(readBytes(path));
+}
+
+void AppsView::parseHomeLayout(const QByteArray &raw)
+{
     m_lastHomeJson = raw;
     m_homeLayout.clear();
     if (raw.trimmed().isEmpty()) {
@@ -681,6 +731,7 @@ void AppsView::saveHomeLayout()
         file.write(bytes);
         file.commit();
     }
+    m_homeStamp = fileStamp(path);
     watchConfig();
 }
 
@@ -1012,6 +1063,7 @@ void AppsView::dissolveFolder(const QString &folderId)
 
 void AppsView::rebuildFavorites()
 {
+    m_dockStamp = fileStamp(configDir() + QStringLiteral("/kwick/dock.conf"));
     QStringList ids;
     const QString dockConf = readKwick(QStringLiteral("dock.conf"));
     const QString rawPinned = keyValue(dockConf, QStringLiteral("pinned"));
@@ -1210,13 +1262,28 @@ void AppsView::rebuild()
 void AppsView::checkSources()
 {
     KSycoca::self()->ensureCacheValid();
-    if (AppIndex::fingerprint(AppIndex::extraDirs()) != m_fingerprint) {
+    if (AppIndex::fingerprint(AppIndex::sourceDirs(AppIndex::extraDirs())) != m_fingerprint) {
         m_reloadTimer.start();
     }
 }
 
 void AppsView::refreshLook()
 {
+    const QString cfg = configDir();
+    const QString kwick = cfg + QStringLiteral("/kwick/");
+    const QString stamp = filesStamp({
+        kwick + QStringLiteral("layout"),
+        kwick + QStringLiteral("appearance"),
+        kwick + QStringLiteral("a11y"),
+        kwick + QStringLiteral("apps-style"),
+        kwick + QStringLiteral("performance"),
+        kwick + QStringLiteral("touch"),
+        cfg + QStringLiteral("/kdeglobals"),
+    });
+    if (stamp == m_lookStamp) {
+        return;
+    }
+    m_lookStamp = stamp;
     QString layout = readKwick(QStringLiteral("layout"));
     if (layout != QLatin1String("windows") && layout != QLatin1String("linux")) {
         layout = QStringLiteral("macos");
@@ -1384,19 +1451,23 @@ void AppsView::show()
     if (m_homeMode) {
         if (!m_loaded) {
             reload();
-        } else {
+        } else if (!m_pinOverride.isEmpty() || fileStamp(configDir() + QStringLiteral("/kwick/dock.conf")) != m_dockStamp) {
             rebuildFavorites();
         }
         createView();
         m_unmapTimer.stop();
+        bool filterReset = false;
         if (!m_query.isEmpty()) {
             m_query.clear();
             Q_EMIT queryChanged();
-            rebuild();
+            filterReset = true;
         }
         if (m_group != QLatin1String("all")) {
             m_group = QStringLiteral("all");
             Q_EMIT groupChanged();
+            filterReset = true;
+        }
+        if (filterReset) {
             rebuild();
         }
         if (!m_shown) {

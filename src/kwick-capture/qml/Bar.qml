@@ -7,7 +7,9 @@ Item {
     property bool menuOpen: false
     property int focusIndex: -1
     property int menuIndex: -1
-    readonly property int pad: 28
+    readonly property bool compact: width < 640
+    readonly property bool touch: compact || pal.touch
+    readonly property int pad: compact ? 14 : 28
     readonly property var modes: [
         { id: "screen", icon: "screen", tip: "Capture Entire Screen" },
         { id: "window", icon: "window", tip: "Capture Selected Window" },
@@ -176,16 +178,123 @@ Item {
 
     PanelBox {
         id: bar
-        width: strip.implicitWidth + 16
-        height: 52
+        width: root.compact ? Math.min(root.width - 16, 400) : Math.min(root.width - 16, strip.implicitWidth + 16)
+        height: root.compact ? 106 : (root.touch ? 58 : 52)
         x: Math.round((root.width - width) / 2)
         y: root.height - height - root.pad - root.edge
         onXChanged: root.syncMask()
         onYChanged: root.syncMask()
         onWidthChanged: root.syncMask()
+        onHeightChanged: root.syncMask()
+
+        Column {
+            visible: root.compact
+            anchors.fill: parent
+            anchors.margins: 8
+            spacing: 6
+
+            Flickable {
+                id: compactModes
+                width: parent.width
+                height: 44
+                contentWidth: compactModeRow.implicitWidth
+                contentHeight: height
+                flickableDirection: Flickable.HorizontalFlick
+                boundsBehavior: Flickable.StopAtBounds
+                clip: true
+
+                Row {
+                    id: compactModeRow
+                    x: Math.max(0, Math.round((compactModes.width - implicitWidth) / 2))
+                    spacing: 2
+                    Repeater {
+                        model: root.modes
+                        ToolButton {
+                            required property var modelData
+                            icon: modelData.icon
+                            iconSize: 24
+                            width: 44
+                            height: 44
+                            checked: Capture.mode === modelData.id
+                            focused: root.stops[root.focusIndex] === modelData.id
+                            onClicked: {
+                                root.menuOpen = false
+                                Capture.mode = modelData.id
+                            }
+                            onDoubleClicked: Capture.capture()
+                        }
+                    }
+                }
+            }
+
+            Item {
+                width: parent.width
+                height: 44
+
+                Rectangle {
+                    id: compactClose
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 44
+                    height: 44
+                    radius: 22
+                    color: compactCloseArea.pressed ? pal.pressed : pal.selected
+                    Glyph {
+                        anchors.centerIn: parent
+                        name: "close"
+                        width: 16
+                        height: 16
+                        tint: pal.label
+                    }
+                    MouseArea {
+                        id: compactCloseArea
+                        anchors.fill: parent
+                        onClicked: Capture.closeBar()
+                    }
+                }
+
+                ToolButton {
+                    id: compactOptions
+                    anchors.left: compactClose.right
+                    anchors.leftMargin: 6
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: 44
+                    text: "Options"
+                    chevron: true
+                    checked: root.menuOpen
+                    focused: root.stops[root.focusIndex] === "options"
+                    onClicked: root.toggleMenu()
+                }
+
+                Rectangle {
+                    id: compactCapture
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.max(96, compactCaptureLabel.implicitWidth + 32)
+                    height: 44
+                    radius: pal.small + 2
+                    color: compactCaptureArea.pressed ? Qt.darker(pal.accent, 1.15) : pal.accent
+                    Text {
+                        id: compactCaptureLabel
+                        anchors.centerIn: parent
+                        text: root.actionText
+                        color: "#ffffff"
+                        font.family: pal.sans
+                        font.pixelSize: 14
+                        font.weight: Font.DemiBold
+                    }
+                    MouseArea {
+                        id: compactCaptureArea
+                        anchors.fill: parent
+                        onClicked: Capture.capture()
+                    }
+                }
+            }
+        }
 
         Row {
             id: strip
+            visible: !root.compact
             anchors.centerIn: parent
             spacing: 2
 
@@ -295,7 +404,7 @@ Item {
             Rectangle {
                 id: captureButton
                 width: captureLabel.implicitWidth + 30
-                height: 34
+                height: root.touch ? 44 : 34
                 anchors.verticalCenter: parent.verticalCenter
                 radius: pal.small
                 color: captureArea.pressed ? Qt.darker(pal.accent, 1.15) : captureArea.containsMouse ? Qt.lighter(pal.accent, 1.08) : pal.accent
@@ -319,7 +428,9 @@ Item {
                 }
                 MouseArea {
                     id: captureArea
-                    anchors.fill: parent
+                    anchors.centerIn: parent
+                    width: parent.width
+                    height: Math.max(parent.height, 44)
                     hoverEnabled: true
                     onClicked: Capture.capture()
                 }
@@ -340,43 +451,51 @@ Item {
                 fill: pal.menu
                 radius: Math.round(9 * pal.ratio)
                 rings: 5
-                width: 212
-                height: menuColumn.implicitHeight + 12
-                x: Math.round(Math.min(root.width - width - 8, bar.x + optionsButton.mapToItem(bar, 0, 0).x - 6))
-                y: bar.y - height - 8
+                width: Math.min(212, root.width - 16)
+                height: Math.min(bar.y - 16, menuColumn.implicitHeight + 12)
+                readonly property Item anchorOpt: root.compact ? compactOptions : optionsButton
+                x: Math.round(Math.max(8, Math.min(root.width - width - 8, bar.x + anchorOpt.mapToItem(bar, 0, 0).x - 6)))
+                y: Math.max(8, bar.y - height - 8)
 
-                Column {
-                    id: menuColumn
-                    x: 6
-                    y: 6
-                    width: parent.width - 12
-                    spacing: 0
-                    Repeater {
-                        model: root.menuItems
-                        Column {
-                            id: entry
-                            required property var modelData
-                            required property int index
-                            width: menuColumn.width
-                            Rectangle {
-                                visible: entry.modelData.header === true && entry.index > 0
-                                width: parent.width - 12
-                                x: 6
-                                height: 1
-                                color: pal.hairline
-                            }
-                            Item {
-                                visible: entry.modelData.header === true && entry.index > 0
-                                width: 1
-                                height: 4
-                            }
-                            MenuRow {
+                Flickable {
+                    anchors.fill: parent
+                    anchors.margins: 6
+                    contentWidth: width
+                    contentHeight: menuColumn.implicitHeight
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    Column {
+                        id: menuColumn
+                        width: parent.width
+                        spacing: 0
+                        Repeater {
+                            model: root.menuItems
+                            Column {
+                                id: entry
+                                required property var modelData
+                                required property int index
                                 width: menuColumn.width
-                                text: entry.modelData.text
-                                header: entry.modelData.header === true
-                                checked: root.isChecked(entry.modelData)
-                                focused: root.menuIndex === entry.index
-                                onTriggered: root.applyItem(entry.modelData)
+                                Rectangle {
+                                    visible: entry.modelData.header === true && entry.index > 0
+                                    width: parent.width - 12
+                                    x: 6
+                                    height: 1
+                                    color: pal.hairline
+                                }
+                                Item {
+                                    visible: entry.modelData.header === true && entry.index > 0
+                                    width: 1
+                                    height: 4
+                                }
+                                MenuRow {
+                                    width: menuColumn.width
+                                    text: entry.modelData.text
+                                    header: entry.modelData.header === true
+                                    checked: root.isChecked(entry.modelData)
+                                    focused: root.menuIndex === entry.index
+                                    onTriggered: root.applyItem(entry.modelData)
+                                }
                             }
                         }
                     }

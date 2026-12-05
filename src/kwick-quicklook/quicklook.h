@@ -23,6 +23,8 @@ class QuickLook : public QObject
     Q_PROPERTY(QColor accent READ accent NOTIFY themeChanged)
     Q_PROPERTY(int radius READ radius NOTIFY themeChanged)
     Q_PROPERTY(QString layout READ layout NOTIFY themeChanged)
+    Q_PROPERTY(bool efficient READ efficient NOTIFY themeChanged)
+    Q_PROPERTY(bool touchMode READ touchMode NOTIFY themeChanged)
     Q_PROPERTY(int index READ index NOTIFY currentChanged)
     Q_PROPERTY(int count READ count NOTIFY currentChanged)
     Q_PROPERTY(QString path READ path NOTIFY currentChanged)
@@ -56,6 +58,8 @@ public:
     QColor accent() const { return m_accent; }
     int radius() const { return m_radius; }
     QString layout() const { return m_layout; }
+    bool efficient() const { return m_efficient; }
+    bool touchMode() const { return m_touchMode; }
     int index() const { return m_index; }
     int count() const { return m_files.size(); }
     QString path() const;
@@ -131,6 +135,8 @@ private:
     QColor m_accent;
     int m_radius = 10;
     QString m_layout;
+    bool m_efficient = false;
+    bool m_touchMode = false;
     QString m_kind;
     QString m_mime;
     QString m_icon;

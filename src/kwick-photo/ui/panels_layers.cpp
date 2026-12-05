@@ -96,7 +96,14 @@ public:
         viewport()->update();
     }
 
-    void pixelsChanged() { m_thumbTimer.start(); }
+    void pixelsChanged()
+    {
+        if (!isVisible()) {
+            m_thumbsDirty = true;
+            return;
+        }
+        m_thumbTimer.start();
+    }
 
     void ensureActiveVisible()
     {
@@ -712,6 +719,15 @@ protected:
         QAbstractScrollArea::keyPressEvent(e);
     }
 
+    void showEvent(QShowEvent *e) override
+    {
+        QAbstractScrollArea::showEvent(e);
+        if (m_thumbsDirty) {
+            m_thumbsDirty = false;
+            m_thumbTimer.start();
+        }
+    }
+
     void cancelRename()
     {
         if (m_rename) {
@@ -728,6 +744,7 @@ private:
     QHash<quint64, Thumb> m_thumbs;
     QHash<quint64, Thumb> m_masks;
     QTimer m_thumbTimer;
+    bool m_thumbsDirty = false;
     int m_hover = -1;
     int m_pressRow = -1;
     QPointF m_pressPos;

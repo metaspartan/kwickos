@@ -1,11 +1,13 @@
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
+use std::cell::Cell;
 use std::path::Path;
 
 use crate::urlx::Entry;
 
 pub struct Store {
     db: Connection,
+    bookmarks_rev: Cell<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -63,14 +65,18 @@ impl Store {
         db.busy_timeout(std::time::Duration::from_secs(3))?;
         db.execute_batch(FILE_PRAGMAS)?;
         db.execute_batch(SCHEMA)?;
-        Ok(Store { db })
+        Ok(Store { db, bookmarks_rev: Cell::new(0) })
     }
 
     pub fn memory() -> Store {
         let db = Connection::open_in_memory().expect("in-memory sqlite");
         db.execute_batch("PRAGMA temp_store=MEMORY;").expect("pragmas");
         db.execute_batch(SCHEMA).expect("schema");
-        Store { db }
+        Store { db, bookmarks_rev: Cell::new(0) }
+    }
+
+    pub fn bookmarks_rev(&self) -> u64 {
+        self.bookmarks_rev.get()
     }
 
     pub fn record_visit(&self, url: &str, title: &str, now: i64) {
@@ -156,22 +162,35 @@ impl Store {
     }
 
     pub fn add_bookmark(&self, url: &str, title: &str, folder: &str, now: i64) -> bool {
-        self.db
+        let ok = self
+            .db
             .execute("INSERT OR IGNORE INTO bookmarks(url, title, folder, added) VALUES(?1, ?2, ?3, ?4)", params![url, title, folder, now])
             .map(|n| n > 0)
-            .unwrap_or(false)
+            .unwrap_or(false);
+        if ok {
+            self.bookmarks_rev.set(self.bookmarks_rev.get() + 1);
+        }
+        ok
     }
 
     pub fn remove_bookmark_url(&self, url: &str) {
-        let _ = self.db.execute("DELETE FROM bookmarks WHERE url = ?1", params![url]);
+        if self.db.execute("DELETE FROM bookmarks WHERE url = ?1", params![url]).unwrap_or(0) > 0 {
+            self.bookmarks_rev.set(self.bookmarks_rev.get() + 1);
+        }
     }
 
     pub fn remove_bookmark(&self, id: i64) {
-        let _ = self.db.execute("DELETE FROM bookmarks WHERE id = ?1", params![id]);
+        if self.db.execute("DELETE FROM bookmarks WHERE id = ?1", params![id]).unwrap_or(0) > 0 {
+            self.bookmarks_rev.set(self.bookmarks_rev.get() + 1);
+        }
     }
 
     pub fn is_bookmarked(&self, url: &str) -> bool {
-        self.db.query_row("SELECT 1 FROM bookmarks WHERE url = ?1 LIMIT 1", params![url], |_| Ok(())).optional().ok().flatten().is_some()
+        self.db
+            .prepare_cached("SELECT 1 FROM bookmarks WHERE url = ?1 LIMIT 1")
+            .ok()
+            .and_then(|mut st| st.query_row(params![url], |_| Ok(())).optional().ok().flatten())
+            .is_some()
     }
 
     pub fn bookmarks(&self) -> Vec<Bookmark> {
@@ -202,6 +221,9 @@ impl Store {
         if tx.commit().is_err() {
             return 0;
         }
+        if n > 0 {
+            self.bookmarks_rev.set(self.bookmarks_rev.get() + 1);
+        }
         n
     }
 
@@ -227,7 +249,10 @@ impl Store {
     }
 
     pub fn zoom(&self, host: &str) -> Option<f64> {
-        self.db.query_row("SELECT level FROM site_zoom WHERE host = ?1", params![host], |r| r.get(0)).optional().ok().flatten()
+        if host.is_empty() {
+            return None;
+        }
+        self.db.prepare_cached("SELECT level FROM site_zoom WHERE host = ?1").ok()?.query_row(params![host], |r| r.get(0)).optional().ok().flatten()
     }
 
     pub fn set_zoom(&self, host: &str, level: f64) {
@@ -298,8 +323,11 @@ mod tests {
     #[test]
     fn bookmarks_roundtrip() {
         let mut s = Store::memory();
+        assert_eq!(s.bookmarks_rev(), 0);
         assert!(s.add_bookmark("https://kde.org/", "KDE", "", 1));
+        assert_eq!(s.bookmarks_rev(), 1);
         assert!(!s.add_bookmark("https://kde.org/", "KDE", "", 2));
+        assert_eq!(s.bookmarks_rev(), 1);
         assert!(s.is_bookmarked("https://kde.org/"));
         let imp = vec![
             crate::import::Imported { url: "https://kde.org/".into(), title: "KDE".into(), folder: "Imported".into(), added: 5 },
@@ -307,13 +335,16 @@ mod tests {
             crate::import::Imported { url: "https://rust-lang.org/".into(), title: "Rust".into(), folder: "Imported/Dev".into(), added: 0 },
         ];
         assert_eq!(s.import_bookmarks(&imp, 9), 2);
+        assert_eq!(s.bookmarks_rev(), 2);
         assert_eq!(s.import_bookmarks(&imp, 9), 0);
+        assert_eq!(s.bookmarks_rev(), 2);
         let all = s.bookmarks();
         assert_eq!(all.len(), 3);
         assert_eq!(all.iter().find(|b| b.url.contains("rust")).unwrap().added, 9);
         let c = s.candidates("rust", 5);
         assert!(c[0].bookmarked);
         s.remove_bookmark_url("https://kde.org/");
+        assert_eq!(s.bookmarks_rev(), 3);
         assert!(!s.is_bookmarked("https://kde.org/"));
     }
 

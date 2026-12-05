@@ -214,7 +214,7 @@ Rectangle {
                     required property var modelData
                     readonly property bool on: root.page === modelData.id
                     width: parent.width
-                    height: root.narrow ? 44 : (look.win ? 40 : look.gnu ? 42 : 34)
+                    height: root.narrow || look.touch ? 44 : (look.win ? 40 : look.gnu ? 42 : 34)
                     radius: look.mac ? 7 : look.win ? 5 : 8
                     color: on ? look.sideSelected : navArea.containsMouse ? look.hover : "transparent"
 
@@ -427,9 +427,9 @@ Rectangle {
                                     model: ["{date}", "{time}", "{app}", "{title}", "{counter}", "{type}", "{year}", "{month}", "{day}", "{width}", "{height}", "{random}"]
                                     Rectangle {
                                         required property string modelData
-                                        width: chip.implicitWidth + 16
-                                        height: 24
-                                        radius: 12
+                                        width: chip.implicitWidth + (look.touch ? 22 : 16)
+                                        height: look.touch ? 34 : 24
+                                        radius: height / 2
                                         color: chipArea.containsMouse ? look.pressed : look.hover
                                         Text {
                                             id: chip
@@ -437,11 +437,13 @@ Rectangle {
                                             text: parent.modelData
                                             color: look.text
                                             font.family: look.mono
-                                            font.pixelSize: 11
+                                            font.pixelSize: look.touch ? 12 : 11
                                         }
                                         MouseArea {
                                             id: chipArea
-                                            anchors.fill: parent
+                                            anchors.centerIn: parent
+                                            width: parent.width
+                                            height: Math.max(parent.height, 44)
                                             hoverEnabled: true
                                             cursorShape: Qt.PointingHandCursor
                                             onClicked: patternField.insert(parent.modelData)
@@ -666,7 +668,8 @@ Rectangle {
                     last: true
                 }
             }
-            Row {
+            Flow {
+                width: parent.width
                 spacing: 8
                 Btn {
                     id: addButton

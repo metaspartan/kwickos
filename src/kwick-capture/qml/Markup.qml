@@ -8,7 +8,8 @@ Rectangle {
     property string popup: ""
     property string flashText: ""
     readonly property bool compact: width < 820
-    readonly property int btnSize: compact ? 44 : 40
+    readonly property bool touch: compact || pal.touch
+    readonly property int btnSize: touch ? 44 : 40
     readonly property var tools: [
         { id: "select", icon: "select", tip: "Select and Move" },
         { id: "pen", icon: "pen", tip: "Sketch" },
@@ -86,7 +87,7 @@ Rectangle {
     Rectangle {
         id: toolbar
         width: parent.width
-        height: 54
+        height: root.touch ? 58 : 54
         color: pal.toolbar
         z: 2
 
@@ -239,12 +240,12 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 ToolButton {
                     text: "Cancel"
-                    height: root.compact ? 40 : 34
+                    height: root.touch ? 44 : 34
                     onClicked: canvas.cancelCrop()
                 }
                 Rectangle {
                     width: Math.max(64, cropText.implicitWidth + 24)
-                    height: root.compact ? 40 : 34
+                    height: root.touch ? 44 : 34
                     radius: 8
                     color: cropArea.pressed ? Qt.darker(pal.accent, 1.15) : pal.accent
                     Text {
@@ -316,8 +317,8 @@ Rectangle {
                 }
             }
             Rectangle {
-                width: Math.max(root.compact ? 64 : 58, doneText.implicitWidth + 28)
-                height: root.compact ? 40 : 34
+                width: Math.max(root.touch ? 64 : 58, doneText.implicitWidth + 28)
+                height: root.touch ? 44 : 34
                 radius: 8
                 anchors.verticalCenter: parent.verticalCenter
                 color: doneArea.pressed ? Qt.darker(pal.accent, 1.15) : doneArea.containsMouse ? Qt.lighter(pal.accent, 1.08) : pal.accent

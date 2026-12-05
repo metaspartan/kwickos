@@ -4,26 +4,35 @@ Item {
     id: view
     required property var theme
 
-    Row {
+    Grid {
         anchors.centerIn: parent
-        spacing: 26
+        columns: view.theme.compact ? 1 : 2
+        rowSpacing: 16
+        columnSpacing: 26
 
-        Image {
-            anchors.verticalCenter: parent.verticalCenter
-            width: 128
-            height: 128
-            sourceSize: Qt.size(256, 256)
-            source: "image://icon/" + ql.iconName
+        Item {
+            width: view.theme.compact ? infoCol.width : 128
+            height: view.theme.compact ? 96 : 128
+            Image {
+                anchors.centerIn: parent
+                width: view.theme.compact ? 96 : 128
+                height: width
+                sourceSize: Qt.size(256, 256)
+                asynchronous: true
+                cache: true
+                source: "image://icon/" + ql.iconName
+            }
         }
 
         Column {
-            anchors.verticalCenter: parent.verticalCenter
+            id: infoCol
             spacing: 6
-            width: Math.min(320, view.width - 210)
+            width: view.theme.compact ? Math.max(160, view.width - 48) : Math.min(320, Math.max(160, view.width - 210))
             Text {
                 width: parent.width
                 text: ql.name
                 color: view.theme.label
+                horizontalAlignment: view.theme.compact ? Text.AlignHCenter : Text.AlignLeft
                 font.family: view.theme.sans
                 font.pixelSize: 18
                 font.weight: Font.DemiBold
@@ -39,6 +48,7 @@ Item {
                     width: parent.width
                     text: modelData
                     color: view.theme.secondary
+                    horizontalAlignment: view.theme.compact ? Text.AlignHCenter : Text.AlignLeft
                     font.family: view.theme.sans
                     font.pixelSize: 13
                     elide: Text.ElideRight

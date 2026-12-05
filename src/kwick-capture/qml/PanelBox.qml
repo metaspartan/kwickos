@@ -12,7 +12,7 @@ Item {
     Palette { id: pal }
 
     Repeater {
-        model: box.rings
+        model: pal.efficient ? 0 : box.rings
         Rectangle {
             required property int index
             readonly property real spread: (index + 1) * 3

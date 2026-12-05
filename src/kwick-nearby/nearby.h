@@ -26,6 +26,9 @@ class Nearby : public QObject
     Q_PROPERTY(bool dark READ dark NOTIFY themeChanged)
     Q_PROPERTY(QColor accent READ accent NOTIFY themeChanged)
     Q_PROPERTY(int radius READ radius NOTIFY themeChanged)
+    Q_PROPERTY(bool efficient READ efficient NOTIFY themeChanged)
+    Q_PROPERTY(bool reduceMotion READ reduceMotion NOTIFY themeChanged)
+    Q_PROPERTY(bool touchMode READ touchMode NOTIFY themeChanged)
     Q_PROPERTY(QString alias READ alias NOTIFY configChanged)
     Q_PROPERTY(QString visibility READ visibility NOTIFY configChanged)
     Q_PROPERTY(QString visibilityText READ visibilityText NOTIFY configChanged)
@@ -50,6 +53,9 @@ public:
     bool dark() const { return m_dark; }
     QColor accent() const { return m_accent; }
     int radius() const { return m_radius; }
+    bool efficient() const { return m_efficient; }
+    bool reduceMotion() const { return m_reduceMotion; }
+    bool touchMode() const { return m_touchMode; }
     QString alias() const { return m_settings.alias; }
     QString visibility() const;
     QString visibilityText() const;
@@ -97,6 +103,7 @@ Q_SIGNALS:
 private:
     void reloadSettings();
     void refreshTheme();
+    void syncExpiry();
     void updateNetwork();
     bool wantNetwork() const;
     bool ensureIdentity();
@@ -147,6 +154,9 @@ private:
     bool m_dark = true;
     QColor m_accent = QColor(255, 159, 10);
     int m_radius = 10;
+    bool m_efficient = false;
+    bool m_reduceMotion = false;
+    bool m_touchMode = false;
     QQmlEngine *m_engine = nullptr;
     QPointer<QQuickView> m_sheet;
     QPointer<QQuickView> m_incomingView;

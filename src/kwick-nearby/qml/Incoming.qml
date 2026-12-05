@@ -7,6 +7,7 @@ Item {
     readonly property string phase: info.state || ""
     readonly property int maxScreenWidth: Screen.desktopAvailableWidth > 0 ? Screen.desktopAvailableWidth : (Screen.width > 0 ? Screen.width : 1280)
     readonly property bool compact: maxScreenWidth < 480
+    readonly property bool touch: compact || look.touch
     readonly property int pad: compact ? 8 : 14
     readonly property int cardWidth: Math.max(280, Math.min(380, maxScreenWidth - pad * 2 - 12))
     width: cardWidth + pad * 2
@@ -19,7 +20,7 @@ Item {
     }
 
     Repeater {
-        model: 7
+        model: look.efficient ? 1 : 7
         Rectangle {
             required property int index
             readonly property real spread: (index + 1) * 1.8
@@ -29,7 +30,7 @@ Item {
             height: card.height + 2 * spread
             radius: card.radius + spread
             color: "transparent"
-            border.width: 2
+            border.width: look.efficient ? 1 : 2
             border.color: Qt.rgba(0, 0, 0, (look.dark ? 0.16 : 0.07) * (1 - index / 7))
         }
     }
@@ -155,7 +156,7 @@ Item {
                     height: parent.height
                     radius: 3
                     color: look.accent
-                    Behavior on width { NumberAnimation { duration: 160 } }
+                    Behavior on width { NumberAnimation { duration: look.efficient || look.reduceMotion ? 0 : 160 } }
                 }
             }
 
@@ -167,7 +168,7 @@ Item {
 
                 PushButton {
                     pal: look
-                    touch: root.compact
+                    touch: root.touch
                     visible: root.phase === "ask"
                     primary: true
                     text: "Accept"
@@ -175,7 +176,7 @@ Item {
                 }
                 PushButton {
                     pal: look
-                    touch: root.compact
+                    touch: root.touch
                     visible: root.phase === "message" && !!root.info.link
                     primary: true
                     text: "Open Link"
@@ -183,7 +184,7 @@ Item {
                 }
                 PushButton {
                     pal: look
-                    touch: root.compact
+                    touch: root.touch
                     visible: root.phase === "message"
                     primary: !root.info.link
                     text: "Copy"
@@ -191,21 +192,21 @@ Item {
                 }
                 PushButton {
                     pal: look
-                    touch: root.compact
+                    touch: root.touch
                     visible: root.phase === "ask" || root.phase === "message"
                     text: "Decline"
                     onClicked: Nearby.decline()
                 }
                 PushButton {
                     pal: look
-                    touch: root.compact
+                    touch: root.touch
                     visible: root.phase === "receiving"
                     text: "Stop"
                     onClicked: Nearby.cancelIncoming()
                 }
                 PushButton {
                     pal: look
-                    touch: root.compact
+                    touch: root.touch
                     visible: root.phase === "done" && (root.info.saved || []).length === 1
                     primary: true
                     text: "Open"
@@ -213,14 +214,14 @@ Item {
                 }
                 PushButton {
                     pal: look
-                    touch: root.compact
+                    touch: root.touch
                     visible: root.phase === "done"
                     text: "Show in Files"
                     onClicked: Nearby.revealReceived()
                 }
                 PushButton {
                     pal: look
-                    touch: root.compact
+                    touch: root.touch
                     visible: root.phase === "done" || root.phase === "failed"
                     text: "Close"
                     onClicked: Nearby.closeIncoming()

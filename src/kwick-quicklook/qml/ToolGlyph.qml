@@ -8,7 +8,7 @@ Rectangle {
     property bool enabled: true
     property bool tipAbove: false
     property bool active: false
-    property bool touch: theme && theme.compact === true
+    property bool touch: theme && (theme.touch === true || theme.compact === true)
     signal clicked()
 
     width: touch ? 44 : 30
@@ -23,6 +23,8 @@ Rectangle {
         height: button.touch ? 20 : 18
         sourceSize: Qt.size(40, 40)
         source: button.theme.glyph(button.icon, button.theme.label)
+        asynchronous: true
+        cache: true
         smooth: true
     }
 

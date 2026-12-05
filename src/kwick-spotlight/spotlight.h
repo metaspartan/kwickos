@@ -9,6 +9,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QSet>
+#include <QTimer>
 
 class QAction;
 class QFileSystemWatcher;
@@ -109,6 +110,7 @@ private:
     LayerShellQt::Window *m_layer = nullptr;
     QAction *m_action = nullptr;
     QFileSystemWatcher *m_watcher = nullptr;
+    QTimer m_fileTimer;
     QList<KPluginMetaData> m_pendingRunners;
     QSet<QString> m_loaded;
     QString m_desktop;
@@ -117,6 +119,8 @@ private:
     QString m_layout;
     QString m_material = QStringLiteral("solid");
     QString m_launched;
+    QString m_filesStamp;
+    QString m_envStamp;
     int m_cornerRadius = 10;
     QColor m_accent;
     bool m_layered = false;

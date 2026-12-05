@@ -51,13 +51,19 @@ Item {
         anchors.fill: parent
         visible: avatar.busy
         property real value: avatar.progress
-        property real spin: 0
+        property bool modeWaiting: avatar.waiting
         property color ink: avatar.pal.accent
         property color track: avatar.pal.hairline
-        onValueChanged: requestPaint()
-        onSpinChanged: requestPaint()
-        onInkChanged: requestPaint()
-        onVisibleChanged: requestPaint()
+        readonly property bool spinning: avatar.busy && avatar.waiting && avatar.visible && Qt.application.state === Qt.ApplicationActive && (!avatar.pal || !avatar.pal.reduceMotion)
+        onValueChanged: if (visible) requestPaint()
+        onModeWaitingChanged: {
+            if (!modeWaiting)
+                rotation = 0
+            if (visible)
+                requestPaint()
+        }
+        onInkChanged: if (visible) requestPaint()
+        onVisibleChanged: if (visible) requestPaint()
         onPaint: {
             const ctx = getContext("2d")
             ctx.reset()
@@ -71,17 +77,16 @@ Item {
             ctx.strokeStyle = String(ink)
             ctx.beginPath()
             if (avatar.waiting) {
-                const start = spin * Math.PI * 2 - Math.PI / 2
-                ctx.arc(width / 2, height / 2, r, start, start + Math.PI * 0.55)
+                ctx.arc(width / 2, height / 2, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 0.55)
             } else {
                 ctx.arc(width / 2, height / 2, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.02, Math.min(1, value)))
             }
             ctx.stroke()
         }
-        NumberAnimation on spin {
-            running: avatar.busy && avatar.waiting
+        NumberAnimation on rotation {
+            running: ring.spinning
             from: 0
-            to: 1
+            to: 360
             duration: 1100
             loops: Animation.Infinite
         }

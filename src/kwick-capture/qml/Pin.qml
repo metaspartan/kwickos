@@ -70,7 +70,7 @@ Item {
         opacity: root.fade
 
         Repeater {
-            model: 6
+            model: pal.efficient ? 0 : 6
             Rectangle {
                 required property int index
                 readonly property real spread: (index + 1) * 2.5
@@ -88,9 +88,10 @@ Item {
         Image {
             anchors.fill: parent
             source: root.source
-            sourceSize: Qt.size(Math.max(1, root.imageWidth * 2), Math.max(1, root.imageHeight * 2))
+            sourceSize: Qt.size(Math.min(pal.efficient ? 1200 : 2400, Math.max(1, root.imageWidth * 2)), Math.min(pal.efficient ? 1200 : 2400, Math.max(1, root.imageHeight * 2)))
+            asynchronous: true
             smooth: true
-            mipmap: true
+            mipmap: !pal.efficient
             fillMode: Image.Stretch
         }
 

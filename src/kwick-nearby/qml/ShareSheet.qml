@@ -8,6 +8,7 @@ Rectangle {
     focus: true
 
     readonly property bool compact: width < 480
+    readonly property bool touch: compact || look.touch
     readonly property int pad: compact ? 14 : 20
     property string pinFor: ""
     property string pinAlias: ""
@@ -89,7 +90,7 @@ Rectangle {
         PushButton {
             id: addButton
             pal: look
-            touch: root.compact
+            touch: root.touch
             x: root.compact ? root.pad : parent.width - width - root.pad
             y: root.compact ? headerTop.y + headerTop.height + 10 : Math.round((parent.height - height) / 2)
             width: root.compact ? parent.width - root.pad * 2 : implicitWidth
@@ -280,7 +281,7 @@ Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        height: root.compact ? 110 : 54
+        height: root.compact ? 110 : (root.touch ? 64 : 54)
         color: look.toolbar
 
         Rectangle {
@@ -308,7 +309,7 @@ Rectangle {
                 id: visibilityButton
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.min(visRow.implicitWidth + 16, Math.max(60, discoverRow.width - discoverLabel.implicitWidth - 4))
-                height: root.compact ? 44 : 30
+                height: root.touch ? 44 : 30
                 radius: 6
                 color: visArea.pressed ? look.pressed : visArea.containsMouse || visibility.open ? look.hover : "transparent"
                 Row {
@@ -322,7 +323,7 @@ Rectangle {
                         text: Nearby.visibilityText
                         color: look.accent
                         font.family: look.sans
-                        font.pixelSize: root.compact ? 13 : 12
+                        font.pixelSize: root.touch ? 13 : 12
                         font.weight: Font.Medium
                         elide: Text.ElideRight
                     }
@@ -349,7 +350,7 @@ Rectangle {
         PushButton {
             id: doneButton
             pal: look
-            touch: root.compact
+            touch: root.touch
             x: root.compact ? root.pad : parent.width - width - 16
             y: root.compact ? footer.height - height - 12 : Math.round((parent.height - height) / 2)
             width: root.compact ? parent.width - root.pad * 2 : implicitWidth
@@ -407,7 +408,7 @@ Rectangle {
                 }
                 Rectangle {
                     width: parent.width
-                    height: root.compact ? 44 : 34
+                    height: root.touch ? 44 : 34
                     radius: Math.round(look.small)
                     color: look.field
                     border.width: 1
@@ -433,7 +434,7 @@ Rectangle {
                     spacing: 8
                     PushButton {
                         pal: look
-                        touch: root.compact
+                        touch: root.touch
                         text: "Cancel"
                         onClicked: {
                             Nearby.cancelSend(root.pinFor)
@@ -443,7 +444,7 @@ Rectangle {
                     PushButton {
                         id: sendPin
                         pal: look
-                        touch: root.compact
+                        touch: root.touch
                         primary: true
                         text: "Send"
                         enabled: pinField.text.length >= 4

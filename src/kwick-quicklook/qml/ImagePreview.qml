@@ -6,6 +6,7 @@ Item {
     required property var theme
     property real zoom: 1
     property real crispZoom: 1
+    readonly property bool pinching: pinch.active
     readonly property bool animated: ql.kind === "animation"
     readonly property bool vector: ql.kind === "svg"
     readonly property real dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
@@ -70,8 +71,8 @@ Item {
             asynchronous: true
             cache: false
             smooth: true
-            mipmap: true
-            playing: view.animated
+            mipmap: !view.theme.efficient
+            playing: view.animated && ql.shown && Qt.application.state === Qt.ApplicationActive
         }
 
         Image {
@@ -87,9 +88,9 @@ Item {
             asynchronous: true
             cache: false
             smooth: true
-            mipmap: !view.vector
+            mipmap: !view.vector && !view.theme.efficient
             sourceSize: view.vector ? Qt.size(Math.ceil(flick.width * view.dpr), Math.ceil(flick.height * view.dpr))
-                                    : Qt.size(Math.min(ql.imageSize.width > 0 ? ql.imageSize.width : 4096, 4096), Math.min(ql.imageSize.height > 0 ? ql.imageSize.height : 4096, 4096))
+                                    : Qt.size(Math.min(ql.imageSize.width > 0 ? ql.imageSize.width : (view.theme.efficient ? 2048 : 4096), view.theme.efficient ? 2048 : 4096), Math.min(ql.imageSize.height > 0 ? ql.imageSize.height : (view.theme.efficient ? 2048 : 4096), view.theme.efficient ? 2048 : 4096))
         }
 
         Image {
@@ -104,7 +105,7 @@ Item {
             asynchronous: true
             cache: false
             smooth: true
-            sourceSize: Qt.size(Math.min(16384, Math.ceil(view.fitW * view.crispZoom * view.dpr)), Math.min(16384, Math.ceil(view.fitH * view.crispZoom * view.dpr)))
+            sourceSize: Qt.size(Math.min(view.theme.efficient ? 4096 : 16384, Math.ceil(view.fitW * view.crispZoom * view.dpr)), Math.min(view.theme.efficient ? 4096 : 16384, Math.ceil(view.fitH * view.crispZoom * view.dpr)))
         }
     }
 

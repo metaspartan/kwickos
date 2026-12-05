@@ -7,12 +7,14 @@ Item {
     implicitWidth: 150
     implicitHeight: 150
 
+    readonly property bool pulsing: active && visible && Qt.application.state === Qt.ApplicationActive && (!pal || !pal.reduceMotion)
+
     Repeater {
-        model: 3
+        model: radar.pal && radar.pal.efficient ? 1 : 3
         Rectangle {
             id: ring
             required property int index
-            property real phase: 0
+            property real phase
             anchors.centerIn: parent
             width: 56 + (radar.width - 56) * phase
             height: width
@@ -20,9 +22,9 @@ Item {
             color: "transparent"
             border.width: 1.5
             border.color: radar.pal.accent
-            opacity: radar.active ? (1 - phase) * 0.55 : (index === 0 ? 0.25 : 0)
+            opacity: radar.pulsing ? (1 - phase) * 0.55 : (index === 0 ? 0.25 : 0)
             SequentialAnimation on phase {
-                running: radar.active
+                running: radar.pulsing
                 loops: Animation.Infinite
                 PauseAnimation { duration: ring.index * 800 }
                 NumberAnimation { from: 0; to: 1; duration: 2400; easing.type: Easing.OutCubic }

@@ -2,7 +2,7 @@
 Type=Application
 Name=Send Nearby
 GenericName=Share Files with Nearby Devices
-Comment=Send files and text to phones and computers nearby. Works with LocalSend on Android, iPhone, Windows, macOS and Linux.
+Comment=Send files and text to phones and computers nearby. Works with LocalSend on phones, tablets, and desktops.
 Keywords=airdrop;nearby;send nearby;nearby share;share;send;localsend;quick share;transfer;phone;file transfer;
 Exec=/usr/bin/kwick-nearby --share %F
 Icon=kwick-nearby

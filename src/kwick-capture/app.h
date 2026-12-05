@@ -41,6 +41,9 @@ class App : public QObject
     Q_PROPERTY(QColor accent READ accent NOTIFY themeChanged)
     Q_PROPERTY(int radius READ radius NOTIFY themeChanged)
     Q_PROPERTY(QString layout READ layout NOTIFY themeChanged)
+    Q_PROPERTY(bool efficient READ efficient NOTIFY themeChanged)
+    Q_PROPERTY(bool reduceMotion READ reduceMotion NOTIFY themeChanged)
+    Q_PROPERTY(bool touchMode READ touchMode NOTIFY themeChanged)
     Q_PROPERTY(bool layered READ layered CONSTANT)
     Q_PROPERTY(QString desktop READ desktop CONSTANT)
     Q_PROPERTY(QString mode READ mode WRITE setMode NOTIFY optionsChanged)
@@ -83,6 +86,9 @@ public:
     QColor accent() const;
     int radius() const;
     QString layout() const;
+    bool efficient() const;
+    bool reduceMotion() const;
+    bool touchMode() const;
     bool layered() const;
     QString desktop() const;
     QString mode() const;
@@ -288,6 +294,9 @@ private:
     bool m_dark = true;
     QColor m_accent;
     int m_radius = 10;
+    bool m_efficient = false;
+    bool m_reduceMotion = false;
+    bool m_touchMode = false;
     QString m_mode = QStringLiteral("selection");
     QString m_saveTo = QStringLiteral("pictures");
     int m_timer = 0;

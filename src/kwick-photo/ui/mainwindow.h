@@ -98,6 +98,8 @@ private:
     QWidget *m_header = nullptr;
     QStackedWidget *m_options = nullptr;
     QLabel *m_toolLabel = nullptr;
+    QToolButton *m_zoomOutBtn = nullptr;
+    QToolButton *m_zoomInBtn = nullptr;
     QToolButton *m_sidebarBtn = nullptr;
     QPushButton *m_exportBtn = nullptr;
     QSplitter *m_mainSplit = nullptr;

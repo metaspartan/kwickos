@@ -224,6 +224,10 @@ pub fn gtk_css(p: &Palette) -> String {
          .kb-urlbox button.kb-zoom {{ padding: 0 6px; font-size: 11px; font-weight: 600; color: {sub}; }}\n\
          .kb-urlbox .kb-sec {{ color: {sub}; margin-right: 2px; }}\n\
          .kb-urlbox button.accent, .kb-toolbar button.accent {{ color: {a}; }}\n\
+         .kb-urlbox button.kb-reader-active {{ background: alpha({a}, 0.16); color: {a}; }}\n\
+         .kb-urlbox button.kb-reader-active:hover {{ background: alpha({a}, 0.24); }}\n\
+         .kb-urlbox button.kb-url-clear {{ color: {sub}; }}\n\
+         .kb-urlbox button.kb-url-clear:hover {{ color: {t}; background: {hover}; }}\n\
          .kb-status {{ background: {pop}; color: {sub}; border-radius: 0 {cr}px 0 0; padding: 3px 8px; font-size: 12px; box-shadow: 0 0 0 1px {line}; }}\n\
          .kb-url-secure {{ color: {sub}; }}\n\
          .kb-url-insecure {{ color: #d70015; }}\n\
@@ -242,7 +246,12 @@ pub fn gtk_css(p: &Palette) -> String {
          .kb-vtabs row:hover button.circular, .kb-vtabs row:selected button.circular {{ opacity: 1; }}\n\
          .kb-dim {{ color: {sub}; }}\n\
          .kb-findbar {{ background: {tb}; border-top: 1px solid {line}; padding: 4px 8px; }}\n\
-         .kb-findbar entry {{ background: {field}; border-radius: {cr}px; min-height: 26px; box-shadow: inset 0 0 0 1px {fstroke}; }}\n\
+         .kb-findbar entry {{ background: {field}; border-radius: {cr}px; min-width: 0; min-height: 26px; box-shadow: inset 0 0 0 1px {fstroke}; }}\n\
+         .kb-findbar entry text {{ min-width: 0; }}\n\
+         .kb-findbar entry.error {{ box-shadow: inset 0 0 0 1.5px #d70015; }}\n\
+         .kb-findbar button.flat {{ min-width: 28px; min-height: 26px; padding: 0 4px; border-radius: {cr}px; color: {t}; }}\n\
+         .kb-findbar button.flat:hover {{ background: {hover}; }}\n\
+         .kb-findbar .kb-find-count {{ font-size: 12px; font-variant-numeric: tabular-nums; padding: 0 2px; }}\n\
          .kb-agent-banner {{ background: alpha({a}, 0.14); color: {t}; border-bottom: 1px solid alpha({a}, 0.35); padding: 4px 10px; }}\n\
          .kb-agent-banner button {{ background: {a}; color: {af}; border-radius: {cr}px; padding: 2px 12px; font-weight: 600; }}\n\
          .kb-infobar {{ background: {card}; color: {t}; border-bottom: 1px solid {line}; padding: 6px 10px; }}\n\
@@ -257,6 +266,7 @@ pub fn gtk_css(p: &Palette) -> String {
          .kb-private .kb-toolbar {{ background: {ptb}; color: #ffffff; }}\n\
          .kb-private .kb-urlbox {{ background: rgba(255,255,255,0.14); }}\n\
          .kb-private .kb-urlbox entry.kb-url, .kb-private .kb-urlbox .kb-sec, .kb-private .kb-urlbox button {{ color: #ffffff; }}\n\
+         .kb-private .kb-urlbox button.kb-reader-active {{ background: rgba(255,255,255,0.24); color: #ffffff; }}\n\
          .kb-private .kb-toolbar button.flat, .kb-private .kb-tab-btn button {{ color: #ffffff; }}\n\
          .kb-tab-btn button {{ min-width: 28px; min-height: 26px; padding: 0 4px; border-radius: {cr}px; color: {t}; background: transparent; box-shadow: none; }}\n\
          .kb-tab-btn button:hover {{ background: {hover}; }}\n\
@@ -345,8 +355,12 @@ pub fn gtk_css(p: &Palette) -> String {
          .kb-touch .kb-urlbox button {{ min-width: 32px; min-height: 32px; padding: 0; border-radius: 16px; }}\n\
          .kb-touch .kb-tabstrip tabbar tab {{ min-height: 38px; }}\n\
          .kb-touch .kb-suggest row {{ min-height: 44px; padding: 8px 12px; }}\n\
-         .kb-touch .kb-findbar {{ padding: 6px 10px; }}\n\
-         .kb-touch .kb-findbar entry {{ min-height: 38px; }}\n\
+         .kb-touch .kb-findbar {{ padding: 6px 8px; }}\n\
+         .kb-touch .kb-findbar entry {{ min-height: 36px; }}\n\
+         .kb-touch .kb-findbar button.flat {{ min-width: 34px; min-height: 36px; padding: 0; border-radius: 10px; }}\n\
+         .kb-narrow .kb-findbar {{ padding: 5px 6px; }}\n\
+         .kb-narrow .kb-findbar button.flat {{ min-width: 32px; min-height: 34px; padding: 0; }}\n\
+         .kb-narrow .kb-findbar .kb-find-count {{ font-size: 11.5px; }}\n\
          .kb-compact .kb-toolbar {{ padding: 5px 8px; }}\n\
          .kb-bottom-bar {{ background: {bar_bg}; color: {t}; border-top: 1px solid {bar_line}; padding: 6px 8px; min-height: 40px; }}\n\
          .kb-bottom-bar button.flat, .kb-bottom-bar menubutton > button, .kb-bottom-bar .kb-tab-btn button {{ min-width: 38px; min-height: 40px; padding: 0; margin: 0; border-radius: 10px; color: {t}; background: transparent; box-shadow: none; }}\n\
@@ -471,6 +485,9 @@ mod tests {
         assert_eq!(h.accent, "#3584e4");
         assert!(gtk_css(&h).contains(".kb-helsinki"));
         assert!(gtk_css(&h).contains(".kb-touch .kb-urlbox"));
+        assert!(gtk_css(&h).contains(".kb-reader-active"));
+        assert!(gtk_css(&h).contains(".kb-url-clear"));
+        assert!(gtk_css(&h).contains(".kb-narrow .kb-findbar"));
         assert!(page_css(&h).contains("color-scheme: light"));
         assert!(page_css(&h).contains("@media (max-width: 640px)"));
     }

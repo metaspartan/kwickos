@@ -1,6 +1,8 @@
 #include "appindex.h"
 
 #include <KApplicationTrader>
+#include <KConfigGroup>
+#include <KDesktopFile>
 
 #include <QCollator>
 #include <QDateTime>
@@ -153,6 +155,49 @@ QString canonical(const QString &dir)
     const QString c = QFileInfo(dir).canonicalFilePath();
     return c.isEmpty() ? QDir::cleanPath(dir) : c;
 }
+
+QString desktopId(const QDir &base, const QString &file)
+{
+    const QString rel = base.relativeFilePath(file);
+    return rel.left(rel.size() - Desktop.size()).replace(QLatin1Char('/'), QLatin1Char('-'));
+}
+
+bool hasDesktopEntry(const QString &file)
+{
+    KDesktopFile df(file);
+    return df.hasGroup(QStringLiteral("Desktop Entry"));
+}
+
+bool isVisibleDesktop(const KDesktopFile &df, const KService::Ptr &s)
+{
+    if (df.desktopGroup().readEntry("Hidden", false) || df.noDisplay()) {
+        return false;
+    }
+    return s->isValid() && s->isApplication() && !s->noDisplay() && !s->terminal() && s->showInCurrentDesktop() && s->showOnCurrentPlatform() && !s->name().trimmed().isEmpty();
+}
+
+QString highestPriorityFile(const QString &path, const QString &storageId, const QStringList &stdDirs)
+{
+    QString rel;
+    const QString canonPath = canonical(path);
+    for (const QString &dir : stdDirs) {
+        const QString canonDir = canonical(dir);
+        if (!canonDir.isEmpty() && canonPath.startsWith(canonDir + QLatin1Char('/'))) {
+            rel = QDir(canonDir).relativeFilePath(canonPath);
+            break;
+        }
+    }
+    if (!rel.isEmpty()) {
+        const QString located = QStandardPaths::locate(QStandardPaths::ApplicationsLocation, rel);
+        if (!located.isEmpty()) {
+            return located;
+        }
+    }
+    if (!storageId.isEmpty() && storageId != rel) {
+        return QStandardPaths::locate(QStandardPaths::ApplicationsLocation, storageId);
+    }
+    return QString();
+}
 }
 
 QList<AppGroup> AppIndex::groups()
@@ -304,6 +349,28 @@ QStringList AppIndex::extraDirs()
     return out;
 }
 
+QStringList AppIndex::sourceDirs(const QStringList &extra)
+{
+    QStringList out;
+    QSet<QString> seen;
+    auto add = [&](const QStringList &list) {
+        for (const QString &dir : list) {
+            if (!QFileInfo(dir).isDir()) {
+                continue;
+            }
+            const QString c = canonical(dir);
+            if (seen.contains(c)) {
+                continue;
+            }
+            seen.insert(c);
+            out << dir;
+        }
+    };
+    add(QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation));
+    add(extra);
+    return out;
+}
+
 QString AppIndex::fingerprint(const QStringList &dirs)
 {
     QString out;
@@ -355,28 +422,70 @@ QList<AppEntry> AppIndex::load(const QStringList &extra, const QStringList &skip
     for (const QString &id : skip) {
         seen.insert(id);
     }
+    const QStringList stdDirs = QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation);
     const KService::List services = KApplicationTrader::query([](const KService::Ptr &s) {
         return s->isApplication() && !s->noDisplay() && !s->terminal() && s->showInCurrentDesktop() && s->showOnCurrentPlatform() && !s->name().trimmed().isEmpty();
     });
     for (const KService::Ptr &s : services) {
-        AppEntry e = entryFor(s, resolvePath(s->entryPath()));
+        const QString path = resolvePath(s->entryPath());
+        AppEntry e = entryFor(s, path);
         if (seen.contains(e.id)) {
             continue;
+        }
+        const QString top = highestPriorityFile(path, e.storageId, stdDirs);
+        if (!top.isEmpty() && canonical(top) != canonical(path)) {
+            KDesktopFile df(top);
+            if (df.hasGroup(QStringLiteral("Desktop Entry"))) {
+                seen.insert(e.id);
+                if (df.desktopGroup().readEntry("Hidden", false) || df.noDisplay()) {
+                    continue;
+                }
+                KService::Ptr overrideService(new KService(&df, top));
+                if (!isVisibleDesktop(df, overrideService)) {
+                    continue;
+                }
+                const QString id = e.id;
+                e = entryFor(overrideService, top);
+                e.id = id;
+                e.storageId = id + Desktop;
+                out << e;
+                continue;
+            }
         }
         seen.insert(e.id);
         out << e;
     }
-    QStringList dirs = extra;
+    QStringList dirs;
     const bool fallback = services.isEmpty();
     if (fallback) {
-        const QStringList stdDirs = QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation);
-        for (const QString &d : stdDirs) {
-            if (!dirs.contains(d)) {
-                dirs << d;
+        dirs = sourceDirs(extra);
+    } else {
+        if (!extra.isEmpty()) {
+            for (const QString &dir : stdDirs) {
+                if (!QFileInfo(dir).isDir()) {
+                    continue;
+                }
+                const QDir base(dir);
+                QDirIterator it(dir, {QStringLiteral("*.desktop")}, QDir::Files | QDir::Readable, QDirIterator::Subdirectories | QDirIterator::FollowSymlinks);
+                while (it.hasNext()) {
+                    const QString file = it.next();
+                    const QString id = desktopId(base, file);
+                    if (seen.contains(id)) {
+                        continue;
+                    }
+                    if (hasDesktopEntry(file)) {
+                        seen.insert(id);
+                    }
+                }
             }
         }
+        dirs = extra;
     }
     for (const QString &dir : std::as_const(dirs)) {
+        if (!QFileInfo(dir).isDir()) {
+            continue;
+        }
+        const QDir base(dir);
         QDirIterator it(dir, {QStringLiteral("*.desktop")}, QDir::Files | QDir::Readable, QDirIterator::Subdirectories | QDirIterator::FollowSymlinks);
         QStringList files;
         while (it.hasNext()) {
@@ -384,16 +493,22 @@ QList<AppEntry> AppIndex::load(const QStringList &extra, const QStringList &skip
         }
         std::sort(files.begin(), files.end());
         for (const QString &file : std::as_const(files)) {
-            const QString rel = QDir(dir).relativeFilePath(file);
-            const QString id = rel.left(rel.size() - Desktop.size()).replace(QLatin1Char('/'), QLatin1Char('-'));
+            const QString id = desktopId(base, file);
             if (seen.contains(id)) {
                 continue;
             }
-            KService::Ptr s(new KService(file));
-            if (!s->isValid() || !s->isApplication() || s->noDisplay() || (fallback && s->terminal()) || !s->showInCurrentDesktop() || !s->showOnCurrentPlatform() || s->name().trimmed().isEmpty()) {
+            KDesktopFile df(file);
+            if (!df.hasGroup(QStringLiteral("Desktop Entry"))) {
                 continue;
             }
             seen.insert(id);
+            if (df.desktopGroup().readEntry("Hidden", false) || df.noDisplay()) {
+                continue;
+            }
+            KService::Ptr s(new KService(&df, file));
+            if (!isVisibleDesktop(df, s)) {
+                continue;
+            }
             AppEntry e = entryFor(s, file);
             e.id = id;
             e.storageId = id + Desktop;

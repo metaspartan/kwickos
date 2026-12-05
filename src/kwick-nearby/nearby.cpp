@@ -29,6 +29,7 @@
 #include <QQuickItem>
 #include <QQuickView>
 #include <QRegularExpression>
+#include <QScreen>
 #include <QStandardPaths>
 #include <QUrl>
 
@@ -42,6 +43,18 @@ QString readKwick(const QString &name)
 {
     QFile file(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/kwick/") + name);
     return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()).trimmed() : QString();
+}
+
+QString keyValue(const QString &text, const QString &key)
+{
+    const QString prefix = key + QLatin1Char('=');
+    for (const QString &line : text.split(QLatin1Char('\n'))) {
+        const QString trimmed = line.trimmed();
+        if (trimmed.startsWith(prefix)) {
+            return trimmed.mid(prefix.size()).trimmed();
+        }
+    }
+    return {};
 }
 
 QString detectDesktop()
@@ -148,18 +161,22 @@ Nearby::Nearby(QObject *parent)
     connect(&m_watcher, &QFileSystemWatcher::fileChanged, &m_reload, qOverload<>(&QTimer::start));
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, &m_reload, qOverload<>(&QTimer::start));
 
-    m_expiry.setInterval(10000);
+    m_expiry.setSingleShot(true);
     connect(&m_expiry, &QTimer::timeout, this, [this]() {
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        bool expired = false;
         if (m_settings.visibility == QLatin1String("everyone") && m_settings.everyoneUntil > 0 && now >= m_settings.everyoneUntil) {
             m_settings.visibility = QStringLiteral("contacts");
             m_settings.everyoneUntil = 0;
             m_settings.save();
             updateNetwork();
+            expired = true;
         }
-        Q_EMIT configChanged();
+        if (expired || (m_sheet && m_sheet->isVisible())) {
+            Q_EMIT configChanged();
+        }
+        syncExpiry();
     });
-    m_expiry.start();
 
     m_idle.setSingleShot(true);
     m_idle.setInterval(20000);
@@ -171,6 +188,9 @@ Nearby::Nearby(QObject *parent)
 
     m_reannounce.setInterval(5000);
     connect(&m_reannounce, &QTimer::timeout, this, [this]() {
+        if (!m_sheet || !m_sheet->isVisible()) {
+            return;
+        }
         m_discovery->announce();
         pruneDevices();
     });
@@ -234,6 +254,19 @@ void Nearby::reloadSettings()
     }
     Q_EMIT configChanged();
     updateNetwork();
+    syncExpiry();
+}
+
+void Nearby::syncExpiry()
+{
+    if (m_settings.visibility != QLatin1String("everyone") || m_settings.everyoneUntil <= 0) {
+        m_expiry.stop();
+        return;
+    }
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const qint64 remaining = std::max<qint64>(1000, m_settings.everyoneUntil - now + 200);
+    const int nextMs = m_sheet && m_sheet->isVisible() ? int(std::min<qint64>(remaining, 15000)) : int(std::min<qint64>(remaining, 600000));
+    m_expiry.start(nextMs);
 }
 
 void Nearby::refreshTheme()
@@ -245,8 +278,16 @@ void Nearby::refreshTheme()
     if (numeric) {
         radius = fileRadius;
     }
+    const bool efficient = keyValue(readKwick(QStringLiteral("performance")), QStringLiteral("efficient")) == QLatin1String("true");
+    const QString touchText = readKwick(QStringLiteral("touch"));
+    const QString targets = keyValue(touchText, QStringLiteral("targets"));
+    const bool touchMode = targets == QLatin1String("on") || ((targets.isEmpty() || targets == QLatin1String("auto")) && keyValue(touchText, QStringLiteral("tabletnow")) == QLatin1String("yes"));
     KSharedConfig::Ptr globals = KSharedConfig::openConfig(QStringLiteral("kdeglobals"));
     globals->reparseConfiguration();
+    const QString factor = KConfigGroup(globals, QStringLiteral("KDE")).readEntry("AnimationDurationFactor", QString()).trimmed();
+    bool factorNum = false;
+    const double animFactor = factor.toDouble(&factorNum);
+    const bool reduceMotion = keyValue(readKwick(QStringLiteral("a11y")), QStringLiteral("motion")) == QLatin1String("reduced") || (factorNum && animFactor <= 0.0);
     const QString raw = KConfigGroup(globals, QStringLiteral("General")).readEntry("AccentColor", QString()).trimmed();
     const QStringList channels = raw.split(QLatin1Char(','));
     QColor accent;
@@ -258,10 +299,13 @@ void Nearby::refreshTheme()
     if (!accent.isValid()) {
         accent = dark ? QColor(QStringLiteral("#ff9f0a")) : QColor(QStringLiteral("#ff9500"));
     }
-    if (dark != m_dark || radius != m_radius || accent != m_accent) {
+    if (dark != m_dark || radius != m_radius || accent != m_accent || efficient != m_efficient || reduceMotion != m_reduceMotion || touchMode != m_touchMode) {
         m_dark = dark;
         m_radius = radius;
         m_accent = accent;
+        m_efficient = efficient;
+        m_reduceMotion = reduceMotion;
+        m_touchMode = touchMode;
         Q_EMIT themeChanged();
     }
 }
@@ -559,8 +603,14 @@ void Nearby::openSheet(const QStringList &paths, const QString &text, bool compo
     m_sheet->setIcon(QIcon::fromTheme(QStringLiteral("kwick-nearby")));
     m_sheet->setColor(m_dark ? QColor(30, 30, 30) : QColor(246, 246, 246));
     m_sheet->setResizeMode(QQuickView::SizeRootObjectToView);
-    const QSize size(600, 452);
-    m_sheet->setMinimumSize(QSize(320, 400));
+    QSize size(600, 452);
+    if (QScreen *scr = m_sheet->screen() ? m_sheet->screen() : QGuiApplication::primaryScreen()) {
+        const QSize avail = scr->availableSize();
+        if (avail.isValid()) {
+            size = QSize(std::min(size.width(), std::max(320, avail.width() - 16)), std::min(size.height(), std::max(360, avail.height() - 24)));
+        }
+    }
+    m_sheet->setMinimumSize(QSize(320, 360).boundedTo(size));
     m_sheet->resize(size);
     connect(m_sheet, &QWindow::visibleChanged, this, [this](bool visible) {
         if (!visible) {
@@ -573,6 +623,7 @@ void Nearby::openSheet(const QStringList &paths, const QString &text, bool compo
     m_searching = true;
     Q_EMIT searchingChanged();
     updateNetwork();
+    syncExpiry();
     m_discovery->announce();
     for (const Device &d : std::as_const(m_devices)) {
         m_discovery->registerWith(d.ip, d.port, d.protocol, d.protocol == QLatin1String("https") ? d.fingerprint : QString(), false);
@@ -595,6 +646,7 @@ void Nearby::closeSheet()
     m_searchTimer.stop();
     m_searching = false;
     updateNetwork();
+    syncExpiry();
     scheduleIdle();
 }
 
@@ -851,6 +903,7 @@ void Nearby::setVisibility(const QString &mode)
     m_settings.save();
     Q_EMIT configChanged();
     updateNetwork();
+    syncExpiry();
 }
 
 void Nearby::openSettings()

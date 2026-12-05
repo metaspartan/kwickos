@@ -273,32 +273,32 @@ Item {
             id: footer
             anchors.bottom: parent.bottom
             width: parent.width
-            height: 64
+            height: footerFlow.implicitHeight + 24
             color: "transparent"
             Rectangle {
                 width: parent.width
                 height: 1
                 color: look.line
             }
-            Btn {
-                visible: sheet.existing !== null
-                x: 22
-                anchors.verticalCenter: parent.verticalCenter
-                text: "Remove"
-                destructive: true
-                onClicked: {
-                    Capture.destinations.remove(sheet.existing.id)
-                    sheet.close()
-                }
-            }
-            Row {
-                anchors.right: parent.right
-                anchors.rightMargin: 22
-                anchors.verticalCenter: parent.verticalCenter
+            Flow {
+                id: footerFlow
+                x: 16
+                y: 12
+                width: parent.width - 32
+                layoutDirection: Qt.RightToLeft
                 spacing: 8
-                Btn { text: "Cancel"; onClicked: sheet.close() }
-                Btn { text: "Save and Test"; onClicked: sheet.submit(true) }
                 Btn { text: "Save"; primary: true; onClicked: sheet.submit(false) }
+                Btn { text: card.width < 460 ? "Test" : "Save and Test"; onClicked: sheet.submit(true) }
+                Btn { text: "Cancel"; onClicked: sheet.close() }
+                Btn {
+                    visible: sheet.existing !== null
+                    text: "Remove"
+                    destructive: true
+                    onClicked: {
+                        Capture.destinations.remove(sheet.existing.id)
+                        sheet.close()
+                    }
+                }
             }
         }
     }

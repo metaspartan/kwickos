@@ -109,7 +109,7 @@ Item {
                 }
                 Text { topPadding: 8; text: "Capture"; color: look.text; font.family: look.sans; font.pixelSize: look.uiSize; font.weight: Font.Medium }
                 Choice {
-                    width: 260
+                    width: Math.min(parent.width, 260)
                     menu: sheet.menu
                     options: sheet.modes
                     current: { sheet.stamp; return sheet.flow.mode }
@@ -152,7 +152,7 @@ Item {
                 }
                 Choice {
                     visible: sheet.has("upload")
-                    width: 260
+                    width: Math.min(parent.width, 260)
                     menu: sheet.menu
                     options: {
                         sheet.stamp

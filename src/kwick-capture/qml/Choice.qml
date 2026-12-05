@@ -21,7 +21,7 @@ Rectangle {
     }
 
     implicitWidth: Math.max(150, text.implicitWidth + 44)
-    implicitHeight: look.controlHeight
+    implicitHeight: look.touch ? 44 : look.controlHeight
     radius: look.controlRadius
     opacity: enabled ? 1 : 0.45
     color: area.pressed ? Qt.darker(look.control, look.light ? 1.06 : 0.9) : area.containsMouse ? Qt.lighter(look.control, look.light ? 1.0 : 1.1) : look.control
@@ -70,7 +70,9 @@ Rectangle {
 
     MouseArea {
         id: area
-        anchors.fill: parent
+        anchors.centerIn: parent
+        width: parent.width
+        height: Math.max(parent.height, 44)
         hoverEnabled: true
         enabled: choice.enabled && choice.menu
         cursorShape: Qt.PointingHandCursor

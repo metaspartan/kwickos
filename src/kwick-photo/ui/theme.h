@@ -25,6 +25,8 @@ public:
     Layout layout() const { return m_layout; }
     bool dark() const;
     bool touch() const { return m_touch; }
+    bool efficient() const { return m_efficient; }
+    bool reduceMotion() const { return m_reduceMotion; }
     int target() const;
     int toolButton() const;
     int iconSize() const;
@@ -64,6 +66,8 @@ private:
     Layout m_layout = Layout::Helsinki;
     bool m_touch = false;
     bool m_large = false;
+    bool m_efficient = false;
+    bool m_reduceMotion = false;
     mutable QHash<QString, QIcon> m_icons;
 };
 

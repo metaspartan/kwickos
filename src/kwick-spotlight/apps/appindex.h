@@ -39,6 +39,7 @@ QString fold(const QString &text);
 int score(const AppEntry &entry, const QString &foldedQuery);
 QList<int> filter(const QList<AppEntry> &entries, const QString &query, const QString &group);
 QStringList extraDirs();
+QStringList sourceDirs(const QStringList &extra);
 QString fingerprint(const QStringList &dirs);
 AppEntry entryFor(const KService::Ptr &service, const QString &path);
 QList<AppEntry> load(const QStringList &extra, const QStringList &skip);

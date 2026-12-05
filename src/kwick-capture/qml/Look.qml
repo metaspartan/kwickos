@@ -7,6 +7,9 @@ QtObject {
     readonly property bool win: layout === "windows"
     readonly property bool gnu: layout === "linux"
     readonly property bool light: !Capture.dark
+    readonly property bool efficient: Capture.efficient
+    readonly property bool reduceMotion: Capture.reduceMotion
+    readonly property bool touch: Capture.touchMode
 
     readonly property string sans: win ? "Selawik" : gnu ? "Ubuntu Sans" : "Inter"
     readonly property string mono: win ? "Cascadia Code" : gnu ? "Ubuntu Sans Mono" : "JetBrains Mono"

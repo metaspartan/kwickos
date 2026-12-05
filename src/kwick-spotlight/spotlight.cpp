@@ -58,6 +58,24 @@ QString readKwick(const QString &name)
     return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()).trimmed() : QString();
 }
 
+QString fileStamp(const QString &path)
+{
+    const QFileInfo info(path);
+    if (!info.exists()) {
+        return QStringLiteral("-");
+    }
+    return QString::number(info.lastModified().toMSecsSinceEpoch()) + QLatin1Char(':') + QString::number(info.size());
+}
+
+QString filesStamp(const QStringList &paths)
+{
+    QString out;
+    for (const QString &path : paths) {
+        out += fileStamp(path) + QLatin1Char(';');
+    }
+    return out;
+}
+
 QString detectDesktop()
 {
     const QString current = qEnvironmentVariable("XDG_CURRENT_DESKTOP").toLower();
@@ -201,15 +219,19 @@ Spotlight::Spotlight(QObject *parent)
 
     QDir().mkpath(configDir() + QStringLiteral("/kwick"));
     refreshFiles();
-    m_watcher = new QFileSystemWatcher(this);
-    watchFiles();
-    connect(m_watcher, &QFileSystemWatcher::directoryChanged, this, [this]() {
+    m_fileTimer.setSingleShot(true);
+    m_fileTimer.setInterval(50);
+    connect(&m_fileTimer, &QTimer::timeout, this, [this]() {
         watchFiles();
         refreshFiles();
     });
+    m_watcher = new QFileSystemWatcher(this);
+    watchFiles();
+    connect(m_watcher, &QFileSystemWatcher::directoryChanged, this, [this]() {
+        m_fileTimer.start();
+    });
     connect(m_watcher, &QFileSystemWatcher::fileChanged, this, [this]() {
-        watchFiles();
-        refreshFiles();
+        m_fileTimer.start();
     });
 
     if (m_desktop == QLatin1String("kde")) {
@@ -277,8 +299,10 @@ Spotlight::~Spotlight()
 void Spotlight::watchFiles()
 {
     const QStringList paths = {configDir() + QStringLiteral("/kwick"), kwickFile(QStringLiteral("layout")), kwickFile(QStringLiteral("appearance"))};
+    const QStringList watchedFiles = m_watcher->files();
+    const QStringList watchedDirs = m_watcher->directories();
     for (const QString &path : paths) {
-        if (QFile::exists(path) && !m_watcher->files().contains(path) && !m_watcher->directories().contains(path)) {
+        if (QFile::exists(path) && !watchedFiles.contains(path) && !watchedDirs.contains(path)) {
             m_watcher->addPath(path);
         }
     }
@@ -286,6 +310,11 @@ void Spotlight::watchFiles()
 
 void Spotlight::refreshFiles()
 {
+    const QString stamp = filesStamp({kwickFile(QStringLiteral("layout")), kwickFile(QStringLiteral("appearance"))});
+    if (stamp == m_filesStamp) {
+        return;
+    }
+    m_filesStamp = stamp;
     QString layout = readKwick(QStringLiteral("layout"));
     if (layout.isEmpty()) {
         layout = QStringLiteral("macos");
@@ -662,36 +691,44 @@ void Spotlight::probeHyprland()
 
 void Spotlight::refreshEnvironment()
 {
-    int radius = 10;
-    const QString kwickRadius = readKwick(QStringLiteral("radius"));
-    bool numeric = false;
-    const int fileRadius = kwickRadius.toInt(&numeric);
-    if (numeric) {
-        radius = fileRadius;
-    }
-    if (m_desktop == QLatin1String("kde")) {
-        KSharedConfig::Ptr kwinrc = KSharedConfig::openConfig(QStringLiteral("kwinrc"));
-        kwinrc->reparseConfiguration();
-        radius = KConfigGroup(kwinrc, QStringLiteral("Round-Corners")).readEntry("Size", radius);
-        radius = KConfigGroup(kwinrc, QStringLiteral("Effect-kwick_liquidglass")).readEntry("Radius", radius);
-    }
-    if (radius != m_cornerRadius) {
-        m_cornerRadius = radius;
-        Q_EMIT cornerRadiusChanged();
-    }
-    KSharedConfig::Ptr globals = KSharedConfig::openConfig(QStringLiteral("kdeglobals"));
-    globals->reparseConfiguration();
-    const QString raw = KConfigGroup(globals, QStringLiteral("General")).readEntry("AccentColor", QString()).trimmed();
-    const QStringList channels = raw.split(QLatin1Char(','));
-    QColor accent;
-    if (channels.size() >= 3) {
-        accent = QColor(channels.at(0).trimmed().toInt(), channels.at(1).trimmed().toInt(), channels.at(2).trimmed().toInt());
-    } else if (QColor::isValidColorName(raw)) {
-        accent = QColor::fromString(raw);
-    }
-    if (accent != m_accent) {
-        m_accent = accent;
-        Q_EMIT accentChanged();
+    const QString envStamp = filesStamp({
+        kwickFile(QStringLiteral("radius")),
+        configDir() + QStringLiteral("/kwinrc"),
+        configDir() + QStringLiteral("/kdeglobals"),
+    });
+    if (envStamp != m_envStamp) {
+        m_envStamp = envStamp;
+        int radius = 10;
+        const QString kwickRadius = readKwick(QStringLiteral("radius"));
+        bool numeric = false;
+        const int fileRadius = kwickRadius.toInt(&numeric);
+        if (numeric) {
+            radius = fileRadius;
+        }
+        if (m_desktop == QLatin1String("kde")) {
+            KSharedConfig::Ptr kwinrc = KSharedConfig::openConfig(QStringLiteral("kwinrc"));
+            kwinrc->reparseConfiguration();
+            radius = KConfigGroup(kwinrc, QStringLiteral("Round-Corners")).readEntry("Size", radius);
+            radius = KConfigGroup(kwinrc, QStringLiteral("Effect-kwick_liquidglass")).readEntry("Radius", radius);
+        }
+        if (radius != m_cornerRadius) {
+            m_cornerRadius = radius;
+            Q_EMIT cornerRadiusChanged();
+        }
+        KSharedConfig::Ptr globals = KSharedConfig::openConfig(QStringLiteral("kdeglobals"));
+        globals->reparseConfiguration();
+        const QString raw = KConfigGroup(globals, QStringLiteral("General")).readEntry("AccentColor", QString()).trimmed();
+        const QStringList channels = raw.split(QLatin1Char(','));
+        QColor accent;
+        if (channels.size() >= 3) {
+            accent = QColor(channels.at(0).trimmed().toInt(), channels.at(1).trimmed().toInt(), channels.at(2).trimmed().toInt());
+        } else if (QColor::isValidColorName(raw)) {
+            accent = QColor::fromString(raw);
+        }
+        if (accent != m_accent) {
+            m_accent = accent;
+            Q_EMIT accentChanged();
+        }
     }
 
     if (m_desktop == QLatin1String("hyprland")) {

@@ -2,6 +2,9 @@ import QtQuick
 
 QtObject {
     readonly property bool dark: Nearby.dark
+    readonly property bool efficient: Nearby.efficient
+    readonly property bool reduceMotion: Nearby.reduceMotion
+    readonly property bool touch: Nearby.touchMode
     readonly property color accent: Nearby.accent
     readonly property color ink: dark ? "#ffffff" : "#000000"
     readonly property color label: Qt.rgba(ink.r, ink.g, ink.b, dark ? 0.92 : 0.86)

@@ -7,7 +7,8 @@ Image {
     height: 20
     source: name === "" ? "" : Nearby.icon(name, tint)
     sourceSize: Qt.size(width * 2, height * 2)
+    asynchronous: true
     smooth: true
-    mipmap: true
+    mipmap: !Nearby.efficient
     cache: true
 }

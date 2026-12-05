@@ -99,8 +99,8 @@ Item {
         environment: SceneEnvironment {
             backgroundMode: SceneEnvironment.Color
             clearColor: view.theme.window
-            antialiasingMode: SceneEnvironment.MSAA
-            antialiasingQuality: SceneEnvironment.High
+            antialiasingMode: view.theme.efficient ? SceneEnvironment.NoAA : SceneEnvironment.MSAA
+            antialiasingQuality: view.theme.efficient ? SceneEnvironment.Medium : SceneEnvironment.High
             tonemapMode: SceneEnvironment.TonemapModeLinear
             lightProbe: Texture { textureData: StudioProbe {} }
             probeExposure: 0.32
@@ -301,9 +301,9 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 16
-        height: 36
-        width: row.implicitWidth + 16
-        radius: 18
+        height: view.theme.touch ? 52 : 36
+        width: Math.min(parent.width - 24, row.implicitWidth + 16)
+        radius: height / 2
         color: view.theme.dark ? Qt.rgba(0.16, 0.16, 0.17, 0.88) : Qt.rgba(1, 1, 1, 0.94)
         border.width: 1
         border.color: view.theme.hairline
@@ -313,6 +313,7 @@ Item {
             anchors.centerIn: parent
             spacing: 4
             ToolGlyph {
+                id: wireBtn
                 theme: view.theme
                 anchors.verticalCenter: parent.verticalCenter
                 icon: view.wire ? "solid" : "wireframe"
@@ -321,6 +322,7 @@ Item {
                 onClicked: view.wire = !view.wire
             }
             ToolGlyph {
+                id: resetBtn
                 theme: view.theme
                 anchors.verticalCenter: parent.verticalCenter
                 icon: "reset"
@@ -330,6 +332,7 @@ Item {
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, Math.max(40, hud.width - 16 - wireBtn.width - resetBtn.width - 8))
                 leftPadding: 6
                 rightPadding: 8
                 text: view.grouped(modelScene.triangles) + " triangles  ·  " + view.dimensions
@@ -337,6 +340,7 @@ Item {
                 font.family: view.theme.sans
                 font.pixelSize: 11
                 font.features: { "tnum": 1 }
+                elide: Text.ElideRight
                 renderType: Text.NativeRendering
             }
         }

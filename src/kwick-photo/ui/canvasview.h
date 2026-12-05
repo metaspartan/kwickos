@@ -104,6 +104,8 @@ protected:
     void keyReleaseEvent(QKeyEvent *event) override;
     void leaveEvent(QEvent *event) override;
     void enterEvent(QEnterEvent *event) override;
+    void showEvent(QShowEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
     bool event(QEvent *event) override;
     void focusOutEvent(QFocusEvent *event) override;
 
@@ -111,6 +113,7 @@ private:
     void onPixels(const QRect &rect);
     void onSize();
     void onSelection();
+    void syncAnts();
     void clampPan();
     void emitView();
     ToolEvent makeEvent(const QPointF &viewPos, Qt::KeyboardModifiers mods, Qt::MouseButtons buttons, Qt::MouseButton button) const;

@@ -41,7 +41,7 @@ Rectangle {
     }
 
     implicitWidth: 260
-    implicitHeight: multiline ? 132 : look.controlHeight + (look.win ? 0 : 2)
+    implicitHeight: multiline ? 132 : (look.touch ? 44 : look.controlHeight + (look.win ? 0 : 2))
     radius: look.controlRadius
     color: look.field
     border.width: editing ? (look.mac ? 3 : look.gnu ? 2 : 1) : (look.gnu ? 0 : 1)

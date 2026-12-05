@@ -6,6 +6,7 @@ Rectangle {
     id: root
 
     readonly property bool dark: ql.dark
+    readonly property bool efficient: ql.efficient
     readonly property color accent: ql.accent
     readonly property color ink: dark ? "#ffffff" : "#000000"
     readonly property color label: Qt.rgba(ink.r, ink.g, ink.b, dark ? 0.92 : 0.86)
@@ -20,7 +21,8 @@ Rectangle {
     readonly property real ratio: Math.max(0.8, Math.min(1.3, ql.radius / 10))
     readonly property real small: Math.round(7 * ratio)
     readonly property bool compact: width < 600
-    readonly property int barHeight: compact ? 54 : 46
+    readonly property bool touch: compact || ql.touchMode
+    readonly property int barHeight: touch ? 54 : 46
     readonly property int bottomBarHeight: compact ? 56 : 0
     readonly property string sans: "Inter"
     readonly property string mono: "JetBrains Mono"
@@ -179,9 +181,9 @@ Rectangle {
                 id: openButton
                 visible: ql.appName !== ""
                 anchors.verticalCenter: parent.verticalCenter
-                height: root.compact ? 40 : 28
-                width: Math.max(root.compact ? 64 : 56, openLabel.implicitWidth + (root.compact ? 28 : 26))
-                radius: root.compact ? Math.round(root.small + 3) : root.small
+                height: root.touch ? 44 : 28
+                width: Math.max(root.touch ? 64 : 56, openLabel.implicitWidth + (root.touch ? 28 : 26))
+                radius: root.touch ? Math.round(root.small + 3) : root.small
                 color: openArea.pressed ? Qt.darker(root.accent, 1.15) : openArea.containsMouse ? Qt.lighter(root.accent, 1.08) : root.accent
                 Text {
                     id: openLabel
@@ -189,7 +191,7 @@ Rectangle {
                     text: bar.width < 760 ? "Open" : "Open with " + ql.appName
                     color: "#ffffff"
                     font.family: root.sans
-                    font.pixelSize: root.compact ? 13 : 12
+                    font.pixelSize: root.touch ? 13 : 12
                     font.weight: Font.Medium
                     renderType: Text.NativeRendering
                 }
@@ -281,7 +283,9 @@ Rectangle {
             id: swipeNav
             target: null
             yAxis.enabled: false
-            enabled: ql.kind !== "model" && !(body.item && body.item.zoom !== undefined && body.item.zoom > 1.05) && !root.infoOpen
+            maximumPointCount: 1
+            acceptedDevices: PointerDevice.TouchScreen
+            enabled: ql.kind !== "model" && !(body.item && body.item.zoom !== undefined && body.item.zoom > 1.05) && !(body.item && body.item.pinching === true) && !root.infoOpen
             property real lastDx: 0
             onActiveTranslationChanged: {
                 if (active)

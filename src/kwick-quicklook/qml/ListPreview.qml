@@ -17,6 +17,8 @@ Item {
             width: 64
             height: 64
             sourceSize: Qt.size(128, 128)
+            asynchronous: true
+            cache: true
             source: "image://icon/" + ql.iconName
         }
         Column {
@@ -68,15 +70,17 @@ Item {
             required property var modelData
             required property int index
             width: list.width
-            height: 28
+            height: view.theme.touch ? 44 : 28
             color: index % 2 ? "transparent" : Qt.rgba(view.theme.ink.r, view.theme.ink.g, view.theme.ink.b, view.theme.dark ? 0.035 : 0.03)
             Image {
                 id: icon
-                x: 18 + Math.min(8, modelData.depth) * 16
+                x: 18 + Math.min(view.theme.compact ? 4 : 8, modelData.depth) * (view.theme.compact ? 12 : 16)
                 anchors.verticalCenter: parent.verticalCenter
                 width: 16
                 height: 16
                 sourceSize: Qt.size(32, 32)
+                asynchronous: true
+                cache: true
                 source: "image://icon/" + modelData.icon
             }
             Text {

@@ -245,8 +245,8 @@ Rectangle {
                 icon: "gear"
                 iconSize: 18
                 flat: true
-                touch: root.narrow
-                width: root.narrow ? 44 : look.controlHeight + 4
+                touch: root.narrow || look.touch
+                width: root.narrow || look.touch ? 44 : look.controlHeight + 4
                 onClicked: Capture.openSettings("history")
             }
         }
@@ -324,9 +324,9 @@ Rectangle {
                         source: cell.thumb
                         fillMode: Image.PreserveAspectCrop
                         asynchronous: true
-                        cache: false
+                        cache: true
                         smooth: true
-                        sourceSize.width: 480
+                        sourceSize.width: look.efficient ? 320 : 480
                         visible: status === Image.Ready && cell.kind !== "text"
                     }
                     Text {
@@ -504,7 +504,7 @@ Rectangle {
 
         Behavior on swipeOffset {
             enabled: !backDrag.active
-            NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+            NumberAnimation { duration: look.efficient || look.reduceMotion ? 0 : 180; easing.type: Easing.OutCubic }
         }
 
         Rectangle {
@@ -635,8 +635,8 @@ Rectangle {
                         source: root.detail.kind === "image" ? "file://" + encodeURI(root.detail.path || "") : (root.detail.thumb || "")
                         fillMode: Image.PreserveAspectFit
                         asynchronous: true
-                        sourceSize.width: 640
-                        cache: false
+                        sourceSize.width: look.efficient ? 480 : 640
+                        cache: true
                     }
                     Text {
                         id: previewText
@@ -684,7 +684,7 @@ Rectangle {
                     spacing: 6
                     Btn {
                         width: actionRow.cell
-                        touch: root.narrow
+                        touch: root.narrow || look.touch
                         text: "Copy"
                         icon: "copy"
                         onClicked: Capture.copyEntry(root.selected)
@@ -692,7 +692,7 @@ Rectangle {
                     Btn {
                         visible: root.detail.kind === "image"
                         width: actionRow.cell
-                        touch: root.narrow
+                        touch: root.narrow || look.touch
                         text: "Markup"
                         icon: "markup"
                         onClicked: Capture.markupEntry(root.selected)
@@ -700,7 +700,7 @@ Rectangle {
                     Btn {
                         visible: root.detail.kind === "video"
                         width: actionRow.cell
-                        touch: root.narrow
+                        touch: root.narrow || look.touch
                         text: "Play"
                         icon: "play"
                         onClicked: Capture.openEntry(root.selected)
@@ -708,7 +708,7 @@ Rectangle {
                     Btn {
                         id: uploadButton
                         width: actionRow.cell
-                        touch: root.narrow
+                        touch: root.narrow || look.touch
                         text: "Upload"
                         icon: "upload"
                         primary: true
@@ -725,8 +725,8 @@ Rectangle {
                         visible: !root.singlePane
                         icon: "more"
                         iconSize: 18
-                        touch: root.narrow
-                        width: root.narrow ? 44 : look.controlHeight + 6
+                        touch: root.narrow || look.touch
+                        width: root.narrow || look.touch ? 44 : look.controlHeight + 6
                         onClicked: {
                             const p = moreButton.mapToItem(root, 0, moreButton.height + 4)
                             root.entryMenu(root.selected, p.x, p.y)
@@ -884,7 +884,7 @@ Rectangle {
         height: root.uploadJobs.length > 0 ? 44 : 0
         visible: height > 0
         color: look.header
-        Behavior on height { NumberAnimation { duration: 160 } }
+        Behavior on height { NumberAnimation { duration: look.efficient || look.reduceMotion ? 0 : 160 } }
         Rectangle {
             width: parent.width
             height: 1
@@ -921,7 +921,7 @@ Rectangle {
                     radius: 2.5
                     color: look.accent
                     width: parent.width * Math.max(0.03, root.uploadJobs.length > 0 ? root.uploadJobs[0].progress : 0)
-                    Behavior on width { NumberAnimation { duration: 200 } }
+                    Behavior on width { NumberAnimation { duration: look.efficient || look.reduceMotion ? 0 : 200 } }
                 }
             }
         }

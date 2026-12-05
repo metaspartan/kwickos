@@ -47,6 +47,7 @@ void Theme::detect()
         m_layout = Layout::Helsinki;
     }
     const QString env = qEnvironmentVariable("KWICK_TOUCH");
+    const QString kwickDir = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/kwick");
     if (env == QLatin1String("on") || env == QLatin1String("large")) {
         m_touch = true;
         m_large = env == QLatin1String("large");
@@ -54,11 +55,16 @@ void Theme::detect()
         m_touch = false;
         m_large = false;
     } else {
-        const QString file = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/kwick/touch");
-        QSettings settings(file, QSettings::IniFormat);
-        m_touch = settings.value(QStringLiteral("targets")).toString() == QLatin1String("on");
+        QSettings settings(kwickDir + QStringLiteral("/touch"), QSettings::IniFormat);
+        const QString targets = settings.value(QStringLiteral("targets"), QStringLiteral("auto")).toString();
+        const bool tabletNow = settings.value(QStringLiteral("tabletnow")).toString() == QLatin1String("yes");
+        m_touch = targets == QLatin1String("on") || (targets == QLatin1String("auto") && tabletNow);
         m_large = settings.value(QStringLiteral("size")).toString() == QLatin1String("large");
     }
+    QSettings perf(kwickDir + QStringLiteral("/performance"), QSettings::IniFormat);
+    m_efficient = perf.value(QStringLiteral("efficient")).toString() == QLatin1String("true");
+    QSettings a11y(kwickDir + QStringLiteral("/a11y"), QSettings::IniFormat);
+    m_reduceMotion = a11y.value(QStringLiteral("motion")).toString() == QLatin1String("reduced");
 }
 
 bool Theme::dark() const

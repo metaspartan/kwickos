@@ -8,7 +8,8 @@ Image {
     height: 22
     source: name === "" ? "" : "image://capture/icon/" + name + "/" + tint.toString().substring(1)
     sourceSize: Qt.size(width * 2, height * 2)
+    asynchronous: true
     smooth: true
-    mipmap: true
+    mipmap: !Capture.efficient
     cache: true
 }

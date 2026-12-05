@@ -38,6 +38,7 @@ pub struct Win {
     pub back: gtk::Button,
     pub forward: gtk::Button,
     pub reload: gtk::Button,
+    pub clear_url: gtk::Button,
     pub star: gtk::Button,
     pub reader: gtk::Button,
     pub zoom: gtk::Button,
@@ -60,6 +61,7 @@ pub struct Win {
     pub suggestions: RefCell<Vec<Suggestion>>,
     pub suggest_gen: Cell<u64>,
     pub editing: Cell<bool>,
+    pub url_active: Cell<bool>,
     pub programmatic: Cell<bool>,
     pub tabs: RefCell<Vec<Rc<Tab>>>,
     pub closed: RefCell<Vec<String>>,
@@ -196,8 +198,11 @@ impl Win {
         let back = icon_button("kb-back-symbolic", "Back", Some("win.back"));
         let forward = icon_button("kb-forward-symbolic", "Forward", Some("win.forward"));
         let reload = icon_button("kb-reload-symbolic", "Reload", Some("win.reload"));
+        let clear_url = icon_button("kb-close-symbolic", "Clear address", None);
+        clear_url.add_css_class("kb-url-clear");
+        clear_url.set_visible(false);
         let star = icon_button("kb-star-symbolic", "Bookmark this page", Some("win.bookmark"));
-        let reader = icon_button("kb-reader-symbolic", "Reader view", Some("win.reader"));
+        let reader = icon_button("kb-reader-symbolic", "Reader View", Some("win.reader"));
         reader.set_visible(false);
         let zoom = gtk::Button::with_label("100%");
         zoom.add_css_class("flat");
@@ -232,6 +237,7 @@ impl Win {
         urlbox.append(&reader);
         urlbox.append(&key);
         urlbox.append(&star);
+        urlbox.append(&clear_url);
         let downloads_list = gtk::ListBox::new();
         downloads_list.set_selection_mode(gtk::SelectionMode::None);
         downloads_list.add_css_class("kb-downloads");
@@ -274,11 +280,14 @@ impl Win {
         status.set_can_target(false);
         let find_entry = gtk::SearchEntry::new();
         find_entry.set_placeholder_text(Some("Find in page"));
-        find_entry.set_width_chars(12);
+        find_entry.set_width_chars(6);
         find_entry.set_hexpand(true);
         let find_label = gtk::Label::new(None);
         find_label.add_css_class("kb-dim");
-        let find_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        find_label.add_css_class("kb-find-count");
+        find_label.set_single_line_mode(true);
+        find_label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        let find_box = gtk::Box::new(gtk::Orientation::Horizontal, 4);
         find_box.add_css_class("kb-findbar");
         find_box.append(&find_entry);
         find_box.append(&icon_button("kb-up-symbolic", "Previous match", Some("win.find-prev")));
@@ -480,6 +489,7 @@ impl Win {
             back,
             forward,
             reload,
+            clear_url,
             star,
             reader,
             zoom,
@@ -502,6 +512,7 @@ impl Win {
             suggestions: RefCell::new(Vec::new()),
             suggest_gen: Cell::new(0),
             editing: Cell::new(false),
+            url_active: Cell::new(false),
             programmatic: Cell::new(false),
             tabs: RefCell::new(Vec::new()),
             closed: RefCell::new(Vec::new()),
@@ -768,8 +779,12 @@ impl Win {
                 w.progress_changed(&t);
                 w.close_find();
                 w.hide_infobar();
-                let cached = t.logins.borrow().clone();
-                w.set_logins(&t, cached);
+                if t.logins.borrow().is_empty() {
+                    w.clear_logins();
+                } else {
+                    let cached = t.logins.borrow().clone();
+                    w.set_logins(&t, cached);
+                }
                 let idx = tv.page_position(&page);
                 if let Some(row) = w.vtabs.row_at_index(idx) {
                     if w.vtabs.selected_row().as_ref() != Some(&row) {
@@ -970,19 +985,35 @@ impl Win {
             }
         });
         let me = self.weak();
+        self.clear_url.connect_clicked(move |_| {
+            let Some(w) = me.upgrade() else { return };
+            w.editing.set(true);
+            w.url_active.set(true);
+            w.programmatic.set(true);
+            w.url.set_text("");
+            w.programmatic.set(false);
+            w.suggest_gen.set(w.suggest_gen.get() + 1);
+            w.suggest.popdown();
+            w.url.grab_focus();
+            w.update_url_buttons();
+        });
+        let me = self.weak();
         self.url.connect_changed(move |e| {
             let Some(w) = me.upgrade() else { return };
             if w.programmatic.get() || !e.has_focus() && !w.url_focused() {
                 return;
             }
             w.editing.set(true);
+            w.update_url_buttons();
             w.update_suggestions();
         });
         let focus = gtk::EventControllerFocus::new();
         let me = self.weak();
         focus.connect_enter(move |_| {
             if let Some(w) = me.upgrade() {
+                w.url_active.set(true);
                 w.urlbox.add_css_class("focused");
+                w.update_url_buttons();
                 let e = w.url.clone();
                 glib::idle_add_local_once(move || e.select_region(0, -1));
             }
@@ -1097,6 +1128,7 @@ impl Win {
             if text.is_empty() {
                 fc.search_finish();
                 w.find_label.set_text("");
+                w.find_entry.remove_css_class("error");
                 return;
             }
             let opts = (webkit::FindOptions::CASE_INSENSITIVE | webkit::FindOptions::WRAP_AROUND).bits();
@@ -1140,20 +1172,29 @@ impl Win {
         if !t.is_selected() {
             return;
         }
+        let narrow = self.narrow.get();
         match n {
             Some(0) if !self.find_entry.text().is_empty() => {
-                self.find_label.set_text("No matches");
+                self.find_label.set_text(if narrow { "0" } else { "No matches" });
                 self.find_entry.add_css_class("error");
             }
             Some(1) => {
-                self.find_label.set_text("1 match");
+                self.find_label.set_text(if narrow { "1" } else { "1 match" });
                 self.find_entry.remove_css_class("error");
             }
             Some(n) if n > 0 => {
-                self.find_label.set_text(&format!("{} matches", if n >= 1000 { "1000+".to_string() } else { n.to_string() }));
+                let count = if n >= 1000 { "1000+".to_string() } else { n.to_string() };
+                if narrow {
+                    self.find_label.set_text(&count);
+                } else {
+                    self.find_label.set_text(&format!("{count} matches"));
+                }
                 self.find_entry.remove_css_class("error");
             }
-            _ => self.find_label.set_text(""),
+            _ => {
+                self.find_label.set_text("");
+                self.find_entry.remove_css_class("error");
+            }
         }
     }
 
@@ -1167,6 +1208,7 @@ impl Win {
 
     fn end_editing(&self, restore: bool) {
         self.editing.set(false);
+        self.url_active.set(false);
         self.suggest_gen.set(self.suggest_gen.get() + 1);
         self.suggest.popdown();
         if restore {
@@ -1174,6 +1216,59 @@ impl Win {
                 self.show_url(&t);
             }
         }
+        self.update_url_buttons();
+    }
+
+    fn update_url_buttons(&self) {
+        let active = self.url_active.get() || self.editing.get();
+        let show_clear = active && !self.url.text().is_empty();
+        if self.clear_url.is_visible() != show_clear {
+            self.clear_url.set_visible(show_clear);
+        }
+        let reload_in_urlbox = self.reload.parent().as_ref() == Some(self.urlbox.upcast_ref::<gtk::Widget>());
+        let show_reload = !reload_in_urlbox || !active;
+        if self.reload.is_visible() != show_reload {
+            self.reload.set_visible(show_reload);
+        }
+        if active {
+            if self.zoom.is_visible() {
+                self.zoom.set_visible(false);
+            }
+            if self.reader.is_visible() {
+                self.reader.set_visible(false);
+            }
+            if self.key.is_visible() {
+                self.key.set_visible(false);
+            }
+            if self.star.is_visible() {
+                self.star.set_visible(false);
+            }
+        } else if let Some(t) = self.current_tab() {
+            self.sync_url_tab_buttons(&t);
+        }
+    }
+
+    fn sync_url_tab_buttons(&self, t: &Rc<Tab>) {
+        let can_reader = t.reader_ok.get() || t.reader_on.get();
+        if self.reader.is_visible() != can_reader {
+            self.reader.set_visible(can_reader);
+        }
+        let has_logins = !t.logins.borrow().is_empty();
+        if self.key.is_visible() != has_logins {
+            self.key.set_visible(has_logins);
+        }
+        let z = t.view.borrow().as_ref().map(|v| v.zoom_level()).unwrap_or(1.0);
+        let show_zoom = (z - 1.0).abs() > 0.001;
+        if self.zoom.is_visible() != show_zoom {
+            self.zoom.set_visible(show_zoom);
+        }
+        if show_zoom {
+            let label = format!("{}%", (z * 100.0).round() as i64);
+            if self.zoom.label().as_deref() != Some(label.as_str()) {
+                self.zoom.set_label(&label);
+            }
+        }
+        self.update_star_for(t);
     }
 
     pub fn navigate(self: &Rc<Self>, url: &str) {
@@ -1398,11 +1493,18 @@ impl Win {
         } else {
             ("kb-page-symbolic", "", "kb-url-secure")
         };
-        self.sec_icon.set_icon_name(Some(icon));
-        self.sec_icon.set_tooltip_text(if tip.is_empty() { None } else { Some(tip) });
-        self.sec_icon.remove_css_class("kb-url-secure");
-        self.sec_icon.remove_css_class("kb-url-insecure");
-        self.sec_icon.add_css_class(class);
+        if self.sec_icon.icon_name().as_deref() != Some(icon) {
+            self.sec_icon.set_icon_name(Some(icon));
+        }
+        let want_tip = if tip.is_empty() { None } else { Some(tip) };
+        if self.sec_icon.tooltip_text().as_deref() != want_tip {
+            self.sec_icon.set_tooltip_text(want_tip);
+        }
+        if !self.sec_icon.has_css_class(class) {
+            self.sec_icon.remove_css_class("kb-url-secure");
+            self.sec_icon.remove_css_class("kb-url-insecure");
+            self.sec_icon.add_css_class(class);
+        }
     }
 
     pub fn tab_changed(&self, t: &Rc<Tab>) {
@@ -1419,9 +1521,16 @@ impl Win {
         self.show_url(t);
         let v = t.view.borrow().clone();
         let (back, fwd, loading) = v.as_ref().map(|v| (v.can_go_back(), v.can_go_forward(), v.is_loading())).unwrap_or((false, false, false));
-        self.back.set_sensitive(back);
-        self.forward.set_sensitive(fwd);
-        self.forward.set_visible(!self.narrow.get() || fwd);
+        if self.back.is_sensitive() != back {
+            self.back.set_sensitive(back);
+        }
+        if self.forward.is_sensitive() != fwd {
+            self.forward.set_sensitive(fwd);
+        }
+        let show_fwd = !self.narrow.get() || fwd;
+        if self.forward.is_visible() != show_fwd {
+            self.forward.set_visible(show_fwd);
+        }
         if let Some(a) = self.window.lookup_action("back").and_downcast::<gio::SimpleAction>() {
             a.set_enabled(back);
         }
@@ -1431,35 +1540,76 @@ impl Win {
         if let Some(a) = self.window.lookup_action("mobile-site").and_downcast::<gio::SimpleAction>() {
             a.set_state(&t.mobile_ua.get().to_variant());
         }
-        self.reload.set_icon_name(if loading { "kb-stop-symbolic" } else { "kb-reload-symbolic" });
-        self.reload.set_tooltip_text(Some(if loading { "Stop" } else { "Reload" }));
-        self.reader.set_visible(t.reader_ok.get() || t.reader_on.get());
-        self.key.set_visible(!t.logins.borrow().is_empty());
-        if t.reader_on.get() {
-            self.reader.add_css_class("accent");
-        } else {
-            self.reader.remove_css_class("accent");
+        let reload_icon = if loading { "kb-stop-symbolic" } else { "kb-reload-symbolic" };
+        if self.reload.icon_name().as_deref() != Some(reload_icon) {
+            self.reload.set_icon_name(reload_icon);
+            self.reload.set_tooltip_text(Some(if loading { "Stop" } else { "Reload" }));
         }
-        let z = v.as_ref().map(|v| v.zoom_level()).unwrap_or(1.0);
-        self.zoom.set_visible((z - 1.0).abs() > 0.001);
-        self.zoom.set_label(&format!("{}%", (z * 100.0).round() as i64));
-        self.update_star();
+        let reader_on = t.reader_on.get();
+        let can_reader = t.reader_ok.get() || reader_on;
+        if let Some(a) = self.window.lookup_action("reader").and_downcast::<gio::SimpleAction>() {
+            a.set_enabled(can_reader);
+        }
+        if reader_on {
+            if !self.reader.has_css_class("kb-reader-active") {
+                self.reader.add_css_class("accent");
+                self.reader.add_css_class("kb-reader-active");
+                self.reader.set_tooltip_text(Some("Exit Reader View"));
+            }
+        } else if self.reader.has_css_class("kb-reader-active") || self.reader.has_css_class("accent") {
+            self.reader.remove_css_class("accent");
+            self.reader.remove_css_class("kb-reader-active");
+            self.reader.set_tooltip_text(Some("Reader View"));
+        }
+        self.update_url_buttons();
         let title = t.display_title();
         let suffix = if self.private { "Private Browsing \u{2014} K Browser" } else { "K Browser" };
-        self.window.set_title(Some(&format!("{title} \u{2014} {suffix}")));
+        let win_title = format!("{title} \u{2014} {suffix}");
+        if self.window.title().as_deref() != Some(win_title.as_str()) {
+            self.window.set_title(Some(&win_title));
+        }
     }
 
     pub fn update_star(&self) {
         let Some(t) = self.current_tab() else { return };
-        let u = t.url.borrow().clone();
+        self.update_star_for(&t);
+    }
+
+    fn update_star_for(&self, t: &Rc<Tab>) {
+        if self.url_active.get() || self.editing.get() {
+            if self.star.is_visible() {
+                self.star.set_visible(false);
+            }
+            return;
+        }
+        let u = t.url.borrow();
         let can = u.starts_with("http") || u.starts_with("file:");
-        self.star.set_visible(can);
-        let on = can && shared().store.borrow().is_bookmarked(&u);
-        self.star.set_icon_name(if on { "kb-star-filled-symbolic" } else { "kb-star-symbolic" });
-        self.star.set_tooltip_text(Some(if on { "Remove bookmark" } else { "Bookmark this page" }));
+        if self.star.is_visible() != can {
+            self.star.set_visible(can);
+        }
+        if !can {
+            return;
+        }
+        let sh = shared();
+        let rev = sh.store.borrow().bookmarks_rev();
+        let on = match t.bookmarked.get() {
+            Some((r, b)) if r == rev => b,
+            _ => {
+                let b = sh.store.borrow().is_bookmarked(&u);
+                t.bookmarked.set(Some((rev, b)));
+                b
+            }
+        };
+        let want_icon = if on { "kb-star-filled-symbolic" } else { "kb-star-symbolic" };
+        if self.star.icon_name().as_deref() != Some(want_icon) {
+            self.star.set_icon_name(want_icon);
+            self.star.set_tooltip_text(Some(if on { "Remove bookmark" } else { "Bookmark this page" }));
+        }
         if on {
-            self.star.add_css_class("accent");
-        } else {
+            if !self.star.has_css_class("accent") {
+                self.star.add_css_class("accent");
+            }
+        } else if self.star.has_css_class("accent") {
             self.star.remove_css_class("accent");
         }
     }
@@ -1492,9 +1642,11 @@ impl Win {
                 self.progress.set_fraction(v.estimated_load_progress().max(0.08));
             }
             _ => {
-                self.progress.set_fraction(1.0);
-                let p = self.progress.clone();
-                glib::timeout_add_local_once(Duration::from_millis(200), move || p.set_visible(false));
+                if self.progress.is_visible() {
+                    self.progress.set_fraction(1.0);
+                    let p = self.progress.clone();
+                    glib::timeout_add_local_once(Duration::from_millis(200), move || p.set_visible(false));
+                }
             }
         }
     }
@@ -1638,6 +1790,7 @@ impl Win {
             self.suggest.set_position(gtk::PositionType::Bottom);
             self.progress.set_valign(gtk::Align::Start);
         }
+        self.update_url_buttons();
     }
 
     fn update_chrome_visibility(&self) {
@@ -1698,11 +1851,10 @@ impl Win {
     }
 
     pub fn look_changed(&self) {
+        let rgba = shared().window_rgba.get();
         for t in self.tabs.borrow().iter() {
             if let Some(v) = t.view.borrow().as_ref() {
-                if let Ok(rgba) = gdk::RGBA::parse(&shared().palette().window) {
-                    v.set_background_color(&rgba);
-                }
+                v.set_background_color(&rgba);
                 if v.uri().map(|u| u.starts_with("kwick:")).unwrap_or(false) {
                     v.reload();
                 }
@@ -1811,7 +1963,9 @@ impl Win {
     }
 
     pub fn hide_infobar(&self) {
-        self.infobar.set_reveal_child(false);
+        if self.infobar.reveals_child() {
+            self.infobar.set_reveal_child(false);
+        }
     }
 
     pub fn set_banner(&self, text: Option<&str>) {
@@ -1849,8 +2003,23 @@ impl Win {
         });
     }
 
+    fn clear_logins(&self) {
+        if self.key.is_visible() {
+            self.key.set_visible(false);
+        }
+        if !self.logins.borrow().is_empty() {
+            self.key_menu.set_child(gtk::Widget::NONE);
+            self.logins.borrow_mut().clear();
+        }
+    }
+
     fn set_logins(self: &Rc<Self>, t: &Rc<Tab>, logins: Vec<crate::passwords::Login>) {
-        self.key.set_visible(!logins.is_empty());
+        if logins.is_empty() {
+            self.clear_logins();
+            return;
+        }
+        let show = !(self.url_active.get() || self.editing.get());
+        self.key.set_visible(show);
         let list = gtk::Box::new(gtk::Orientation::Vertical, 4);
         let head = gtk::Label::new(Some("Saved for this site"));
         head.add_css_class("heading");

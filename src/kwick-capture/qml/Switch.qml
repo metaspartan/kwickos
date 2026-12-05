@@ -20,7 +20,7 @@ Item {
         color: toggle.checked ? look.accent : look.win ? "transparent" : look.track
         border.width: look.win && !toggle.checked ? 1 : 0
         border.color: look.light ? Qt.rgba(0, 0, 0, 0.6) : Qt.rgba(1, 1, 1, 0.7)
-        Behavior on color { ColorAnimation { duration: 140 } }
+        Behavior on color { ColorAnimation { duration: look.efficient || look.reduceMotion ? 0 : 140 } }
     }
 
     Rectangle {
@@ -33,7 +33,7 @@ Item {
         color: look.win ? (toggle.checked ? (look.light ? "#ffffff" : "#000000") : (look.light ? Qt.rgba(0, 0, 0, 0.6) : Qt.rgba(1, 1, 1, 0.75))) : "#ffffff"
         border.width: look.mac ? 0.5 : 0
         border.color: Qt.rgba(0, 0, 0, 0.12)
-        Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+        Behavior on x { NumberAnimation { duration: look.efficient || look.reduceMotion ? 0 : 140; easing.type: Easing.OutCubic } }
     }
 
     MouseArea {

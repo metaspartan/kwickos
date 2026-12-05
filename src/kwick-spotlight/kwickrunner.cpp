@@ -518,7 +518,7 @@ void KwickRunner::matchFiles(KRunner::RunnerContext &context, const QString &que
 void KwickRunner::matchApps(KRunner::RunnerContext &context, const QString &query, bool search)
 {
     KService::List apps = KApplicationTrader::query([](const KService::Ptr &service) {
-        return !service->noDisplay() && !service->exec().isEmpty();
+        return service->isApplication() && !service->noDisplay() && !service->terminal() && service->showInCurrentDesktop() && service->showOnCurrentPlatform() && !service->exec().isEmpty();
     });
     if (query.isEmpty()) {
         std::sort(apps.begin(), apps.end(), [](const KService::Ptr &a, const KService::Ptr &b) {

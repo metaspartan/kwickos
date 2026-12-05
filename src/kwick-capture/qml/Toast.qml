@@ -30,7 +30,7 @@ Item {
 
     PanelBox {
         id: card
-        width: 344
+        width: Math.min(344, Math.max(240, root.width - (root.pad + root.edge) * 2))
         height: content.implicitHeight + 28
         x: root.width - width - root.pad - root.edge
         y: root.height - height - root.pad - root.edge
@@ -110,7 +110,7 @@ Item {
                         height: parent.height
                         radius: parent.radius
                         color: pal.accent
-                        Behavior on width { NumberAnimation { duration: 200 } }
+                        Behavior on width { NumberAnimation { duration: pal.efficient || pal.reduceMotion ? 0 : 200 } }
                     }
                 }
                 Row {
@@ -120,8 +120,8 @@ Item {
                     width: parent.width
                     Rectangle {
                         width: actionText.implicitWidth + 26
-                        height: 28
-                        radius: 7
+                        height: pal.touch ? 44 : 28
+                        radius: pal.touch ? 9 : 7
                         color: actionArea.pressed ? Qt.darker(pal.accent, 1.15) : pal.accent
                         Text {
                             id: actionText
@@ -134,14 +134,16 @@ Item {
                         }
                         MouseArea {
                             id: actionArea
-                            anchors.fill: parent
+                            anchors.centerIn: parent
+                            width: Math.max(parent.width, 44)
+                            height: Math.max(parent.height, 44)
                             onClicked: Capture.toastAccept()
                         }
                     }
                     Rectangle {
                         width: laterText.implicitWidth + 26
-                        height: 28
-                        radius: 7
+                        height: pal.touch ? 44 : 28
+                        radius: pal.touch ? 9 : 7
                         color: laterArea.pressed ? pal.pressed : pal.control
                         border.width: pal.dark ? 0 : 1
                         border.color: pal.border
@@ -156,7 +158,9 @@ Item {
                         }
                         MouseArea {
                             id: laterArea
-                            anchors.fill: parent
+                            anchors.centerIn: parent
+                            width: Math.max(parent.width, 44)
+                            height: Math.max(parent.height, 44)
                             onClicked: Capture.toastDismiss()
                         }
                     }

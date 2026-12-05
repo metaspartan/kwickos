@@ -142,20 +142,23 @@ Rectangle {
             font.weight: Font.DemiBold
         }
 
-        Row {
-            spacing: 8
+        Flow {
+            width: parent.width
+            spacing: pal.touch ? 10 : 8
             Repeater {
                 model: Capture.recent
                 Rectangle {
                     required property string modelData
-                    width: 28
-                    height: 28
-                    radius: 14
+                    width: pal.touch ? 34 : 28
+                    height: width
+                    radius: width / 2
                     color: modelData
                     border.width: root.hex === modelData ? 2 : 1
                     border.color: root.hex === modelData ? pal.accent : pal.border
                     MouseArea {
-                        anchors.fill: parent
+                        anchors.centerIn: parent
+                        width: Math.max(parent.width, 44)
+                        height: Math.max(parent.height, 44)
                         cursorShape: Qt.PointingHandCursor
                         onClicked: Capture.choose(parent.modelData)
                     }
@@ -165,7 +168,7 @@ Rectangle {
 
         Item {
             width: parent.width
-            height: 34
+            height: pal.touch ? 44 : 34
             Text {
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
@@ -181,7 +184,7 @@ Rectangle {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 width: pickRow.implicitWidth + 24
-                height: 30
+                height: pal.touch ? 44 : 30
                 radius: 8
                 color: pickArea.pressed ? Qt.darker(pal.accent, 1.15) : pal.accent
                 Row {
@@ -206,7 +209,9 @@ Rectangle {
                 }
                 MouseArea {
                     id: pickArea
-                    anchors.fill: parent
+                    anchors.centerIn: parent
+                    width: Math.max(parent.width, 44)
+                    height: Math.max(parent.height, 44)
                     onClicked: Capture.pickColor()
                 }
             }

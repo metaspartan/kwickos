@@ -10,7 +10,7 @@ Rectangle {
     property bool flat: false
     property bool busy: false
     property bool enabled: true
-    property bool touch: false
+    property bool touch: look.touch
     property real iconSize: 16
     property string tip
     readonly property bool hovered: area.containsMouse

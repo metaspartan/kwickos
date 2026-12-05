@@ -351,6 +351,20 @@ class Wiring(unittest.TestCase):
         for g in ("All", "Creativity", "Productivity", "Utilities", "Games", "Development", "Internet", "System"):
             self.assertIn('QStringLiteral("%s")' % g, idx)
 
+    def test_xdg_override_masking_and_debounce(self):
+        idx = read(SRC, "apps", "appindex.cpp")
+        self.assertIn("#include <KDesktopFile>", idx)
+        self.assertIn('df.hasGroup(QStringLiteral("Desktop Entry"))', idx)
+        self.assertIn('df.desktopGroup().readEntry("Hidden", false)', idx)
+        self.assertLess(idx.rindex("seen.insert(id);"), idx.index("if (!isVisibleDesktop(df, s))"))
+        self.assertIn("AppIndex::sourceDirs(", idx)
+        view = read(SRC, "apps", "appsview.cpp")
+        self.assertIn("m_configTimer.setInterval(50);", view)
+        self.assertIn("if (stamp == m_lookStamp)", view)
+        spot = read(SRC, "spotlight.cpp")
+        self.assertIn("m_fileTimer.setInterval(50);", spot)
+        self.assertIn("if (stamp == m_filesStamp)", spot)
+
     def test_view_behaviour(self):
         q = read(QML)
         for needle in ("apps.reduceMotion", "Qt.Key_Escape", "Qt.Key_Return", "Qt.Key_PageDown", "Qt.Key_Tab", "onPressAndHold",

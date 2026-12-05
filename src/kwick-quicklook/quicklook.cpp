@@ -172,6 +172,18 @@ QString readKwick(const QString &name)
     return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()).trimmed() : QString();
 }
 
+QString keyValue(const QString &text, const QString &key)
+{
+    const QString prefix = key + QLatin1Char('=');
+    for (const QString &line : text.split(QLatin1Char('\n'))) {
+        const QString trimmed = line.trimmed();
+        if (trimmed.startsWith(prefix)) {
+            return trimmed.mid(prefix.size()).trimmed();
+        }
+    }
+    return {};
+}
+
 QString iconThemeFor(const QString &layout)
 {
     if (layout == QLatin1String("windows")) {
@@ -335,7 +347,7 @@ QuickLook::QuickLook(QObject *parent)
     QDir().mkpath(kwickFile(QString()));
     m_watcher = new QFileSystemWatcher(this);
     m_watcher->addPath(kwickFile(QString()));
-    for (const QString &f : {QStringLiteral("appearance"), QStringLiteral("layout"), QStringLiteral("radius")}) {
+    for (const QString &f : {QStringLiteral("appearance"), QStringLiteral("layout"), QStringLiteral("radius"), QStringLiteral("performance"), QStringLiteral("touch")}) {
         if (QFile::exists(kwickFile(f))) {
             m_watcher->addPath(kwickFile(f));
         }
@@ -351,6 +363,14 @@ QuickLook::~QuickLook()
 
 void QuickLook::refreshTheme()
 {
+    if (m_watcher) {
+        for (const QString &f : {QStringLiteral("appearance"), QStringLiteral("layout"), QStringLiteral("radius"), QStringLiteral("performance"), QStringLiteral("touch")}) {
+            const QString p = kwickFile(f);
+            if (QFile::exists(p) && !m_watcher->files().contains(p)) {
+                m_watcher->addPath(p);
+            }
+        }
+    }
     const bool dark = readKwick(QStringLiteral("appearance")) != QLatin1String("light");
     QString layout = readKwick(QStringLiteral("layout"));
     if (layout.isEmpty()) {
@@ -361,6 +381,10 @@ void QuickLook::refreshTheme()
     if (!numeric) {
         radius = 10;
     }
+    const bool efficient = keyValue(readKwick(QStringLiteral("performance")), QStringLiteral("efficient")) == QLatin1String("true");
+    const QString touchText = readKwick(QStringLiteral("touch"));
+    const QString targets = keyValue(touchText, QStringLiteral("targets"));
+    const bool touchMode = targets == QLatin1String("on") || ((targets.isEmpty() || targets == QLatin1String("auto")) && keyValue(touchText, QStringLiteral("tabletnow")) == QLatin1String("yes"));
     KSharedConfig::Ptr globals = KSharedConfig::openConfig(QStringLiteral("kdeglobals"));
     globals->reparseConfiguration();
     const QString raw = KConfigGroup(globals, QStringLiteral("General")).readEntry("AccentColor", QString()).trimmed();
@@ -377,11 +401,15 @@ void QuickLook::refreshTheme()
     if (!qEnvironmentVariable("XDG_CURRENT_DESKTOP").contains(QLatin1String("KDE"), Qt::CaseInsensitive) && layout != m_layout) {
         QIcon::setThemeName(iconThemeFor(layout));
     }
-    m_dark = dark;
-    m_layout = layout;
-    m_radius = radius;
-    m_accent = accent;
-    Q_EMIT themeChanged();
+    if (dark != m_dark || layout != m_layout || radius != m_radius || accent != m_accent || efficient != m_efficient || touchMode != m_touchMode) {
+        m_dark = dark;
+        m_layout = layout;
+        m_radius = radius;
+        m_accent = accent;
+        m_efficient = efficient;
+        m_touchMode = touchMode;
+        Q_EMIT themeChanged();
+    }
 }
 
 QString QuickLook::path() const
@@ -418,7 +446,7 @@ void QuickLook::createView()
     m_view->setTitle(QStringLiteral("Glance"));
     m_view->setResizeMode(QQuickView::SizeRootObjectToView);
     m_view->setColor(m_dark ? QColor(30, 30, 30) : QColor(245, 245, 245));
-    m_view->setMinimumSize(QSize(360, 240));
+    m_view->setMinimumSize(QSize(320, 240));
     connect(this, &QuickLook::themeChanged, m_view, [this]() {
         m_view->setColor(m_dark ? QColor(30, 30, 30) : QColor(245, 245, 245));
     });
@@ -1386,15 +1414,18 @@ void QuickLook::fit(qreal width, qreal height, bool keepAspect)
         return;
     }
     QScreen *screen = m_view->screen() ? m_view->screen() : QGuiApplication::primaryScreen();
-    const QSize avail = screen->availableSize();
-    const int maxW = int(avail.width() * 0.72);
-    const int maxH = int(avail.height() * 0.8);
+    const QSize avail = screen ? screen->availableSize() : QSize(1280, 800);
+    const bool smallScreen = avail.width() < 720 || avail.height() < 600;
+    const int maxW = smallScreen ? std::max(320, avail.width() - 16) : int(avail.width() * 0.72);
+    const int maxH = smallScreen ? std::max(280, avail.height() - 24) : int(avail.height() * 0.8);
     QSizeF s(width, height);
     if (keepAspect && (s.width() > maxW || s.height() > maxH)) {
         s.scale(maxW, maxH, Qt::KeepAspectRatio);
     }
     s = QSizeF(std::min<qreal>(s.width(), maxW), std::min<qreal>(s.height(), maxH));
-    const QSize target(std::max(560, int(s.width())), std::max(300, int(s.height())));
+    const int minW = std::min(maxW, smallScreen ? 320 : 560);
+    const int minH = std::min(maxH, smallScreen ? 260 : 300);
+    const QSize target(std::max(minW, int(s.width())), std::max(minH, int(s.height())));
     if (target != m_view->size()) {
         m_view->resize(target);
     }
