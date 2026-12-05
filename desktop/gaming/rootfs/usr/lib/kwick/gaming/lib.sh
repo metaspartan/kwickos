@@ -75,6 +75,17 @@ apt_have_candidate() {
   [ -n "$c" ] && [ "$c" != "(none)" ]
 }
 
+apt_safe_check() {
+  plan=$(DEBIAN_FRONTEND=noninteractive apt-get -s install "$@" 2>&1) || return 0
+  bad=$(printf '%s\n' "$plan" | grep -E '^(Remv (kwick-|elogind|libpam-elogind|sddm|plasma-desktop|kwin-wayland|network-manager)|Inst (systemd|systemd-sysv) )' | head -n 5)
+  if [ -n "$bad" ]; then
+    warn "refusing apt install that would remove desktop/session packages or install systemd:"
+    printf '%s\n' "$bad" >&2
+    return 1
+  fi
+  return 0
+}
+
 apt_get() {
   apt_ready
   list=""
@@ -82,6 +93,7 @@ apt_get() {
     if apt_have_candidate "$p"; then list="$list $p"; else warn "Debian 13 has no package '$p', skipped"; fi
   done
   [ -n "$list" ] || return 0
+  apt_safe_check $list || return 1
   DEBIAN_FRONTEND=noninteractive apt-get install -y $list
 }
 
@@ -184,5 +196,6 @@ SRC
 apt_get_backports() {
   backports_ready
   apt_ready
+  apt_safe_check -t trixie-backports "$@" || return 1
   DEBIAN_FRONTEND=noninteractive apt-get install -y -t trixie-backports "$@"
 }

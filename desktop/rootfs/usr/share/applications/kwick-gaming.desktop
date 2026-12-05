@@ -4,6 +4,7 @@ Name=Gaming Setup
 GenericName=Install gaming modules
 Comment=Steam, Game Mode, Proton-GE, launchers, controllers and more
 Icon=kwick-gaming
-Exec=konsole --hold -e pkexec env DISPLAY=$DISPLAY /usr/bin/kwick-gaming all
+Exec=kwick-settings gaming
 Categories=Game;
 Keywords=steam;proton;wine;games;
+NoDisplay=true

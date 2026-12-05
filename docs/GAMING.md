@@ -34,7 +34,7 @@ Source for the Bazzite side: the Bazzite docs (docs.bazzite.gg) and its `ujust` 
 | Controllers | `steam-devices`, xone, xpadneo, InputPlumber | `controllers` module: `steam-devices`, `joystick`, uinput and hidraw rules, Bluetooth pairing fix; kernel xpad, hid-playstation, hid-nintendo, hid-steam | Partial: xone and xpadneo are not in Debian 13 |
 | ntsync, fsync | Kernel with ntsync, Wine/Proton use it | `tweaks` module loads `ntsync` and sets its permissions; kernel has `CONFIG_NTSYNC=m`; fsync comes from Proton | Done (needs Linux 6.14+) |
 | CPU scheduler | `scx_lavd`/`scx_bpfland` via sched_ext, CFS tuning | Not available: our kernel has no sched_ext; `tweaks` sets I/O schedulers (none for NVMe, mq-deadline for SSD, bfq for HDD) | Gap |
-| zram and sysctl | zram-generator, `vm.max_map_count`, split lock, swappiness | `20-kwick-gaming.conf` always on; `tweaks` adds `systemd-zram-generator` (zstd), VM sysctls, inotify limits, earlyoom | Done |
+| zram and sysctl | zram, `vm.max_map_count`, split lock, swappiness | `20-kwick-gaming.conf` always on; `tweaks` uses KwickOS built-in `zram-setup` (zstd), VM sysctls, inotify limits, earlyoom | Done |
 | Limits | High `nofile` | `limits.d/20-kwick-gaming.conf` (1048576) | Done |
 | Streaming | Sunshine via `ujust setup-sunshine`, Moonlight Flatpak | `streaming` module: pinned Sunshine `.deb` built for Debian trixie (amd64 and arm64), Moonlight from Flathub | Done |
 | OpenRGB | `ujust install-openrgb` (AppImage) | `rgb` module: OpenRGB Flatpak, udev rules pinned to a git commit, `i2c-dev`, uaccess for I2C, `ratbagd` and Piper | Done |

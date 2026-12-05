@@ -17,6 +17,21 @@ ColumnLayout {
     readonly property bool mangoapp: page.gm.mangoapp === "yes"
     readonly property bool mangohud: page.mods.overlay !== undefined && page.mods.overlay.state !== "no"
     readonly property string device: page.gm.device || ""
+    readonly property bool allInstalled: {
+        if (!page.loaded)
+            return false
+        var keys = Object.keys(page.mods)
+        var supported = 0
+        for (var i = 0; i < keys.length; i++) {
+            var st = page.mods[keys[i]].state
+            if (st === "na")
+                continue
+            supported++
+            if (st !== "yes")
+                return false
+        }
+        return supported > 0
+    }
     readonly property var hudLevels: [
         { id: "off", label: "Off" },
         { id: "fps", label: "FPS" },
@@ -313,9 +328,32 @@ ColumnLayout {
     Card {
         Cell {
             last: true
-            title: "Install everything"
-            subtitle: "Every module this machine supports. Performance tools: use gamemoderun %command% or mangohud %command% in Steam launch options"
-            Btn { text: "Install all"; primary: true; enabled: !page.busy; onClicked: page.act("all", "") }
+            title: page.allInstalled ? "All gaming modules" : "Install everything"
+            subtitle: page.allInstalled ? "Every gaming module this machine supports is installed."
+                    : "Every module this machine supports. Performance tools: use gamemoderun %command% or mangohud %command% in Steam launch options"
+            Rectangle {
+                visible: page.loaded && page.allInstalled
+                implicitWidth: ail.implicitWidth + 20
+                implicitHeight: 24
+                radius: 12
+                color: Theme.goodBg
+                Text {
+                    id: ail
+                    anchors.centerIn: parent
+                    text: "Installed"
+                    color: Theme.good
+                    font.family: Theme.sans
+                    font.pixelSize: 12
+                    font.weight: Font.DemiBold
+                }
+            }
+            Btn {
+                visible: !page.loaded || !page.allInstalled
+                text: "Install all"
+                primary: true
+                enabled: page.loaded && !page.busy
+                onClicked: page.act("all", "")
+            }
         }
     }
     Btn { Layout.alignment: Qt.AlignRight; text: "Refresh status"; onClicked: page.load() }

@@ -6,8 +6,29 @@ ColumnLayout {
     spacing: 10
 
     property string kernel: ""
+    property bool driversLoaded: false
+    property bool driversInstalled: false
+    property var missingPkgs: []
 
-    Component.onCompleted: Sys.run("uname -r", function (out) { page.kernel = out.trim() })
+    function loadGpu() {
+        Sys.run("kwick-gpu status --json 2>/dev/null", function (out) {
+            try {
+                var d = JSON.parse(out)
+                page.driversInstalled = d.installed === true
+                page.missingPkgs = Array.isArray(d.missing) ? d.missing : []
+                page.driversLoaded = true
+            } catch (e) {
+                page.driversLoaded = true
+                page.driversInstalled = Sys.compositor === "gpu"
+                page.missingPkgs = []
+            }
+        })
+    }
+
+    Component.onCompleted: {
+        Sys.run("uname -r", function (out) { page.kernel = out.trim() })
+        loadGpu()
+    }
 
     SectionTitle { text: "GRAPHICS" }
     Card {
@@ -67,9 +88,33 @@ ColumnLayout {
     Card {
         Cell {
             last: true
-            title: "Install graphics drivers"
-            subtitle: "Mesa, Vulkan and vendor firmware for the detected GPU (kwick-gpu). Log in again afterwards."
-            Btn { text: "Install kwick-gpu"; primary: true; onClicked: Sys.terminal("kwick-gpu install") }
+            title: page.driversInstalled ? "Graphics drivers" : "Install graphics drivers"
+            subtitle: !page.driversLoaded ? "Checking installed Mesa, Vulkan and vendor firmware…"
+                    : page.driversInstalled ? "Mesa, Vulkan and vendor firmware for the detected GPU are installed."
+                    : page.missingPkgs.length > 0 ? "Missing: " + page.missingPkgs.slice(0, 6).join(", ") + (page.missingPkgs.length > 6 ? "…" : "") + ". Log in again after installing."
+                    : "Mesa, Vulkan and vendor firmware for the detected GPU. Log in again afterwards."
+            Rectangle {
+                visible: page.driversLoaded && page.driversInstalled
+                implicitWidth: dl.implicitWidth + 20
+                implicitHeight: 24
+                radius: 12
+                color: Theme.goodBg
+                Text {
+                    id: dl
+                    anchors.centerIn: parent
+                    text: "Installed"
+                    color: Theme.good
+                    font.family: Theme.sans
+                    font.pixelSize: 12
+                    font.weight: Font.DemiBold
+                }
+            }
+            Btn {
+                visible: page.driversLoaded && !page.driversInstalled
+                text: "Install drivers"
+                primary: true
+                onClicked: Sys.terminal(Sys.elevated("/usr/sbin/kwick-gpu install"), page.loadGpu)
+            }
         }
     }
 

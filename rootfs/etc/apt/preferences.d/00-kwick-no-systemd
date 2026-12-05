@@ -1,0 +1,3 @@
+Package: systemd systemd-sysv systemd-zram-generator systemd-resolved systemd-timesyncd systemd-oomd systemd-homed systemd-userdbd systemd-coredump
+Pin: release *
+Pin-Priority: -1
