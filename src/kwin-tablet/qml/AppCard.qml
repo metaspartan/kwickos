@@ -186,6 +186,7 @@ Item {
                         gesturePolicy: TapHandler.ReleaseWithinBounds
                         grabPermissions: PointerHandler.CanTakeOverFromAnything
                         onTapped: {
+                            settle.stop()
                             card.closing = true
                             fling.to = -(card.y + card.height + 120)
                             fling.duration = card.reduceMotion ? 1 : (card.lean ? 145 : 170)
@@ -267,9 +268,9 @@ Item {
             target: null
             xAxis.enabled: false
             yAxis.enabled: true
-            onTranslationChanged: {
+            onActiveTranslationChanged: {
                 if (active) {
-                    const t = translation.y
+                    const t = activeTranslation.y
                     if (t < 0)
                         card.pull = t
                     else if (card.centered)
@@ -287,6 +288,7 @@ Item {
                 const threshold = Math.min(card.height * 0.28, 130)
                 if (card.pull < -threshold || (v < -650 && card.pull < -24)) {
                     const baseDur = card.lean ? 160 : 195
+                    settle.stop()
                     card.closing = true
                     fling.to = -(card.y + card.height + 120)
                     fling.duration = card.reduceMotion ? 1 : Math.max(95, Math.min(baseDur, baseDur * (1 - Math.min(0.55, -v / 3600))))

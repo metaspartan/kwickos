@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import QtQuick.Window
 import QtCore
@@ -255,11 +256,24 @@ PlasmoidItem {
     fullRepresentation: Item {
         id: fullRoot
         readonly property bool narrow: Screen.width < 600 || width < 340
+        readonly property int pageMs: root.reduceMotion ? 0 : 150
         readonly property real contentH: (root.page === "nearby" ? nearbyDetail : root.page ? detail : panel).implicitHeight + grabHandle.height
 
+        function resetClosed() {
+            openAnim.stop()
+            snapAnim.stop()
+            closeAnim.stop()
+            sheet.closing = false
+            sheet.dragY = 0
+            sheet.slideY = 0
+            sheet.enterOpacity = 1
+        }
+
         function playOpen() {
+            closeAnim.stop()
             snapAnim.stop()
             openAnim.stop()
+            sheet.closing = false
             sheet.dragY = 0
             if (root.shadeAnimMs <= 0) {
                 sheet.slideY = 0
@@ -269,6 +283,20 @@ PlasmoidItem {
             sheet.slideY = -28
             sheet.enterOpacity = 0
             openAnim.restart()
+        }
+
+        function dismissSheet() {
+            if (sheet.closing)
+                return
+            openAnim.stop()
+            snapAnim.stop()
+            if (root.shadeAnimMs <= 0) {
+                resetClosed()
+                root.expanded = false
+                return
+            }
+            sheet.closing = true
+            closeAnim.restart()
         }
 
         clip: true
@@ -285,6 +313,10 @@ PlasmoidItem {
                 if (root.expanded)
                     fullRoot.playOpen()
             }
+            function onExpandedChanged() {
+                if (!root.expanded)
+                    fullRoot.resetClosed()
+            }
         }
 
         Component.onCompleted: {
@@ -297,10 +329,11 @@ PlasmoidItem {
             property real slideY: 0
             property real dragY: 0
             property real enterOpacity: 1
+            property bool closing: false
             width: parent.width
             height: parent.height
             y: slideY + dragY
-            opacity: enterOpacity * Math.max(0.25, 1 + dragY / Math.max(120, height * 0.45))
+            opacity: enterOpacity * Math.max(0.25, Math.min(1.0, 1 + Math.min(0, dragY) / Math.max(120, height * 0.45)))
 
             ParallelAnimation {
                 id: openAnim
@@ -329,49 +362,117 @@ PlasmoidItem {
                 easing.type: Easing.OutCubic
             }
 
-            BluetoothPage {
-                id: detail
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                visible: root.page === "bluetooth"
-                bt: root.bt
-                onBack: root.page = ""
-                onOpenSettings: {
+            ParallelAnimation {
+                id: closeAnim
+                NumberAnimation {
+                    target: sheet
+                    property: "dragY"
+                    to: -Math.min(120, Math.max(72, sheet.height * 0.25))
+                    duration: root.reduceMotion ? 1 : Math.max(75, Math.min(135, Math.round(root.shadeAnimMs * 0.72)))
+                    easing.type: Easing.OutCubic
+                }
+                NumberAnimation {
+                    target: sheet
+                    property: "enterOpacity"
+                    to: 0
+                    duration: root.reduceMotion ? 1 : Math.max(75, Math.min(135, Math.round(root.shadeAnimMs * 0.72)))
+                    easing.type: Easing.OutCubic
+                }
+                onFinished: {
+                    sheet.closing = false
+                    sheet.dragY = 0
+                    sheet.slideY = 0
+                    sheet.enterOpacity = 1
                     root.expanded = false
-                    root.run("kwick-bluetooth settings")
                 }
             }
 
-            NearbyPage {
-                id: nearbyDetail
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                visible: root.page === "nearby"
-                nearby: root.nearby
-                onBack: root.page = ""
-                onShare: {
-                    root.expanded = false
-                    root.run("kwick-nearby --choose")
-                }
-                onOpenSettings: {
-                    root.expanded = false
-                    root.run("sh -c 'KWICK_SETTINGS_PAGE=nearby exec kwick-settings'")
-                }
-            }
-
-            Flickable {
+            Item {
+                id: stage
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
                 anchors.bottom: grabHandle.top
-                visible: root.page === ""
-                contentWidth: width
-                contentHeight: panel.implicitHeight
-                interactive: contentHeight > height
                 clip: true
-                boundsBehavior: Flickable.StopAtBounds
+
+                BluetoothPage {
+                    id: detail
+                    width: parent.width
+                    y: 0
+                    x: root.page === "bluetooth" ? 0 : 28
+                    opacity: root.page === "bluetooth" ? 1 : 0
+                    visible: opacity > 0.01
+                    enabled: root.page === "bluetooth"
+                    bt: root.bt
+                    onBack: root.page = ""
+                    onOpenSettings: {
+                        root.expanded = false
+                        root.run("kwick-bluetooth settings")
+                    }
+
+                    Behavior on x {
+                        enabled: fullRoot.pageMs > 0
+                        NumberAnimation { duration: fullRoot.pageMs; easing.type: Easing.OutCubic }
+                    }
+
+                    Behavior on opacity {
+                        enabled: fullRoot.pageMs > 0
+                        NumberAnimation { duration: fullRoot.pageMs; easing.type: Easing.OutCubic }
+                    }
+                }
+
+                NearbyPage {
+                    id: nearbyDetail
+                    width: parent.width
+                    y: 0
+                    x: root.page === "nearby" ? 0 : 28
+                    opacity: root.page === "nearby" ? 1 : 0
+                    visible: opacity > 0.01
+                    enabled: root.page === "nearby"
+                    nearby: root.nearby
+                    onBack: root.page = ""
+                    onShare: {
+                        root.expanded = false
+                        root.run("kwick-nearby --choose")
+                    }
+                    onOpenSettings: {
+                        root.expanded = false
+                        root.run("sh -c 'KWICK_SETTINGS_PAGE=nearby exec kwick-settings'")
+                    }
+
+                    Behavior on x {
+                        enabled: fullRoot.pageMs > 0
+                        NumberAnimation { duration: fullRoot.pageMs; easing.type: Easing.OutCubic }
+                    }
+
+                    Behavior on opacity {
+                        enabled: fullRoot.pageMs > 0
+                        NumberAnimation { duration: fullRoot.pageMs; easing.type: Easing.OutCubic }
+                    }
+                }
+
+                Flickable {
+                    width: parent.width
+                    height: parent.height
+                    x: root.page === "" ? 0 : -18
+                    opacity: root.page === "" ? 1 : 0
+                    visible: opacity > 0.01
+                    enabled: root.page === ""
+                    contentWidth: width
+                    contentHeight: panel.implicitHeight
+                    interactive: contentHeight > height
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    Behavior on x {
+                        enabled: fullRoot.pageMs > 0
+                        NumberAnimation { duration: fullRoot.pageMs; easing.type: Easing.OutCubic }
+                    }
+
+                    Behavior on opacity {
+                        enabled: fullRoot.pageMs > 0
+                        NumberAnimation { duration: fullRoot.pageMs; easing.type: Easing.OutCubic }
+                    }
 
                 ColumnLayout {
                     id: panel
@@ -574,9 +675,9 @@ PlasmoidItem {
                     GridLayout {
                         visible: Touch.tablet || Touch.active
                         Layout.fillWidth: true
-                        columns: fullRoot.narrow ? 2 : 4
-                        columnSpacing: 8
-                        rowSpacing: 8
+                        columns: 4
+                        columnSpacing: 10
+                        rowSpacing: 10
 
                         Repeater {
                             model: ["rotation", "screenshot", "keyboard", "tablet"]
@@ -589,102 +690,58 @@ PlasmoidItem {
                                     ? (root.rotationLocked ? "rotation-locked-symbolic" : "rotation-allowed-symbolic")
                                     : modelData === "screenshot" ? "transform-crop-symbolic"
                                     : modelData === "keyboard" ? "input-keyboard-virtual-show-symbolic"
-                                    : "view-fullscreen-symbolic"
+                                    : "tablet-symbolic"
                                 readonly property string fallbackName: modelData === "rotation"
-                                    ? (root.rotationLocked ? "object-locked-symbolic" : "object-rotate-right-symbolic")
+                                    ? (root.rotationLocked ? "object-locked-symbolic" : "object-unlocked-symbolic")
                                     : modelData === "screenshot" ? "view-preview-symbolic"
-                                    : modelData === "keyboard" ? "input-keyboard-virtual-hide-symbolic"
-                                    : "window-maximize-symbolic"
+                                    : modelData === "keyboard" ? "input-keyboard-symbolic"
+                                    : "view-fullscreen-symbolic"
                                 readonly property string labelText: modelData === "rotation"
-                                    ? (root.rotationLocked ? (fullRoot.narrow ? "Rotation Lock" : "Locked") : (fullRoot.narrow ? "Auto-Rotate" : "Rotate"))
-                                    : modelData === "screenshot" ? (fullRoot.narrow ? "Screenshot" : "Capture")
+                                    ? (root.rotationLocked ? "Rotation Lock" : "Auto-Rotate")
+                                    : modelData === "screenshot" ? "Screenshot"
                                     : modelData === "keyboard" ? "Keyboard"
-                                    : (fullRoot.narrow ? "Tablet Mode" : "Tablet")
+                                    : "Tablet Mode"
 
                                 Layout.fillWidth: true
                                 Layout.preferredWidth: 1
-                                Layout.minimumHeight: Touch.hit(fullRoot.narrow ? 50 : 56)
-                                Layout.preferredHeight: Touch.hit(fullRoot.narrow ? 50 : 56)
-                                radius: Touch.pick(14, 16)
-                                scale: tileArea.pressed ? 0.96 : 1.0
-                                color: on ? Kirigami.Theme.focusColor
-                                    : Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, tileArea.pressed ? 0.16 : 0.08)
+                                Layout.minimumHeight: Touch.hit(54)
+                                Layout.preferredHeight: Touch.hit(54)
+                                radius: 18
+                                scale: tileArea.pressed ? 0.92 : 1.0
+                                color: on ? (tileArea.pressed ? Qt.darker("#0A84FF", 1.14) : "#0A84FF")
+                                    : Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, tileArea.pressed ? 0.16 : 0.085)
                                 border.width: on ? 0 : 1
-                                border.color: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.06)
+                                border.color: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.09)
+                                Accessible.role: Accessible.Button
+                                Accessible.name: actionTile.labelText
+                                Accessible.checked: actionTile.on
+                                QQC2.ToolTip.visible: tileArea.containsMouse
+                                QQC2.ToolTip.delay: 450
+                                QQC2.ToolTip.text: actionTile.labelText
 
-                                Behavior on color { ColorAnimation { duration: Kirigami.Units.shortDuration } }
+                                Behavior on color {
+                                    enabled: !root.reduceMotion
+                                    ColorAnimation { duration: 130; easing.type: Easing.OutCubic }
+                                }
                                 Behavior on scale {
                                     enabled: !root.reduceMotion
                                     NumberAnimation { duration: 90; easing.type: Easing.OutCubic }
                                 }
 
-                                RowLayout {
-                                    visible: fullRoot.narrow
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 12
-                                    anchors.rightMargin: 10
-                                    spacing: 8
-
-                                    Kirigami.Icon {
-                                        Layout.preferredWidth: 20
-                                        Layout.preferredHeight: 20
-                                        source: actionTile.iconName
-                                        fallback: actionTile.fallbackName
-                                        isMask: actionTile.on || actionTile.modelData === "rotation" || actionTile.modelData === "tablet"
-                                        color: actionTile.on ? "#ffffff" : Kirigami.Theme.textColor
-                                    }
-
-                                    PlasmaComponents3.Label {
-                                        Layout.fillWidth: true
-                                        text: actionTile.labelText
-                                        font.family: Kirigami.Theme.smallFont.family
-                                        font.pointSize: Kirigami.Theme.smallFont.pointSize
-                                        font.weight: actionTile.on ? Font.DemiBold : Font.Medium
-                                        color: actionTile.on ? "#ffffff" : Kirigami.Theme.textColor
-                                        opacity: actionTile.on ? 1 : 0.9
-                                        textFormat: Text.PlainText
-                                        maximumLineCount: 1
-                                        elide: Text.ElideRight
-                                    }
-                                }
-
-                                ColumnLayout {
-                                    visible: !fullRoot.narrow
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 4
-                                    anchors.rightMargin: 4
-                                    anchors.topMargin: 6
-                                    anchors.bottomMargin: 6
-                                    spacing: 3
-
-                                    Kirigami.Icon {
-                                        Layout.alignment: Qt.AlignHCenter
-                                        Layout.preferredWidth: 20
-                                        Layout.preferredHeight: 20
-                                        source: actionTile.iconName
-                                        fallback: actionTile.fallbackName
-                                        isMask: actionTile.on || actionTile.modelData === "rotation" || actionTile.modelData === "tablet"
-                                        color: actionTile.on ? "#ffffff" : Kirigami.Theme.textColor
-                                    }
-
-                                    PlasmaComponents3.Label {
-                                        Layout.fillWidth: true
-                                        horizontalAlignment: Text.AlignHCenter
-                                        text: actionTile.labelText
-                                        font.family: Kirigami.Theme.smallFont.family
-                                        font.pointSize: Kirigami.Theme.smallFont.pointSize
-                                        font.weight: actionTile.on ? Font.DemiBold : Font.Medium
-                                        color: actionTile.on ? "#ffffff" : Kirigami.Theme.textColor
-                                        opacity: actionTile.on ? 1 : 0.85
-                                        textFormat: Text.PlainText
-                                        maximumLineCount: 1
-                                        elide: Text.ElideRight
-                                    }
+                                Kirigami.Icon {
+                                    anchors.centerIn: parent
+                                    width: 22
+                                    height: 22
+                                    source: actionTile.iconName
+                                    fallback: actionTile.fallbackName
+                                    isMask: true
+                                    color: actionTile.on ? "#ffffff" : Kirigami.Theme.textColor
                                 }
 
                                 MouseArea {
                                     id: tileArea
                                     anchors.fill: parent
+                                    hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: {
                                         if (actionTile.modelData === "rotation") {
@@ -705,6 +762,7 @@ PlasmoidItem {
                     }
                 }
             }
+            }
 
             Item {
                 id: grabHandle
@@ -718,7 +776,7 @@ PlasmoidItem {
                     width: handleDrag.active ? 48 : 38
                     height: 4
                     radius: 2
-                    color: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, handleDrag.active ? 0.65 : 0.32)
+                    color: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, handleDrag.active ? 0.65 : 0.34)
 
                     Behavior on width {
                         enabled: !root.reduceMotion
@@ -728,6 +786,9 @@ PlasmoidItem {
 
                 DragHandler {
                     id: handleDrag
+                    property real lastY: 0
+                    property double lastT: 0
+                    property real velocityY: 0
                     target: null
                     xAxis.enabled: false
                     yAxis.enabled: true
@@ -735,9 +796,16 @@ PlasmoidItem {
                         if (active) {
                             openAnim.stop()
                             snapAnim.stop()
+                            closeAnim.stop()
+                            sheet.closing = false
+                            lastY = 0
+                            lastT = Date.now()
+                            velocityY = 0
                         } else {
-                            if (sheet.dragY < -44) {
-                                root.expanded = false
+                            if (Date.now() - lastT > 80)
+                                velocityY = 0
+                            if (sheet.dragY < -44 || (sheet.dragY < -18 && velocityY < -360)) {
+                                fullRoot.dismissSheet()
                             } else if (root.reduceMotion) {
                                 sheet.dragY = 0
                             } else {
@@ -746,13 +814,21 @@ PlasmoidItem {
                         }
                     }
                     onActiveTranslationChanged: {
-                        if (active)
-                            sheet.dragY = Math.min(0, activeTranslation.y)
+                        if (!active)
+                            return
+                        const now = Date.now()
+                        const dt = Math.max(1, now - lastT)
+                        const rawY = activeTranslation.y
+                        const instantV = (rawY - lastY) * 1000 / dt
+                        velocityY = dt > 80 ? instantV : velocityY * 0.4 + instantV * 0.6
+                        lastY = rawY
+                        lastT = now
+                        sheet.dragY = rawY < 0 ? rawY : Math.min(16, rawY * 0.16)
                     }
                 }
 
                 TapHandler {
-                    onTapped: root.expanded = false
+                    onTapped: fullRoot.dismissSheet()
                 }
             }
         }

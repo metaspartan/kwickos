@@ -110,15 +110,15 @@ Item {
                     Rectangle {
                         anchors.fill: parent
                         radius: width / 2
-                        color: day.isToday ? (hit.pressed ? Fluent.accentPressed : hit.containsMouse ? Fluent.accentHover : Fluent.accent)
+                        color: day.isToday ? (hit.pressed ? Qt.darker("#0A84FF", 1.14) : hit.containsMouse ? Qt.lighter("#0A84FF", 1.07) : "#0A84FF")
                                            : hit.pressed ? Fluent.subtlePressed : hit.containsMouse ? Fluent.subtleHover : "transparent"
                     }
 
                     FluentText {
                         anchors.centerIn: parent
                         text: day.date.getDate()
-                        color: day.isToday ? Fluent.onAccent : day.inMonth ? Fluent.text : Fluent.text3
-                        font.weight: day.isToday ? Font.DemiBold : Font.Normal
+                        color: day.isToday ? "#ffffff" : day.inMonth ? Fluent.text : Fluent.text3
+                        font.weight: day.isToday ? Font.Bold : Font.Normal
                     }
                 }
             }

@@ -261,6 +261,8 @@ PlasmoidItem {
                 center.reset()
                 if (root.fromTop)
                     Qt.callLater(placeTop)
+            } else {
+                center.resetClosed()
             }
         }
         mainItem: CenterPanel {

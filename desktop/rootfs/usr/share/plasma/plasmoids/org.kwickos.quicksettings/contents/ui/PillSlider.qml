@@ -9,12 +9,14 @@ Item {
     property real value: 0
     property string icon: ""
     property bool iconAction: false
+    property bool reduceMotion: false
+    property color fillColor: "#0A84FF"
     readonly property real clamped: Math.max(0, Math.min(1, value))
 
     signal moved(real value)
     signal iconClicked()
 
-    implicitHeight: Touch.hit(44)
+    implicitHeight: Touch.hit(46)
     implicitWidth: 200
 
     function setFrom(x) {
@@ -24,19 +26,19 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: height / 2
-        color: Fluent.control
+        color: Fluent.dark ? Qt.rgba(1, 1, 1, 0.085) : Fluent.control
         border.width: 1
-        border.color: Fluent.controlStroke
+        border.color: Fluent.dark ? Qt.rgba(1, 1, 1, 0.1) : Fluent.controlStroke
     }
 
     Rectangle {
         height: parent.height
         width: height + (parent.width - height) * pill.clamped
         radius: height / 2
-        color: area.pressed ? Fluent.accentPressed : Fluent.accent
+        color: area.pressed ? Qt.darker(pill.fillColor, 1.12) : pill.fillColor
 
         Behavior on width {
-            enabled: !area.pressed
+            enabled: !area.pressed && !pill.reduceMotion
             NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
         }
     }
@@ -46,20 +48,26 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         width: 20
         height: 20
+        scale: area.pressed ? 0.92 : 1.0
         source: pill.icon
         isMask: true
-        color: Fluent.onAccent
+        color: "#ffffff"
+
+        Behavior on scale {
+            enabled: !pill.reduceMotion
+            NumberAnimation { duration: 90; easing.type: Easing.OutCubic }
+        }
     }
 
     FluentText {
         anchors.right: parent.right
-        anchors.rightMargin: 14
+        anchors.rightMargin: 15
         anchors.verticalCenter: parent.verticalCenter
         text: Math.round(pill.clamped * 100) + "%"
-        font.pixelSize: Fluent.caption
+        font.pixelSize: 12
         font.weight: Font.DemiBold
-        color: pill.clamped > 0.82 ? Fluent.onAccent : Fluent.text
-        opacity: area.pressed ? 0.92 : 0.72
+        color: Fluent.dark || pill.clamped > 0.78 ? "#ffffff" : Fluent.text
+        opacity: area.pressed ? 1.0 : 0.9
     }
 
     MouseArea {
@@ -93,6 +101,7 @@ Item {
                 pill.iconClicked()
             dragging = false
         }
+        onCanceled: dragging = false
         onWheel: wheel => pill.moved(Math.max(0, Math.min(1, pill.value + (wheel.angleDelta.y > 0 ? 0.05 : -0.05))))
     }
 }

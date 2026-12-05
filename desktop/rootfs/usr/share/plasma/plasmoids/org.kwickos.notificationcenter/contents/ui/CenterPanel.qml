@@ -17,13 +17,26 @@ FocusScope {
     property int focusMinutes: Plasmoid.configuration.focusMinutes
     readonly property int sidePad: panel.width < 340 ? 12 : 16
     readonly property int animMs: nc ? nc.shadeAnimMs : 170
+    readonly property bool reduceMotion: nc ? nc.reduceMotion : false
     readonly property bool slideFromTop: (nc && nc.fromTop) || Touch.active
     readonly property int maxHeight: Math.max(340, Screen.height - 84)
 
+    function resetClosed() {
+        openAnim.stop()
+        snapAnim.stop()
+        closeAnim.stop()
+        sheet.closing = false
+        sheet.dragY = 0
+        sheet.slideY = 0
+        sheet.enterOpacity = 1
+    }
+
     function reset() {
         calendar.month = new Date(nc.now.getFullYear(), nc.now.getMonth(), 1)
+        closeAnim.stop()
         snapAnim.stop()
         openAnim.stop()
+        sheet.closing = false
         sheet.dragY = 0
         if (animMs <= 0) {
             sheet.slideY = 0
@@ -36,6 +49,20 @@ FocusScope {
         forceActiveFocus()
     }
 
+    function dismissSheet() {
+        if (sheet.closing)
+            return
+        openAnim.stop()
+        snapAnim.stop()
+        if (animMs <= 0) {
+            resetClosed()
+            nc.close()
+            return
+        }
+        sheet.closing = true
+        closeAnim.restart()
+    }
+
     width: Math.min(366, Math.max(280, Screen.width - 24))
     height: Math.min(column.implicitHeight + grabHandle.height, maxHeight)
     clip: true
@@ -46,10 +73,11 @@ FocusScope {
         property real slideY: 0
         property real dragY: 0
         property real enterOpacity: 1
+        property bool closing: false
         width: parent.width
         height: parent.height
         y: slideY + dragY
-        opacity: enterOpacity * Math.max(0.25, 1 + dragY / Math.max(120, height * 0.45))
+        opacity: enterOpacity * Math.max(0.25, Math.min(1.0, 1 + Math.min(0, dragY) / Math.max(120, height * 0.45)))
 
         ParallelAnimation {
             id: openAnim
@@ -74,8 +102,33 @@ FocusScope {
             target: sheet
             property: "dragY"
             to: 0
-            duration: panel.nc && panel.nc.reduceMotion ? 0 : (panel.nc && panel.nc.efficient ? 110 : 150)
+            duration: panel.reduceMotion ? 0 : (panel.nc && panel.nc.efficient ? 110 : 150)
             easing.type: Easing.OutCubic
+        }
+
+        ParallelAnimation {
+            id: closeAnim
+            NumberAnimation {
+                target: sheet
+                property: "dragY"
+                to: -Math.min(120, Math.max(72, sheet.height * 0.25))
+                duration: panel.reduceMotion ? 1 : Math.max(75, Math.min(135, Math.round(panel.animMs * 0.72)))
+                easing.type: Easing.OutCubic
+            }
+            NumberAnimation {
+                target: sheet
+                property: "enterOpacity"
+                to: 0
+                duration: panel.reduceMotion ? 1 : Math.max(75, Math.min(135, Math.round(panel.animMs * 0.72)))
+                easing.type: Easing.OutCubic
+            }
+            onFinished: {
+                sheet.closing = false
+                sheet.dragY = 0
+                sheet.slideY = 0
+                sheet.enterOpacity = 1
+                panel.nc.close()
+            }
         }
 
         Flickable {
@@ -98,58 +151,63 @@ FocusScope {
                     Layout.fillWidth: true
                     Layout.preferredHeight: Touch.hit(52)
 
-                    Row {
-                        x: panel.sidePad + 4
-                        width: Math.max(0, headerActions.x - x - 8)
-                        anchors.verticalCenter: parent.verticalCenter
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: panel.sidePad + 2
+                        anchors.rightMargin: panel.sidePad - 4
                         spacing: 8
 
                         FluentText {
-                            anchors.verticalCenter: parent.verticalCenter
+                            Layout.alignment: Qt.AlignVCenter
                             text: "Notifications"
-                            strong: true
+                            font.pixelSize: 15
+                            font.weight: Font.Bold
                             elide: Text.ElideRight
                         }
 
                         Rectangle {
                             visible: panel.history.count > 0
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: Math.max(20, countBadge.implicitWidth + 10)
-                            height: 20
+                            Layout.alignment: Qt.AlignVCenter
+                            Layout.preferredWidth: Math.max(22, countBadge.implicitWidth + 12)
+                            Layout.preferredHeight: 20
                             radius: 10
-                            color: Qt.rgba(Fluent.accent.r, Fluent.accent.g, Fluent.accent.b, 0.2)
+                            color: "#0A84FF"
 
                             FluentText {
                                 id: countBadge
                                 anchors.centerIn: parent
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
                                 text: String(panel.history.count)
                                 font.pixelSize: 11
-                                font.weight: Font.DemiBold
-                                color: Fluent.accent
+                                font.weight: Font.Bold
+                                color: "#ffffff"
                             }
                         }
-                    }
 
-                    Row {
-                        id: headerActions
-                        anchors.right: parent.right
-                        anchors.rightMargin: panel.sidePad - 4
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 4
+                        Item {
+                            Layout.fillWidth: true
+                        }
 
                         MouseArea {
                             id: clear
                             visible: panel.history.count > 0
-                            width: Math.max(Touch.hit(44), clearLabel.implicitWidth + Touch.pick(20, 28))
-                            height: Touch.hit(36)
+                            Layout.alignment: Qt.AlignVCenter
+                            Layout.preferredWidth: Math.max(Touch.hit(44), clearLabel.implicitWidth + Touch.pick(20, 26))
+                            Layout.preferredHeight: Touch.hit(34)
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: panel.nc.clearAll()
 
-                            Subtle {
-                                anchors.fill: parent
-                                hovered: clear.containsMouse
-                                pressed: clear.pressed
+                            Rectangle {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                height: 30
+                                radius: 15
+                                color: clear.pressed ? Fluent.subtlePressed
+                                    : clear.containsMouse ? Fluent.subtleHover
+                                    : (Fluent.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.05))
                             }
 
                             FluentText {
@@ -157,10 +215,12 @@ FocusScope {
                                 anchors.centerIn: parent
                                 text: "Clear All"
                                 font.pixelSize: Fluent.caption
+                                font.weight: Font.Medium
                             }
                         }
 
                         IconButton {
+                            Layout.alignment: Qt.AlignVCenter
                             icon: panel.nc.quiet ? "notifications-disabled-symbolic" : "notifications-symbolic"
                             checked: panel.nc.quiet
                             onClicked: panel.nc.setQuiet(panel.nc.quiet ? 0 : 60 * 24 * 365)
@@ -170,9 +230,10 @@ FocusScope {
 
                 Flickable {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: Math.min(list.implicitHeight, Math.max(160, Math.round(Screen.height * 0.38)), 320)
+                    Layout.preferredHeight: Math.min(list.implicitHeight, Math.max(160, Math.round(Screen.height * 0.42)), 360)
                     Layout.leftMargin: 12
                     Layout.rightMargin: 12
+                    contentWidth: width
                     contentHeight: list.implicitHeight
                     clip: true
                     visible: panel.history.count > 0
@@ -182,7 +243,7 @@ FocusScope {
                     Column {
                         id: list
                         width: parent.width
-                        spacing: 8
+                        spacing: 10
 
                         Repeater {
                             model: panel.history
@@ -375,7 +436,7 @@ FocusScope {
                 width: handleDrag.active ? 48 : 38
                 height: 4
                 radius: 2
-                color: Qt.rgba(Fluent.text.r, Fluent.text.g, Fluent.text.b, handleDrag.active ? 0.65 : 0.32)
+                color: Qt.rgba(Fluent.text.r, Fluent.text.g, Fluent.text.b, handleDrag.active ? 0.65 : 0.34)
 
                 Behavior on width {
                     enabled: panel.animMs > 0
@@ -385,6 +446,9 @@ FocusScope {
 
             DragHandler {
                 id: handleDrag
+                property real lastY: 0
+                property double lastT: 0
+                property real velocityY: 0
                 target: null
                 xAxis.enabled: false
                 yAxis.enabled: true
@@ -392,9 +456,16 @@ FocusScope {
                     if (active) {
                         openAnim.stop()
                         snapAnim.stop()
+                        closeAnim.stop()
+                        sheet.closing = false
+                        lastY = 0
+                        lastT = Date.now()
+                        velocityY = 0
                     } else {
-                        if (sheet.dragY < -44) {
-                            panel.nc.close()
+                        if (Date.now() - lastT > 80)
+                            velocityY = 0
+                        if (sheet.dragY < -44 || (sheet.dragY < -18 && velocityY < -360)) {
+                            panel.dismissSheet()
                         } else if (panel.animMs <= 0) {
                             sheet.dragY = 0
                         } else {
@@ -403,13 +474,21 @@ FocusScope {
                     }
                 }
                 onActiveTranslationChanged: {
-                    if (active)
-                        sheet.dragY = Math.min(0, activeTranslation.y)
+                    if (!active)
+                        return
+                    const now = Date.now()
+                    const dt = Math.max(1, now - lastT)
+                    const rawY = activeTranslation.y
+                    const instantV = (rawY - lastY) * 1000 / dt
+                    velocityY = dt > 80 ? instantV : velocityY * 0.4 + instantV * 0.6
+                    lastY = rawY
+                    lastT = now
+                    sheet.dragY = rawY < 0 ? rawY : Math.min(16, rawY * 0.16)
                 }
             }
 
             TapHandler {
-                onTapped: panel.nc.close()
+                onTapped: panel.dismissSheet()
             }
         }
     }

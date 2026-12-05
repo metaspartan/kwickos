@@ -119,7 +119,9 @@ TabletEffect::TabletEffect()
         if (locked) {
             clearTopTracking();
             resetMultiTouch();
+            resetGestureState();
             if (isRunning()) {
+                setTarget(-1);
                 setPhase(QStringLiteral("idle"));
                 setRunning(false);
             }
@@ -292,9 +294,13 @@ void TabletEffect::setTablet(bool on)
         }
     }
     updateBorders();
-    if (!on && isRunning()) {
-        setPhase(QStringLiteral("idle"));
-        setRunning(false);
+    if (!on) {
+        resetGestureState();
+        if (isRunning()) {
+            setTarget(-1);
+            setPhase(QStringLiteral("idle"));
+            setRunning(false);
+        }
     }
     if (on) {
         preload();
@@ -358,7 +364,7 @@ void TabletEffect::updateBorders()
         effects->unregisterTouchBorder(ElectricBottom, m_bottomAction.get());
         effects->unregisterTouchBorder(ElectricTop, m_topAction.get());
         m_padAction.reset();
-        m_source = Source::None;
+        resetGestureState();
         clearTopTracking();
         resetMultiTouch();
     }
@@ -537,6 +543,8 @@ void TabletEffect::windowAdded(Window *window)
         if (parent && parent->isMinimized()) {
             parent->setMinimized(false);
         }
+        resetGestureState();
+        resetMultiTouch();
         setPhase(QStringLiteral("idle"));
         setTarget(-1);
         setRunning(false);
@@ -835,8 +843,15 @@ void TabletEffect::begin(Source source)
     if (!isRunning() && effects->hasActiveFullScreenEffect()) {
         return;
     }
+    const bool running = isRunning();
+    const bool interruptingSettle = running
+        && (m_phase == QLatin1String("settle") || m_phase == QLatin1String("back") || m_phase == QLatin1String("open"));
+    if (running && m_phase != QLatin1String("switcher") && !interruptingSettle) {
+        return;
+    }
+    clearTopTracking();
     m_source = source;
-    m_fromScene = isRunning();
+    m_fromScene = running && !interruptingSettle;
     m_drag = QPointF();
     m_lastDrag = QPointF();
     m_velocity = QPointF();
@@ -860,7 +875,15 @@ void TabletEffect::begin(Source source)
         m_trackBar = QRectF();
     }
     setTouching(true);
-    if (!m_fromScene) {
+    if (interruptingSettle) {
+        if (m_target >= 0 && m_target < m_visible) {
+            m_cursor = m_target;
+            Q_EMIT cursorChanged();
+        }
+        setTarget(-1);
+        setPhase(QStringLiteral("drag"));
+        Q_EMIT dragChanged();
+    } else if (!m_fromScene) {
         rebuildOrder();
         Window *app = activeApp();
         m_cursor = app ? m_order.indexOf(QPointer<Window>(app)) : -1;
@@ -967,6 +990,7 @@ void TabletEffect::release()
     m_multiLastRatio = 1.0;
     m_hold.stop();
     m_source = Source::None;
+    m_zoneId = -1;
     m_trackBar = QRectF();
     setTouching(false);
     const qint64 now = m_clock.elapsed();
@@ -1262,7 +1286,7 @@ void TabletEffect::finish()
 
 void TabletEffect::complete()
 {
-    if (!isRunning() || m_phase == QLatin1String("idle") || m_phase == QLatin1String("switcher") || m_phase == QLatin1String("drag") || m_phase == QLatin1String("slide")) {
+    if (!isRunning() || m_touching || m_phase == QLatin1String("idle") || m_phase == QLatin1String("switcher") || m_phase == QLatin1String("drag") || m_phase == QLatin1String("slide")) {
         return;
     }
     const QString phase = m_phase;
@@ -1286,6 +1310,7 @@ void TabletEffect::complete()
             }
         }
     }
+    resetGestureState();
     setTarget(-1);
     setPhase(QStringLiteral("idle"));
     setRunning(false);
@@ -1382,6 +1407,18 @@ bool TabletEffect::homeBarTracking() const
         && !effects->isScreenLocked();
 }
 
+void TabletEffect::resetGestureState()
+{
+    m_hold.stop();
+    m_source = Source::None;
+    m_fromScene = false;
+    m_zoneId = -1;
+    m_trackBar = QRectF();
+    m_samples.clear();
+    m_axis.clear();
+    setTouching(false);
+}
+
 void TabletEffect::resetMultiTouch()
 {
     m_touchStart.clear();
@@ -1456,7 +1493,11 @@ bool TabletEffect::touchDown(qint32 id, const QPointF &pos, std::chrono::microse
         m_zoneId = id;
         m_zoneStart = pos;
         begin(Source::Zone);
-        return m_source == Source::Zone;
+        if (m_source != Source::Zone) {
+            m_zoneId = -1;
+            return false;
+        }
+        return true;
     }
     if (!effects->isScreenLocked() && !effects->hasActiveFullScreenEffect()) {
         m_touchStart.insert(id, pos);

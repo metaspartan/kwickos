@@ -353,7 +353,7 @@ PlasmoidItem {
         onYChanged: if (root.fromTop && visible) Qt.callLater(placeTop)
         onVisibleChanged: {
             if (visible) {
-                panel.page = ""
+                panel.openPage("")
                 root.now = Date.now()
                 root.readMotionPrefs()
                 root.readRotation()
@@ -362,6 +362,8 @@ PlasmoidItem {
                 panel.playOpen()
                 if (root.fromTop)
                     Qt.callLater(placeTop)
+            } else {
+                panel.resetClosed()
             }
         }
         mainItem: QuickPanel {

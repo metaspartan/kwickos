@@ -1,9 +1,10 @@
 import QtQuick
+import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import "file:///usr/share/kwick/qml/fluent"
 import "file:///usr/share/kwick/qml/touch"
 
-MouseArea {
+Item {
     id: toast
 
     property string appName
@@ -15,7 +16,6 @@ MouseArea {
     property date now
     property int groupCount: 0
     property int animMs: 160
-    property bool swiped: false
     property bool dismissing: false
     signal activated()
     signal dismissed()
@@ -25,39 +25,27 @@ MouseArea {
         if (m < 1)
             return "Now"
         if (m < 60)
-            return m + "m ago"
+            return m + "m"
         if (m < 1440)
             return Qt.formatTime(time, "h:mm AP")
         return Qt.formatDate(time, "M/d")
     }
 
-    height: Math.max(Touch.hit(48), content.implicitHeight + 28)
-    hoverEnabled: true
-    drag.target: toast
-    drag.axis: Drag.XAxis
-    preventStealing: Math.abs(toast.x) > 8
-    opacity: dismissing ? 0 : Math.max(0.15, 1 - Math.abs(x) / Math.max(1, width * 0.75))
-    onPressed: swiped = false
-    onPositionChanged: {
-        if (Math.abs(toast.x) > 6)
-            swiped = true
+    function triggerDismiss(dir) {
+        if (dismissing)
+            return
+        dismissing = true
+        card.x = (dir < 0 ? -1 : 1) * Math.max(width, 200)
+        dismissTimer.start()
     }
-    onClicked: {
-        if (!swiped && !dismissing)
-            toast.activated()
-    }
-    onReleased: {
-        if (Math.abs(toast.x) > toast.width * 0.3) {
-            toast.dismissing = true
-            toast.x = toast.x > 0 ? toast.width : -toast.width
-            dismissTimer.start()
-        } else {
-            toast.x = 0
-        }
-    }
-    onCanceled: {
-        if (!dismissing)
-            toast.x = 0
+
+    implicitHeight: Math.max(Touch.hit(54), content.implicitHeight + 28)
+    height: dismissing ? 0 : implicitHeight
+    clip: true
+
+    Behavior on height {
+        enabled: toast.animMs > 0
+        NumberAnimation { duration: Math.min(160, toast.animMs); easing.type: Easing.OutCubic }
     }
 
     Timer {
@@ -66,127 +54,232 @@ MouseArea {
         onTriggered: toast.dismissed()
     }
 
-    Behavior on x {
-        enabled: !toast.drag.active && toast.animMs > 0
-        NumberAnimation { duration: Math.min(160, toast.animMs); easing.type: Easing.OutCubic }
-    }
-
-    Behavior on opacity {
-        enabled: !toast.drag.active && toast.animMs > 0
-        NumberAnimation { duration: Math.min(160, toast.animMs); easing.type: Easing.OutCubic }
-    }
-
-    Rectangle {
+    MouseArea {
+        id: cardArea
+        property real startX: 0
+        property real startY: 0
+        property real lastX: 0
+        property double lastT: 0
+        property real velocityX: 0
+        property string axis: ""
         anchors.fill: parent
-        radius: Touch.pick(Fluent.overlayRadius, 14)
-        color: toast.containsMouse ? Fluent.controlHover : Fluent.card
-        border.width: 1
-        border.color: Fluent.controlStroke
-    }
-
-    Column {
-        id: content
-        x: 14
-        y: 12
-        width: parent.width - 28
-        spacing: 6
-
-        Row {
-            width: parent.width
-            spacing: 8
-
-            Kirigami.Icon {
-                width: 16
-                height: 16
-                anchors.verticalCenter: parent.verticalCenter
-                source: toast.appIcon || "preferences-desktop-notification"
-            }
-
-            FluentText {
-                width: Math.max(0, parent.width - 16 - 8 - (groupPill.visible ? groupPill.width + 8 : 0) - Math.max(stamp.width, dismissBtn.visible ? dismissBtn.width : 0) - 8)
-                anchors.verticalCenter: parent.verticalCenter
-                text: toast.appName
-                font.pixelSize: Fluent.caption
-                level: 1
-                elide: Text.ElideRight
-            }
-
-            Rectangle {
-                id: groupPill
-                visible: toast.groupCount > 0
-                anchors.verticalCenter: parent.verticalCenter
-                width: groupLabel.implicitWidth + 10
-                height: 18
-                radius: 9
-                color: Qt.rgba(Fluent.accent.r, Fluent.accent.g, Fluent.accent.b, 0.2)
-
-                FluentText {
-                    id: groupLabel
-                    anchors.centerIn: parent
-                    text: "+" + toast.groupCount
-                    font.pixelSize: 10
-                    font.weight: Font.DemiBold
-                    color: Fluent.accent
+        hoverEnabled: true
+        preventStealing: axis === "x"
+        cursorShape: Qt.PointingHandCursor
+        onPressed: mouse => {
+            if (toast.dismissing)
+                return
+            startX = mouse.x
+            startY = mouse.y
+            lastX = mouse.x
+            lastT = Date.now()
+            velocityX = 0
+            axis = ""
+        }
+        onPositionChanged: mouse => {
+            if (!pressed || toast.dismissing)
+                return
+            const dx = mouse.x - startX
+            const dy = mouse.y - startY
+            if (axis === "") {
+                if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+                    axis = "x"
+                } else if (Math.abs(dy) > 8 && Math.abs(dy) >= Math.abs(dx)) {
+                    axis = "y"
+                    return
+                } else {
+                    return
                 }
             }
-
-            FluentText {
-                id: stamp
-                anchors.verticalCenter: parent.verticalCenter
-                text: toast.ago()
-                font.pixelSize: Fluent.caption
-                level: 2
-                visible: !toast.containsMouse && !Touch.active
+            if (axis !== "x")
+                return
+            const t = Date.now()
+            const dt = Math.max(1, t - lastT)
+            const iv = (mouse.x - lastX) * 1000 / dt
+            velocityX = dt > 80 ? iv : velocityX * 0.4 + iv * 0.6
+            lastX = mouse.x
+            lastT = t
+            card.x = dx
+        }
+        onReleased: {
+            if (toast.dismissing)
+                return
+            if (axis === "x") {
+                if (Date.now() - lastT > 80)
+                    velocityX = 0
+                if (Math.abs(card.x) > card.width * 0.3 || (Math.abs(card.x) > 28 && Math.abs(velocityX) > 480 && card.x * velocityX > 0)) {
+                    toast.triggerDismiss(card.x >= 0 ? 1 : -1)
+                } else {
+                    card.x = 0
+                }
+            } else if (axis === "") {
+                toast.activated()
             }
+            axis = ""
+        }
+        onCanceled: {
+            axis = ""
+            if (!toast.dismissing)
+                card.x = 0
+        }
+    }
+
+    Item {
+        id: card
+        width: toast.width
+        height: toast.implicitHeight
+        opacity: toast.dismissing ? 0 : Math.max(0.15, 1 - Math.abs(x) / Math.max(1, width * 0.72))
+
+        Behavior on x {
+            enabled: cardArea.axis !== "x" && toast.animMs > 0
+            NumberAnimation { duration: Math.min(160, toast.animMs); easing.type: Easing.OutCubic }
         }
 
-        Row {
-            width: parent.width
-            spacing: 12
+        Behavior on opacity {
+            enabled: cardArea.axis !== "x" && toast.animMs > 0
+            NumberAnimation { duration: Math.min(160, toast.animMs); easing.type: Easing.OutCubic }
+        }
 
-            Kirigami.Icon {
-                id: picture
-                width: 48
-                height: 48
-                source: toast.image
-                visible: !!toast.image && toast.image !== toast.appIcon
-            }
+        Rectangle {
+            anchors.fill: parent
+            radius: 16
+            color: cardArea.containsMouse || dismissBtn.containsMouse ? Fluent.controlHover : Fluent.card
+            border.width: 1
+            border.color: Fluent.controlStroke
+        }
 
-            Column {
-                width: parent.width - (picture.visible ? 60 : 0) - (dismissBtn.visible && !picture.visible ? Touch.pick(22, 32) : 0)
-                spacing: 2
+        ColumnLayout {
+            id: content
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 14
+            spacing: 6
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                Kirigami.Icon {
+                    Layout.preferredWidth: 18
+                    Layout.preferredHeight: 18
+                    Layout.alignment: Qt.AlignVCenter
+                    source: toast.appIcon || "preferences-desktop-notification"
+                }
 
                 FluentText {
-                    width: parent.width
-                    text: toast.summary
-                    strong: true
+                    Layout.alignment: Qt.AlignVCenter
+                    Layout.maximumWidth: Math.max(56, content.width - 140)
+                    text: toast.appName || "Notification"
+                    font.pixelSize: 12
+                    font.weight: Font.Medium
+                    level: 1
+                    maximumLineCount: 1
                     elide: Text.ElideRight
                 }
 
+                Rectangle {
+                    id: groupPill
+                    visible: toast.groupCount > 0
+                    Layout.alignment: Qt.AlignVCenter
+                    Layout.preferredWidth: Math.max(24, groupLabel.implicitWidth + 12)
+                    Layout.preferredHeight: 18
+                    radius: 9
+                    color: "#0A84FF"
+
+                    FluentText {
+                        id: groupLabel
+                        anchors.centerIn: parent
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        text: "+" + toast.groupCount
+                        font.pixelSize: 10
+                        font.weight: Font.Bold
+                        color: "#ffffff"
+                    }
+                }
+
+                Item {
+                    Layout.fillWidth: true
+                }
+
                 FluentText {
-                    width: parent.width
-                    text: toast.body.replace(/<[^>]*>/g, "")
-                    font.pixelSize: Fluent.caption
-                    level: 1
-                    wrapMode: Text.Wrap
-                    maximumLineCount: 3
+                    id: stamp
+                    Layout.alignment: Qt.AlignVCenter
+                    text: toast.ago()
+                    font.pixelSize: 11
+                    level: 2
                     visible: text !== ""
+                }
+
+                MouseArea {
+                    id: dismissBtn
+                    Layout.alignment: Qt.AlignVCenter
+                    Layout.preferredWidth: 28
+                    Layout.preferredHeight: 28
+                    hoverEnabled: true
+                    visible: cardArea.containsMouse || dismissBtn.containsMouse || Touch.active
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: toast.triggerDismiss(1)
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 14
+                        color: dismissBtn.pressed ? Fluent.subtlePressed
+                            : dismissBtn.containsMouse ? Fluent.subtleHover : "transparent"
+                    }
+
+                    Kirigami.Icon {
+                        anchors.centerIn: parent
+                        width: 12
+                        height: 12
+                        source: "window-close-symbolic"
+                        isMask: true
+                        color: Fluent.text2
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+
+                Kirigami.Icon {
+                    id: picture
+                    Layout.preferredWidth: 44
+                    Layout.preferredHeight: 44
+                    Layout.alignment: Qt.AlignTop
+                    source: toast.image
+                    visible: !!toast.image && toast.image !== toast.appIcon
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 3
+
+                    FluentText {
+                        Layout.fillWidth: true
+                        text: toast.summary
+                        font.pixelSize: 14
+                        font.weight: Font.Bold
+                        color: Fluent.text
+                        maximumLineCount: 1
+                        elide: Text.ElideRight
+                        visible: text !== ""
+                    }
+
+                    FluentText {
+                        Layout.fillWidth: true
+                        text: toast.body.replace(/<[^>]*>/g, "")
+                        font.pixelSize: 13
+                        level: 1
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 3
+                        elide: Text.ElideRight
+                        visible: text !== ""
+                    }
                 }
             }
         }
-    }
-
-    IconButton {
-        id: dismissBtn
-        z: 2
-        anchors.right: parent.right
-        anchors.rightMargin: Touch.pick(6, 2)
-        y: Touch.pick(6, 2)
-        width: Touch.hit(28)
-        height: Touch.hit(28)
-        iconSize: Touch.pick(12, 16)
-        visible: toast.containsMouse || Touch.active
-        icon: "window-close-symbolic"
-        onClicked: toast.dismissed()
     }
 }

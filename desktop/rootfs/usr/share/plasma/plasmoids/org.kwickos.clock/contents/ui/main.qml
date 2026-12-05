@@ -182,7 +182,7 @@ PlasmoidItem {
         readonly property int gridX: Math.floor((popupWidth - cell * 7) / 2)
         readonly property int maxHeight: Math.max(340, Screen.height - 84)
         readonly property color ink: Kirigami.Theme.textColor
-        readonly property color accent: Kirigami.Theme.focusColor
+        readonly property color accent: "#0A84FF"
 
         function shift(n) {
             month = new Date(month.getFullYear(), month.getMonth() + n, 1)
@@ -201,10 +201,22 @@ PlasmoidItem {
             return Qt.formatDate(t, "MMM d")
         }
 
+        function resetClosed() {
+            openAnim.stop()
+            snapAnim.stop()
+            closeAnim.stop()
+            sheet.closing = false
+            sheet.dragY = 0
+            sheet.slideY = 0
+            sheet.enterOpacity = 1
+        }
+
         function playOpen() {
             cal.month = new Date(root.now.getFullYear(), root.now.getMonth(), 1)
+            closeAnim.stop()
             snapAnim.stop()
             openAnim.stop()
+            sheet.closing = false
             sheet.dragY = 0
             if (root.shadeAnimMs <= 0) {
                 sheet.slideY = 0
@@ -214,6 +226,20 @@ PlasmoidItem {
             sheet.slideY = -28
             sheet.enterOpacity = 0
             openAnim.restart()
+        }
+
+        function dismissSheet() {
+            if (sheet.closing)
+                return
+            openAnim.stop()
+            snapAnim.stop()
+            if (root.shadeAnimMs <= 0) {
+                resetClosed()
+                root.expanded = false
+                return
+            }
+            sheet.closing = true
+            closeAnim.restart()
         }
 
         clip: true
@@ -230,6 +256,10 @@ PlasmoidItem {
                 if (root.expanded)
                     cal.playOpen()
             }
+            function onExpandedChanged() {
+                if (!root.expanded)
+                    cal.resetClosed()
+            }
         }
 
         Component.onCompleted: {
@@ -242,10 +272,11 @@ PlasmoidItem {
             property real slideY: 0
             property real dragY: 0
             property real enterOpacity: 1
+            property bool closing: false
             width: parent.width
             height: parent.height
             y: slideY + dragY
-            opacity: enterOpacity * Math.max(0.25, 1 + dragY / Math.max(120, height * 0.45))
+            opacity: enterOpacity * Math.max(0.25, Math.min(1.0, 1 + Math.min(0, dragY) / Math.max(120, height * 0.45)))
 
             ParallelAnimation {
                 id: openAnim
@@ -272,6 +303,31 @@ PlasmoidItem {
                 to: 0
                 duration: root.reduceMotion ? 0 : (root.efficient ? 110 : 150)
                 easing.type: Easing.OutCubic
+            }
+
+            ParallelAnimation {
+                id: closeAnim
+                NumberAnimation {
+                    target: sheet
+                    property: "dragY"
+                    to: -Math.min(120, Math.max(72, sheet.height * 0.25))
+                    duration: root.reduceMotion ? 1 : Math.max(75, Math.min(135, Math.round(root.shadeAnimMs * 0.72)))
+                    easing.type: Easing.OutCubic
+                }
+                NumberAnimation {
+                    target: sheet
+                    property: "enterOpacity"
+                    to: 0
+                    duration: root.reduceMotion ? 1 : Math.max(75, Math.min(135, Math.round(root.shadeAnimMs * 0.72)))
+                    easing.type: Easing.OutCubic
+                }
+                onFinished: {
+                    sheet.closing = false
+                    sheet.dragY = 0
+                    sheet.slideY = 0
+                    sheet.enterOpacity = 1
+                    root.expanded = false
+                }
             }
 
             Flickable {
@@ -302,6 +358,7 @@ PlasmoidItem {
                             spacing: 6
 
                             PlasmaComponents3.Label {
+                                Layout.alignment: Qt.AlignVCenter
                                 text: "Notifications"
                                 font.weight: Font.Bold
                                 font.pixelSize: 15
@@ -310,18 +367,21 @@ PlasmoidItem {
 
                             Rectangle {
                                 visible: history.count > 0
-                                implicitWidth: Math.max(20, countLbl.implicitWidth + 10)
-                                implicitHeight: 20
+                                Layout.alignment: Qt.AlignVCenter
+                                Layout.preferredWidth: Math.max(22, countLbl.implicitWidth + 12)
+                                Layout.preferredHeight: 20
                                 radius: 10
-                                color: Qt.rgba(cal.accent.r, cal.accent.g, cal.accent.b, 0.2)
+                                color: cal.accent
 
                                 PlasmaComponents3.Label {
                                     id: countLbl
                                     anchors.centerIn: parent
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
                                     text: String(history.count)
                                     font.pixelSize: 11
-                                    font.weight: Font.DemiBold
-                                    color: cal.accent
+                                    font.weight: Font.Bold
+                                    color: "#ffffff"
                                     textFormat: Text.PlainText
                                 }
                             }
@@ -340,11 +400,14 @@ PlasmoidItem {
                                 onClicked: root.clearAllNotifications()
 
                                 Rectangle {
-                                    anchors.fill: parent
-                                    radius: height / 2
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    height: 30
+                                    radius: 15
                                     color: clearBtn.pressed ? Qt.rgba(cal.ink.r, cal.ink.g, cal.ink.b, 0.18)
                                         : clearBtn.containsMouse ? Qt.rgba(cal.ink.r, cal.ink.g, cal.ink.b, 0.11)
-                                        : Qt.rgba(cal.ink.r, cal.ink.g, cal.ink.b, 0.06)
+                                        : Qt.rgba(cal.ink.r, cal.ink.g, cal.ink.b, 0.08)
                                 }
 
                                 PlasmaComponents3.Label {
@@ -402,186 +465,255 @@ PlasmoidItem {
                         Column {
                             id: notifList
                             width: parent.width
-                            spacing: 8
+                            spacing: 10
 
                             Repeater {
                                 model: history
 
-                                delegate: MouseArea {
-                                    id: card
+                                delegate: Item {
+                                    id: cardWrap
                                     required property int index
                                     required property var model
                                     readonly property int groupMore: model.groupChildrenCount || 0
-                                    property bool swiped: false
                                     property bool dismissing: false
 
+                                    function triggerDismiss(dir) {
+                                        if (dismissing)
+                                            return
+                                        dismissing = true
+                                        card.x = (dir < 0 ? -1 : 1) * Math.max(width, 200)
+                                        cardDismissTimer.start()
+                                    }
+
                                     width: notifList.width
-                                    height: Math.max(Touch.hit(52), cardBody.implicitHeight + 22)
-                                    hoverEnabled: true
-                                    drag.target: card
-                                    drag.axis: Drag.XAxis
-                                    preventStealing: Math.abs(card.x) > 8
-                                    opacity: dismissing ? 0 : Math.max(0.15, 1 - Math.abs(x) / Math.max(1, width * 0.72))
-                                    onPressed: swiped = false
-                                    onPositionChanged: {
-                                        if (Math.abs(card.x) > 6)
-                                            swiped = true
-                                    }
-                                    onClicked: {
-                                        if (!swiped && !dismissing)
-                                            history.invokeDefaultAction(history.index(index, 0))
-                                    }
-                                    onReleased: {
-                                        if (Math.abs(card.x) > card.width * 0.3) {
-                                            card.dismissing = true
-                                            card.x = card.x > 0 ? card.width : -card.width
-                                            cardDismissTimer.start()
-                                        } else {
-                                            card.x = 0
-                                        }
-                                    }
-                                    onCanceled: {
-                                        if (!dismissing)
-                                            card.x = 0
+                                    implicitHeight: Math.max(Touch.hit(54), cardBody.implicitHeight + 28)
+                                    height: dismissing ? 0 : implicitHeight
+                                    clip: true
+
+                                    Behavior on height {
+                                        enabled: !root.reduceMotion
+                                        NumberAnimation { duration: root.efficient ? 110 : 150; easing.type: Easing.OutCubic }
                                     }
 
                                     Timer {
                                         id: cardDismissTimer
                                         interval: root.shadeAnimMs > 0 ? Math.min(150, root.shadeAnimMs) : 1
-                                        onTriggered: history.close(history.index(card.index, 0))
+                                        onTriggered: history.close(history.index(cardWrap.index, 0))
                                     }
 
-                                    Behavior on x {
-                                        enabled: !card.drag.active && !root.reduceMotion
-                                        NumberAnimation { duration: root.efficient ? 110 : 150; easing.type: Easing.OutCubic }
-                                    }
-
-                                    Behavior on opacity {
-                                        enabled: !card.drag.active && !root.reduceMotion
-                                        NumberAnimation { duration: root.efficient ? 110 : 150; easing.type: Easing.OutCubic }
-                                    }
-
-                                    Rectangle {
+                                    MouseArea {
+                                        id: cardArea
+                                        property real startX: 0
+                                        property real startY: 0
+                                        property real lastX: 0
+                                        property double lastT: 0
+                                        property real velocityX: 0
+                                        property string axis: ""
                                         anchors.fill: parent
-                                        radius: Touch.pick(12, 14)
-                                        color: Qt.rgba(cal.ink.r, cal.ink.g, cal.ink.b, card.containsMouse ? 0.11 : 0.07)
-                                        border.width: 1
-                                        border.color: Qt.rgba(cal.ink.r, cal.ink.g, cal.ink.b, 0.08)
+                                        hoverEnabled: true
+                                        preventStealing: axis === "x"
+                                        cursorShape: Qt.PointingHandCursor
+                                        onPressed: mouse => {
+                                            if (cardWrap.dismissing)
+                                                return
+                                            startX = mouse.x
+                                            startY = mouse.y
+                                            lastX = mouse.x
+                                            lastT = Date.now()
+                                            velocityX = 0
+                                            axis = ""
+                                        }
+                                        onPositionChanged: mouse => {
+                                            if (!pressed || cardWrap.dismissing)
+                                                return
+                                            const dx = mouse.x - startX
+                                            const dy = mouse.y - startY
+                                            if (axis === "") {
+                                                if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+                                                    axis = "x"
+                                                } else if (Math.abs(dy) > 8 && Math.abs(dy) >= Math.abs(dx)) {
+                                                    axis = "y"
+                                                    return
+                                                } else {
+                                                    return
+                                                }
+                                            }
+                                            if (axis !== "x")
+                                                return
+                                            const t = Date.now()
+                                            const dt = Math.max(1, t - lastT)
+                                            const iv = (mouse.x - lastX) * 1000 / dt
+                                            velocityX = dt > 80 ? iv : velocityX * 0.4 + iv * 0.6
+                                            lastX = mouse.x
+                                            lastT = t
+                                            card.x = dx
+                                        }
+                                        onReleased: {
+                                            if (cardWrap.dismissing)
+                                                return
+                                            if (axis === "x") {
+                                                if (Date.now() - lastT > 80)
+                                                    velocityX = 0
+                                                if (Math.abs(card.x) > card.width * 0.3 || (Math.abs(card.x) > 28 && Math.abs(velocityX) > 480 && card.x * velocityX > 0)) {
+                                                    cardWrap.triggerDismiss(card.x >= 0 ? 1 : -1)
+                                                } else {
+                                                    card.x = 0
+                                                }
+                                            } else if (axis === "") {
+                                                history.invokeDefaultAction(history.index(cardWrap.index, 0))
+                                            }
+                                            axis = ""
+                                        }
+                                        onCanceled: {
+                                            axis = ""
+                                            if (!cardWrap.dismissing)
+                                                card.x = 0
+                                        }
                                     }
 
-                                    Column {
-                                        id: cardBody
-                                        x: 12
-                                        y: 10
-                                        width: parent.width - 24
-                                        spacing: 4
+                                    Item {
+                                        id: card
+                                        width: cardWrap.width
+                                        height: cardWrap.implicitHeight
+                                        opacity: cardWrap.dismissing ? 0 : Math.max(0.15, 1 - Math.abs(x) / Math.max(1, width * 0.72))
 
-                                        Row {
-                                            width: parent.width
-                                            spacing: 6
+                                        Behavior on x {
+                                            enabled: cardArea.axis !== "x" && !root.reduceMotion
+                                            NumberAnimation { duration: root.efficient ? 110 : 150; easing.type: Easing.OutCubic }
+                                        }
 
-                                            Kirigami.Icon {
-                                                width: 15
-                                                height: 15
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                source: card.model.applicationIconName || "preferences-desktop-notification"
-                                            }
+                                        Behavior on opacity {
+                                            enabled: cardArea.axis !== "x" && !root.reduceMotion
+                                            NumberAnimation { duration: root.efficient ? 110 : 150; easing.type: Easing.OutCubic }
+                                        }
 
-                                            PlasmaComponents3.Label {
-                                                width: Math.max(0, parent.width - 15 - 6 - (groupBadge.visible ? groupBadge.width + 6 : 0) - Math.max(timeLbl.implicitWidth, cardClose.visible ? cardClose.width : 0) - 8)
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                text: card.model.applicationName || "Notification"
-                                                font.pixelSize: 11
-                                                opacity: 0.72
-                                                textFormat: Text.PlainText
-                                                elide: Text.ElideRight
-                                            }
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            radius: 16
+                                            color: Qt.rgba(cal.ink.r, cal.ink.g, cal.ink.b, cardArea.containsMouse || cardClose.containsMouse ? 0.11 : 0.07)
+                                            border.width: 1
+                                            border.color: Qt.rgba(cal.ink.r, cal.ink.g, cal.ink.b, 0.09)
+                                        }
 
-                                            Rectangle {
-                                                id: groupBadge
-                                                visible: card.groupMore > 0
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                width: groupTxt.implicitWidth + 10
-                                                height: 16
-                                                radius: 8
-                                                color: Qt.rgba(cal.accent.r, cal.accent.g, cal.accent.b, 0.2)
+                                        ColumnLayout {
+                                            id: cardBody
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            anchors.top: parent.top
+                                            anchors.margins: 14
+                                            spacing: 5
+
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 8
+
+                                                Kirigami.Icon {
+                                                    Layout.preferredWidth: 18
+                                                    Layout.preferredHeight: 18
+                                                    Layout.alignment: Qt.AlignVCenter
+                                                    source: cardWrap.model.applicationIconName || "preferences-desktop-notification"
+                                                }
 
                                                 PlasmaComponents3.Label {
-                                                    id: groupTxt
-                                                    anchors.centerIn: parent
-                                                    text: "+" + card.groupMore
-                                                    font.pixelSize: 10
-                                                    font.weight: Font.DemiBold
-                                                    color: cal.accent
+                                                    Layout.alignment: Qt.AlignVCenter
+                                                    Layout.maximumWidth: Math.max(56, cardBody.width - 140)
+                                                    text: cardWrap.model.applicationName || "Notification"
+                                                    font.pixelSize: 12
+                                                    font.weight: Font.Medium
+                                                    opacity: 0.75
                                                     textFormat: Text.PlainText
+                                                    maximumLineCount: 1
+                                                    elide: Text.ElideRight
+                                                }
+
+                                                Rectangle {
+                                                    id: groupBadge
+                                                    visible: cardWrap.groupMore > 0
+                                                    Layout.alignment: Qt.AlignVCenter
+                                                    Layout.preferredWidth: Math.max(24, groupTxt.implicitWidth + 12)
+                                                    Layout.preferredHeight: 18
+                                                    radius: 9
+                                                    color: cal.accent
+
+                                                    PlasmaComponents3.Label {
+                                                        id: groupTxt
+                                                        anchors.centerIn: parent
+                                                        horizontalAlignment: Text.AlignHCenter
+                                                        verticalAlignment: Text.AlignVCenter
+                                                        text: "+" + cardWrap.groupMore
+                                                        font.pixelSize: 10
+                                                        font.weight: Font.Bold
+                                                        color: "#ffffff"
+                                                        textFormat: Text.PlainText
+                                                    }
+                                                }
+
+                                                Item {
+                                                    Layout.fillWidth: true
+                                                }
+
+                                                PlasmaComponents3.Label {
+                                                    id: timeLbl
+                                                    Layout.alignment: Qt.AlignVCenter
+                                                    text: cal.ago(cardWrap.model.updated || cardWrap.model.created)
+                                                    font.pixelSize: 11
+                                                    opacity: 0.58
+                                                    visible: text !== ""
+                                                    textFormat: Text.PlainText
+                                                }
+
+                                                MouseArea {
+                                                    id: cardClose
+                                                    Layout.alignment: Qt.AlignVCenter
+                                                    Layout.preferredWidth: 28
+                                                    Layout.preferredHeight: 28
+                                                    hoverEnabled: true
+                                                    visible: cardArea.containsMouse || cardClose.containsMouse || Touch.active
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: cardWrap.triggerDismiss(1)
+
+                                                    Rectangle {
+                                                        anchors.fill: parent
+                                                        radius: 14
+                                                        color: cardClose.pressed ? Qt.rgba(cal.ink.r, cal.ink.g, cal.ink.b, 0.2)
+                                                            : cardClose.containsMouse ? Qt.rgba(cal.ink.r, cal.ink.g, cal.ink.b, 0.12)
+                                                            : "transparent"
+                                                    }
+
+                                                    Kirigami.Icon {
+                                                        anchors.centerIn: parent
+                                                        width: 12
+                                                        height: 12
+                                                        source: "window-close-symbolic"
+                                                        isMask: true
+                                                        color: cal.ink
+                                                        opacity: 0.75
+                                                    }
                                                 }
                                             }
 
                                             PlasmaComponents3.Label {
-                                                id: timeLbl
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                text: cal.ago(card.model.updated || card.model.created)
-                                                font.pixelSize: 11
-                                                opacity: 0.55
-                                                visible: !card.containsMouse && !Touch.active
+                                                Layout.fillWidth: true
+                                                text: cardWrap.model.summary || ""
+                                                font.pixelSize: 14
+                                                font.weight: Font.Bold
                                                 textFormat: Text.PlainText
+                                                maximumLineCount: 1
+                                                elide: Text.ElideRight
+                                                visible: text !== ""
                                             }
-                                        }
 
-                                        PlasmaComponents3.Label {
-                                            width: parent.width - (cardClose.visible ? Touch.pick(22, 34) : 0)
-                                            text: card.model.summary || ""
-                                            font.pixelSize: 13
-                                            font.weight: Font.DemiBold
-                                            textFormat: Text.PlainText
-                                            elide: Text.ElideRight
-                                            visible: text !== ""
-                                        }
-
-                                        PlasmaComponents3.Label {
-                                            width: parent.width
-                                            text: (card.model.body || "").replace(/<[^>]*>/g, "")
-                                            font.pixelSize: 12
-                                            opacity: 0.78
-                                            wrapMode: Text.Wrap
-                                            maximumLineCount: 2
-                                            elide: Text.ElideRight
-                                            textFormat: Text.PlainText
-                                            visible: text !== ""
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        id: cardClose
-                                        z: 2
-                                        anchors.right: parent.right
-                                        anchors.rightMargin: 2
-                                        y: 2
-                                        width: Touch.hit(28)
-                                        height: Touch.hit(28)
-                                        hoverEnabled: true
-                                        visible: card.containsMouse || Touch.active
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: history.close(history.index(card.index, 0))
-
-                                        Rectangle {
-                                            anchors.centerIn: parent
-                                            width: Touch.pick(24, 30)
-                                            height: width
-                                            radius: width / 2
-                                            color: cardClose.pressed ? Qt.rgba(cal.ink.r, cal.ink.g, cal.ink.b, 0.2)
-                                                : cardClose.containsMouse ? Qt.rgba(cal.ink.r, cal.ink.g, cal.ink.b, 0.12)
-                                                : "transparent"
-                                        }
-
-                                        Kirigami.Icon {
-                                            anchors.centerIn: parent
-                                            width: Touch.pick(12, 14)
-                                            height: width
-                                            source: "window-close-symbolic"
-                                            isMask: true
-                                            color: cal.ink
-                                            opacity: 0.72
+                                            PlasmaComponents3.Label {
+                                                Layout.fillWidth: true
+                                                text: (cardWrap.model.body || "").replace(/<[^>]*>/g, "")
+                                                font.pixelSize: 13
+                                                opacity: 0.8
+                                                wrapMode: Text.Wrap
+                                                maximumLineCount: 3
+                                                elide: Text.ElideRight
+                                                textFormat: Text.PlainText
+                                                visible: text !== ""
+                                            }
                                         }
                                     }
                                 }
@@ -782,6 +914,9 @@ PlasmoidItem {
 
                 DragHandler {
                     id: handleDrag
+                    property real lastY: 0
+                    property double lastT: 0
+                    property real velocityY: 0
                     target: null
                     xAxis.enabled: false
                     yAxis.enabled: true
@@ -789,9 +924,16 @@ PlasmoidItem {
                         if (active) {
                             openAnim.stop()
                             snapAnim.stop()
+                            closeAnim.stop()
+                            sheet.closing = false
+                            lastY = 0
+                            lastT = Date.now()
+                            velocityY = 0
                         } else {
-                            if (sheet.dragY < -44) {
-                                root.expanded = false
+                            if (Date.now() - lastT > 80)
+                                velocityY = 0
+                            if (sheet.dragY < -44 || (sheet.dragY < -18 && velocityY < -360)) {
+                                cal.dismissSheet()
                             } else if (root.reduceMotion) {
                                 sheet.dragY = 0
                             } else {
@@ -800,13 +942,21 @@ PlasmoidItem {
                         }
                     }
                     onActiveTranslationChanged: {
-                        if (active)
-                            sheet.dragY = Math.min(0, activeTranslation.y)
+                        if (!active)
+                            return
+                        const now = Date.now()
+                        const dt = Math.max(1, now - lastT)
+                        const rawY = activeTranslation.y
+                        const instantV = (rawY - lastY) * 1000 / dt
+                        velocityY = dt > 80 ? instantV : velocityY * 0.4 + instantV * 0.6
+                        lastY = rawY
+                        lastT = now
+                        sheet.dragY = rawY < 0 ? rawY : Math.min(16, rawY * 0.16)
                     }
                 }
 
                 TapHandler {
-                    onTapped: root.expanded = false
+                    onTapped: cal.dismissSheet()
                 }
             }
 

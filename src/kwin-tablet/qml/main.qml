@@ -204,6 +204,10 @@ FocusScope {
         function onWindowsChanged() {
             root.sync()
         }
+        function onTouchingChanged() {
+            if (root.effect.touching)
+                flickSnap.stop()
+        }
     }
 
     Component.onCompleted: {

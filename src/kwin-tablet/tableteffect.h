@@ -175,6 +175,7 @@ private:
     void drawTopPreview(const RenderTarget &renderTarget, const RenderViewport &viewport, Output *screen);
     void complete();
     void goHome(int durationMs);
+    void resetGestureState();
     void resetMultiTouch();
     QPointF pinchDrag(const QPointF &centroid, qreal ratio) const;
     static QPointF touchCentroid(const QHash<qint32, QPointF> &points);
