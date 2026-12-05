@@ -1,0 +1,12 @@
+[Unit]
+Description=KwickOS Mobile USB Gadget Networking
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/kwick/mobile-usb-gadget start
+ExecStop=/usr/lib/kwick/mobile-usb-gadget stop
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

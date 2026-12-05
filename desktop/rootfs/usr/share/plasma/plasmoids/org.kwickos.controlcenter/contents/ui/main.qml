@@ -257,7 +257,7 @@ PlasmoidItem {
         id: fullRoot
         readonly property bool narrow: Screen.width < 600 || width < 340
         readonly property int pageMs: root.reduceMotion ? 0 : 150
-        readonly property real contentH: (root.page === "nearby" ? nearbyDetail : root.page ? detail : panel).implicitHeight + grabHandle.height
+        readonly property real contentH: (root.page === "cellular" ? cellDetail : root.page === "nearby" ? nearbyDetail : root.page ? detail : panel).implicitHeight + grabHandle.height
 
         function resetClosed() {
             openAnim.stop()
@@ -451,6 +451,37 @@ PlasmoidItem {
                     }
                 }
 
+                CellularPage {
+                    id: cellDetail
+                    width: parent.width
+                    y: 0
+                    x: root.page === "cellular" ? 0 : 28
+                    opacity: root.page === "cellular" ? 1 : 0
+                    visible: opacity > 0.01
+                    enabled: root.page === "cellular"
+                    cell: root.cell
+                    reduceMotion: root.reduceMotion
+                    onBack: root.page = ""
+                    onOpenPhone: {
+                        root.expanded = false
+                        root.run("kwick-phone")
+                    }
+                    onOpenSettings: {
+                        root.expanded = false
+                        root.run("kwick-settings network")
+                    }
+
+                    Behavior on x {
+                        enabled: fullRoot.pageMs > 0
+                        NumberAnimation { duration: fullRoot.pageMs; easing.type: Easing.OutCubic }
+                    }
+
+                    Behavior on opacity {
+                        enabled: fullRoot.pageMs > 0
+                        NumberAnimation { duration: fullRoot.pageMs; easing.type: Easing.OutCubic }
+                    }
+                }
+
                 Flickable {
                     width: parent.width
                     height: parent.height
@@ -499,9 +530,11 @@ PlasmoidItem {
                                 visible: !!root.cell && root.cell.available
                                 icon: "network-mobile-100-symbolic"
                                 title: "Cellular"
+                                hasDetails: true
                                 on: !!root.cell && root.cell.enabled
                                 subtitle: root.cell ? root.cell.subtitle : ""
                                 onClicked: root.cell.toggle()
+                                onDetails: root.page = "cellular"
                             }
                             ToggleRow {
                                 visible: !!root.bt

@@ -97,12 +97,30 @@ need() {
 
 have() { command -v "$1" >/dev/null 2>&1; }
 
+sbc_kind() {
+	[ "$(archname)" = arm64 ] || return 0
+	compat=${KWICK_INSTALL_DT_COMPAT:-/proc/device-tree/compatible}
+	[ -r "$compat" ] || return 0
+	tr '\0' '\n' <"$compat" 2>/dev/null | while IFS= read -r c; do
+		case $c in
+		raspberrypi,*) echo rpi; return 0 ;;
+		radxa,* | rockchip,* | amlogic,* | allwinner,* | xunlong,* | cix,*) echo sbc; return 0 ;;
+		esac
+	done | head -n 1
+}
+
 fwmode() {
 	case ${KWICK_INSTALL_FIRMWARE:-} in
 	uefi | bios) echo "$KWICK_INSTALL_FIRMWARE"; return ;;
 	uefi32) echo uefi; return ;;
 	esac
-	if [ -d /sys/firmware/efi ]; then echo uefi; else echo bios; fi
+	if [ -d /sys/firmware/efi ]; then
+		echo uefi
+	elif [ -n "$(sbc_kind)" ]; then
+		echo uefi
+	else
+		echo bios
+	fi
 }
 
 fw_bits() {
@@ -1200,6 +1218,7 @@ layout_erase() {
 	S_ESP=0; S_BIOS=0; S_BOOT=0
 	n=1
 	used=2
+	[ "$(sbc_kind)" = sbc ] && used=17
 	if [ "$FW" = uefi ]; then
 		P_ESP=$(part_dev "$DISK" $n); S_ESP=$ESP_MIB; n=$((n + 1)); used=$((used + S_ESP))
 	else
@@ -1662,12 +1681,15 @@ do_partition() {
 	endmib=$((sz / 2048 - 2))
 	need dd if=/dev/zero of="$DISK" bs=1M seek=$endmib count=2 conv=fsync
 	sfscript=$W/partition.sfdisk
+	gap=1
+	flba=2048
+	[ "$(sbc_kind)" = sbc ] && { gap=16; flba=32768; }
 	{
-		printf 'label: gpt\nunit: sectors\nfirst-lba: 2048\n'
+		printf 'label: gpt\nunit: sectors\nfirst-lba: %s\n' "$flba"
 		if [ -n "$P_ESP" ]; then
-			printf 'start=1MiB, size=%sMiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="EFI System"\n' "$S_ESP"
+			printf 'start=%sMiB, size=%sMiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="EFI System"\n' "$gap" "$S_ESP"
 		else
-			printf 'start=1MiB, size=1MiB, type=21686148-6449-6E6F-744E-656564454649, name="BIOS boot"\n'
+			printf 'start=%sMiB, size=1MiB, type=21686148-6449-6E6F-744E-656564454649, name="BIOS boot"\n' "$gap"
 		fi
 		if [ -n "$P_BOOT" ]; then
 			printf 'size=%sMiB, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, name="kwick-boot"\n' "$S_BOOT"
@@ -2291,6 +2313,8 @@ cfg_conf() {
 		printf 'BOOT_UUID=%s\n' "${BOOT_UUID:-}"
 		printf 'DISK=%s\n' "$DISK"
 		printf 'EDITION=%s\n' "$EDITION"
+		sk=$(sbc_kind)
+		[ -n "$sk" ] && printf 'SBC_KIND=%s\n' "$sk"
 		[ -n "$KERNEL_ON" ] && printf 'KERNEL_ON=%s\n' "$KERNEL_ON"
 		[ "$MODE" = alongside ] && printf 'MODE=alongside\n'
 	} >"$T/etc/kwick/install.conf"
@@ -2856,6 +2880,98 @@ install_bootloader() {
 	esac
 }
 
+copy_dtbs() {
+	dst_rel=$T/boot/dtbs/$REL
+	dst_flat=$T/boot/dtbs
+	copied=0
+	for d in \
+		"$T$KDIR/$REL/dtbs" \
+		"$KDIR/$REL/dtbs" \
+		"$T/usr/lib/linux-image-$REL" \
+		"/usr/lib/linux-image-$REL" \
+		"$T/lib/modules/$REL/dtb" \
+		"$T/lib/modules/$REL/dtbs" \
+		"/lib/modules/$REL/dtb" \
+		"/lib/modules/$REL/dtbs" \
+		"$T/usr/lib/modules/$REL/dtb" \
+		"$T/usr/lib/modules/$REL/dtbs" \
+		"/usr/lib/modules/$REL/dtb" \
+		"/usr/lib/modules/$REL/dtbs" \
+		"/boot/dtbs/$REL" \
+		"/boot/dtbs"
+	do
+		[ -d "$d" ] || continue
+		mkdir -p "$dst_rel" "$dst_flat" "$T$KDIR/$REL/dtbs"
+		(
+			cd "$d"
+			find . -type f \( -name '*.dtb' -o -name '*.dtbo' \)
+		) | while IFS= read -r f; do
+			f=${f#./}
+			[ -n "$f" ] || continue
+			mkdir -p "$dst_rel/$(dirname "$f")" "$dst_flat/$(dirname "$f")" "$T$KDIR/$REL/dtbs/$(dirname "$f")"
+			cp -f "$d/$f" "$dst_rel/$f"
+			cp -f "$d/$f" "$dst_flat/$f"
+			cp -f "$d/$f" "$T$KDIR/$REL/dtbs/$f"
+		done
+		copied=1
+	done
+	if [ "$copied" = 1 ] && [ -n "${ESPDIR:-}" ] && [ -d "$ESPDIR" ]; then
+		mkdir -p "$ESPDIR/dtbs/$REL" "$ESPDIR/dtbs"
+		cp -a "$dst_rel/." "$ESPDIR/dtbs/$REL/" 2>/dev/null || true
+		cp -a "$dst_flat/." "$ESPDIR/dtbs/" 2>/dev/null || true
+	fi
+}
+
+sbc_setup_boot() {
+	sk=${SBC_KIND:-$(sbc_kind)}
+	[ -n "$sk" ] || return 0
+	copy_dtbs
+	cl=$(boot_cmdline)
+	if [ "$sk" = rpi ]; then
+		rpiboot=""
+		for c in "$T/usr/sbin/kwick-rpi-boot" /usr/sbin/kwick-rpi-boot; do
+			[ -f "$c" ] && { rpiboot=$c; break; }
+		done
+		if [ -n "$rpiboot" ]; then
+			rboot=${ESPDIR:-$T/boot/firmware}
+			[ -d "$rboot" ] || rboot=$T/boot
+			if [ -f "$BOOTDIR/initrd.img" ]; then
+				cp -f "$BOOTDIR/initrd.img" "$T$KDIR/$REL/initrd.img"
+			fi
+			log "configuring Raspberry Pi boot files in $rboot"
+			KWICK_NOMOUNT=1 \
+				KWICK_RPI_BOOT="$rboot" \
+				KWICK_RPI_FW="$T/usr/lib/kwick/rpi-firmware" \
+				KWICK_RPI_SHARE="$T/usr/share/kwick/rpi" \
+				KWICK_KDIR="$T$KDIR" \
+				KWICK_RPI_ROOT="$cl" \
+				xrun sh "$rpiboot" install "$REL" || log "kwick-rpi-boot failed, continuing"
+			if [ -n "${ESPDIR:-}" ] && [ ! -e "$T/boot/firmware" ]; then
+				ln -sf /boot/efi "$T/boot/firmware"
+			fi
+		fi
+	elif [ "$sk" = sbc ]; then
+		sbcboot=""
+		for c in "$T/usr/sbin/kwick-sbc-boot" /usr/sbin/kwick-sbc-boot; do
+			[ -f "$c" ] && { sbcboot=$c; break; }
+		done
+		if [ -n "$sbcboot" ]; then
+			ini_arg=""
+			[ -f "$BOOTDIR/initrd.img" ] && ini_arg="$BOOTDIR/initrd.img"
+			if [ -n "${ESPDIR:-}" ] && [ -d "$ESPDIR" ]; then
+				log "configuring SBC extlinux boot in $ESPDIR"
+				KWICK_SBC_ROOT="$T" KWICK_KDIR="$T$KDIR" \
+					xrun sh "$sbcboot" sync --release "$REL" --boot-dir "$ESPDIR" --kernel "$KIMG" --root "$cl" ${ini_arg:+--initrd "$ini_arg"} || log "kwick-sbc-boot failed on ESP, continuing"
+			fi
+			pfx="boot"
+			[ -n "${BOOT_UUID:-}" ] && pfx=""
+			log "configuring SBC extlinux boot in $T/boot"
+			KWICK_SBC_ROOT="$T" KWICK_KDIR="$T$KDIR" \
+				xrun sh "$sbcboot" sync --release "$REL" --boot-dir "$T/boot" --path-prefix "$pfx" --kernel "$KIMG" --root "$cl" ${ini_arg:+--initrd "$ini_arg"} || log "kwick-sbc-boot failed on /boot, continuing"
+		fi
+	fi
+}
+
 do_kernel() {
 	find_kernel
 	log "kernel $REL from $KIMG"
@@ -2868,6 +2984,7 @@ do_kernel() {
 do_bootloader() {
 	progress 90 "Installing the bootloader"
 	install_bootloader
+	sbc_setup_boot
 	sync
 }
 
@@ -2997,6 +3114,7 @@ cmd_refresh() {
 		;;
 	systemd-boot) write_sdboot_entries ;;
 	esac
+	sbc_setup_boot
 	sync
 	rm -rf "$W"
 	echo "kwick-install: $REL is now the boot kernel ($BL)"

@@ -1,0 +1,13 @@
+[Unit]
+Description=KwickOS Mobile Root Filesystem Expansion
+DefaultDependencies=no
+After=local-fs.target
+ConditionPathExists=!/var/lib/kwick/mobile-growroot.done
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/kwick/mobile-growroot
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

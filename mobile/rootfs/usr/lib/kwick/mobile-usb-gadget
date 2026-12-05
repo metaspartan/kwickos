@@ -1,0 +1,86 @@
+#!/bin/sh
+set -eu
+
+ACTION="${1:-start}"
+CFGFS="${KWICK_CONFIGFS:-/sys/kernel/config}"
+GADGET="$CFGFS/usb_gadget/g1"
+IP_CIDR="${KWICK_USB_IP:-172.16.42.1/24}"
+
+stop_gadget() {
+    [ -d "$GADGET" ] || exit 0
+    [ -w "$GADGET/UDC" ] && printf '\n' >"$GADGET/UDC" 2>/dev/null || true
+    rm -f "$GADGET/configs/c.1/ncm.usb0" "$GADGET/configs/c.1/rndis.usb0" 2>/dev/null || true
+    rmdir "$GADGET/configs/c.1/strings/0x409" 2>/dev/null || true
+    rmdir "$GADGET/configs/c.1" 2>/dev/null || true
+    rmdir "$GADGET/functions/ncm.usb0" "$GADGET/functions/rndis.usb0" 2>/dev/null || true
+    rmdir "$GADGET/strings/0x409" 2>/dev/null || true
+    rmdir "$GADGET" 2>/dev/null || true
+}
+
+if [ "$ACTION" = "stop" ]; then
+    stop_gadget
+    exit 0
+fi
+
+UDC="${KWICK_USB_UDC:-}"
+if [ -z "$UDC" ]; then
+    for d in /sys/class/udc/*; do
+        [ -e "$d" ] || continue
+        UDC=$(basename "$d")
+        break
+    done
+fi
+[ -n "$UDC" ] || exit 0
+
+modprobe -q libcomposite 2>/dev/null || true
+if [ ! -d "$CFGFS/usb_gadget" ]; then
+    mount -t configfs none "$CFGFS" 2>/dev/null || true
+fi
+[ -d "$CFGFS/usb_gadget" ] || exit 0
+
+mkdir -p "$GADGET"
+printf '0x1d6b\n' >"$GADGET/idVendor"
+printf '0x0104\n' >"$GADGET/idProduct"
+printf '0x0100\n' >"$GADGET/bcdDevice"
+printf '0x0200\n' >"$GADGET/bcdUSB"
+
+mkdir -p "$GADGET/strings/0x409"
+SERIAL="kwickos-mobile"
+if [ -r /etc/machine-id ]; then
+    mid=$(tr -d '\r\n' </etc/machine-id 2>/dev/null || true)
+    [ -n "$mid" ] && SERIAL="$mid"
+fi
+printf '%s\n' "$SERIAL" >"$GADGET/strings/0x409/serialnumber"
+printf 'KwickOS\n' >"$GADGET/strings/0x409/manufacturer"
+printf 'KwickOS Mobile USB Network\n' >"$GADGET/strings/0x409/product"
+
+mkdir -p "$GADGET/configs/c.1/strings/0x409"
+printf 'KwickOS USB Network\n' >"$GADGET/configs/c.1/strings/0x409/configuration"
+printf '250\n' >"$GADGET/configs/c.1/MaxPower"
+
+FUNC=""
+if mkdir -p "$GADGET/functions/ncm.usb0" 2>/dev/null; then
+    FUNC="ncm.usb0"
+elif mkdir -p "$GADGET/functions/rndis.usb0" 2>/dev/null; then
+    FUNC="rndis.usb0"
+else
+    exit 0
+fi
+
+[ -L "$GADGET/configs/c.1/$FUNC" ] || ln -s "$GADGET/functions/$FUNC" "$GADGET/configs/c.1/$FUNC"
+
+CURRENT_UDC=$(cat "$GADGET/UDC" 2>/dev/null || true)
+if [ "$CURRENT_UDC" != "$UDC" ]; then
+    printf '%s\n' "$UDC" >"$GADGET/UDC"
+fi
+
+IFNAME="usb0"
+if [ -r "$GADGET/functions/$FUNC/ifname" ]; then
+    det=$(tr -d '\r\n' <"$GADGET/functions/$FUNC/ifname" 2>/dev/null || true)
+    [ -n "$det" ] && IFNAME="$det"
+fi
+
+if command -v ip >/dev/null 2>&1; then
+    ip link set "$IFNAME" up 2>/dev/null || true
+    ip addr replace "$IP_CIDR" dev "$IFNAME" 2>/dev/null || true
+fi

@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Phone
+GenericName=Calls and Messages
+Comment=Make phone calls and send SMS messages
+Icon=kwick-phone
+Exec=kwick-phone %u
+TryExec=kwick-phone
+Categories=Network;Telephony;Utility;
+Keywords=phone;call;dial;dialer;sms;text;messages;contacts;cellular;mobile;
+MimeType=x-scheme-handler/tel;x-scheme-handler/sms;
+X-Kwick-TabletOnly=true
+StartupNotify=true
+StartupWMClass=kwick-phone
+Terminal=false

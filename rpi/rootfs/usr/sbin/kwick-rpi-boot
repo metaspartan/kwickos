@@ -11,8 +11,9 @@ usage() {
 usage: kwick-rpi-boot <command>
 
   status            board, boot partition, installed kernel and firmware
-  install RELEASE   copy kernel8.img, device trees and overlays of $KDIR/RELEASE to $BOOT
-  firmware          refresh start4.elf and fixup4.dat, write config.txt and cmdline.txt if missing
+  install RELEASE   copy kernel8.img, initramfs, device trees and overlays of $KDIR/RELEASE to $BOOT
+  sync              install the newest kernel found in $KDIR to $BOOT
+  firmware          refresh boot firmware, write config.txt and cmdline.txt if missing
   rollback          boot kernel8.prev.img again
 EOF
 }
@@ -21,11 +22,20 @@ die() { printf 'kwick-rpi-boot: %s\n' "$*" >&2; exit 1; }
 
 mount_boot() {
 	[ -n "${KWICK_NOMOUNT:-}" ] && return 0
+	if [ -z "${KWICK_RPI_BOOT:-}" ] && ! grep -qs " $BOOT " /proc/mounts; then
+		if grep -qs ' /boot/efi ' /proc/mounts && { [ -f /boot/efi/config.txt ] || [ -f /boot/efi/kernel8.img ]; }; then
+			BOOT=/boot/efi
+			return 0
+		fi
+	fi
 	grep -qs " $BOOT " /proc/mounts && return 0
 	mkdir -p "$BOOT"
 	mount "$BOOT" 2>/dev/null && return 0
-	dev=$(findfs "LABEL=$LABEL" 2>/dev/null) || return 1
-	mount -t vfat "$dev" "$BOOT"
+	for lbl in "$LABEL" KWICKESP; do
+		dev=$(findfs "LABEL=$lbl" 2>/dev/null) || continue
+		mount -t vfat "$dev" "$BOOT" && return 0
+	done
+	return 1
 }
 
 need_boot() {
@@ -39,40 +49,90 @@ put() {
 	mv -f "$2.new" "$2"
 }
 
+write_cmdline() {
+	if [ -n "${KWICK_RPI_ROOT:-}" ]; then
+		printf 'console=serial0,115200 console=tty1 %s rootwait rootdelay=60\n' "$KWICK_RPI_ROOT" > "$BOOT/cmdline.txt.new"
+		mv -f "$BOOT/cmdline.txt.new" "$BOOT/cmdline.txt"
+	elif [ ! -f "$BOOT/cmdline.txt" ]; then
+		if [ -f "$SHARE/cmdline.txt" ]; then
+			cp "$SHARE/cmdline.txt" "$BOOT/cmdline.txt"
+		else
+			printf 'console=serial0,115200 console=tty1 root=LABEL=kwick-root rootfstype=ext4 rootwait rootdelay=60\n' > "$BOOT/cmdline.txt"
+		fi
+	fi
+}
+
 firmware() {
 	need_boot
-	for f in start4.elf fixup4.dat LICENCE.broadcom; do
-		[ -f "$FW/$f" ] && put "$FW/$f" "$BOOT/$f"
+	for f in bootcode.bin start.elf fixup.dat start4.elf fixup4.dat LICENCE.broadcom; do
+		if [ -f "$FW/$f" ]; then put "$FW/$f" "$BOOT/$f"; fi
 	done
-	for f in config.txt cmdline.txt; do
-		[ -f "$BOOT/$f" ] || { [ -f "$SHARE/$f" ] && cp "$SHARE/$f" "$BOOT/$f"; }
-	done
-	[ -f "$FW/VERSION" ] && cp "$FW/VERSION" "$BOOT/kwick-firmware"
+	if [ ! -f "$BOOT/config.txt" ] && [ -f "$SHARE/config.txt" ]; then
+		cp "$SHARE/config.txt" "$BOOT/config.txt"
+	fi
+	write_cmdline
+	if [ -f "$FW/VERSION" ]; then cp "$FW/VERSION" "$BOOT/kwick-firmware"; fi
 	sync
+}
+
+sync_dtbs() {
+	rel=$1
+	src=$2
+	for ddir in "$src/dtbs/broadcom" "$src/dtbs" "/usr/lib/linux-image-$rel/broadcom" "/lib/modules/$rel/dtb/broadcom" "/lib/modules/$rel/dtbs/broadcom" "/usr/lib/modules/$rel/dtb/broadcom"; do
+		[ -d "$ddir" ] || continue
+		for d in "$ddir"/*.dtb; do
+			if [ -f "$d" ]; then put "$d" "$BOOT/${d##*/}"; fi
+		done
+	done
+	for odir in "$src/dtbs/overlays" "/usr/lib/linux-image-$rel/overlays" "/lib/modules/$rel/dtb/overlays" "/lib/modules/$rel/dtbs/overlays" "/usr/lib/modules/$rel/dtb/overlays"; do
+		[ -d "$odir" ] || continue
+		mkdir -p "$BOOT/overlays"
+		for o in "$odir"/*; do
+			if [ -f "$o" ]; then put "$o" "$BOOT/overlays/${o##*/}"; fi
+		done
+	done
+	return 0
 }
 
 install_kernel() {
 	rel=$1
 	src=$KDIR/$rel
-	[ -f "$src/vmlinuz" ] || die "$src/vmlinuz not found"
+	kimg=$src/vmlinuz
+	[ -f "$kimg" ] || kimg=$src/vmlinuz.efi
+	[ -f "$kimg" ] || die "$src/vmlinuz not found"
 	need_boot
-	if [ -f "$BOOT/kernel8.img" ] && ! cmp -s "$BOOT/kernel8.img" "$src/vmlinuz"; then
+	if [ -f "$BOOT/kernel8.img" ] && ! cmp -s "$BOOT/kernel8.img" "$kimg"; then
 		cp "$BOOT/kernel8.img" "$BOOT/kernel8.prev.img"
+		[ -f "$BOOT/initramfs8" ] && cp "$BOOT/initramfs8" "$BOOT/initramfs8.prev"
 		[ -f "$BOOT/kwick-current" ] && cp "$BOOT/kwick-current" "$BOOT/kwick-previous"
 	fi
-	for d in "$src"/dtbs/broadcom/*.dtb; do
-		[ -f "$d" ] && put "$d" "$BOOT/${d##*/}"
+	sync_dtbs "$rel" "$src"
+	initrd=""
+	for cand in "$src/initrd.img" "/boot/initrd.img-$rel"; do
+		[ -f "$cand" ] && { initrd=$cand; break; }
 	done
-	if [ -d "$src/dtbs/overlays" ]; then
-		mkdir -p "$BOOT/overlays"
-		for o in "$src"/dtbs/overlays/*; do
-			[ -f "$o" ] && put "$o" "$BOOT/overlays/${o##*/}"
-		done
+	if [ -n "$initrd" ]; then
+		put "$initrd" "$BOOT/initramfs8"
+		put "$initrd" "$BOOT/initramfs_2712"
 	fi
-	put "$src/vmlinuz" "$BOOT/kernel8.img"
+	put "$kimg" "$BOOT/kernel8.img"
 	echo "$rel" > "$BOOT/kwick-current"
 	firmware
 	echo "kwick-rpi-boot: $rel installed as $BOOT/kernel8.img"
+}
+
+sync_latest() {
+	rel=""
+	for d in "$KDIR"/*-kwick-rpi*; do
+		[ -d "$d" ] && rel=${d##*/}
+	done
+	if [ -z "$rel" ]; then
+		for d in "$KDIR"/*; do
+			[ -d "$d" ] && rel=${d##*/}
+		done
+	fi
+	[ -n "$rel" ] || die "no installed kernel found in $KDIR"
+	install_kernel "$rel"
 }
 
 rollback() {
@@ -80,6 +140,10 @@ rollback() {
 	[ -f "$BOOT/kernel8.prev.img" ] || die "no previous kernel in $BOOT"
 	cp "$BOOT/kernel8.img" "$BOOT/kernel8.rollback-from.img"
 	put "$BOOT/kernel8.prev.img" "$BOOT/kernel8.img"
+	if [ -f "$BOOT/initramfs8.prev" ]; then
+		put "$BOOT/initramfs8.prev" "$BOOT/initramfs8"
+		put "$BOOT/initramfs8.prev" "$BOOT/initramfs_2712"
+	fi
 	[ -f "$BOOT/kwick-previous" ] && cp "$BOOT/kwick-previous" "$BOOT/kwick-current"
 	sync
 	echo "kwick-rpi-boot: previous kernel restored, reboot to use it"
@@ -102,6 +166,7 @@ status() {
 case ${1:-} in
 	status) status ;;
 	install) [ -n "${2:-}" ] || die "usage: kwick-rpi-boot install RELEASE"; install_kernel "$2" ;;
+	sync) sync_latest ;;
 	firmware) firmware ;;
 	rollback) rollback ;;
 	-h|--help|help|"") usage ;;

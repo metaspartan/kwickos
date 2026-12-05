@@ -508,32 +508,177 @@ class CellularIntegration(unittest.TestCase):
 
     def test_plasmoids_wire_cellular_indicator_and_quick_tile(self):
         src = read_text(os.path.join(PLASMOIDS, "org.kwickos.quicksettings", "contents", "ui", "CellularSource.qml"))
-        self.assertIn("kwick-cellular status", src)
-        self.assertIn("kwick-cellular data ", src)
-        self.assertIn("interval: source.watching && source.available ? 15000 : 0", src)
+        for needle in (
+            "kwick-cellular status",
+            "kwick-cellular data ",
+            "kwick-cellular roaming ",
+            "kwick-cellular mode ",
+            "property bool roaming:",
+            "property string mode:",
+            "property string number:",
+            "property string simState:",
+            "property int signalPercent:",
+            "property int bars:",
+            "function setRoaming(",
+            "function setMode(",
+            "interval: source.watching && source.available ? 15000 : 0",
+        ):
+            self.assertIn(needle, src)
+
         qs_main = read_text(os.path.join(PLASMOIDS, "org.kwickos.quicksettings", "contents", "ui", "main.qml"))
         self.assertIn("CellularSource", qs_main)
         self.assertIn("visible: cellSource.available", qs_main)
+
         qs_panel = read_text(os.path.join(PLASMOIDS, "org.kwickos.quicksettings", "contents", "ui", "QuickPanel.qml"))
         self.assertIn('"Cellular"', qs_panel)
         self.assertIn("panel.qs.cell.toggle()", qs_panel)
+        self.assertIn('onExpand: panel.openPage("cellular")', qs_panel)
+        cell_tile_m = re.search(r'QuickTile\s*\{[^}]*panel\.qs\.cell\.toggle\(\)[^}]*\}', qs_panel, re.S)
+        self.assertIsNotNone(cell_tile_m)
+        self.assertIn("split: true", cell_tile_m.group(0))
+
+        qs_page = read_text(os.path.join(PLASMOIDS, "org.kwickos.quicksettings", "contents", "ui", "CellularPage.qml"))
+        for needle in (
+            "PageHeader",
+            "Mobile Data",
+            "Data Roaming",
+            "Network Mode",
+            '"Auto"',
+            '"5G"',
+            '"4G"',
+            '"3G"',
+            "#0A84FF",
+            "Open Phone",
+            "kwick-phone",
+            "Network Settings",
+            "kwick-settings network",
+            "cell.setEnabled(",
+            "cell.setRoaming(",
+            "cell.setMode(",
+            "cell.signalPercent",
+            "cell.bars",
+        ):
+            self.assertIn(needle, qs_page)
+
         cc_main = read_text(os.path.join(PLASMOIDS, "org.kwickos.controlcenter", "contents", "ui", "main.qml"))
         self.assertIn("CellularSource.qml", cc_main)
         self.assertIn('title: "Cellular"', cc_main)
+        self.assertIn("CellularPage {", cc_main)
+        self.assertIn('onDetails: root.page = "cellular"', cc_main)
+        self.assertIn('root.run("kwick-phone")', cc_main)
+        self.assertIn('root.run("kwick-settings network")', cc_main)
+
+        cc_page = read_text(os.path.join(PLASMOIDS, "org.kwickos.controlcenter", "contents", "ui", "CellularPage.qml"))
+        for needle in (
+            "Mobile Data",
+            "Data Roaming",
+            "Network Mode",
+            '"Auto"',
+            '"5G"',
+            '"4G"',
+            '"3G"',
+            "#0A84FF",
+            "Open Phone",
+            "Network Settings",
+            "cell.setEnabled(",
+            "cell.setRoaming(",
+            "cell.setMode(",
+            "signal openPhone()",
+            "signal openSettings()",
+        ):
+            self.assertIn(needle, cc_page)
+
+    def test_kwick_touch_syncs_phone_launcher_visibility(self):
+        touch_script = os.path.join(ROOT, "usr", "bin", "kwick-touch")
+        text = read_text(touch_script)
+        for needle in (
+            "sync_phone_desktop()",
+            "kwick-phone.desktop",
+            "NoDisplay=true",
+            "Hidden=true",
+            "sync_phone_desktop \"$1\"",
+        ):
+            self.assertIn(needle, text)
+
+        if os.name != "posix" or not shutil.which("sh"):
+            return
+
+        tmp = tempfile.mkdtemp(prefix="kwick-touch-phone-test-")
+        self.addCleanup(shutil.rmtree, tmp)
+        bin_dir = os.path.join(tmp, "bin")
+        os.makedirs(bin_dir)
+        for name in ("kwriteconfig6", "kreadconfig6", "qdbus6", "gsettings", "hyprctl", "swaymsg", "pkill", "dbus-send", "kwick-dock"):
+            p = os.path.join(bin_dir, name)
+            with open(p, "w", encoding="utf-8") as f:
+                f.write("#!/bin/sh\nexit 0\n")
+            os.chmod(p, 0o755)
+        layout_bin = os.path.join(bin_dir, "kwick-layout")
+        with open(layout_bin, "w", encoding="utf-8") as f:
+            f.write("#!/bin/sh\necho macos\n")
+        os.chmod(layout_bin, 0o755)
+
+        cfg = os.path.join(tmp, "config")
+        data_home = os.path.join(tmp, "data")
+        udev = os.path.join(tmp, "udev")
+        os.makedirs(udev)
+        sys_phone = os.path.join(tmp, "sys-kwick-phone.desktop")
+        override = os.path.join(data_home, "applications", "kwick-phone.desktop")
+
+        env = dict(
+            os.environ,
+            HOME=tmp,
+            XDG_CONFIG_HOME=cfg,
+            XDG_DATA_HOME=data_home,
+            XDG_RUNTIME_DIR=tmp,
+            XDG_CURRENT_DESKTOP="KDE",
+            KWICK_UDEV_DATA=udev,
+            KWICK_PHONE_DESKTOP=sys_phone,
+            PATH=bin_dir + ":/usr/bin:/bin",
+        )
+        for k in ("SWAYSOCK", "HYPRLAND_INSTANCE_SIGNATURE", "WAYLAND_DISPLAY"):
+            env.pop(k, None)
+
+        r = subprocess.run(["sh", touch_script, "apply"], capture_output=True, text=True, env=env, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(os.path.exists(override))
+
+        with open(sys_phone, "w", encoding="utf-8") as f:
+            f.write("[Desktop Entry]\nName=Phone\nExec=kwick-phone\n")
+
+        r = subprocess.run(["sh", touch_script, "apply"], capture_output=True, text=True, env=env, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(os.path.isfile(override))
+        self.assertEqual(read_text(override), "[Desktop Entry]\nNoDisplay=true\nHidden=true\n")
+
+        r = subprocess.run(["sh", touch_script, "tablet", "on"], capture_output=True, text=True, env=env, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(os.path.exists(override))
+
+        r = subprocess.run(["sh", touch_script, "tablet", "off"], capture_output=True, text=True, env=env, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(os.path.isfile(override))
+        self.assertEqual(read_text(override), "[Desktop Entry]\nNoDisplay=true\nHidden=true\n")
 
     def test_zero_comments_in_new_and_modified_files(self):
         qml_files = (
             os.path.join(SETTINGS, "PageNetwork.qml"),
             os.path.join(PLASMOIDS, "org.kwickos.quicksettings", "contents", "ui", "CellularSource.qml"),
+            os.path.join(PLASMOIDS, "org.kwickos.quicksettings", "contents", "ui", "CellularPage.qml"),
             os.path.join(PLASMOIDS, "org.kwickos.quicksettings", "contents", "ui", "main.qml"),
             os.path.join(PLASMOIDS, "org.kwickos.quicksettings", "contents", "ui", "QuickPanel.qml"),
+            os.path.join(PLASMOIDS, "org.kwickos.controlcenter", "contents", "ui", "CellularPage.qml"),
             os.path.join(PLASMOIDS, "org.kwickos.controlcenter", "contents", "ui", "main.qml"),
         )
         for path in qml_files:
             t = read_text(path)
             self.assertNotRegex(t, r"(?m)^\s*//", path)
             self.assertNotIn("/*", t, path)
-        for path in (CLI, os.path.abspath(__file__), os.path.join(ROOT, "etc", "NetworkManager", "conf.d", "25-kwick-cellular.conf")):
+        for path in (
+            CLI,
+            os.path.join(ROOT, "usr", "bin", "kwick-touch"),
+            os.path.abspath(__file__),
+            os.path.join(ROOT, "etc", "NetworkManager", "conf.d", "25-kwick-cellular.conf"),
+        ):
             lines = read_text(path).splitlines()
             for idx, line in enumerate(lines, 1):
                 if idx == 1 and line.startswith("#!"):

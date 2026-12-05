@@ -1,11 +1,195 @@
 #!/usr/bin/env python3
+from datetime import datetime, timezone
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import uuid
 import xml.etree.ElementTree as ET
+
+
+def phone_data_dir():
+    override = os.environ.get("KWICK_PHONE_DIR", "").strip()
+    if override:
+        return override
+    xdg = os.environ.get("XDG_DATA_HOME", "").strip()
+    base = xdg if xdg else os.path.join(os.path.expanduser("~"), ".local", "share")
+    return os.path.join(base, "kwick", "phone")
+
+
+def phone_store_path(name):
+    return os.path.join(phone_data_dir(), name)
+
+
+def now_iso():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def new_item_id(prefix):
+    return "%s-%s" % (prefix, uuid.uuid4().hex[:10])
+
+
+def normalize_number(raw):
+    s = clean_val(raw)
+    if not s:
+        return ""
+    plus = s.startswith("+")
+    digits = re.sub(r"\D", "", s)
+    if not digits:
+        return s.strip()
+    if len(digits) == 10:
+        return "+1" + digits
+    if len(digits) == 11 and digits.startswith("1"):
+        return "+" + digits
+    return ("+" + digits) if plus else digits
+
+
+def number_match_key(raw):
+    digits = re.sub(r"\D", "", str(raw or ""))
+    if len(digits) >= 10:
+        return digits[-10:]
+    return digits or str(raw or "").strip().lower()
+
+
+def read_store_list(name, fixture_key=None):
+    path = phone_store_path(name)
+    if os.path.isfile(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, list):
+                return data
+        except (OSError, ValueError):
+            pass
+    if fixture_key:
+        fx = load_fixture()
+        if fx is not None and isinstance(fx.get(fixture_key), list):
+            return list(fx.get(fixture_key))
+    return []
+
+
+def write_store_list(name, items):
+    path = phone_store_path(name)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(items, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def load_contacts_list():
+    raw = read_store_list("contacts.json", "contacts")
+    out = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        number = str(item.get("number") or "").strip()
+        if not name or not number:
+            continue
+        cid = str(item.get("id") or new_item_id("c"))
+        out.append({
+            "id": cid,
+            "name": name,
+            "number": number,
+            "formatted": format_phone(number) or number,
+        })
+    out.sort(key=lambda c: (c["name"].lower(), c["number"]))
+    return out
+
+
+def build_contact_lookup(contacts=None):
+    if contacts is None:
+        contacts = load_contacts_list()
+    by_key = {}
+    for c in contacts:
+        k = number_match_key(c.get("number"))
+        if k and k not in by_key:
+            by_key[k] = c.get("name", "")
+    return by_key
+
+
+def resolve_contact_name(number, lookup):
+    k = number_match_key(number)
+    return lookup.get(k, "") if k else ""
+
+
+def flatten_fixture_messages(fx):
+    if fx is None:
+        return []
+    out = []
+    if isinstance(fx.get("threads"), list):
+        for th in fx.get("threads"):
+            if not isinstance(th, dict):
+                continue
+            num = str(th.get("number") or "")
+            for m in th.get("messages") or []:
+                if not isinstance(m, dict):
+                    continue
+                item = dict(m)
+                if not item.get("number"):
+                    item["number"] = num
+                out.append(item)
+    if isinstance(fx.get("messages"), list):
+        for m in fx.get("messages"):
+            if isinstance(m, dict):
+                out.append(dict(m))
+    return out
+
+
+def read_local_messages():
+    path = phone_store_path("messages.json")
+    if os.path.isfile(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, list):
+                return data
+        except (OSError, ValueError):
+            pass
+    fx = load_fixture()
+    if fx is not None:
+        return flatten_fixture_messages(fx)
+    return []
+
+
+def append_recent_call(number, direction="outgoing", state="placed", duration=0):
+    items = read_store_list("recents.json", "recents")
+    lookup = build_contact_lookup()
+    entry = {
+        "id": new_item_id("r"),
+        "number": number,
+        "formatted": format_phone(number) or number,
+        "name": resolve_contact_name(number, lookup),
+        "direction": direction,
+        "state": state,
+        "timestamp": now_iso(),
+        "duration": int(duration or 0),
+    }
+    items.insert(0, entry)
+    write_store_list("recents.json", items[:200])
+    return entry
+
+
+def append_local_message(number, text, direction="outgoing", state="sent", msg_id=None, read=True):
+    items = read_local_messages()
+    entry = {
+        "id": str(msg_id) if msg_id else new_item_id("m"),
+        "number": number,
+        "text": text,
+        "direction": direction,
+        "state": state,
+        "timestamp": now_iso(),
+        "read": bool(read),
+    }
+    items.append(entry)
+    write_store_list("messages.json", items[-1000:])
+    return entry
 
 
 def mmcli_bin():
@@ -575,6 +759,37 @@ def escape_mm_kv(text):
     return str(text).replace("\\", "\\\\").replace("'", "\\'").replace(",", "\\,")
 
 
+def valid_phone(raw):
+    return bool(raw and re.match(r"^[+0-9*#() -]{2,32}$", raw.strip()))
+
+
+def send_sms_action(number, text, modem_filter=None):
+    number = number.strip()
+    if not valid_phone(number):
+        fail("invalid phone number", 2)
+    if not text:
+        fail("message text cannot be empty", 2)
+    fx = load_fixture()
+    if fx is not None:
+        entry = append_local_message(number, text, direction="outgoing", state="sent", read=True)
+        emit({"ok": True, "sent": True, "id": entry["id"], "number": number, "message": entry})
+        return
+    mid = pick_modem_id(modem_filter)
+    kv = "text='%s',number='%s'" % (escape_mm_kv(text), escape_mm_kv(number))
+    code, out, err = run_mm("-m", mid, "--messaging-create-sms=%s" % kv)
+    if code != 0:
+        fail(err or "could not create SMS")
+    m = re.search(r"/SMS/(\d+)", out)
+    if not m:
+        fail("could not determine created SMS ID")
+    sid = m.group(1)
+    code, _, err = run_mm("-m", mid, "-s", sid, "--send")
+    if code != 0:
+        fail(err or "could not send SMS")
+    entry = append_local_message(number, text, direction="outgoing", state="sent", msg_id=sid, read=True)
+    emit({"ok": True, "sent": True, "id": sid, "number": number, "message": entry})
+
+
 def cmd_sms(args, modem_filter=None):
     if not args:
         fail("usage: kwick-cellular sms list | send <number> <text>", 2)
@@ -593,35 +808,88 @@ def cmd_sms(args, modem_filter=None):
     if sub == "send":
         if len(args) < 3:
             fail("usage: kwick-cellular sms send <number> <text>", 2)
-        number = args[1].strip()
-        text = " ".join(args[2:])
-        if not number or not re.match(r"^[+0-9*#() -]{3,32}$", number):
-            fail("invalid phone number", 2)
-        if not text:
-            fail("message text cannot be empty", 2)
-        if fx is not None:
-            emit({"ok": True, "sent": True, "number": number})
-            return
-        mid = pick_modem_id(modem_filter)
-        kv = "text='%s',number='%s'" % (escape_mm_kv(text), escape_mm_kv(number))
-        code, out, err = run_mm("-m", mid, "--messaging-create-sms=%s" % kv)
-        if code != 0:
-            fail(err or "could not create SMS")
-        m = re.search(r"/SMS/(\d+)", out)
-        if not m:
-            fail("could not determine created SMS ID")
-        sid = m.group(1)
-        code, _, err = run_mm("-m", mid, "-s", sid, "--send")
-        if code != 0:
-            fail(err or "could not send SMS")
-        emit({"ok": True, "sent": True, "id": sid, "number": number})
+        send_sms_action(args[1], " ".join(args[2:]), modem_filter)
+        return
+    if len(args) >= 2 and valid_phone(sub):
+        send_sms_action(sub, " ".join(args[1:]), modem_filter)
         return
     fail("usage: kwick-cellular sms list | send <number> <text>", 2)
 
 
+def dial_call_action(number, modem_filter=None):
+    number = number.strip()
+    if not valid_phone(number):
+        fail("invalid phone number", 2)
+    fx = load_fixture()
+    if fx is not None:
+        recent = append_recent_call(number, direction="outgoing", state="dialing", duration=0)
+        emit({"ok": True, "dialing": True, "id": recent["id"], "number": number, "recent": recent})
+        return
+    mid = pick_modem_id(modem_filter)
+    code, out, err = run_mm("-m", mid, "--voice-create-call=number=%s" % number)
+    if code != 0:
+        fail(err or "could not create voice call")
+    m = re.search(r"/Call/(\d+)", out)
+    if not m:
+        fail("could not determine call ID")
+    cid = m.group(1)
+    code, _, err = run_mm("-m", mid, "-o", cid, "--start")
+    if code != 0:
+        fail(err or "could not start voice call")
+    append_recent_call(number, direction="outgoing", state="dialing", duration=0)
+    emit({"ok": True, "dialing": True, "id": cid, "number": number})
+
+
+def hangup_call_action(cid="", modem_filter=None):
+    cid = str(cid or "").strip()
+    fx = load_fixture()
+    if fx is not None:
+        emit({"ok": True, "hung_up": True, "id": cid})
+        return
+    mid = pick_modem_id(modem_filter)
+    if cid:
+        code, _, err = run_mm("-m", mid, "-o", cid, "--hangup")
+    else:
+        code, _, err = run_mm("-m", mid, "--voice-hangup-all")
+    if code != 0:
+        fail(err or "could not hang up call")
+    emit({"ok": True, "hung_up": True})
+
+
+def answer_call_action(cid, modem_filter=None):
+    cid = str(cid or "").strip()
+    if not cid:
+        fail("usage: kwick-cellular answer <call_id>", 2)
+    fx = load_fixture()
+    if fx is not None:
+        emit({"ok": True, "answered": True, "id": cid})
+        return
+    mid = pick_modem_id(modem_filter)
+    code, _, err = run_mm("-m", mid, "-o", cid, "--accept")
+    if code != 0:
+        fail(err or "could not answer call")
+    emit({"ok": True, "answered": True, "id": cid})
+
+
+def dtmf_call_action(cid, digits, modem_filter=None):
+    cid = str(cid or "").strip()
+    digits = str(digits or "").strip()
+    if not cid or not re.match(r"^[0-9A-Da-d*#]+$", digits):
+        fail("usage: kwick-cellular dtmf <call_id> <digits>", 2)
+    fx = load_fixture()
+    if fx is not None:
+        emit({"ok": True, "id": cid, "digits": digits})
+        return
+    mid = pick_modem_id(modem_filter)
+    code, _, err = run_mm("-m", mid, "-o", cid, "--send-dtmf=%s" % digits)
+    if code != 0:
+        fail(err or "could not send DTMF tones")
+    emit({"ok": True, "id": cid, "digits": digits})
+
+
 def cmd_call(args, modem_filter=None):
     if not args:
-        fail("usage: kwick-cellular call list | dial <number> | hangup [id]", 2)
+        fail("usage: kwick-cellular call list | dial <number> | hangup [id] | answer <id> | dtmf <id> <digits>", 2)
     sub = args[0]
     fx = load_fixture()
     if sub == "list":
@@ -637,42 +905,253 @@ def cmd_call(args, modem_filter=None):
     if sub == "dial":
         if len(args) != 2:
             fail("usage: kwick-cellular call dial <number>", 2)
-        number = args[1].strip()
-        if not re.match(r"^[+0-9*#() -]{3,32}$", number):
-            fail("invalid phone number", 2)
-        if fx is not None:
-            emit({"ok": True, "dialing": True, "number": number})
-            return
-        mid = pick_modem_id(modem_filter)
-        code, out, err = run_mm("-m", mid, "--voice-create-call=number=%s" % number)
-        if code != 0:
-            fail(err or "could not create voice call")
-        m = re.search(r"/Call/(\d+)", out)
-        if not m:
-            fail("could not determine call ID")
-        cid = m.group(1)
-        code, _, err = run_mm("-m", mid, "-o", cid, "--start")
-        if code != 0:
-            fail(err or "could not start voice call")
-        emit({"ok": True, "dialing": True, "id": cid, "number": number})
+        dial_call_action(args[1], modem_filter)
         return
     if sub == "hangup":
         if len(args) > 2:
             fail("usage: kwick-cellular call hangup [id]", 2)
-        cid = args[1].strip() if len(args) == 2 else ""
-        if fx is not None:
-            emit({"ok": True, "hung_up": True})
-            return
-        mid = pick_modem_id(modem_filter)
-        if cid:
-            code, _, err = run_mm("-m", mid, "-o", cid, "--hangup")
-        else:
-            code, _, err = run_mm("-m", mid, "--voice-hangup-all")
-        if code != 0:
-            fail(err or "could not hang up call")
-        emit({"ok": True, "hung_up": True})
+        hangup_call_action(args[1] if len(args) == 2 else "", modem_filter)
+        return
+    if sub == "answer":
+        if len(args) != 2:
+            fail("usage: kwick-cellular call answer <id>", 2)
+        answer_call_action(args[1], modem_filter)
+        return
+    if sub == "dtmf":
+        if len(args) != 3:
+            fail("usage: kwick-cellular call dtmf <id> <digits>", 2)
+        dtmf_call_action(args[1], args[2], modem_filter)
+        return
+    if len(args) == 1 and valid_phone(sub):
+        dial_call_action(sub, modem_filter)
         return
     fail("usage: kwick-cellular call list | dial <number> | hangup [id]", 2)
+
+
+def enrich_call_item(item, lookup):
+    num = clean_val(item.get("number"))
+    return {
+        "id": str(item.get("id") or ""),
+        "number": num,
+        "formatted": format_phone(num) or num,
+        "name": clean_val(item.get("name")) or resolve_contact_name(num, lookup),
+        "state": clean_val(item.get("state")).lower(),
+        "direction": clean_val(item.get("direction")).lower(),
+        "duration": int(item.get("duration") or 0),
+    }
+
+
+def cmd_calls(modem_filter=None):
+    lookup = build_contact_lookup()
+    fx = load_fixture()
+    if fx is not None:
+        raw_calls = fx.get("calls")
+        if raw_calls is None:
+            modems = (fx.get("status") or fx).get("modems") or []
+            raw_calls = modems[0].get("active_calls", []) if modems else []
+        calls = [enrich_call_item(c, lookup) for c in (raw_calls or []) if isinstance(c, dict)]
+        emit({"calls": calls})
+        return
+    ids = list_modem_ids()
+    if modem_filter is not None:
+        ids = [i for i in ids if i == str(modem_filter)]
+    if not ids:
+        emit({"calls": []})
+        return
+    ok, raw_calls = list_calls_for_modem(ids[0])
+    if not ok:
+        emit({"calls": []})
+        return
+    calls = [enrich_call_item(c, lookup) for c in raw_calls if c.get("state") not in ("terminated", "")]
+    emit({"calls": calls})
+
+
+def cmd_recents():
+    lookup = build_contact_lookup()
+    raw = read_store_list("recents.json", "recents")
+    out = []
+    for idx, item in enumerate(raw):
+        if not isinstance(item, dict):
+            continue
+        num = str(item.get("number") or "").strip()
+        if not num:
+            continue
+        rid = str(item.get("id") or ("r-%d" % idx))
+        name = resolve_contact_name(num, lookup) or str(item.get("name") or "").strip()
+        out.append({
+            "id": rid,
+            "number": num,
+            "formatted": format_phone(num) or num,
+            "name": name,
+            "direction": str(item.get("direction") or "outgoing").lower(),
+            "state": str(item.get("state") or "completed").lower(),
+            "timestamp": str(item.get("timestamp") or ""),
+            "duration": int(item.get("duration") or 0),
+        })
+    out.sort(key=lambda r: r.get("timestamp", ""), reverse=True)
+    emit({"recents": out})
+
+
+def cmd_recents_delete(args):
+    if len(args) != 1 or not args[0].strip():
+        fail("usage: kwick-cellular recents-delete <id>", 2)
+    target = args[0].strip()
+    raw = read_store_list("recents.json", "recents")
+    kept = [r for r in raw if isinstance(r, dict) and str(r.get("id") or "") != target]
+    write_store_list("recents.json", kept)
+    emit({"ok": True, "deleted": target})
+
+
+def cmd_recents_clear():
+    write_store_list("recents.json", [])
+    emit({"ok": True, "cleared": True})
+
+
+def normalize_message_record(m, idx=0):
+    num = str(m.get("number") or "").strip()
+    text = str(m.get("text") or "")
+    state = str(m.get("state") or "").lower()
+    direction = str(m.get("direction") or "").lower()
+    if not direction:
+        direction = "incoming" if state in ("received", "receiving") else "outgoing"
+    if not state:
+        state = "received" if direction == "incoming" else "sent"
+    read = m.get("read")
+    if read is None:
+        read = direction != "incoming"
+    return {
+        "id": str(m.get("id") or ("m-%d" % idx)),
+        "number": num,
+        "text": text,
+        "direction": direction,
+        "state": state,
+        "timestamp": str(m.get("timestamp") or ""),
+        "read": bool(read),
+    }
+
+
+def cmd_messages(modem_filter=None):
+    lookup = build_contact_lookup()
+    local_msgs = read_local_messages()
+    fx = load_fixture()
+    modem_msgs = []
+    if fx is None:
+        ids = list_modem_ids()
+        if modem_filter is not None:
+            ids = [i for i in ids if i == str(modem_filter)]
+        if ids:
+            ok, mm = list_sms_for_modem(ids[0])
+            if ok:
+                modem_msgs = mm
+
+    merged = []
+    seen = set()
+    for src in (modem_msgs, local_msgs):
+        for idx, raw in enumerate(src):
+            if not isinstance(raw, dict):
+                continue
+            rec = normalize_message_record(raw, idx)
+            if not rec["number"]:
+                continue
+            dedup_key = (number_match_key(rec["number"]), rec["id"], rec["text"])
+            if dedup_key in seen:
+                continue
+            seen.add(dedup_key)
+            merged.append(rec)
+
+    threads_map = {}
+    for msg in merged:
+        key = number_match_key(msg["number"])
+        if not key:
+            continue
+        if key not in threads_map:
+            threads_map[key] = {
+                "number": msg["number"],
+                "formatted": format_phone(msg["number"]) or msg["number"],
+                "name": resolve_contact_name(msg["number"], lookup),
+                "lastText": "",
+                "lastTime": "",
+                "unread": 0,
+                "messages": [],
+            }
+        threads_map[key]["messages"].append(msg)
+
+    threads = []
+    for th in threads_map.values():
+        th["messages"].sort(key=lambda m: (m.get("timestamp", ""), m.get("id", "")))
+        if th["messages"]:
+            last = th["messages"][-1]
+            th["lastText"] = last["text"]
+            th["lastTime"] = last["timestamp"]
+            th["unread"] = sum(1 for m in th["messages"] if m["direction"] == "incoming" and not m["read"])
+        threads.append(th)
+
+    threads.sort(key=lambda t: t.get("lastTime", ""), reverse=True)
+    emit({"threads": threads})
+
+
+def cmd_messages_read(args):
+    if len(args) != 1 or not args[0].strip():
+        fail("usage: kwick-cellular messages-read <number>", 2)
+    target_key = number_match_key(args[0])
+    items = read_local_messages()
+    updated = []
+    for idx, raw in enumerate(items):
+        if not isinstance(raw, dict):
+            continue
+        rec = normalize_message_record(raw, idx)
+        if number_match_key(rec["number"]) == target_key:
+            rec["read"] = True
+        updated.append(rec)
+    write_store_list("messages.json", updated)
+    emit({"ok": True, "number": args[0].strip()})
+
+
+def cmd_contacts():
+    emit({"contacts": load_contacts_list()})
+
+
+def cmd_contact_save(args):
+    if len(args) < 2 or len(args) > 3:
+        fail("usage: kwick-cellular contact-save <name> <number> [id]", 2)
+    name = args[0].strip()
+    number = args[1].strip()
+    cid = args[2].strip() if len(args) == 3 and args[2].strip() else ""
+    if not name:
+        fail("contact name cannot be empty", 2)
+    if not valid_phone(number):
+        fail("invalid phone number", 2)
+    items = load_contacts_list()
+    saved = None
+    if cid:
+        for item in items:
+            if item["id"] == cid:
+                item["name"] = name
+                item["number"] = number
+                item["formatted"] = format_phone(number) or number
+                saved = item
+                break
+    if saved is None:
+        saved = {
+            "id": cid or new_item_id("c"),
+            "name": name,
+            "number": number,
+            "formatted": format_phone(number) or number,
+        }
+        items.append(saved)
+    items.sort(key=lambda c: (c["name"].lower(), c["number"]))
+    write_store_list("contacts.json", items)
+    emit({"ok": True, "contact": saved})
+
+
+def cmd_contact_delete(args):
+    if len(args) != 1 or not args[0].strip():
+        fail("usage: kwick-cellular contact-delete <id>", 2)
+    target = args[0].strip()
+    items = load_contacts_list()
+    kept = [c for c in items if c["id"] != target]
+    write_store_list("contacts.json", kept)
+    emit({"ok": True, "deleted": target})
 
 
 def cmd_apn_presets(query=None):
@@ -742,8 +1221,20 @@ def usage():
         "  apn <apn> [user] [password]\n"
         "  pin unlock <pin>\n"
         "  mode auto|5g|4g|3g\n"
-        "  sms list | send <number> <text>\n"
-        "  call list | dial <number> | hangup [id]\n"
+        "  sms list | send <number> <text> | <number> <text>\n"
+        "  call list | dial <number> | hangup [id] | answer <id> | dtmf <id> <digits> | <number>\n"
+        "  calls\n"
+        "  answer <call_id>\n"
+        "  hangup [call_id]\n"
+        "  dtmf <call_id> <digits>\n"
+        "  recents\n"
+        "  recents-delete <id>\n"
+        "  recents-clear\n"
+        "  messages\n"
+        "  messages-read <number>\n"
+        "  contacts\n"
+        "  contact-save <name> <number> [id]\n"
+        "  contact-delete <id>\n"
         "  apn-presets [query]\n"
     )
 
@@ -788,6 +1279,36 @@ def main():
         cmd_sms(rest, modem_id)
     elif cmd == "call":
         cmd_call(rest, modem_id)
+    elif cmd == "calls":
+        cmd_calls(modem_id)
+    elif cmd == "answer":
+        if len(rest) != 1:
+            fail("usage: kwick-cellular answer <call_id>", 2)
+        answer_call_action(rest[0], modem_id)
+    elif cmd == "hangup":
+        if len(rest) > 1:
+            fail("usage: kwick-cellular hangup [call_id]", 2)
+        hangup_call_action(rest[0] if len(rest) == 1 else "", modem_id)
+    elif cmd == "dtmf":
+        if len(rest) != 2:
+            fail("usage: kwick-cellular dtmf <call_id> <digits>", 2)
+        dtmf_call_action(rest[0], rest[1], modem_id)
+    elif cmd == "recents":
+        cmd_recents()
+    elif cmd == "recents-delete":
+        cmd_recents_delete(rest)
+    elif cmd == "recents-clear":
+        cmd_recents_clear()
+    elif cmd == "messages":
+        cmd_messages(modem_id)
+    elif cmd == "messages-read":
+        cmd_messages_read(rest)
+    elif cmd == "contacts":
+        cmd_contacts()
+    elif cmd == "contact-save":
+        cmd_contact_save(rest)
+    elif cmd == "contact-delete":
+        cmd_contact_delete(rest)
     elif cmd == "apn-presets":
         cmd_apn_presets(" ".join(rest) if rest else None)
     else:

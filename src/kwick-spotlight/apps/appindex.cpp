@@ -8,6 +8,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
+#include <QFile>
 #include <QFileInfo>
 #include <QSet>
 #include <QStandardPaths>
@@ -176,6 +177,20 @@ bool isVisibleDesktop(const KDesktopFile &df, const KService::Ptr &s)
     return s->isValid() && s->isApplication() && !s->noDisplay() && !s->terminal() && s->showInCurrentDesktop() && s->showOnCurrentPlatform() && !s->name().trimmed().isEmpty();
 }
 
+bool isTabletOnly(const KDesktopFile &df)
+{
+    return df.desktopGroup().readEntry("X-Kwick-TabletOnly", false);
+}
+
+bool isTabletOnlyFile(const QString &path)
+{
+    if (path.isEmpty() || !QFileInfo::exists(path)) {
+        return false;
+    }
+    KDesktopFile df(path);
+    return df.hasGroup(QStringLiteral("Desktop Entry")) && isTabletOnly(df);
+}
+
 QString highestPriorityFile(const QString &path, const QString &storageId, const QStringList &stdDirs)
 {
     QString rel;
@@ -285,9 +300,13 @@ QList<int> AppIndex::filter(const QList<AppEntry> &entries, const QString &query
 {
     const QString q = fold(query);
     const bool everyGroup = group.isEmpty() || group == QLatin1String("all");
+    const bool tablet = tabletModeEnabled();
     QList<QPair<int, int>> hits;
     for (int i = 0; i < entries.size(); ++i) {
         const AppEntry &e = entries.at(i);
+        if (e.tabletOnly && !tablet) {
+            continue;
+        }
         if (!everyGroup && e.group != group) {
             continue;
         }
@@ -307,6 +326,27 @@ QList<int> AppIndex::filter(const QList<AppEntry> &entries, const QString &query
         out << h.second;
     }
     return out;
+}
+
+QString AppIndex::touchConfigPath()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/kwick/touch");
+}
+
+bool AppIndex::tabletModeEnabled()
+{
+    QFile file(touchConfigPath());
+    if (!file.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    QString value;
+    const QStringList lines = QString::fromUtf8(file.readAll()).split(QLatin1Char('\n'));
+    for (const QString &line : lines) {
+        if (line.startsWith(QLatin1String("tabletnow="))) {
+            value = line.mid(10).trimmed();
+        }
+    }
+    return value == QLatin1String("yes");
 }
 
 QStringList AppIndex::extraDirs()
@@ -378,6 +418,7 @@ QString AppIndex::fingerprint(const QStringList &dirs)
         const QFileInfo info(dir);
         out += canonical(dir) + QLatin1Char(':') + QString::number(info.lastModified().toMSecsSinceEpoch()) + QLatin1Char(';');
     }
+    out += QStringLiteral("tablet:") + (tabletModeEnabled() ? QLatin1Char('1') : QLatin1Char('0')) + QLatin1Char(';');
     return out;
 }
 
@@ -411,6 +452,7 @@ AppEntry AppIndex::entryFor(const KService::Ptr &s, const QString &path)
     for (const QString &c : std::as_const(e.categories)) {
         e.foldedCategories << fold(c);
     }
+    e.tabletOnly = isTabletOnlyFile(path);
     e.service = s;
     return e;
 }
@@ -419,6 +461,7 @@ QList<AppEntry> AppIndex::load(const QStringList &extra, const QStringList &skip
 {
     QList<AppEntry> out;
     QSet<QString> seen;
+    const bool tablet = tabletModeEnabled();
     for (const QString &id : skip) {
         seen.insert(id);
     }
@@ -440,6 +483,10 @@ QList<AppEntry> AppIndex::load(const QStringList &extra, const QStringList &skip
                 if (df.desktopGroup().readEntry("Hidden", false) || df.noDisplay()) {
                     continue;
                 }
+                const bool tabletOnly = isTabletOnly(df);
+                if (tabletOnly && !tablet) {
+                    continue;
+                }
                 KService::Ptr overrideService(new KService(&df, top));
                 if (!isVisibleDesktop(df, overrideService)) {
                     continue;
@@ -448,11 +495,15 @@ QList<AppEntry> AppIndex::load(const QStringList &extra, const QStringList &skip
                 e = entryFor(overrideService, top);
                 e.id = id;
                 e.storageId = id + Desktop;
+                e.tabletOnly = tabletOnly;
                 out << e;
                 continue;
             }
         }
         seen.insert(e.id);
+        if (e.tabletOnly && !tablet) {
+            continue;
+        }
         out << e;
     }
     QStringList dirs;
@@ -505,6 +556,10 @@ QList<AppEntry> AppIndex::load(const QStringList &extra, const QStringList &skip
             if (df.desktopGroup().readEntry("Hidden", false) || df.noDisplay()) {
                 continue;
             }
+            const bool tabletOnly = isTabletOnly(df);
+            if (tabletOnly && !tablet) {
+                continue;
+            }
             KService::Ptr s(new KService(&df, file));
             if (!isVisibleDesktop(df, s)) {
                 continue;
@@ -512,6 +567,7 @@ QList<AppEntry> AppIndex::load(const QStringList &extra, const QStringList &skip
             AppEntry e = entryFor(s, file);
             e.id = id;
             e.storageId = id + Desktop;
+            e.tabletOnly = tabletOnly;
             out << e;
         }
     }

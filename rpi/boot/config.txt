@@ -1,11 +1,19 @@
 arm_64bit=1
 kernel=kernel8.img
+auto_initramfs=1
 enable_uart=1
 disable_overscan=1
 arm_boost=1
 dtoverlay=vc4-kms-v3d
 max_framebuffers=2
 display_auto_detect=1
+
+[cm4]
+otg_mode=1
+
+[cm5]
+dtoverlay=dwc2,dr_mode=host
+dtparam=pciex1
 
 [pi5]
 dtparam=pciex1

@@ -89,8 +89,8 @@ DGX OS ships a recovery environment and firmware updates; keep it. KwickOS has n
 | --- | --- |
 | QEMU virt (virtio), UEFI | Verified |
 | ServerReady (SBSA) servers and VMs with UEFI and ACPI (Ampere, Graviton, Azure Cobalt, Hetzner CAX, Oracle A1) | Upstream: the generic arm64 flavor has the common NIC, NVMe, and virtio drivers; not specifically tested |
-| Raspberry Pi 4, 400, CM4, 5, 500, CM5 | Built: `rpi` flavor and `kwickos-arm64-rpi.img.zst`, booted under QEMU `raspi4b` only; see [Raspberry Pi 4 and 5](#raspberry-pi-4-and-5) |
-| Other Arm boards with device trees (Rockchip, Allwinner, Amlogic, i.MX) | Unsupported |
+| Raspberry Pi 3, Zero 2 W, 4, 400, CM4, 5, 500, CM5 | Built: `rpi` flavor and `kwickos-arm64-rpi.img.zst`, booted under QEMU `raspi4b` only; see [Raspberry Pi](#raspberry-pi-4-and-5) and [SBC](SBC.md) |
+| Radxa / Rockchip / Amlogic / Allwinner / CIX / Orange Pi ARM64 SBCs | Built: generic arm64 kernel with Rockchip (`panthor`/`panfrost`, VOP2, DW HDMI/HDMI-QP, PCIe3, DWCMSHC, GMAC), Amlogic, Allwinner and Broadcom drivers, plus `kwick-sbc-boot` and `scripts/mksbcimage.sh`; see [SBC](SBC.md) |
 | Apple Silicon virtualization (UTM, Lima, Parallels) | Verified with the arm64 virt images |
 
 ## Raspberry Pi 4 and 5

@@ -23,6 +23,7 @@ struct AppEntry {
     QString foldedComment;
     QStringList foldedKeywords;
     QStringList foldedCategories;
+    bool tabletOnly = false;
     KService::Ptr service;
 };
 
@@ -38,6 +39,8 @@ QString groupFor(const QStringList &categories);
 QString fold(const QString &text);
 int score(const AppEntry &entry, const QString &foldedQuery);
 QList<int> filter(const QList<AppEntry> &entries, const QString &query, const QString &group);
+QString touchConfigPath();
+bool tabletModeEnabled();
 QStringList extraDirs();
 QStringList sourceDirs(const QStringList &extra);
 QString fingerprint(const QStringList &dirs);

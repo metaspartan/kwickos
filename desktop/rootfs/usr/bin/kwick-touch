@@ -747,8 +747,22 @@ CONF
   true
 }
 
+sync_phone_desktop() {
+  appdir=${XDG_DATA_HOME:-$HOME/.local/share}/applications
+  override=$appdir/kwick-phone.desktop
+  if [ "$1" = yes ]; then
+    rm -f "$override"
+  elif [ -f "${KWICK_PHONE_DESKTOP:-/usr/share/applications/kwick-phone.desktop}" ]; then
+    if [ ! -f "$override" ] || ! grep -qs '^Hidden=true$' "$override"; then
+      mkdir -p "$appdir"
+      printf '[Desktop Entry]\nNoDisplay=true\nHidden=true\n' > "$override.new" && mv -f "$override.new" "$override"
+    fi
+  fi
+}
+
 mark_tablet() {
   [ "$tabletnow" = "$1" ] || { tabletnow=$1; put tabletnow "$1"; }
+  sync_phone_desktop "$1"
 }
 
 apply() {

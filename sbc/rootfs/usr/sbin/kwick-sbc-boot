@@ -1,0 +1,502 @@
+#!/bin/sh
+set -eu
+
+ROOT=${KWICK_SBC_ROOT:-}
+BOOT=${KWICK_SBC_BOOT:-${ROOT}/boot}
+COMPAT=${KWICK_SBC_COMPAT:-/proc/device-tree/compatible}
+KDIR=${KWICK_KDIR:-${ROOT}/usr/lib/kwick/kernels}
+BOARDS=${KWICK_SBC_BOARDS:-}
+if [ -z "$BOARDS" ]; then
+	if [ -f "${ROOT}/usr/share/kwick/sbc/boards.json" ]; then
+		BOARDS="${ROOT}/usr/share/kwick/sbc/boards.json"
+	elif [ -f "/usr/share/kwick/sbc/boards.json" ]; then
+		BOARDS="/usr/share/kwick/sbc/boards.json"
+	fi
+fi
+
+OPT_BOARD=""
+OPT_RELEASE=""
+OPT_BOOT=""
+OPT_ROOT_SPEC=${KWICK_SBC_ROOT_SPEC:-}
+OPT_KERNEL=""
+OPT_INITRD=""
+OPT_DTB=""
+OPT_PREFIX=""
+OPT_EXTRA=${KWICK_SBC_EXTRA_APPEND:-}
+
+B_ID=""
+B_NAME=""
+B_VENDOR=""
+B_SOC=""
+B_COMPAT=""
+B_DTB=""
+B_CONSOLE=""
+B_METHOD=""
+B_GPU=""
+B_UBOOT_KB=""
+
+usage() {
+	cat <<'EOF'
+usage: kwick-sbc-boot <command> [options]
+
+commands:
+  detect [--board ID]           detect the SBC from device tree or board ID
+  sync [options]                sync kernel, DTBs and /boot/extlinux/extlinux.conf
+  install RELEASE [options]     install a specific kernel release and update extlinux.conf
+  status [--board ID]           show board, boot directory, current kernel and extlinux status
+  list-boards                   list boards in boards.json
+
+options:
+  --board ID                    override board ID from boards.json
+  --release RELEASE             kernel release string
+  --boot-dir DIR                target boot directory (default: /boot)
+  --root SPEC                   root= kernel argument (e.g. root=UUID=... or UUID=...)
+  --kernel PATH                 explicit kernel image path
+  --initrd PATH                 explicit initramfs image path
+  --dtb RELPATH                 explicit DTB path relative to dtbs/
+  --path-prefix PREFIX          path prefix inside extlinux.conf (e.g. "" or "boot/")
+  --extra-append ARGS           extra kernel command-line arguments
+EOF
+}
+
+die() { printf 'kwick-sbc-boot: %s\n' "$*" >&2; exit 1; }
+
+put() {
+	cmp -s "$1" "$2" 2>/dev/null && return 0
+	cp "$1" "$2.new"
+	mv -f "$2.new" "$2"
+}
+
+parse_boards() {
+	[ -n "$BOARDS" ] && [ -f "$BOARDS" ] || return 0
+	awk '
+		function strval(s,   v) {
+			v = s
+			sub(/^[^:]*:[ \t]*/, "", v)
+			sub(/,[ \t]*$/, "", v)
+			gsub(/^"|"$/, "", v)
+			return v
+		}
+		function arrval(s,   v) {
+			v = s
+			sub(/^[^:]*:[ \t]*/, "", v)
+			sub(/,[ \t]*$/, "", v)
+			gsub(/"[ \t]*,[ \t]*"/, ";", v)
+			gsub(/^\[[ \t]*"?|"?[ \t]*\]$/, "", v)
+			return v
+		}
+		/"id"[ \t]*:/ { id = strval($0); name = ""; vendor = ""; soc = ""; compat = ""; dtb = ""; con = ""; meth = ""; gpu = ""; uoff = "0" }
+		/"name"[ \t]*:/ { name = strval($0) }
+		/"vendor"[ \t]*:/ { vendor = strval($0) }
+		/"soc"[ \t]*:/ { soc = strval($0) }
+		/"compatible"[ \t]*:/ { compat = arrval($0) }
+		/"dtb"[ \t]*:/ { dtb = strval($0) }
+		/"console"[ \t]*:/ { con = strval($0) }
+		/"boot_method"[ \t]*:/ { meth = strval($0) }
+		/"gpu_driver"[ \t]*:/ { gpu = strval($0) }
+		/"uboot_offset_kb"[ \t]*:/ { uoff = strval($0) }
+		/^[ \t]*\}[,]?[ \t]*$/ {
+			if (id != "") {
+				printf "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n", id, name, vendor, soc, compat, dtb, con, meth, gpu, uoff
+				id = ""
+			}
+		}
+	' "$BOARDS"
+}
+
+set_board_line() {
+	IFS='|' read -r B_ID B_NAME B_VENDOR B_SOC B_COMPAT B_DTB B_CONSOLE B_METHOD B_GPU B_UBOOT_KB <<EOF
+$1
+EOF
+}
+
+detect_board() {
+	B_ID=""
+	B_NAME=""
+	B_VENDOR=""
+	B_SOC=""
+	B_COMPAT=""
+	B_DTB=""
+	B_CONSOLE=""
+	B_METHOD=""
+	B_GPU=""
+	B_UBOOT_KB="0"
+	table=$(parse_boards)
+	if [ -n "$OPT_BOARD" ]; then
+		hit=$(printf '%s\n' "$table" | awk -F'|' -v b="$OPT_BOARD" '$1 == b { print; exit }')
+		[ -n "$hit" ] || die "unknown board: $OPT_BOARD"
+		set_board_line "$hit"
+		return 0
+	fi
+	compat_lines=""
+	if [ -r "$COMPAT" ]; then
+		compat_lines=$(tr '\0' '\n' < "$COMPAT" | grep -v '^$' || true)
+	fi
+	if [ -n "$compat_lines" ] && [ -n "$table" ]; then
+		for c in $compat_lines; do
+			hit=$(printf '%s\n' "$table" | awk -F'|' -v c="$c" '
+				{
+					n = split($5, a, ";")
+					for (i = 1; i <= n; i++) if (a[i] == c) { print; exit }
+				}')
+			if [ -n "$hit" ]; then
+				set_board_line "$hit"
+				return 0
+			fi
+		done
+	fi
+	if [ -n "$compat_lines" ]; then
+		for c in $compat_lines; do
+			case $c in
+			rockchip,*)
+				B_ID="generic-rockchip"; B_NAME="Generic Rockchip SBC"; B_VENDOR="rockchip"; B_SOC="${c#rockchip,}"
+				B_CONSOLE="ttyS2,1500000"; B_METHOD="extlinux-uboot"; B_GPU="panfrost"; B_UBOOT_KB="32"
+				case $B_SOC in rk3588*) B_GPU="panthor" ;; esac
+				return 0
+				;;
+			amlogic,*)
+				B_ID="generic-amlogic"; B_NAME="Generic Amlogic SBC"; B_VENDOR="amlogic"; B_SOC="${c#amlogic,}"
+				B_CONSOLE="ttyAML0,115200"; B_METHOD="extlinux-uboot"; B_GPU="panfrost"; B_UBOOT_KB="0"
+				return 0
+				;;
+			allwinner,*)
+				B_ID="generic-allwinner"; B_NAME="Generic Allwinner SBC"; B_VENDOR="allwinner"; B_SOC="${c#allwinner,}"
+				B_CONSOLE="ttyS0,115200"; B_METHOD="extlinux-uboot"; B_GPU="panfrost"; B_UBOOT_KB="8"
+				return 0
+				;;
+			cix,*)
+				B_ID="generic-cix"; B_NAME="Generic CIX SBC"; B_VENDOR="cix"; B_SOC="${c#cix,}"
+				B_CONSOLE="ttyAMA2,115200"; B_METHOD="uefi-edk2"; B_GPU="panthor"; B_UBOOT_KB="0"
+				return 0
+				;;
+			raspberrypi,* | brcm,*)
+				B_ID="generic-rpi"; B_NAME="Raspberry Pi"; B_VENDOR="raspberrypi"; B_SOC="${c#*,}"
+				B_CONSOLE="serial0,115200"; B_METHOD="rpi-firmware"; B_GPU="v3d"; B_UBOOT_KB="0"
+				return 0
+				;;
+			esac
+		done
+	fi
+	B_ID="generic-arm64-sbc"
+	B_NAME="Generic ARM64 SBC"
+	B_VENDOR="generic"
+	B_SOC="arm64"
+	B_CONSOLE="ttyS2,1500000"
+	B_METHOD="extlinux-uboot"
+	B_GPU="panfrost"
+	B_UBOOT_KB="32"
+}
+
+resolve_release() {
+	if [ -n "$OPT_RELEASE" ]; then
+		REL=$OPT_RELEASE
+		return 0
+	fi
+	REL=""
+	if [ -d "$KDIR" ]; then
+		for d in "$KDIR"/*; do
+			[ -d "$d" ] || continue
+			if [ -f "$d/vmlinuz" ] || [ -f "$d/vmlinuz.efi" ]; then
+				REL=${d##*/}
+			fi
+		done
+	fi
+	if [ -z "$REL" ]; then
+		for f in "$BOOT"/vmlinuz-* "${ROOT}/boot"/vmlinuz-*; do
+			[ -f "$f" ] || continue
+			r=${f##*/vmlinuz-}
+			[ -n "$r" ] && REL=$r
+		done
+	fi
+	if [ -z "$REL" ]; then
+		for d in "${ROOT}/usr/lib/modules"/* "${ROOT}/lib/modules"/*; do
+			[ -d "$d" ] && REL=${d##*/}
+		done
+	fi
+	[ -n "$REL" ] || REL=$(uname -r)
+}
+
+resolve_kernel() {
+	if [ -n "$OPT_KERNEL" ]; then
+		[ -f "$OPT_KERNEL" ] || die "kernel not found: $OPT_KERNEL"
+		KIMG=$OPT_KERNEL
+		return 0
+	fi
+	KIMG=""
+	for c in "$KDIR/$REL/vmlinuz" "$KDIR/$REL/vmlinuz.efi" "$BOOT/vmlinuz-$REL" "${ROOT}/boot/vmlinuz-$REL" "$BOOT/vmlinuz" "${ROOT}/boot/vmlinuz" "$BOOT/Image"; do
+		[ -f "$c" ] && { KIMG=$c; break; }
+	done
+	[ -n "$KIMG" ] || die "no kernel image found for release $REL"
+}
+
+resolve_initrd() {
+	if [ -n "$OPT_INITRD" ]; then
+		[ -f "$OPT_INITRD" ] || die "initrd not found: $OPT_INITRD"
+		INITRD=$OPT_INITRD
+		return 0
+	fi
+	INITRD=""
+	for c in "$KDIR/$REL/initrd.img" "$BOOT/initrd.img-$REL" "${ROOT}/boot/initrd.img-$REL" "$BOOT/initrd.img"; do
+		if [ -f "$c" ]; then
+			INITRD=$c
+			break
+		fi
+	done
+	return 0
+}
+
+copy_dtb_dir() {
+	src=$1
+	dst=$2
+	[ -d "$src" ] || return 0
+	(
+		cd "$src"
+		find . -type f \( -name '*.dtb' -o -name '*.dtbo' \)
+	) | while IFS= read -r relp; do
+		relp=${relp#./}
+		[ -n "$relp" ] || continue
+		mkdir -p "$dst/$(dirname "$relp")"
+		put "$src/$relp" "$dst/$relp"
+	done
+}
+
+sync_dtbs() {
+	rel=$1
+	target_rel="$BOOT/dtbs/$rel"
+	target_flat="$BOOT/dtbs"
+	mkdir -p "$target_rel" "$target_flat"
+	found=0
+	for d in \
+		"$KDIR/$rel/dtbs" \
+		"${ROOT}/usr/lib/linux-image-$rel" \
+		"${ROOT}/lib/modules/$rel/dtb" \
+		"${ROOT}/lib/modules/$rel/dtbs" \
+		"${ROOT}/usr/lib/modules/$rel/dtb" \
+		"${ROOT}/usr/lib/modules/$rel/dtbs"
+	do
+		if [ -d "$d" ]; then
+			copy_dtb_dir "$d" "$target_rel"
+			copy_dtb_dir "$d" "$target_flat"
+			found=1
+		fi
+	done
+	if [ "$found" = 0 ]; then
+		for d in "${ROOT}"/usr/lib/linux-image-*; do
+			[ -d "$d" ] || continue
+			copy_dtb_dir "$d" "$target_rel"
+			copy_dtb_dir "$d" "$target_flat"
+			found=1
+		done
+	fi
+}
+
+resolve_root_spec() {
+	if [ -n "$OPT_ROOT_SPEC" ]; then
+		case $OPT_ROOT_SPEC in
+		root=*) ROOT_ARGS=$OPT_ROOT_SPEC ;;
+		*) ROOT_ARGS="root=$OPT_ROOT_SPEC" ;;
+		esac
+		return 0
+	fi
+	iconf="${ROOT}/etc/kwick/install.conf"
+	if [ -f "$iconf" ]; then
+		ru=$(sed -n 's/^ROOT_UUID=//p' "$iconf" | head -n 1)
+		fs=$(sed -n 's/^FS=//p' "$iconf" | head -n 1)
+		sv=$(sed -n 's/^ROOT_SUBVOL=//p' "$iconf" | head -n 1)
+		rf=$(sed -n 's/^ROOT_FLAGS=//p' "$iconf" | head -n 1)
+		enc=$(sed -n 's/^ENCRYPT=//p' "$iconf" | head -n 1)
+		lu=$(sed -n 's/^LUKS_UUID=//p' "$iconf" | head -n 1)
+		if [ -n "$ru" ]; then
+			ROOT_ARGS="root=UUID=$ru"
+			if [ -n "$fs" ] && [ "$fs" != ext4 ]; then ROOT_ARGS="$ROOT_ARGS rootfstype=$fs"; fi
+			if [ "$enc" = 1 ] && [ -n "$lu" ]; then ROOT_ARGS="$ROOT_ARGS kwick.luks=$lu"; fi
+			if [ -n "$sv" ]; then ROOT_ARGS="$ROOT_ARGS rootflags=subvol=$sv${rf:+,$rf}"; fi
+			return 0
+		fi
+	fi
+	if [ -z "$ROOT" ] && command -v findmnt >/dev/null 2>&1; then
+		u=$(findmnt -no UUID / 2>/dev/null | head -n 1 || true)
+		if [ -n "$u" ]; then
+			ROOT_ARGS="root=UUID=$u"
+			return 0
+		fi
+		pu=$(findmnt -no PARTUUID / 2>/dev/null | head -n 1 || true)
+		if [ -n "$pu" ]; then
+			ROOT_ARGS="root=PARTUUID=$pu"
+			return 0
+		fi
+	fi
+	ROOT_ARGS="root=LABEL=kwick-root"
+}
+
+console_args() {
+	con=${B_CONSOLE:-ttyS2,1500000}
+	case $B_VENDOR in
+	raspberrypi) printf 'console=%s console=tty1' "$con" ;;
+	*) printf 'console=%s console=tty0' "$con" ;;
+	esac
+}
+
+extlinux_prefix() {
+	if [ -n "$OPT_PREFIX" ]; then
+		p=${OPT_PREFIX#/}
+		p=${p%/}
+		if [ -n "$p" ]; then printf '/%s' "$p"; else printf ''; fi
+		return 0
+	fi
+	printf ''
+}
+
+write_extlinux() {
+	rel=$1
+	kfile=$2
+	ifile=$3
+	dtb=$4
+	pfx=$(extlinux_prefix)
+	mkdir -p "$BOOT/extlinux"
+	cur_env="$BOOT/extlinux/kwick-current.env"
+	prev_env="$BOOT/extlinux/kwick-previous.env"
+	if [ -f "$cur_env" ]; then
+		old_rel=$(sed -n 's/^REL=//p' "$cur_env" | head -n 1)
+		if [ -n "$old_rel" ] && [ "$old_rel" != "$rel" ]; then
+			cp "$cur_env" "$prev_env.new"
+			mv -f "$prev_env.new" "$prev_env"
+		fi
+	fi
+	con=$(console_args)
+	append="$con $ROOT_ARGS rootwait rw quiet panic=10"
+	if [ -n "$OPT_EXTRA" ]; then append="$append $OPT_EXTRA"; fi
+	cfg="$BOOT/extlinux/extlinux.conf"
+	{
+		printf 'TIMEOUT 30\n'
+		printf 'DEFAULT kwickos\n'
+		printf 'MENU TITLE KwickOS Boot Menu\n\n'
+		printf 'LABEL kwickos\n'
+		printf '\tMENU LABEL KwickOS %s (%s)\n' "$rel" "${B_NAME:-ARM64 SBC}"
+		printf '\tLINUX %s/%s\n' "$pfx" "$kfile"
+		if [ -n "$ifile" ]; then printf '\tINITRD %s/%s\n' "$pfx" "$ifile"; fi
+		if [ -n "$dtb" ] && [ -f "$BOOT/dtbs/$rel/$dtb" ]; then
+			printf '\tFDT %s/dtbs/%s/%s\n' "$pfx" "$rel" "$dtb"
+		elif [ -n "$dtb" ] && [ -f "$BOOT/dtbs/$dtb" ]; then
+			printf '\tFDT %s/dtbs/%s\n' "$pfx" "$dtb"
+		fi
+		printf '\tFDTDIR %s/dtbs/%s\n' "$pfx" "$rel"
+		printf '\tAPPEND %s\n' "$append"
+		if [ -f "$prev_env" ]; then
+			p_rel=$(sed -n 's/^REL=//p' "$prev_env" | head -n 1)
+			p_k=$(sed -n 's/^KERNEL=//p' "$prev_env" | head -n 1)
+			p_i=$(sed -n 's/^INITRD=//p' "$prev_env" | head -n 1)
+			p_d=$(sed -n 's/^DTB=//p' "$prev_env" | head -n 1)
+			if [ -n "$p_rel" ] && [ "$p_rel" != "$rel" ] && [ -n "$p_k" ] && [ -f "$BOOT/$p_k" ]; then
+				printf '\nLABEL kwickos-previous\n'
+				printf '\tMENU LABEL KwickOS %s (previous)\n' "$p_rel"
+				printf '\tLINUX %s/%s\n' "$pfx" "$p_k"
+				if [ -n "$p_i" ] && [ -f "$BOOT/$p_i" ]; then printf '\tINITRD %s/%s\n' "$pfx" "$p_i"; fi
+				if [ -n "$p_d" ] && [ -f "$BOOT/dtbs/$p_rel/$p_d" ]; then
+					printf '\tFDT %s/dtbs/%s/%s\n' "$pfx" "$p_rel" "$p_d"
+				fi
+				printf '\tFDTDIR %s/dtbs/%s\n' "$pfx" "$p_rel"
+				printf '\tAPPEND %s\n' "$append"
+			fi
+		fi
+	} > "$cfg.new"
+	mv -f "$cfg.new" "$cfg"
+	{
+		printf 'REL=%s\n' "$rel"
+		printf 'BOARD=%s\n' "$B_ID"
+		printf 'KERNEL=%s\n' "$kfile"
+		printf 'INITRD=%s\n' "$ifile"
+		printf 'DTB=%s\n' "$dtb"
+	} > "$cur_env.new"
+	mv -f "$cur_env.new" "$cur_env"
+}
+
+cmd_detect() {
+	detect_board
+	printf 'board       %s\n' "$B_ID"
+	printf 'name        %s\n' "$B_NAME"
+	printf 'vendor      %s\n' "$B_VENDOR"
+	printf 'soc         %s\n' "$B_SOC"
+	printf 'dtb         %s\n' "${B_DTB:-auto}"
+	printf 'console     %s\n' "$B_CONSOLE"
+	printf 'boot_method %s\n' "$B_METHOD"
+	printf 'gpu_driver  %s\n' "$B_GPU"
+	printf 'uboot_kb    %s\n' "$B_UBOOT_KB"
+}
+
+cmd_list() {
+	parse_boards | awk -F'|' '{ printf "%-20s %-16s %-16s %-10s %s\n", $1, $4, $8, $9, $6 }'
+}
+
+cmd_sync() {
+	[ -n "$OPT_BOOT" ] && BOOT=$OPT_BOOT
+	mkdir -p "$BOOT"
+	detect_board
+	resolve_release
+	resolve_kernel
+	resolve_initrd
+	resolve_root_spec
+	kdest="vmlinuz-$REL"
+	put "$KIMG" "$BOOT/$kdest"
+	idest=""
+	if [ -n "$INITRD" ]; then
+		idest="initrd.img-$REL"
+		put "$INITRD" "$BOOT/$idest"
+	fi
+	sync_dtbs "$REL"
+	use_dtb=${OPT_DTB:-$B_DTB}
+	write_extlinux "$REL" "$kdest" "$idest" "$use_dtb"
+	printf 'kwick-sbc-boot: %s (%s) synced to %s/extlinux/extlinux.conf\n' "$REL" "$B_ID" "$BOOT"
+}
+
+cmd_status() {
+	[ -n "$OPT_BOOT" ] && BOOT=$OPT_BOOT
+	cmd_detect
+	printf 'boot_dir    %s\n' "$BOOT"
+	if [ -f "$BOOT/extlinux/extlinux.conf" ]; then
+		printf 'extlinux    %s/extlinux/extlinux.conf\n' "$BOOT"
+	else
+		printf 'extlinux    missing\n'
+	fi
+	if [ -f "$BOOT/extlinux/kwick-current.env" ]; then
+		printf 'current     %s\n' "$(sed -n 's/^REL=//p' "$BOOT/extlinux/kwick-current.env" | head -n 1)"
+	else
+		printf 'current     none\n'
+	fi
+}
+
+parse_args() {
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--board) [ $# -ge 2 ] || die "--board needs a value"; OPT_BOARD=$2; shift 2 ;;
+		--release) [ $# -ge 2 ] || die "--release needs a value"; OPT_RELEASE=$2; shift 2 ;;
+		--boot-dir) [ $# -ge 2 ] || die "--boot-dir needs a value"; OPT_BOOT=$2; shift 2 ;;
+		--root) [ $# -ge 2 ] || die "--root needs a value"; OPT_ROOT_SPEC=$2; shift 2 ;;
+		--kernel) [ $# -ge 2 ] || die "--kernel needs a value"; OPT_KERNEL=$2; shift 2 ;;
+		--initrd) [ $# -ge 2 ] || die "--initrd needs a value"; OPT_INITRD=$2; shift 2 ;;
+		--dtb) [ $# -ge 2 ] || die "--dtb needs a value"; OPT_DTB=$2; shift 2 ;;
+		--path-prefix) [ $# -ge 2 ] || die "--path-prefix needs a value"; OPT_PREFIX=$2; shift 2 ;;
+		--extra-append) [ $# -ge 2 ] || die "--extra-append needs a value"; OPT_EXTRA=$2; shift 2 ;;
+		-h|--help) usage; exit 0 ;;
+		*) die "unknown option: $1" ;;
+		esac
+	done
+}
+
+CMD=${1:-}
+[ $# -gt 0 ] && shift
+case $CMD in
+	detect) parse_args "$@"; cmd_detect ;;
+	sync) parse_args "$@"; cmd_sync ;;
+	install)
+		[ $# -ge 1 ] || die "usage: kwick-sbc-boot install RELEASE [options]"
+		OPT_RELEASE=$1
+		shift
+		parse_args "$@"
+		cmd_sync
+		;;
+	status) parse_args "$@"; cmd_status ;;
+	list-boards) cmd_list ;;
+	-h|--help|help|"") usage ;;
+	*) usage >&2; exit 2 ;;
+esac

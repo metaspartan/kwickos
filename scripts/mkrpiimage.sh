@@ -24,11 +24,13 @@ echo rpi > "$R/etc/kwick-edition-rpi"
 
 KWICK_NOMOUNT=1 KWICK_RPI_BOOT="$W/boot" KWICK_RPI_FW="$R/usr/lib/kwick/rpi-firmware" KWICK_RPI_SHARE="$R/usr/share/kwick/rpi" \
   KWICK_KDIR="$R/usr/lib/kwick/kernels" sh "$R/usr/sbin/kwick-rpi-boot" install "$KREL"
-for f in kernel8.img config.txt cmdline.txt start4.elf fixup4.dat bcm2711-rpi-4-b.dtb bcm2712-rpi-5-b.dtb bcm2712d0-rpi-5-b.dtb overlays/vc4-kms-v3d-pi4.dtbo overlays/vc4-kms-v3d-pi5.dtbo overlays/overlay_map.dtb; do
+for f in kernel8.img config.txt cmdline.txt start4.elf fixup4.dat bcm2711-rpi-4-b.dtb bcm2711-rpi-cm4.dtb bcm2712-rpi-5-b.dtb bcm2712d0-rpi-5-b.dtb bcm2712-rpi-cm5-cm5io.dtb overlays/vc4-kms-v3d-pi4.dtbo overlays/vc4-kms-v3d-pi5.dtbo overlays/overlay_map.dtb; do
   [ -f "$W/boot/$f" ] || { echo "boot partition lacks $f"; exit 1; }
 done
 grep -q 'root=LABEL=kwick-root' "$W/boot/cmdline.txt"
 grep -qx 'arm_64bit=1' "$W/boot/config.txt"
+grep -qx 'dtoverlay=vc4-kms-v3d' "$W/boot/config.txt"
+grep -qx 'dtparam=pciex1' "$W/boot/config.txt"
 
 BOOTMB=${BOOTMB:-256}
 USEDMB=$(( $(du -sm "$R" | cut -f1) ))

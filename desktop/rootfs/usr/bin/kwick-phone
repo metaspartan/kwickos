@@ -1,0 +1,39 @@
+#!/bin/sh
+set -u
+dir=${KWICK_PHONE_QML:-/usr/share/kwick/phone}
+app=${KWICK_SETTINGS_APP:-/usr/lib/kwick/kwick-settings-app}
+page=""
+case ${1:-} in
+  -h|--help|help)
+    cat <<'EOF'
+usage: kwick-phone [tel:NUMBER | sms:NUMBER | --page PAGE | --tab TAB]
+  opens Phone for voice calls, call history, SMS messages, and contacts
+EOF
+    exit 0 ;;
+  --page)
+    shift
+    page=${1:-} ;;
+  --tab)
+    shift
+    page="tab:${1:-keypad}" ;;
+  tel:*|sms:*)
+    page=$1 ;;
+  "") ;;
+  *)
+    page="tel:$1" ;;
+esac
+if [ ! -x "$app" ]; then
+  echo "kwick-phone needs $app (the KwickOS app host)" >&2
+  exit 1
+fi
+export QT_QUICK_CONTROLS_STYLE=Basic
+export QML_XHR_ALLOW_FILE_READ=1
+export KWICK_APP_ID=kwick-phone
+export KWICK_APP_NAME=Phone
+export KWICK_APP_ICON=kwick-phone
+export KWICK_APP_SINGLE=1
+export KWICK_APP_QML="$dir/Main.qml"
+if [ -n "$page" ]; then
+  exec "$app" --page "$page"
+fi
+exec "$app"

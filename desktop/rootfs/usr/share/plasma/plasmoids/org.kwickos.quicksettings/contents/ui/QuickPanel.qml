@@ -235,7 +235,9 @@ FocusScope {
                             icon: panel.qs.cell && panel.qs.cell.enabled ? "network-mobile-100-symbolic" : "network-mobile-0-symbolic"
                             fallbackIcon: "network-wireless-connected-100-symbolic"
                             on: !!panel.qs.cell && panel.qs.cell.enabled
+                            split: true
                             onToggled: panel.qs.cell.toggle()
+                            onExpand: panel.openPage("cellular")
                         }
 
                         QuickTile {

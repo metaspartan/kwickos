@@ -1,0 +1,469 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+
+def locate_mobile_dir():
+    env_dir = os.environ.get("KWICK_MOBILE_DIR")
+    if env_dir and os.path.isfile(os.path.join(env_dir, "devices.json")):
+        return env_dir
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    candidates = [
+        os.path.abspath(os.path.join(script_dir, "..", "..", "..", "mobile")),
+        os.path.abspath(os.path.join(os.getcwd(), "mobile")),
+        "/usr/share/kwick/mobile",
+    ]
+    for path in candidates:
+        if os.path.isfile(os.path.join(path, "devices.json")):
+            return path
+    raise FileNotFoundError(
+        "could not locate devices.json in KWICK_MOBILE_DIR, ./mobile, or /usr/share/kwick/mobile"
+    )
+
+
+def load_catalog(mobile_dir):
+    with open(os.path.join(mobile_dir, "devices.json"), "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def find_device(catalog, device_id):
+    for dev in catalog.get("devices", []):
+        if dev.get("id") == device_id:
+            return dev
+    return None
+
+
+def locate_bootimg_tool(mobile_dir):
+    for path in (
+        os.path.join(mobile_dir, "build-bootimg.py"),
+        "/usr/share/kwick/mobile/build-bootimg.py",
+    ):
+        if os.path.isfile(path):
+            return path
+    raise FileNotFoundError("could not locate build-bootimg.py")
+
+
+def resolve_fastboot():
+    override = os.environ.get("KWICK_FASTBOOT_BIN")
+    if override:
+        if os.path.isfile(override):
+            return override
+        raise FileNotFoundError("KWICK_FASTBOOT_BIN does not exist: %s" % override)
+    found = shutil.which("fastboot")
+    if not found:
+        raise FileNotFoundError(
+            "fastboot not found in PATH; install android-sdk-platform-tools"
+        )
+    return found
+
+
+def build_fastboot_cmd(fastboot_bin, serial, *args):
+    cmd = [fastboot_bin]
+    if serial:
+        cmd.extend(["-s", serial])
+    cmd.extend(args)
+    return cmd
+
+
+def run_fastboot(fastboot_bin, serial, *args):
+    cmd = build_fastboot_cmd(fastboot_bin, serial, *args)
+    return subprocess.run(cmd, capture_output=True, text=True)
+
+
+def parse_fastboot_var(output, var_name):
+    prefix = var_name.lower() + ":"
+    for line in output.splitlines():
+        clean = line.strip()
+        if clean.lower().startswith(prefix):
+            return clean.split(":", 1)[1].strip()
+    return ""
+
+
+def parse_fastboot_devices(output):
+    devices = []
+    for line in output.splitlines():
+        parts = line.strip().split()
+        if len(parts) >= 2 and parts[1].lower() in ("fastboot", "fastbootd"):
+            devices.append(parts[0])
+    return devices
+
+
+def verify_bootimg_file(path):
+    if not os.path.isfile(path):
+        raise FileNotFoundError("boot image not found: %s" % path)
+    with open(path, "rb") as f:
+        magic = f.read(8)
+    if magic != b"ANDROID!":
+        raise ValueError("file is not a valid Android boot.img (missing ANDROID! magic): %s" % path)
+
+
+def check_connected_and_product(fastboot_bin, serial, dev):
+    res = run_fastboot(fastboot_bin, None, "devices")
+    if res.returncode != 0:
+        raise RuntimeError("fastboot devices failed: %s" % (res.stderr.strip() or res.stdout.strip()))
+    connected = parse_fastboot_devices(res.stdout + "\n" + res.stderr)
+    if not connected:
+        raise RuntimeError("no fastboot device detected; reboot device into bootloader mode")
+    if serial and serial not in connected:
+        raise RuntimeError("device serial %s not found in fastboot devices (%s)" % (serial, ", ".join(connected)))
+    if not serial and len(connected) > 1:
+        raise RuntimeError("multiple fastboot devices detected (%s); specify --serial" % ", ".join(connected))
+
+    prod_res = run_fastboot(fastboot_bin, serial, "getvar", "product")
+    combined = prod_res.stdout + "\n" + prod_res.stderr
+    if prod_res.returncode != 0:
+        raise RuntimeError("fastboot getvar product failed: %s" % combined.strip())
+    product = parse_fastboot_var(combined, "product")
+    expected = dev.get("fastboot_products") or []
+    if expected:
+        expected_lower = [p.lower() for p in expected]
+        if product.lower() not in expected_lower:
+            raise RuntimeError(
+                "product mismatch: connected device reports '%s', expected one of %s for %s"
+                % (product or "<empty>", ", ".join(expected), dev["id"])
+            )
+    return product
+
+
+def check_unlocked_bootloader(fastboot_bin, serial):
+    res = run_fastboot(fastboot_bin, serial, "getvar", "unlocked")
+    combined = res.stdout + "\n" + res.stderr
+    if res.returncode != 0:
+        raise RuntimeError("fastboot getvar unlocked failed: %s" % combined.strip())
+    val = parse_fastboot_var(combined, "unlocked").lower()
+    if val not in ("yes", "true", "1"):
+        raise RuntimeError(
+            "bootloader is locked (unlocked=%s); unlock bootloader before flashing" % (val or "unknown")
+        )
+    return val
+
+
+def cmd_list(args, catalog):
+    devices = catalog.get("devices", [])
+    if args.json:
+        print(json.dumps(devices, indent=2))
+        return 0
+    header = "%-24s %-34s %-12s %-8s %s" % ("ID", "NAME", "METHOD", "SLOTS", "SOC")
+    print(header)
+    print("-" * len(header))
+    for d in devices:
+        print(
+            "%-24s %-34s %-12s %-8s %s"
+            % (
+                d.get("id", ""),
+                d.get("name", "")[:34],
+                d.get("flash_method", ""),
+                d.get("slots", ""),
+                d.get("soc", ""),
+            )
+        )
+    return 0
+
+
+def cmd_info(args, catalog):
+    dev = find_device(catalog, args.device)
+    if not dev:
+        print("error: unknown device '%s'" % args.device, file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(dev, indent=2))
+        return 0
+    rows = [
+        ("ID", dev["id"]),
+        ("Name", dev["name"]),
+        ("Vendor", dev["vendor"]),
+        ("SoC", dev["soc"]),
+        ("DTB", dev["dtb"] or "(custom / UEFI)"),
+        ("Flash Method", dev["flash_method"]),
+        ("Header Version", str(dev["header_version"])),
+        ("Page Size", "%d bytes" % dev["pagesize"]),
+        ("Base Address", dev["base"]),
+        ("Kernel Offset", dev["kernel_offset"]),
+        ("Ramdisk Offset", dev["ramdisk_offset"]),
+        ("Second Offset", dev["second_offset"]),
+        ("Tags Offset", dev["tags_offset"]),
+        ("DTB Offset", dev["dtb_offset"]),
+        ("Append DTB", "yes" if dev.get("append_dtb") else "no"),
+        ("Slots", dev["slots"]),
+        ("RootFS Partition", dev["rootfs_partition"]),
+        ("GPU", dev["gpu"]),
+        ("Modem", dev["modem"]),
+        ("Cmdline", dev["cmdline"]),
+        ("Notes", dev["notes"]),
+    ]
+    for label, val in rows:
+        print("%-18s: %s" % (label, val))
+    return 0
+
+
+def cmd_build_boot(args, catalog, mobile_dir):
+    dev = find_device(catalog, args.device)
+    if not dev:
+        print("error: unknown device '%s'" % args.device, file=sys.stderr)
+        return 1
+    if dev.get("flash_method") != "fastboot":
+        print(
+            "error: device '%s' uses flash_method='%s', not Android fastboot boot.img"
+            % (dev["id"], dev.get("flash_method")),
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        tool = locate_bootimg_tool(mobile_dir)
+    except FileNotFoundError as e:
+        print("error: %s" % e, file=sys.stderr)
+        return 1
+
+    header_version = args.header_version if args.header_version is not None else dev["header_version"]
+    pagesize = args.pagesize if args.pagesize is not None else dev["pagesize"]
+    cmdline = dev.get("cmdline", "").strip()
+    if args.cmdline:
+        cmdline = (cmdline + " " + args.cmdline.strip()).strip()
+    append_dtb = args.append_dtb or bool(dev.get("append_dtb"))
+
+    cmd = [
+        sys.executable,
+        tool,
+        "--kernel", args.kernel,
+        "--header-version", str(header_version),
+        "--pagesize", str(pagesize),
+        "--base", str(dev["base"]),
+        "--kernel-offset", str(dev["kernel_offset"]),
+        "--ramdisk-offset", str(dev["ramdisk_offset"]),
+        "--second-offset", str(dev["second_offset"]),
+        "--tags-offset", str(dev["tags_offset"]),
+        "--dtb-offset", str(dev["dtb_offset"]),
+        "--cmdline", cmdline,
+        "-o", args.output,
+    ]
+    if args.initrd:
+        cmd.extend(["--initrd", args.initrd])
+    if args.dtb:
+        cmd.extend(["--dtb", args.dtb])
+    if append_dtb and args.dtb:
+        cmd.append("--append-dtb")
+    if args.json:
+        cmd.append("--json")
+
+    res = subprocess.run(cmd)
+    return res.returncode
+
+
+def cmd_inspect(args, mobile_dir):
+    try:
+        tool = locate_bootimg_tool(mobile_dir)
+    except FileNotFoundError as e:
+        print("error: %s" % e, file=sys.stderr)
+        return 1
+    cmd = [sys.executable, tool, "--inspect", args.boot_img]
+    if args.json:
+        cmd.append("--json")
+    return subprocess.run(cmd).returncode
+
+
+def cmd_boot(args, catalog):
+    dev = find_device(catalog, args.device)
+    if not dev:
+        print("error: unknown device '%s'" % args.device, file=sys.stderr)
+        return 1
+    if dev.get("flash_method") != "fastboot":
+        print(
+            "error: device '%s' uses '%s'; fastboot boot is only for fastboot targets"
+            % (dev["id"], dev.get("flash_method")),
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        verify_bootimg_file(args.boot_img)
+    except (OSError, ValueError) as e:
+        print("error: %s" % e, file=sys.stderr)
+        return 1
+
+    if args.dry_run:
+        fb = "fastboot"
+        prefix = [fb, "-s", args.serial] if args.serial else [fb]
+        print("[dry-run] target device: %s (%s)" % (dev["id"], dev["name"]))
+        print("[dry-run] %s devices" % fb)
+        print("[dry-run] %s getvar product" % " ".join(prefix))
+        print("[dry-run] %s boot %s" % (" ".join(prefix), args.boot_img))
+        return 0
+
+    try:
+        fb = resolve_fastboot()
+        product = check_connected_and_product(fb, args.serial, dev)
+    except (FileNotFoundError, RuntimeError) as e:
+        print("error: %s" % e, file=sys.stderr)
+        return 1
+
+    print("verified fastboot device (product=%s), booting %s..." % (product or "unknown", args.boot_img))
+    res = run_fastboot(fb, args.serial, "boot", args.boot_img)
+    if res.stdout:
+        sys.stdout.write(res.stdout)
+    if res.stderr:
+        sys.stderr.write(res.stderr)
+    return res.returncode
+
+
+def cmd_flash(args, catalog):
+    dev = find_device(catalog, args.device)
+    if not dev:
+        print("error: unknown device '%s'" % args.device, file=sys.stderr)
+        return 1
+    if dev.get("flash_method") != "fastboot":
+        print(
+            "error: device '%s' uses '%s'; fastboot flash is only for fastboot targets"
+            % (dev["id"], dev.get("flash_method")),
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        verify_bootimg_file(args.boot_img)
+    except (OSError, ValueError) as e:
+        print("error: %s" % e, file=sys.stderr)
+        return 1
+
+    if args.rootfs_img and not os.path.isfile(args.rootfs_img):
+        print("error: rootfs image not found: %s" % args.rootfs_img, file=sys.stderr)
+        return 1
+
+    if args.slot:
+        if dev.get("slots") != "a/b":
+            print("error: device '%s' is single-slot; omit --slot" % dev["id"], file=sys.stderr)
+            return 1
+        boot_part = "boot_%s" % args.slot
+    else:
+        boot_part = "boot"
+
+    rootfs_part = dev.get("rootfs_partition", "userdata")
+
+    if args.dry_run:
+        fb = "fastboot"
+        prefix = [fb, "-s", args.serial] if args.serial else [fb]
+        print("[dry-run] target device: %s (%s)" % (dev["id"], dev["name"]))
+        print("[dry-run] %s devices" % fb)
+        print("[dry-run] %s getvar product" % " ".join(prefix))
+        print("[dry-run] %s getvar unlocked" % " ".join(prefix))
+        print("[dry-run] %s flash %s %s" % (" ".join(prefix), boot_part, args.boot_img))
+        if args.rootfs_img:
+            print("[dry-run] %s flash %s %s" % (" ".join(prefix), rootfs_part, args.rootfs_img))
+        return 0
+
+    if not args.yes:
+        print(
+            "error: flashing %s is destructive; re-run with --yes to confirm (or --dry-run to preview)"
+            % boot_part,
+            file=sys.stderr,
+        )
+        return 2
+
+    try:
+        fb = resolve_fastboot()
+        product = check_connected_and_product(fb, args.serial, dev)
+        unlocked = check_unlocked_bootloader(fb, args.serial)
+    except (FileNotFoundError, RuntimeError) as e:
+        print("error: %s" % e, file=sys.stderr)
+        return 1
+
+    print(
+        "verified fastboot device (product=%s, unlocked=%s), flashing %s..."
+        % (product or "unknown", unlocked, boot_part)
+    )
+    res = run_fastboot(fb, args.serial, "flash", boot_part, args.boot_img)
+    if res.stdout:
+        sys.stdout.write(res.stdout)
+    if res.stderr:
+        sys.stderr.write(res.stderr)
+    if res.returncode != 0:
+        return res.returncode
+
+    if args.rootfs_img:
+        print("flashing %s with %s..." % (rootfs_part, args.rootfs_img))
+        rres = run_fastboot(fb, args.serial, "flash", rootfs_part, args.rootfs_img)
+        if rres.stdout:
+            sys.stdout.write(rres.stdout)
+        if rres.stderr:
+            sys.stderr.write(rres.stderr)
+        return rres.returncode
+
+    return 0
+
+
+def build_parser():
+    p = argparse.ArgumentParser(
+        prog="kwick-phone-flash",
+        description="Build, inspect, boot-test, and flash KwickOS on Android and Linux phones.",
+    )
+    sub = p.add_subparsers(dest="command", required=True)
+
+    p_list = sub.add_parser("list", help="List supported mobile devices")
+    p_list.add_argument("--json", action="store_true", help="Emit JSON device catalog")
+
+    p_info = sub.add_parser("info", help="Show detailed hardware and bootloader profile")
+    p_info.add_argument("device", help="Device ID (see 'list')")
+    p_info.add_argument("--json", action="store_true", help="Emit JSON output")
+
+    p_build = sub.add_parser("build-boot", help="Pack an Android boot.img using device parameters")
+    p_build.add_argument("--device", required=True, help="Device ID")
+    p_build.add_argument("--kernel", required=True, help="Path to kernel image (Image or Image.gz)")
+    p_build.add_argument("--initrd", "--ramdisk", dest="initrd", help="Path to initramfs archive")
+    p_build.add_argument("--dtb", help="Path to compiled DTB file")
+    p_build.add_argument("--cmdline", default="", help="Extra kernel command line arguments")
+    p_build.add_argument("--pagesize", type=int, help="Override page size")
+    p_build.add_argument("--header-version", type=int, choices=[0, 1, 2, 3, 4], help="Override boot header version")
+    p_build.add_argument("--append-dtb", action="store_true", help="Append DTB onto kernel payload")
+    p_build.add_argument("-o", "--output", required=True, help="Output boot.img path")
+    p_build.add_argument("--json", action="store_true", help="Emit JSON summary")
+
+    p_inspect = sub.add_parser("inspect", help="Inspect an Android boot.img header and SHA-1 digest")
+    p_inspect.add_argument("boot_img", help="Path to boot.img")
+    p_inspect.add_argument("--json", action="store_true", help="Emit JSON output")
+
+    p_boot = sub.add_parser("boot", help="Non-destructively boot-test a boot.img via fastboot boot")
+    p_boot.add_argument("--device", required=True, help="Device ID")
+    p_boot.add_argument("--boot-img", required=True, help="Path to boot.img")
+    p_boot.add_argument("--serial", help="Fastboot device serial number")
+    p_boot.add_argument("--dry-run", action="store_true", help="Print planned commands without executing")
+
+    p_flash = sub.add_parser("flash", help="Flash boot.img (and optional rootfs) to an unlocked device")
+    p_flash.add_argument("--device", required=True, help="Device ID")
+    p_flash.add_argument("--boot-img", required=True, help="Path to boot.img")
+    p_flash.add_argument("--rootfs-img", help="Optional Android sparse rootfs image (.simg) to flash to userdata/system")
+    p_flash.add_argument("--slot", choices=["a", "b"], help="Target A/B slot (flashes boot_a or boot_b)")
+    p_flash.add_argument("--serial", help="Fastboot device serial number")
+    p_flash.add_argument("--dry-run", action="store_true", help="Print planned commands without executing")
+    p_flash.add_argument("--yes", action="store_true", help="Confirm destructive flash operation")
+
+    return p
+
+
+def main(argv=None):
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        mobile_dir = locate_mobile_dir()
+        catalog = load_catalog(mobile_dir)
+    except (OSError, ValueError) as e:
+        print("error: %s" % e, file=sys.stderr)
+        return 1
+
+    if args.command == "list":
+        return cmd_list(args, catalog)
+    if args.command == "info":
+        return cmd_info(args, catalog)
+    if args.command == "build-boot":
+        return cmd_build_boot(args, catalog, mobile_dir)
+    if args.command == "inspect":
+        return cmd_inspect(args, mobile_dir)
+    if args.command == "boot":
+        return cmd_boot(args, catalog)
+    if args.command == "flash":
+        return cmd_flash(args, catalog)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

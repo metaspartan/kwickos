@@ -1,0 +1,10 @@
+tablet=on
+tabletnow=yes
+homescreen=on
+osk=on
+targets=on
+size=standard
+rotation=auto
+apps=on
+swipes=on
+edges=on

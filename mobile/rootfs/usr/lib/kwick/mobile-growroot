@@ -1,0 +1,57 @@
+#!/bin/sh
+set -eu
+
+STAMP="${KWICK_GROWROOT_STAMP:-/var/lib/kwick/mobile-growroot.done}"
+[ -f "$STAMP" ] && exit 0
+
+if [ -n "${KWICK_ROOT_DEV:-}" ]; then
+    rootdev="$KWICK_ROOT_DEV"
+elif command -v findmnt >/dev/null 2>&1; then
+    rootdev=$(findmnt -n -o SOURCE / 2>/dev/null || true)
+else
+    rootdev=$(awk '$2 == "/" { print $1; exit }' /proc/mounts 2>/dev/null || true)
+fi
+
+[ -n "$rootdev" ] || exit 0
+if command -v readlink >/dev/null 2>&1; then
+    resolved=$(readlink -f "$rootdev" 2>/dev/null || true)
+    [ -n "$resolved" ] && rootdev="$resolved"
+fi
+[ -b "$rootdev" ] || exit 0
+
+fstype=""
+if command -v blkid >/dev/null 2>&1; then
+    fstype=$(blkid -o value -s TYPE "$rootdev" 2>/dev/null || true)
+elif command -v findmnt >/dev/null 2>&1; then
+    fstype=$(findmnt -n -o FSTYPE / 2>/dev/null || true)
+fi
+
+case "$fstype" in
+    ext2|ext3|ext4) ;;
+    *) exit 0 ;;
+esac
+
+if command -v growpart >/dev/null 2>&1; then
+    case "$rootdev" in
+        /dev/mmcblk*p[0-9]*|/dev/nvme*n*p[0-9]*)
+            disk="${rootdev%p*}"
+            part="${rootdev##*p}"
+            if [ -b "$disk" ] && [ -n "$part" ]; then
+                growpart "$disk" "$part" >/dev/null 2>&1 || true
+            fi
+            ;;
+        /dev/sd*[0-9]|/dev/vd*[0-9])
+            part=$(printf '%s' "$rootdev" | sed 's/^[^0-9]*//')
+            disk=$(printf '%s' "$rootdev" | sed 's/[0-9]*$//')
+            if [ -b "$disk" ] && [ -n "$part" ]; then
+                growpart "$disk" "$part" >/dev/null 2>&1 || true
+            fi
+            ;;
+    esac
+fi
+
+if command -v resize2fs >/dev/null 2>&1; then
+    resize2fs "$rootdev" >/dev/null 2>&1 || exit 1
+    mkdir -p "$(dirname "$STAMP")"
+    date -u +%Y-%m-%dT%H:%M:%SZ >"$STAMP" 2>/dev/null || printf 'done\n' >"$STAMP"
+fi

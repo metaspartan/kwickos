@@ -9,8 +9,13 @@ Item {
     property string carrier: ""
     property string tech: ""
     property int bars: 0
+    property int signalPercent: 0
     property string state: ""
     property bool locked: false
+    property bool roaming: false
+    property string mode: "auto"
+    property string number: ""
+    property string simState: ""
     property bool watching: false
     property string statusSource: ""
 
@@ -37,6 +42,18 @@ Item {
         setEnabled(!enabled)
     }
 
+    function setRoaming(on) {
+        roaming = on
+        run.connectSource("kwick-cellular roaming " + (on ? "on" : "off") + " 2>/dev/null #" + Date.now())
+    }
+
+    function setMode(nextMode) {
+        if (nextMode !== "auto" && nextMode !== "5g" && nextMode !== "4g" && nextMode !== "3g")
+            return
+        mode = nextMode
+        run.connectSource("kwick-cellular mode " + nextMode + " 2>/dev/null #" + Date.now())
+    }
+
     P5Support.DataSource {
         id: status
         engine: "executable"
@@ -59,9 +76,16 @@ Item {
                 source.enabled = s.enabled === true
                 source.carrier = m ? (m.carrier || "") : ""
                 source.tech = m ? (m.tech || "") : ""
-                source.bars = m ? (m.bars || 0) : 0
+                source.bars = m ? (Number(m.bars) || 0) : 0
+                source.signalPercent = m ? (Number(m.signal) || 0) : 0
                 source.state = m ? (m.state || "") : ""
                 source.locked = !!(m && m.sim && m.sim.locked)
+                source.roaming = !!(m && m.roaming_allowed)
+                source.mode = m && m.preferred_mode ? String(m.preferred_mode) : "auto"
+                source.number = m && m.phone_number ? String(m.phone_number) : ""
+                source.simState = !m || !m.sim || !m.sim.present ? "absent"
+                    : m.sim.locked ? (m.sim.lock_reason || "locked")
+                    : "ready"
             } catch (e) {
                 source.available = false
             }
