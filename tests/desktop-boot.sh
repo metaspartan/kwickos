@@ -39,5 +39,6 @@ print('screenshot', sys.argv[2], w, h)
 EOF
 kill $QPID 2>/dev/null; wait $QPID 2>/dev/null
 tr -d '\r' < "$W/serial.log" | grep -aE 'kinit|KWICK|plasma|kwin|sddm|elogind' | tail -20
+if [ $ok != 1 ]; then echo "=== serial tail ==="; tr -d '\r' < "$W/serial.log" | tail -30; fi
 rm -rf "$W"
 if [ $ok = 1 ]; then echo "DESKTOP BOOT: PASS (session up after ${ready}s)"; else echo "DESKTOP BOOT: FAIL"; exit 1; fi

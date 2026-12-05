@@ -116,7 +116,7 @@ rcfg() { q org.kde.KWin /Effects org.kde.kwin.Effects.reconfigureEffect "$1" >/d
 
 reload() {
   q org.kde.KWin /KWin reconfigure >/dev/null
-  loaded=" $(q org.kde.KWin /Effects org.kde.kwin.Effects.loadedEffects | tr '\n' ' ')"
+  loaded=" $(q org.kde.KWin /Effects org.freedesktop.DBus.Properties.Get org.kde.kwin.Effects loadedEffects | tr '\n' ' ')"
   for id in $touched; do
     if isplug "$id" false; then
       case "$loaded" in " ") q org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect "$id" >/dev/null ;; *" $id "*) ;; *) q org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect "$id" >/dev/null ;; esac

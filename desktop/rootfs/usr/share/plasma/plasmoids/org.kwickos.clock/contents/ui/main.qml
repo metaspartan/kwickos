@@ -136,7 +136,7 @@ PlasmoidItem {
         showDismissed: true
         showJobs: false
         sortMode: NotificationManager.Notifications.SortByDate
-        groupMode: NotificationManager.Notifications.GroupApplications
+        groupMode: NotificationManager.Notifications.GroupApplicationsFlat
         urgencies: NotificationManager.Notifications.CriticalUrgency | NotificationManager.Notifications.NormalUrgency
     }
 

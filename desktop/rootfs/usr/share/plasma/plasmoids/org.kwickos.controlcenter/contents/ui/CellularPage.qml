@@ -373,7 +373,7 @@ ColumnLayout {
             PlasmaComponents3.Label {
                 Layout.fillWidth: true
                 text: "Network Mode"
-                font: Kirigami.Theme.smallFont
+                font.pixelSize: 12
                 font.weight: Font.DemiBold
                 opacity: 0.72
                 textFormat: Text.PlainText
