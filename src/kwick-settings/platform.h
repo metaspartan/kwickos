@@ -1,9 +1,11 @@
 #pragma once
 
 #include <QFileSystemWatcher>
+#include <QHash>
 #include <QObject>
 #include <QPointer>
 #include <QQmlEngine>
+#include <QSet>
 #include <QTimer>
 #include <QVariantList>
 #include <QWindow>
@@ -64,8 +66,12 @@ private:
     QPointer<QObject> m_kcm;
     QString m_kcmError;
     QVariantList m_kcms;
+    QString m_parentConfigDir;
     QString m_configDir;
-    QFileSystemWatcher m_configWatcher;
+    mutable QFileSystemWatcher m_configWatcher;
+    mutable QHash<QString, QString> m_configCache;
+    mutable QSet<QString> m_watchedNames;
+    mutable QHash<QString, QString> m_kcmFileCache;
     QTimer m_configDebounce;
     bool m_kcmsLoaded = false;
     bool m_shown = false;

@@ -1,18 +1,43 @@
 #!/bin/sh
 de=${1:-gnome}
-c=${XDG_CONFIG_HOME:-$HOME/.config}/kwick
+cfg_root=${XDG_CONFIG_HOME:-$HOME/.config}
+c=$cfg_root/kwick
 d=${XDG_DATA_HOME:-$HOME/.local/share}
 [ -d "$c" ] && [ -d "$d/Trash/info" ] || mkdir -p "$c" "$d/Trash/files" "$d/Trash/info"
-/usr/lib/kwick/user-dirs
-[ -e "$d/gnome-shell/lock-warning-shown" ] || { mkdir -p -m 700 "$d/gnome-shell" && : > "$d/gnome-shell/lock-warning-shown"; }
-layout=$(kwick-layout)
-state="$layout $(kwick-layout appearance) $(kwick-layout accent)"
-grep -qsE '^widgetStyle=Kwick(Mac|Fluent)$' "${XDG_CONFIG_HOME:-$HOME/.config}/kdeglobals" && rm -f "$c/$de.applied"
-if [ "$(cat "$c/$de.applied" 2>/dev/null)" != "$state" ]; then
+[ -e "$cfg_root/gtk-3.0/bookmarks" ] || /usr/lib/kwick/user-dirs
+[ "$de" = gnome ] && [ ! -e "$d/gnome-shell/lock-warning-shown" ] && { mkdir -p -m 700 "$d/gnome-shell" && : > "$d/gnome-shell/lock-warning-shown"; }
+layout=
+[ -r "$c/layout" ] && IFS= read -r layout < "$c/layout"
+[ -n "$layout" ] || layout=macos
+appearance=
+[ -r "$c/appearance" ] && IFS= read -r appearance < "$c/appearance"
+[ "$appearance" = light ] || appearance=dark
+accent=
+if [ -r "$c/accent" ]; then
+  IFS= read -r accent < "$c/accent"
+  case $accent in
+    ''|default) [ "$layout" = macos ] && accent=orange || accent=default ;;
+    blue|purple|pink|red|orange|yellow|green|graphite|deepblue|indigo|teal|forest|crimson|burntorange|plum|brown|slate|\#[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+    *) accent=$(kwick-layout accent) ;;
+  esac
+else
+  accent=$(kwick-layout accent)
+fi
+state="$layout $appearance $accent"
+if [ -r "$c/$de.applied" ] && [ -r "$cfg_root/kdeglobals" ]; then
+  grep -qsE '^widgetStyle=Kwick(Mac|Fluent)$' "$cfg_root/kdeglobals" && rm -f "$c/$de.applied"
+fi
+applied=
+[ -r "$c/$de.applied" ] && IFS= read -r applied < "$c/$de.applied"
+if [ "$applied" != "$state" ]; then
   kwick-layout "$layout" >/dev/null 2>&1
-  echo "$state" > "$c/$de.applied"
+  printf '%s\n' "$state" > "$c/$de.applied"
 fi
 command -v kwick-effects >/dev/null 2>&1 && kwick-effects login >/dev/null 2>&1
 [ "$de" = gnome ] && command -v kwick-keys >/dev/null 2>&1 && kwick-keys apply --session gnome --if-needed --quiet >/dev/null 2>&1
-[ "$de" = gnome ] || [ ! -x /usr/lib/kwick/liquidglass-theme ] || /usr/lib/kwick/liquidglass-theme stale >/dev/null 2>&1
+if [ "$de" != gnome ] && [ -x /usr/lib/kwick/liquidglass-theme ]; then
+  if [ -d "$d/plasma/desktoptheme/kwick-liquidglass" ] || grep -qs 'kwick-liquidglass' "$cfg_root/plasmarc" 2>/dev/null; then
+    /usr/lib/kwick/liquidglass-theme stale >/dev/null 2>&1
+  fi
+fi
 exit 0

@@ -7,7 +7,8 @@ RUST = os.path.join(ROOT, "src", "rust")
 
 
 def binaries(manifest):
-    text = open(manifest, encoding="utf-8").read()
+    with open(manifest, encoding="utf-8") as f:
+        text = f.read()
     bins = re.findall(r'\[\[bin\]\][^\[]*?name\s*=\s*"([^"]+)"', text, re.S)
     if bins:
         return set(bins)

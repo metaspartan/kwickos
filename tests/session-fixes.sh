@@ -79,11 +79,20 @@ echo "flatpak \$*" >> "$LOG"
 case \$1 in remotes) echo flathub ;; esac
 EOF
 chmod 755 /usr/local/bin/flatpak
+STORE_BE=${KWICK_STORE_BACKEND:-}
+if [ -z "$STORE_BE" ]; then
+  for p in "$R/usr/lib/kwick/store/backend" \
+           "$SRC/src/rust/kwick-store-backend/target/release/kwick-store-backend" \
+           "$SRC/src/rust/kwick-store-backend/target/$(uname -m)-unknown-linux-gnu/release/kwick-store-backend" \
+           /usr/lib/kwick/store/backend; do
+    if [ -x "$p" ]; then STORE_BE=$p; break; fi
+  done
+fi
 : > "$LOG"
-out=$(XDG_CACHE_HOME=$W/cache "$R/usr/lib/kwick/store/backend" appstream --check)
+out=$(XDG_CACHE_HOME=$W/cache "$STORE_BE" appstream --check)
 case $out in *'"stale":["flathub"]'*) ok "the store notices a missing Flathub catalog" ;; *) bad "appstream --check: $out" ;; esac
 ! grep -q 'update' "$LOG" && ok "--check does not download" || bad "--check ran flatpak update"
-XDG_CACHE_HOME=$W/cache "$R/usr/lib/kwick/store/backend" appstream >/dev/null
+XDG_CACHE_HOME=$W/cache "$STORE_BE" appstream >/dev/null
 grep -q '^flatpak update --appstream --noninteractive flathub$' "$LOG" && ok "first launch refreshes the Flathub catalog" || bad "no appstream refresh: $(tr '\n' ' ' < "$LOG")"
 
 L=$R/usr/bin/kwick-layout

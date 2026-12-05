@@ -9,20 +9,40 @@ swaymsg -r -m -t subscribe "[\"window\"]" 2>/dev/null | while IFS= read -r l; do
 done
 ' kwick-dock-watch
 fi
-s=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hypr/${HYPRLAND_INSTANCE_SIGNATURE:-}/.socket2.sock
+[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] || exit 0
+s=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hypr/${HYPRLAND_INSTANCE_SIGNATURE}/.socket2.sock
 [ -S "$s" ] || exit 0
 command -v python3 >/dev/null 2>&1 || exit 0
 exec python3 -c '
 import socket, subprocess, sys
 c = socket.socket(socket.AF_UNIX)
-c.connect(sys.argv[2])
+try:
+    c.connect(sys.argv[2])
+except OSError:
+    sys.exit(0)
 buf = b""
+last_cls = None
 while True:
-    d = c.recv(4096)
+    try:
+        d = c.recv(4096)
+    except OSError:
+        break
     if not d:
         break
     buf += d
     *lines, buf = buf.split(b"\n")
-    if any(l.split(b">>")[0] in (b"openwindow", b"closewindow", b"activewindow") for l in lines):
+    notify = False
+    for l in lines:
+        ev, sep, rest = l.partition(b">>")
+        if not sep:
+            continue
+        if ev in (b"openwindow", b"closewindow"):
+            notify = True
+        elif ev == b"activewindow":
+            cls = rest.split(b",", 1)[0]
+            if cls != last_cls:
+                last_cls = cls
+                notify = True
+    if notify:
         subprocess.run(["pkill", "-RTMIN+9", "-x", "waybar"])
 ' kwick-dock-watch "$s"

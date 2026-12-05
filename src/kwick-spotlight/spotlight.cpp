@@ -285,10 +285,26 @@ Spotlight::Spotlight(QObject *parent)
         });
         beat->start(10);
     }
-    QTimer::singleShot(0, this, [this]() {
-        createView();
+    const QString perf = readKwick(QStringLiteral("performance"));
+    for (const QString &line : perf.split(QLatin1Char('\n'))) {
+        if (line.trimmed() == QLatin1String("efficient=true")) {
+            m_efficient = true;
+        } else if (line.startsWith(QLatin1String("reasons="))) {
+            if (line.mid(8).split(QLatin1Char(',')).contains(QLatin1String("ram"))) {
+                m_lowRam = true;
+            }
+        }
+    }
+    m_warmTimer.setSingleShot(true);
+    const int envDelay = qEnvironmentVariableIntValue("KWICK_SPOTLIGHT_WARM_DELAY");
+    m_warmTimer.setInterval(envDelay > 0 ? envDelay : (m_efficient ? 3000 : 1500));
+    connect(&m_warmTimer, &QTimer::timeout, this, [this]() {
+        if (!m_lowRam) {
+            createView();
+        }
         queueRunners();
     });
+    m_warmTimer.start();
 }
 
 Spotlight::~Spotlight()
@@ -359,6 +375,10 @@ void Spotlight::applyShortcuts()
 
 void Spotlight::queueRunners()
 {
+    if (m_runnersQueued) {
+        return;
+    }
+    m_runnersQueued = true;
     KSharedConfig::Ptr config = KSharedConfig::openConfig(QStringLiteral("kwickspotlightrc"));
     const KConfigGroup plugins(config, QStringLiteral("Plugins"));
     const QStringList allowed = KConfigGroup(config, QStringLiteral("General")).readEntry("Runners", defaultRunners(m_desktop));
@@ -395,12 +415,15 @@ void Spotlight::loadNextRunner()
         relaunch();
     }
     if (!m_pendingRunners.isEmpty()) {
-        QTimer::singleShot(0, this, &Spotlight::loadNextRunner);
+        QTimer::singleShot(m_shown ? 0 : (m_efficient ? 80 : 30), this, &Spotlight::loadNextRunner);
     }
 }
 
 bool Spotlight::ensureRunner(const QString &id)
 {
+    if (!m_runnersQueued) {
+        queueRunners();
+    }
     for (int i = 0; i < m_pendingRunners.size(); ++i) {
         if (m_pendingRunners.at(i).pluginId() == id) {
             const KPluginMetaData data = m_pendingRunners.takeAt(i);
@@ -615,7 +638,9 @@ void Spotlight::launch()
         }
         m_launched = key;
         setCurrent(false);
-        if (m_loaded.isEmpty() && !m_pendingRunners.isEmpty()) {
+        if (!m_runnersQueued) {
+            queueRunners();
+        } else if (m_loaded.isEmpty() && !m_pendingRunners.isEmpty()) {
             loadNextRunner();
         }
         m_manager->launchQuery(m_query);
@@ -660,6 +685,9 @@ void Spotlight::setMaterial(const QString &material)
     if (material != m_material) {
         m_material = material;
         Q_EMIT materialChanged();
+        if (m_shown && m_panelRect.width() >= 2 && m_panelRect.height() >= 2) {
+            setPanel(m_panelRect.x(), m_panelRect.y(), m_panelRect.width(), m_panelRect.height(), m_panelRadius);
+        }
     }
 }
 
@@ -794,8 +822,12 @@ void Spotlight::show()
         m_openClock.start();
     }
     const bool created = m_view;
+    m_warmTimer.stop();
     m_shown = true;
     createView();
+    if (!m_runnersQueued) {
+        queueRunners();
+    }
     if (m_layered && created) {
         m_layer->setLayer(LayerShellQt::Window::LayerOverlay);
         m_layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityExclusive);
@@ -897,11 +929,17 @@ bool Spotlight::preview(int row)
 
 void Spotlight::setPanel(qreal x, qreal y, qreal width, qreal height, qreal radius)
 {
+    m_panelRect = QRectF(x, y, width, height);
+    m_panelRadius = radius;
     if (!m_shown || !m_layered || m_desktop != QLatin1String("kde")) {
         return;
     }
+    if (m_material == QLatin1String("solid") || width < 2 || height < 2) {
+        KWindowEffects::enableBlurBehind(m_view, false);
+        return;
+    }
     QPainterPath path;
-    path.addRoundedRect(QRectF(QRectF(x, y, width, height).toAlignedRect()), radius, radius);
+    path.addRoundedRect(QRectF(m_panelRect.toAlignedRect()), radius, radius);
     KWindowEffects::enableBlurBehind(m_view, true, QRegion(path.toFillPolygon().toPolygon()));
 }
 

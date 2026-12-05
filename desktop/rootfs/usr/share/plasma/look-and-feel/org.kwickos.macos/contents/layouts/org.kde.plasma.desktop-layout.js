@@ -32,6 +32,8 @@ panels().forEach(function (p) { p.remove(); });
 var launchers = dockCfg.pinned.split(",").filter(function (s) { return s.length > 0; })
     .map(function (s) { return "applications:" + s; }).join(",");
 
+var hideDock = dockCfg.hideDock === true || (typeof KWICK_TABLET_HIDE_DOCK !== "undefined" && KWICK_TABLET_HIDE_DOCK);
+
 var top = new Panel(knownWidgetTypes.indexOf("org.kwickos.menubar") >= 0 ? "org.kwickos.menubar" : "org.kde.panel");
 top.location = "top";
 top.height = 36;
@@ -93,7 +95,7 @@ if (trayInner) {
     trayInner.writeConfig("knownItems", known);
     trayInner.writeConfig("extraItems", asList(trayInner.readConfig("extraItems", [])).filter(function (s) { return outOfTray.indexOf(s) < 0; }));
 }
-if (knownWidgetTypes.indexOf("org.kwickos.battery") >= 0) {
+if (!hideDock && knownWidgetTypes.indexOf("org.kwickos.battery") >= 0) {
     top.addWidget("org.kwickos.battery");
 }
 top.addWidget("org.kde.plasma.notifications");
@@ -114,6 +116,12 @@ if (knownWidgetTypes.indexOf("org.kwickos.controlcenter") >= 0) {
     var sep4 = top.addWidget("org.kde.plasma.marginsseparator");
     sep4.currentConfigGroup = ["General"];
     sep4.writeConfig("margin", "6");
+}
+if (hideDock && knownWidgetTypes.indexOf("org.kwickos.battery") >= 0) {
+    top.addWidget("org.kwickos.battery");
+    var sepB = top.addWidget("org.kde.plasma.marginsseparator");
+    sepB.currentConfigGroup = ["General"];
+    sepB.writeConfig("margin", "4");
 }
 
 if (knownWidgetTypes.indexOf("org.kwickos.clock") >= 0) {
@@ -137,7 +145,6 @@ var sep2 = top.addWidget("org.kde.plasma.marginsseparator");
 sep2.currentConfigGroup = ["General"];
 sep2.writeConfig("margin", "12");
 
-var hideDock = dockCfg.hideDock === true || (typeof KWICK_TABLET_HIDE_DOCK !== "undefined" && KWICK_TABLET_HIDE_DOCK);
 if (!hideDock) {
     var hasKwickDock = knownWidgetTypes.indexOf("org.kwickos.dock") >= 0;
     var dockGap = hasKwickDock && dockCfg.floating !== "off" ? 8 : 0;

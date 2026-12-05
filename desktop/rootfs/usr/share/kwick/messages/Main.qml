@@ -335,7 +335,10 @@ ApplicationWindow {
                 height = Math.max(minimumHeight, Math.min(height, ah))
             }
         }
-        visible = true
+        if (!explicitSize && (Touch.tablet || Screen.desktopAvailableWidth <= 680))
+            showMaximized()
+        else
+            visible = true
         refreshAll()
     }
 

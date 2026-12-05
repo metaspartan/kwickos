@@ -8,6 +8,7 @@
 #include <QElapsedTimer>
 #include <QObject>
 #include <QPointer>
+#include <QRectF>
 #include <QSet>
 #include <QTimer>
 
@@ -111,6 +112,7 @@ private:
     QAction *m_action = nullptr;
     QFileSystemWatcher *m_watcher = nullptr;
     QTimer m_fileTimer;
+    QTimer m_warmTimer;
     QList<KPluginMetaData> m_pendingRunners;
     QSet<QString> m_loaded;
     QString m_desktop;
@@ -123,6 +125,8 @@ private:
     QString m_envStamp;
     int m_cornerRadius = 10;
     QColor m_accent;
+    QRectF m_panelRect;
+    qreal m_panelRadius = 0.0;
     bool m_layered = false;
     bool m_dark = true;
     bool m_current = true;
@@ -133,6 +137,9 @@ private:
     bool m_waitFrame = false;
     bool m_waitResults = false;
     bool m_relaunchQueued = false;
+    bool m_runnersQueued = false;
+    bool m_lowRam = false;
+    bool m_efficient = false;
     QElapsedTimer m_openClock;
     QElapsedTimer m_keyClock;
 };

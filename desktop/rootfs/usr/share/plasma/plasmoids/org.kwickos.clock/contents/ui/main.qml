@@ -23,6 +23,7 @@ PlasmoidItem {
     readonly property url kwickDir: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kwick"
     readonly property int shadeAnimMs: reduceMotion ? 0 : (efficient ? 120 : 170)
     readonly property bool use24h: Plasmoid.configuration.use24h === true || Plasmoid.configuration.use24h === "true"
+    readonly property bool mobileBar: Touch.tablet && Screen.width > 0 && Screen.width < 600
     readonly property bool showDate: !(Plasmoid.configuration.showDate === false || Plasmoid.configuration.showDate === "false") && Screen.width >= 600
     readonly property string text: (showDate ? Qt.formatDate(now, "ddd MMM d") + "  " : "")
                                    + Qt.formatTime(now, use24h ? "H:mm" : "h:mm AP")
@@ -141,9 +142,10 @@ PlasmoidItem {
     }
 
     compactRepresentation: MouseArea {
-        Layout.minimumWidth: Math.max(compactRow.implicitWidth + Kirigami.Units.smallSpacing * 2, Touch.hit(36))
-        Layout.preferredWidth: Layout.minimumWidth
-        Layout.maximumWidth: Layout.minimumWidth
+        readonly property real w: root.mobileBar ? (history.unreadNotificationsCount > 0 && !root.quiet ? 14 : 1) : Math.max(compactRow.implicitWidth + Kirigami.Units.smallSpacing * 2, Touch.hit(36))
+        Layout.minimumWidth: w
+        Layout.preferredWidth: w
+        Layout.maximumWidth: w
         Layout.fillHeight: true
         onClicked: root.expanded = !root.expanded
 
@@ -154,6 +156,7 @@ PlasmoidItem {
 
             PlasmaComponents3.Label {
                 id: label
+                visible: !root.mobileBar
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.text
                 font.weight: Font.Medium

@@ -25,12 +25,23 @@ const QString WidgetSpace = QStringLiteral("plasma/kcms/systemsettings_qwidgets"
 Platform::Platform(std::shared_ptr<QQmlEngine> engine, QObject *parent)
     : QObject(parent)
     , m_engine(std::move(engine))
-    , m_configDir(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/kwick"))
+    , m_parentConfigDir(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation))
+    , m_configDir(m_parentConfigDir + QStringLiteral("/kwick"))
+    , m_watchedNames({
+          QStringLiteral("appearance"),
+          QStringLiteral("colors.json"),
+          QStringLiteral("layout"),
+          QStringLiteral("touch"),
+          QStringLiteral("performance"),
+          QStringLiteral("a11y"),
+          QStringLiteral("dock.conf"),
+      })
 {
     m_efficient = readEfficient();
     m_configDebounce.setSingleShot(true);
     m_configDebounce.setInterval(80);
     connect(&m_configDebounce, &QTimer::timeout, this, [this]() {
+        m_configCache.clear();
         syncConfigWatch();
         m_efficient = readEfficient();
         Q_EMIT configChanged();
@@ -57,11 +68,24 @@ QString Platform::readConfig(const QString &name) const
     if (name.isEmpty() || name.contains(QLatin1String("..")) || name.startsWith(QLatin1Char('/'))) {
         return {};
     }
-    QFile file(m_configDir + QLatin1Char('/') + name);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        return {};
+    const auto it = m_configCache.constFind(name);
+    if (it != m_configCache.constEnd()) {
+        return it.value();
     }
-    return QString::fromUtf8(file.readAll());
+    const QString fp = m_configDir + QLatin1Char('/') + name;
+    QString content;
+    QFile file(fp);
+    if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        content = QString::fromUtf8(file.readAll());
+        if (!m_watchedNames.contains(name) && m_watchedNames.size() < 32) {
+            m_watchedNames.insert(name);
+            if (!m_configWatcher.files().contains(fp)) {
+                m_configWatcher.addPath(fp);
+            }
+        }
+    }
+    m_configCache.insert(name, content);
+    return content;
 }
 
 bool Platform::efficient() const
@@ -83,37 +107,28 @@ bool Platform::readEfficient() const
 
 void Platform::scheduleConfigReload()
 {
+    m_configCache.clear();
     m_configDebounce.start();
 }
 
 void Platform::syncConfigWatch()
 {
-    const QString parentDir = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
     if (QDir(m_configDir).exists()) {
-        if (!parentDir.isEmpty() && parentDir != m_configDir && m_configWatcher.directories().contains(parentDir)) {
-            m_configWatcher.removePath(parentDir);
+        if (!m_parentConfigDir.isEmpty() && m_parentConfigDir != m_configDir && m_configWatcher.directories().contains(m_parentConfigDir)) {
+            m_configWatcher.removePath(m_parentConfigDir);
         }
         if (!m_configWatcher.directories().contains(m_configDir)) {
             m_configWatcher.addPath(m_configDir);
         }
-        const QStringList names = {
-            QStringLiteral("appearance"),
-            QStringLiteral("colors.json"),
-            QStringLiteral("layout"),
-            QStringLiteral("touch"),
-            QStringLiteral("performance"),
-            QStringLiteral("a11y"),
-            QStringLiteral("dock.conf"),
-        };
         const QStringList watched = m_configWatcher.files();
-        for (const QString &name : names) {
+        for (const QString &name : std::as_const(m_watchedNames)) {
             const QString fp = m_configDir + QLatin1Char('/') + name;
             if (QFileInfo::exists(fp) && !watched.contains(fp)) {
                 m_configWatcher.addPath(fp);
             }
         }
-    } else if (!parentDir.isEmpty() && QDir(parentDir).exists() && !m_configWatcher.directories().contains(parentDir)) {
-        m_configWatcher.addPath(parentDir);
+    } else if (!m_parentConfigDir.isEmpty() && QDir(m_parentConfigDir).exists() && !m_configWatcher.directories().contains(m_parentConfigDir)) {
+        m_configWatcher.addPath(m_parentConfigDir);
     }
 }
 
@@ -180,14 +195,22 @@ QString Platform::kcmFile(const QString &id, const QString &space) const
     if (id.isEmpty() || id.contains(QLatin1Char('/'))) {
         return {};
     }
+    const QString key = space + QLatin1Char('/') + id;
+    const auto it = m_kcmFileCache.constFind(key);
+    if (it != m_kcmFileCache.constEnd()) {
+        return it.value();
+    }
+    QString found;
     const QStringList dirs = QCoreApplication::libraryPaths();
     for (const QString &dir : dirs) {
         const QString path = dir + QLatin1Char('/') + space + QLatin1Char('/') + id + QStringLiteral(".so");
         if (QFileInfo::exists(path)) {
-            return path;
+            found = path;
+            break;
         }
     }
-    return {};
+    m_kcmFileCache.insert(key, found);
+    return found;
 }
 
 bool Platform::hasKcm(const QString &id) const

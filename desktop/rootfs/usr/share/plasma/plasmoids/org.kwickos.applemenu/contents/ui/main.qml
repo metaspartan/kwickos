@@ -1,7 +1,9 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
+import org.kde.plasma.components as PlasmaComponents3
 import org.kde.plasma.extras as PlasmaExtras
 import org.kde.plasma.plasma5support as P5Support
 import org.kde.plasma.private.sessions as Sessions
@@ -16,6 +18,14 @@ PlasmoidItem {
     property bool menuOpen: false
     property Item button: null
     readonly property string userName: user.fullName || user.loginName
+    readonly property bool mobileBar: Touch.tablet && Screen.width > 0 && Screen.width < 600
+    property date now: new Date()
+    readonly property string mobileTime: Qt.formatTime(now, "h:mm")
+
+    onMobileBarChanged: {
+        if (mobileBar)
+            now = new Date()
+    }
 
     function run(cmd) {
         exec.connectSource(cmd)
@@ -38,6 +48,15 @@ PlasmoidItem {
         id: exec
         engine: "executable"
         onNewData: source => disconnectSource(source)
+    }
+
+    P5Support.DataSource {
+        id: clockSource
+        engine: "time"
+        connectedSources: root.mobileBar ? ["Local"] : []
+        interval: 60000
+        intervalAlignment: P5Support.Types.AlignToMinute
+        onNewData: root.now = new Date()
     }
 
     Sessions.SessionManagement {
@@ -107,16 +126,40 @@ PlasmoidItem {
     fullRepresentation: MouseArea {
         id: compact
 
-        Layout.minimumWidth: Touch.hit(icon.width + frame.margins.left + frame.margins.right)
+        property bool held: false
+
+        Layout.minimumWidth: root.mobileBar
+            ? Math.max(Touch.hit(44), timeLabel.implicitWidth + 12)
+            : Touch.hit(icon.width + frame.margins.left + frame.margins.right)
         Layout.preferredWidth: Layout.minimumWidth
         Layout.maximumWidth: Layout.minimumWidth
         Layout.fillHeight: true
         Component.onCompleted: root.button = compact
-        onPressed: root.menuOpen ? menu.close() : root.openMenu()
+        onPressed: {
+            held = false
+            if (!root.mobileBar) {
+                root.menuOpen ? menu.close() : root.openMenu()
+            }
+        }
+        onPressAndHold: {
+            if (root.mobileBar) {
+                held = true
+                root.openMenu()
+            }
+        }
+        onClicked: {
+            if (root.mobileBar && !held) {
+                if (root.menuOpen)
+                    menu.close()
+                else
+                    root.run("kwick-touch do notifications")
+            }
+        }
 
         KSvg.FrameSvgItem {
             id: frame
             anchors.fill: parent
+            visible: !root.mobileBar || root.menuOpen
             imagePath: "widgets/menubaritem"
             prefix: root.menuOpen ? "pressed" : "normal"
         }
@@ -124,11 +167,23 @@ PlasmoidItem {
         Kirigami.Icon {
             id: icon
             anchors.centerIn: parent
+            visible: !root.mobileBar
             width: Kirigami.Units.iconSizes.smallMedium
             height: width
             source: "kwickos-menubar"
             isMask: true
             color: Kirigami.Theme.textColor
+        }
+
+        PlasmaComponents3.Label {
+            id: timeLabel
+            anchors.centerIn: parent
+            visible: root.mobileBar
+            text: root.mobileTime
+            font.pixelSize: 14
+            font.weight: Font.Bold
+            color: Kirigami.Theme.textColor
+            textFormat: Text.PlainText
         }
     }
 }

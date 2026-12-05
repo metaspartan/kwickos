@@ -12,6 +12,7 @@ Worker::Worker(QObject *parent)
     connect(&m_process, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
         drain();
         m_buffer.clear();
+        m_buffer.squeeze();
         Q_EMIT runningChanged();
         Q_EMIT exited(status == QProcess::NormalExit ? code : -1);
     });
@@ -63,6 +64,7 @@ void Worker::stop()
     m_process.closeWriteChannel();
     if (!m_process.waitForFinished(500)) {
         m_process.kill();
+        m_process.waitForFinished(100);
     }
 }
 
@@ -86,7 +88,14 @@ void Worker::drain()
         }
         start = end + 1;
     }
-    m_buffer.remove(0, start);
+    if (start >= m_buffer.size()) {
+        m_buffer.clear();
+        if (m_buffer.capacity() > 65536) {
+            m_buffer.squeeze();
+        }
+    } else if (start > 0) {
+        m_buffer.remove(0, start);
+    }
     for (const QByteArray &line : std::as_const(lines)) {
         Q_EMIT received(QString::fromUtf8(line));
     }

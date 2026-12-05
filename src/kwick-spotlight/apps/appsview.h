@@ -155,6 +155,8 @@ private:
     void applyShortcut();
     void watchConfig();
     void placeLayer();
+    int homeTopReserve() const;
+    void syncHomeTopMargin();
     void startLaunch(const QString &token);
     const AppEntry *find(const QString &id) const;
     void trace(const char *what) const;
@@ -177,6 +179,7 @@ private:
     QTimer m_reloadTimer;
     QTimer m_tokenTimer;
     QTimer m_configTimer;
+    QTimer m_marginTimer;
     QElapsedTimer m_clock;
     KService::Ptr m_pending;
     QString m_query;
@@ -194,6 +197,7 @@ private:
     QColor m_accent;
     QSizeF m_stage;
     int m_wallpaperGeneration = 0;
+    int m_homeTopMargin = 0;
     bool m_layered = false;
     bool m_kde = false;
     bool m_shown = false;

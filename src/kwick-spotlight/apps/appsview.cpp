@@ -27,6 +27,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeySequence>
+#include <QMargins>
 #include <QPainterPath>
 #include <QGuiApplication>
 #include <QImageReader>
@@ -345,6 +346,9 @@ AppsView::AppsView(bool warm, QObject *parent)
     m_configTimer.setSingleShot(true);
     m_configTimer.setInterval(50);
     connect(&m_configTimer, &QTimer::timeout, this, &AppsView::onConfigChanged);
+    m_marginTimer.setSingleShot(true);
+    m_marginTimer.setInterval(0);
+    connect(&m_marginTimer, &QTimer::timeout, this, &AppsView::syncHomeTopMargin);
     connect(KSycoca::self(), &KSycoca::databaseChanged, this, [this]() {
         m_reloadTimer.start();
     });
@@ -357,7 +361,8 @@ AppsView::AppsView(bool warm, QObject *parent)
         });
     }
     QScreen *screen = QGuiApplication::primaryScreen();
-    m_stage = screen ? QSizeF(screen->size()) : QSizeF(1920, 1080);
+    const QSize initialSize = screen ? (screen->availableGeometry().isValid() ? screen->availableGeometry().size() : screen->size()) : QSize(1920, 1080);
+    m_stage = QSizeF(initialSize);
     loadHomeLayout();
     refreshLook();
     m_watcher = new QFileSystemWatcher(this);
@@ -1304,7 +1309,8 @@ void AppsView::refreshLook()
     const bool homeEnabled = keyValue(touchText, QStringLiteral("homescreen")) != QLatin1String("off");
     const bool tabletFile = keyValue(touchText, QStringLiteral("tabletnow")) == QLatin1String("yes");
     const QColor accent = parseAccent(KConfigGroup(globals, QStringLiteral("General")).readEntry("AccentColor", QString()).trimmed());
-    if (layout != m_layout || style != m_style || dark != m_dark || reduce != m_reduceMotion || accent != m_accent || efficient != m_efficient) {
+    const bool layoutChanged = layout != m_layout;
+    if (layoutChanged || style != m_style || dark != m_dark || reduce != m_reduceMotion || accent != m_accent || efficient != m_efficient) {
         m_efficient = efficient;
         m_layout = layout;
         m_style = style;
@@ -1317,6 +1323,8 @@ void AppsView::refreshLook()
         m_homeEnabled = homeEnabled;
         m_tabletFile = tabletFile;
         updateHomeMode();
+    } else if (layoutChanged && m_homeMode && m_layered) {
+        m_marginTimer.start();
     }
     applyShortcut();
 }
@@ -1407,9 +1415,14 @@ void AppsView::createView()
     const QString qml = qEnvironmentVariable("KWICK_APPS_QML", QStringLiteral("/usr/share/kwick/apps/Apps.qml"));
     m_view->setSource(QUrl::fromLocalFile(qml));
     auto fit = [this]() {
-        if (m_view->width() > 1 && m_view->height() > 1 && QSizeF(m_view->size()) != m_stage) {
-            m_stage = m_view->size();
-            Q_EMIT stageChanged();
+        if (m_view->width() > 1 && m_view->height() > 1) {
+            if (m_homeMode && m_layered && m_shown) {
+                m_marginTimer.start();
+            }
+            if (QSizeF(m_view->size()) != m_stage) {
+                m_stage = m_view->size();
+                Q_EMIT stageChanged();
+            }
         }
     };
     connect(m_view, &QWindow::widthChanged, this, fit);
@@ -1525,6 +1538,40 @@ void AppsView::show()
     QTimer::singleShot(600, this, &AppsView::checkSources);
 }
 
+int AppsView::homeTopReserve() const
+{
+    const int layoutTop = m_layout == QLatin1String("macos") ? 36 : 30;
+    QScreen *screen = m_view && m_view->screen() ? m_view->screen() : QGuiApplication::primaryScreen();
+    const int availTop = screen ? std::max(0, screen->availableGeometry().top() - screen->geometry().top()) : 0;
+    return std::max(30, std::max(layoutTop, availTop));
+}
+
+void AppsView::syncHomeTopMargin()
+{
+    if (!m_homeMode || !m_layered || !m_view || !m_layer || !m_shown) {
+        return;
+    }
+    if (m_view->width() <= 1 || m_view->height() <= 1) {
+        return;
+    }
+    QScreen *screen = m_view->screen() ? m_view->screen() : QGuiApplication::primaryScreen();
+    if (!screen) {
+        return;
+    }
+    const int screenH = screen->size().height();
+    if (screenH <= 0) {
+        return;
+    }
+    const int minTop = homeTopReserve();
+    const int compositorReserved = std::max(0, screenH - m_view->height() - m_homeTopMargin);
+    const int wantMargin = compositorReserved >= minTop ? 0 : (minTop - compositorReserved);
+    if (wantMargin != m_homeTopMargin) {
+        m_homeTopMargin = wantMargin;
+        m_layer->setMargins(QMargins(0, m_homeTopMargin, 0, 0));
+        commit();
+    }
+}
+
 void AppsView::placeLayer()
 {
     if (m_homeMode) {
@@ -1532,16 +1579,21 @@ void AppsView::placeLayer()
         m_layer->setExclusiveZone(0);
         m_layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityOnDemand);
         m_layer->setAnchors({LayerShellQt::Window::AnchorTop, LayerShellQt::Window::AnchorBottom, LayerShellQt::Window::AnchorLeft, LayerShellQt::Window::AnchorRight});
+        m_layer->setMargins(QMargins(0, m_homeTopMargin, 0, 0));
         if (m_kde) {
             KWindowEffects::enableBlurBehind(m_view, false);
         }
+        m_marginTimer.start();
         return;
     }
+    m_marginTimer.stop();
+    m_homeTopMargin = 0;
     const bool window = m_style == QLatin1String("window");
     m_layer->setLayer(window ? LayerShellQt::Window::LayerTop : LayerShellQt::Window::LayerOverlay);
     m_layer->setExclusiveZone(window ? 0 : -1);
     m_layer->setKeyboardInteractivity(window ? LayerShellQt::Window::KeyboardInteractivityOnDemand : LayerShellQt::Window::KeyboardInteractivityExclusive);
     m_layer->setAnchors({LayerShellQt::Window::AnchorTop, LayerShellQt::Window::AnchorBottom, LayerShellQt::Window::AnchorLeft, LayerShellQt::Window::AnchorRight});
+    m_layer->setMargins(QMargins(0, 0, 0, 0));
     if (!window && m_kde) {
         KWindowEffects::enableBlurBehind(m_view, false);
     }
@@ -1596,9 +1648,12 @@ void AppsView::unmap()
         KWindowEffects::enableBlurBehind(m_view, false);
     }
     if (m_layered) {
+        m_marginTimer.stop();
+        m_homeTopMargin = 0;
         m_layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
         m_layer->setLayer(LayerShellQt::Window::LayerBackground);
         m_layer->setAnchors(LayerShellQt::Window::AnchorTop);
+        m_layer->setMargins(QMargins(0, 0, 0, 0));
         m_view->resize(1, 1);
         m_view->setFlag(Qt::WindowTransparentForInput, true);
         commit();

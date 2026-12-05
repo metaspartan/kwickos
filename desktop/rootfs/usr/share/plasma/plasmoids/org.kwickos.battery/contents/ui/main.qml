@@ -21,7 +21,7 @@ PlasmoidItem {
     readonly property int limit: battery.chargeStopThreshold > 0 && battery.chargeStopThreshold < 100 ? battery.chargeStopThreshold : 100
     readonly property bool onHold: battery.pluggedIn && !charging && !full && limit < 100 && percent >= limit - 5
     readonly property bool lowPower: profiles.activeProfile === "power-saver"
-    readonly property bool showPercentage: !(Plasmoid.configuration.showPercentage === false || Plasmoid.configuration.showPercentage === "false") && Screen.width >= 480
+    readonly property bool showPercentage: !(Plasmoid.configuration.showPercentage === false || Plasmoid.configuration.showPercentage === "false") && (Screen.width >= 480 || Touch.tablet)
     property string lastProfile: "balanced"
 
     function duration(ms) {
@@ -81,7 +81,8 @@ PlasmoidItem {
 
     compactRepresentation: MouseArea {
         id: compact
-        readonly property real w: root.has ? Touch.hit(row.implicitWidth + Kirigami.Units.smallSpacing * (Screen.width < 480 ? 2 : 3)) : 0
+        readonly property bool mobileBar: Touch.tablet && Screen.width > 0 && Screen.width < 600
+        readonly property real w: root.has ? Math.max(mobileBar ? 44 : Touch.hit(0), Math.ceil(row.implicitWidth + (mobileBar ? 6 : Kirigami.Units.smallSpacing * (Screen.width < 480 ? 2 : 3)))) : 0
         Layout.minimumWidth: w
         Layout.preferredWidth: w
         Layout.maximumWidth: w
@@ -102,19 +103,19 @@ PlasmoidItem {
         Row {
             id: row
             anchors.centerIn: parent
-            spacing: 6
+            spacing: compact.mobileBar ? 5 : 6
 
             PlasmaComponents3.Label {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: root.showPercentage
                 text: root.percent + "%"
-                font.weight: Font.Medium
+                font.weight: compact.mobileBar ? Font.DemiBold : Font.Medium
                 textFormat: Text.PlainText
             }
 
             BatteryGlyph {
                 anchors.verticalCenter: parent.verticalCenter
-                height: Math.round(Math.min(compact.height * 0.52, 14))
+                height: Math.round(Math.min(compact.height * 0.52, compact.mobileBar ? 12 : 14))
                 percent: root.percent
                 charging: root.charging
                 plugged: root.plugged && !root.charging

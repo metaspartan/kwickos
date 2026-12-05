@@ -7,6 +7,7 @@
 
 import QtQuick 2.15
 import QtQuick.Layouts 1.1
+import QtQuick.Window
 import org.kde.plasma.plasmoid 2.0
 
 import org.kde.plasma.core as PlasmaCore
@@ -15,6 +16,7 @@ import org.kde.plasma.components 3.0 as PC3
 import org.kde.kquickcontrolsaddons 2.0
 import org.kde.draganddrop 2.0 as DragDrop
 import org.kde.kirigami 2.20 as Kirigami
+import "file:///usr/share/kwick/qml/touch"
 
 import "LayoutManager.js" as LayoutManager
 
@@ -22,6 +24,7 @@ ContainmentItem {
     id: root
     Kirigami.Theme.colorSet: Kirigami.Theme.Complementary
     Kirigami.Theme.inherit: false
+    readonly property bool mobileBar: Touch.tablet && Screen.width > 0 && Screen.width < 600
     width: 640
     height: 48
 
@@ -218,7 +221,16 @@ ContainmentItem {
                 property bool isMarginSeparator: ((applet.plasmoid?.constraintHints & Plasmoid.MarginAreasSeparator) == Plasmoid.MarginAreasSeparator)
                 property int appletIndex: index // To make sure it's always readable even inside other models
                 property bool inThickArea: false
-                visible: applet.plasmoid?.status !== PlasmaCore.Types.HiddenStatus || (!Plasmoid.immutable && Plasmoid.userConfiguring);
+                readonly property string pluginName: applet?.plasmoid?.pluginName ?? ""
+                readonly property bool hiddenInMobile: root.mobileBar && (
+                    pluginName === "org.kde.plasma.appmenu"
+                    || pluginName === "org.kwickos.appname"
+                    || pluginName === "org.kwickos.spotlight"
+                    || pluginName === "org.kde.plasma.systemtray"
+                    || pluginName === "org.kde.plasma.notifications"
+                    || pluginName === "org.kde.plasma.marginsseparator"
+                )
+                visible: (!hiddenInMobile && applet.plasmoid?.status !== PlasmaCore.Types.HiddenStatus) || (!Plasmoid.immutable && Plasmoid.userConfiguring);
 
                 //when the applet moves caused by its resize, don't animate.
                 //this is completely heuristic, but looks way less "jumpy"
@@ -364,8 +376,8 @@ ContainmentItem {
 //BEGIN UI elements
 
         anchors {
-            leftMargin: isHorizontal ? Math.min(dropArea.spacingAtMinSize, panelSvg.fixedMargins.left + currentLayout.rowSpacing) : 0
-            rightMargin: isHorizontal ? Math.min(dropArea.spacingAtMinSize, panelSvg.fixedMargins.right + currentLayout.rowSpacing) : 0
+            leftMargin: isHorizontal ? (root.mobileBar ? 10 : Math.min(dropArea.spacingAtMinSize, panelSvg.fixedMargins.left + currentLayout.rowSpacing)) : 0
+            rightMargin: isHorizontal ? (root.mobileBar ? 10 : Math.min(dropArea.spacingAtMinSize, panelSvg.fixedMargins.right + currentLayout.rowSpacing)) : 0
             topMargin: isHorizontal ? 0 : Math.min(dropArea.spacingAtMinSize, panelSvg.fixedMargins.top + currentLayout.rowSpacing)
             bottomMargin: isHorizontal ? 0 : Math.min(dropArea.spacingAtMinSize, panelSvg.fixedMargins.bottom + currentLayout.rowSpacing)
         }

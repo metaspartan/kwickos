@@ -1,23 +1,35 @@
 #!/bin/sh
+command -v kscreen-doctor >/dev/null 2>&1 || exit 0
 seen=${XDG_STATE_HOME:-$HOME/.local/state}/kwick/output-scale
 [ -f "$seen" ] || { mkdir -p "${seen%/*}"; : > "$seen"; }
+read_one() {
+  _ro=
+  [ -r "$1" ] && IFS= read -r _ro < "$1"
+}
 ids() {
   for s in /sys/class/drm/card*-*/status; do
-    read -r st < "$s" && [ "$st" = connected ] || continue
+    [ -r "$s" ] || continue
+    IFS= read -r st < "$s" && [ "$st" = connected ] || continue
     d=${s%/status}; n=${d##*/}
+    [ -r "$d/edid" ] || continue
     set -- $(cksum < "$d/edid")
     printf '%s:%s\n' "${n#card*-}" "$1"
   done
 }
 placement() {
   st=${seen%/*}/placement
-  g=$(kscreen-doctor -o 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | awk '/^Output:/ { p = 0 } / priority 1( |$)|^[[:space:]]*priority 1$/ { p = 1 } /^[[:space:]]*Geometry:/ { if (first == "") first = $3; if (p && g == "") g = $3 } END { print (g != "" ? g : first) }')
+  raw=${1:-}
+  [ -n "$raw" ] || raw=$(kscreen-doctor -o 2>/dev/null)
+  g=$(printf '%s\n' "$raw" | awk '{ gsub(/\033\[[0-9;]*m/, "") } /^Output:/ { p = 0 } / priority 1( |$)|^[[:space:]]*priority 1$/ { p = 1 } /^[[:space:]]*Geometry:/ { if (first == "") first = $3; if (p && g == "") g = $3 } END { print (g != "" ? g : first) }')
   w=${g%x*}; h=${g#*x}
   case "$w$h" in ''|*[!0-9]*) return 0 ;; esac
   cls=tall; [ "$h" -le 800 ] && cls=short
   sc=${seen%/*}/screen-class
-  if [ "$(cat "$sc" 2>/dev/null)" != "$cls" ]; then
-    if { [ -f "$sc" ] || [ "$cls" = short ]; } && [ "$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/kwick/layout" 2>/dev/null || echo macos)" = macos ] && command -v kwick-dock >/dev/null 2>&1; then
+  read_one "$sc"
+  if [ "$_ro" != "$cls" ]; then
+    read_one "${XDG_CONFIG_HOME:-$HOME/.config}/kwick/layout"
+    lay=${_ro:-macos}
+    if { [ -f "$sc" ] || [ "$cls" = short ]; } && [ "$lay" = macos ] && command -v kwick-dock >/dev/null 2>&1; then
       (
         n=0
         until qdbus6 org.kde.plasmashell /PlasmaShell >/dev/null 2>&1; do
@@ -27,7 +39,13 @@ placement() {
         sleep 3
         dc=${XDG_CONFIG_HOME:-$HOME/.config}/kwick/dock.conf
         want=none
-        [ "$(sed -n 's/^autohide=//p' "$dc" 2>/dev/null | tail -n 1)" = on ] && want=autohide
+        if [ -r "$dc" ]; then
+          ah=
+          while IFS='=' read -r dk dv; do
+            [ "$dk" = autohide ] && ah=$dv
+          done < "$dc"
+          [ "$ah" = on ] && want=autohide
+        fi
         have=$(qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript 'panels().forEach(function (p) { if (p.location !== "top") print(p.hiding); })' 2>/dev/null | head -n 1)
         [ "$have" = "$want" ] || kwick-dock apply >/dev/null 2>&1
         printf '%s\n' "$cls" > "$sc"
@@ -36,7 +54,7 @@ placement() {
       printf '%s\n' "$cls" > "$sc"
     fi
   fi
-  mine=$(cat "$st" 2>/dev/null)
+  read_one "$st"; mine=$_ro
   have=$(kreadconfig6 --file kwinrc --group Windows --key Placement)
   [ -z "$have" ] || [ "$have" = "$mine" ] || return 0
   if [ "$h" -le 720 ] || [ "$w" -le 1024 ]; then want=Maximizing; else want=; fi
@@ -52,22 +70,48 @@ placement() {
 new=$(ids)
 [ ! -s "$seen" ] || new=$(printf '%s\n' "$new" | grep -vxF -f "$seen")
 [ -n "$new" ] || { placement; exit 0; }
-current=$(kscreen-doctor -o 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | awk '/^Output:/ { n = $3 } /^[[:space:]]*Scale:/ { print n, $2 }')
-set --
+ks_out=$(kscreen-doctor -o 2>/dev/null)
+want=
+has_hwtier=0
 if [ -x /usr/lib/kwick/hwtier ]; then
+  has_hwtier=1
   want=$(/usr/lib/kwick/hwtier scale 2>/dev/null)
-  for o in $(printf '%s\n' "$current" | awk '{ print $1 }'); do
-    printf '%s\n' "$new" | grep -q "^$o:" || continue
-    s=$(printf '%s\n' "$want" | awk -v o="$o" '$1 == o { print $2; exit }')
-    [ -n "$s" ] || continue
-    c=$(printf '%s\n' "$current" | awk -v o="$o" '$1 == o { print $2; exit }')
-    awk -v a="$c" -v b="$s" 'BEGIN { exit !(a - b > 0.01 || b - a > 0.01) }' && set -- "$@" "output.$o.scale.$s"
-  done
-else
-  for o in $(printf '%s\n' "$current" | awk '$2 > 1 && $2 < 1.25 { print $1 }'); do
-    printf '%s\n' "$new" | grep -q "^$o:" && set -- "$@" "output.$o.scale.1"
-  done
 fi
-[ $# -eq 0 ] || kscreen-doctor "$@" >/dev/null 2>&1
-printf '%s\n' "$new" >> "$seen"
-placement
+args=$(printf '%s\n' "$ks_out" | KW_NEW=$new KW_WANT=$want KW_HW=$has_hwtier awk '
+BEGIN {
+  n = split(ENVIRON["KW_NEW"], a, "\n")
+  for (i = 1; i <= n; i++) {
+    p = index(a[i], ":")
+    if (p > 1) isnew[substr(a[i], 1, p - 1)] = 1
+  }
+  hw = ENVIRON["KW_HW"] + 0
+  if (hw) {
+    n = split(ENVIRON["KW_WANT"], b, "\n")
+    for (i = 1; i <= n; i++) {
+      m = split(b[i], kv, /[[:space:]]+/)
+      if (m >= 2) target[kv[1]] = kv[2]
+    }
+  }
+}
+{ gsub(/\033\[[0-9;]*m/, "") }
+/^Output:/ { cur = $3 }
+/^[[:space:]]*Scale:/ {
+  if (!(cur in isnew)) next
+  c = $2 + 0
+  if (hw) {
+    if (!(cur in target) || target[cur] == "") next
+    s = target[cur] + 0
+    if (c - s > 0.01 || s - c > 0.01) print "output." cur ".scale." target[cur]
+  } else if (c > 1 && c < 1.25) {
+    print "output." cur ".scale.1"
+  }
+}')
+set -- $args
+if [ $# -gt 0 ]; then
+  kscreen-doctor "$@" >/dev/null 2>&1
+  printf '%s\n' "$new" >> "$seen"
+  placement
+else
+  printf '%s\n' "$new" >> "$seen"
+  placement "$ks_out"
+fi

@@ -67,7 +67,7 @@ int main(int argc, char **argv)
     mark("app");
     const QString id = qEnvironmentVariable("KWICK_APP_ID", QStringLiteral("kwick-settings"));
     const bool single = qEnvironmentVariableIntValue("KWICK_APP_SINGLE") == 1;
-    const QString path = socketPath(id);
+    const QString path = single ? socketPath(id) : QString();
     if (single && forward(path, pageArgument(app.arguments()))) {
         return 0;
     }
@@ -151,6 +151,10 @@ int main(int argc, char **argv)
     engine->load(QUrl::fromLocalFile(qml));
     mark("loaded");
     const int code = app.exec();
+    if (single) {
+        server.close();
+        QLocalServer::removeServer(path);
+    }
     platform.releaseKcm();
     engine.reset();
     return code;

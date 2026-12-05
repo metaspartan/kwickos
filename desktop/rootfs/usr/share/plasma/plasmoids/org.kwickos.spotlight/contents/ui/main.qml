@@ -1,6 +1,8 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import org.kde.plasma.plasmoid
+import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasma5support as P5Support
 import org.kde.ksvg as KSvg
 import org.kde.kirigami as Kirigami
@@ -9,6 +11,8 @@ import "file:///usr/share/kwick/qml/touch"
 PlasmoidItem {
     id: root
 
+    readonly property bool mobileBar: Touch.tablet && Screen.width > 0 && Screen.width < 600
+
     function search() {
         exec.connectSource("kwick-search")
     }
@@ -16,6 +20,7 @@ PlasmoidItem {
     preferredRepresentation: fullRepresentation
     Plasmoid.icon: "kwick-spotlight-symbolic"
     Plasmoid.title: "Search"
+    Plasmoid.status: mobileBar ? PlasmaCore.Types.HiddenStatus : PlasmaCore.Types.ActiveStatus
     toolTipMainText: "Search"
     toolTipSubText: "Search apps, files and settings"
     Plasmoid.onActivated: search()
@@ -29,7 +34,9 @@ PlasmoidItem {
     fullRepresentation: MouseArea {
         id: button
 
-        Layout.minimumWidth: Touch.hit(icon.width + frame.margins.left + frame.margins.right)
+        visible: !root.mobileBar
+        enabled: !root.mobileBar
+        Layout.minimumWidth: root.mobileBar ? 0 : Touch.hit(icon.width + frame.margins.left + frame.margins.right)
         Layout.preferredWidth: Layout.minimumWidth
         Layout.maximumWidth: Layout.minimumWidth
         Layout.fillHeight: true

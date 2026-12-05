@@ -5,7 +5,8 @@ pat=${1:?usage: dock-state [open] CLASS-REGEX [COMMAND]}
 shift
 if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
   all=$(hyprctl clients -j 2>/dev/null)
-  act=$(hyprctl activewindow -j 2>/dev/null)
+  act=
+  [ "$mode" = state ] && act=$(hyprctl activewindow -j 2>/dev/null)
   keys=class
 elif [ -n "${SWAYSOCK:-}" ]; then
   all=$(swaymsg -t get_tree 2>/dev/null)
@@ -14,7 +15,9 @@ elif [ -n "${SWAYSOCK:-}" ]; then
 else
   all=; act=; keys=class
 fi
-hit=$(printf '%s\n' "$all" | KW_PAT=$pat KW_ACT=$act KW_KEYS=$keys awk '
+hit=
+if [ -n "$all" ] || [ -n "$act" ]; then
+  hit=$(printf '%s\n' "$all" | KW_PAT=$pat KW_ACT=$act KW_KEYS=$keys awk '
 function scan(s, once,   v) {
   while (match(s, re)) {
     v = substr(s, RSTART, RLENGTH)
@@ -29,12 +32,16 @@ function scan(s, once,   v) {
 BEGIN {
   re = "\"(" ENVIRON["KW_KEYS"] ")\": \"[^\"]*\""
   want = "^(" ENVIRON["KW_PAT"] ")$"
-  n = split(ENVIRON["KW_ACT"], l, "\n")
-  for (i = 1; i <= n; i++) if (match(l[i], "\"class\": \"[^\"]*\"")) { a = scan(l[i], 1); break }
+  if (ENVIRON["KW_ACT"] != "") {
+    n = split(ENVIRON["KW_ACT"], l, "\n")
+    for (i = 1; i <= n; i++) if (match(l[i], "\"class\": \"[^\"]*\"")) { a = scan(l[i], 1); break }
+    if (a) { r = 1; exit }
+  }
 }
-!r { r = scan($0, 0) }
+{ if (scan($0, 0)) { r = 1; exit } }
 END { print (a ? "a" : "") (r ? "r" : "") }')
-if [ $mode = open ]; then
+fi
+if [ "$mode" = open ]; then
   case $hit in *r*)
     if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then exec hyprctl dispatch focuswindow "class:^($pat)\$" >/dev/null
     else exec swaymsg "[app_id=\"^($pat)\$\"] focus" >/dev/null; fi ;;

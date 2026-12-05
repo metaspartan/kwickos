@@ -197,33 +197,38 @@ PlasmoidItem {
 
     compactRepresentation: MouseArea {
         id: compact
+        readonly property bool mobileBar: Touch.tablet && Screen.width > 0 && Screen.width < 600
         readonly property bool showCell: !!root.cell && root.cell.available
-        Layout.minimumWidth: Math.max(Touch.active ? 32 : 0, showCell ? compactRow.implicitWidth + Kirigami.Units.smallSpacing * 2 : Kirigami.Units.iconSizes.smallMedium + Kirigami.Units.smallSpacing)
+        readonly property bool showNet: mobileBar && !!root.net && (root.net.wifiName !== "" || root.net.wiredName !== "")
+        readonly property real pad: mobileBar ? 4 : Kirigami.Units.smallSpacing * 2
+        Layout.minimumWidth: Math.max(Touch.active ? (mobileBar ? 36 : 32) : 0, (showCell || showNet) ? Math.ceil(compactRow.implicitWidth + pad * 2) : Kirigami.Units.iconSizes.smallMedium + Kirigami.Units.smallSpacing)
         Layout.preferredWidth: Layout.minimumWidth
+        Layout.maximumWidth: Layout.minimumWidth
+        Layout.fillHeight: true
         hoverEnabled: true
         onClicked: root.expanded = !root.expanded
 
         Row {
             id: compactRow
             anchors.centerIn: parent
-            spacing: Touch.pick(6, 8)
+            spacing: compact.mobileBar ? 6 : Touch.pick(6, 8)
 
             Row {
                 visible: compact.showCell
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 3
+                spacing: 4
 
                 Row {
                     anchors.verticalCenter: parent.verticalCenter
-                    height: 11
-                    spacing: 1.5
+                    height: 12
+                    spacing: 2
 
                     Repeater {
                         model: 4
                         delegate: Rectangle {
                             required property int index
-                            width: 2.5
-                            height: 2.5 + index * 2.8
+                            width: 3
+                            height: 3 + index * 3
                             radius: 1
                             anchors.bottom: parent.bottom
                             color: Kirigami.Theme.textColor
@@ -235,18 +240,32 @@ PlasmoidItem {
                 PlasmaComponents3.Label {
                     visible: !!root.cell && root.cell.enabled && root.cell.tech !== ""
                     anchors.verticalCenter: parent.verticalCenter
+                    verticalAlignment: Text.AlignVCenter
                     text: root.cell ? root.cell.tech : ""
-                    font.pixelSize: 10
+                    font.pixelSize: compact.mobileBar ? 11 : 10
                     font.weight: Font.DemiBold
+                    color: Kirigami.Theme.textColor
                     textFormat: Text.PlainText
                 }
             }
 
             Kirigami.Icon {
+                visible: compact.showNet
                 anchors.verticalCenter: parent.verticalCenter
-                width: Kirigami.Units.iconSizes.smallMedium
+                width: 15
+                height: 15
+                source: root.net && root.net.wifiName !== "" ? "network-wireless-connected-100-symbolic" : "network-wired-activated-symbolic"
+                fallback: root.net && root.net.wifiName !== "" ? "network-wireless-symbolic" : "network-wired-symbolic"
+                isMask: true
+                color: Kirigami.Theme.textColor
+            }
+
+            Kirigami.Icon {
+                anchors.verticalCenter: parent.verticalCenter
+                width: compact.mobileBar ? 15 : Kirigami.Units.iconSizes.smallMedium
                 height: width
                 source: "kwick-controlcenter-symbolic"
+                fallback: "configure-symbolic"
                 isMask: true
                 color: Kirigami.Theme.textColor
             }

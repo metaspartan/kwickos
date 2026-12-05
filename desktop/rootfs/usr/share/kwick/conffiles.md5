@@ -72,3 +72,7 @@ bff053b62d864aa469e4584d7b17ddc6  /etc/xdg/plasma-workspace/env/30-kwick-nix.sh
 cd2b331723c3539e8e9778f271839c2c  /etc/NetworkManager/conf.d/20-kwick-wifi.conf
 77827080c812375bbb2d2ca66d106bf3  /etc/NetworkManager/conf.d/20-kwick-wifi.conf
 d0a3ce7e120f1dacbe562611dd58de7e  /etc/xdg/plasma-nm
+be63d029c03a85e47812f84af5c44c55  /etc/apt/preferences.d/00-kwick-no-systemd
+10782fde001590e8f8df25b806725aea  /etc/firefox-esr/policies/policies.json
+7e1cea9be05ece144821c475a0c92008  /etc/NetworkManager/conf.d/25-kwick-cellular.conf
+f9c07a690b78d705f288d9f6df3ef606  /etc/xdg/autostart/kwick-auto-brightness.desktop
