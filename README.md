@@ -223,7 +223,7 @@ run on KDE, GNOME and Hyprland and need a GPU compositor.
 
 Also: magic lamp, dissolve, door and tilt open/close, five flame styles, every
 [Burn My Windows](https://github.com/Schneegans/Burn-My-Windows) open/close effect on KDE and GNOME (`kwick-effects open-close`,
-or the Animation menu in Settings), blur, translucency, dimmed inactive windows and Cover Flow Alt+Tab. All options and GIFs:
+or the Animation menu in Settings), blur, translucency, dimmed inactive windows and Cover Switch Alt+Tab. All options and GIFs:
 [docs/EFFECTS.md](docs/EFFECTS.md).
 
 ## Optional packages

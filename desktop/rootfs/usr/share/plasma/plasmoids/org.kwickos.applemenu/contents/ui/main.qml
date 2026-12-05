@@ -72,7 +72,7 @@ PlasmoidItem {
         }
         PlasmaExtras.MenuItem { separator: true }
         PlasmaExtras.MenuItem {
-            text: "Force Quit…\tMeta+Alt+Esc"
+            text: "Force Exit…\tMeta+Alt+Esc"
             onClicked: root.run("kwick-force-quit")
         }
         PlasmaExtras.MenuItem { separator: true }

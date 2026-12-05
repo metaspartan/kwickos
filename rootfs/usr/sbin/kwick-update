@@ -86,6 +86,17 @@ base_release() { sed -n 's/^KwickOS[^0-9]*//p' "$RELEASE_FILE" 2>/dev/null | hea
 
 installed_version() { dpkg-query -W "$1" 2>/dev/null | awk -F'\t' 'NR == 1 { print $2 }'; }
 
+apt_safe_check() {
+	plan=$(DEBIAN_FRONTEND=noninteractive apt-get -s "$@" 2>&1) || return 0
+	bad=$(printf '%s\n' "$plan" | grep -E '^(Remv (kwick-|elogind|libpam-elogind|sddm|plasma-desktop|kwin-wayland|network-manager)|Inst (systemd|systemd-sysv|systemd-zram-generator) )' | head -n 5)
+	if [ -n "$bad" ]; then
+		log "refusing apt operation that would remove desktop/session packages or install systemd: $(printf '%s' "$bad" | tr '\n' '; ')"
+		printf 'kwick-update: refusing apt operation that would remove desktop/session packages or install systemd:\n%s\n' "$bad" >&2
+		return 1
+	fi
+	return 0
+}
+
 release_pkg() {
 	for p in $RELEASE_PKGS; do
 		[ -n "$(installed_version "$p")" ] && { echo "$p"; return 0; }
@@ -396,7 +407,11 @@ cmd_upgrade() {
 		if [ "$what" = security ]; then
 			sp=$(security_pkgs)
 			man=$(apt-mark showmanual 2>/dev/null) || man=""
-			run_fed 2 "$split" "$sys" apt-get install -y --only-upgrade $sp || rc=1
+			if apt_safe_check install --only-upgrade $sp; then
+				run_fed 2 "$split" "$sys" apt-get install -y --only-upgrade $sp || rc=1
+			else
+				rc=1
+			fi
 			if [ -n "$man" ]; then
 				printf '%s\n' "$man" >"$VAR/manual"
 				au=$(printf '%s\n' $sp | grep -vxF -f "$VAR/manual")
@@ -404,7 +419,11 @@ cmd_upgrade() {
 				[ -z "$au" ] || apt-mark auto $au >>"$VAR/log" 2>&1
 			fi
 		else
-			run_fed 2 "$split" "$sys" apt-get upgrade -y || rc=1
+			if apt_safe_check upgrade; then
+				run_fed 2 "$split" "$sys" apt-get upgrade -y || rc=1
+			else
+				rc=1
+			fi
 		fi
 		kernel_guard_off same
 	fi
@@ -455,8 +474,12 @@ desktop_unregistered() {
 adopt_desktop() {
 	log "this desktop came from an image that did not register it with the package manager; installing kwick-desktop over it so desktop updates arrive"
 	kernel_guard_on
-	run_fed "$1" "$2" 0 apt-get install -y kwick-desktop
-	r=$?
+	if apt_safe_check install kwick-desktop; then
+		run_fed "$1" "$2" 0 apt-get install -y kwick-desktop
+		r=$?
+	else
+		r=1
+	fi
 	kernel_guard_off same
 	if [ $r = 0 ]; then
 		log "kwick-desktop is installed; desktop updates now come with the system updates"

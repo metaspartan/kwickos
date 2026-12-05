@@ -95,6 +95,17 @@ apt_have_candidate() {
   [ -n "$c" ] && [ "$c" != "(none)" ]
 }
 
+apt_safe_check() {
+  plan=$(DEBIAN_FRONTEND=noninteractive apt-get -s install "$@" 2>&1) || return 0
+  bad=$(printf '%s\n' "$plan" | grep -E '^(Remv (kwick-|elogind|libpam-elogind|sddm|plasma-desktop|kwin-wayland|network-manager)|Inst (systemd|systemd-sysv|systemd-zram-generator) )' | head -n 5)
+  if [ -n "$bad" ]; then
+    warn "refusing apt install that would remove desktop/session packages or install systemd:"
+    printf '%s\n' "$bad" >&2
+    return 1
+  fi
+  return 0
+}
+
 apt_get() {
   apt_ready
   list=""
@@ -102,6 +113,7 @@ apt_get() {
     if apt_have_candidate "$p"; then list="$list $p"; else warn "Debian 13 has no package '$p', skipped"; fi
   done
   [ -n "$list" ] || return 0
+  apt_safe_check $list || return 1
   DEBIAN_FRONTEND=noninteractive apt-get install -y $list
 }
 
@@ -111,8 +123,8 @@ apt_remove() {
     if pkg_installed "$p"; then list="$list $p"; fi
   done
   [ -n "$list" ] || return 0
-  if apt-get -s remove $list 2>/dev/null | grep -q '^Remv kwick-'; then
-    warn "removing$list would also remove a kwick-* package, so they stay installed"
+  if apt-get -s remove $list 2>/dev/null | grep -Eq '^Remv (kwick-|elogind|libpam-elogind|sddm|plasma-desktop|kwin-wayland|network-manager)'; then
+    warn "removing$list would also remove desktop/session or kwick-* packages, so they stay installed"
     return 0
   fi
   DEBIAN_FRONTEND=noninteractive apt-get remove -y $list

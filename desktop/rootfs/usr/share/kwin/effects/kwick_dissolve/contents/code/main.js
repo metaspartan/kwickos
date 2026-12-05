@@ -20,9 +20,9 @@ class KwickDissolveEffect {
     }
 
     loadConfig() {
-        this.duration = animationTime(effect.readConfig("Duration", 900));
+        this.rawDuration = effect.readConfig("Duration", 900);
+        this.duration = animationTime(this.rawDuration);
         this.opening = effect.readConfig("Opening", true);
-
     }
 
     static wanted(w) {
@@ -49,7 +49,7 @@ class KwickDissolveEffect {
     }
 
     run(w, opening, from, clock) {
-        this.loadConfig();
+        this.duration = animationTime(this.rawDuration);
         if (this.duration <= 1) {
             return null;
         }

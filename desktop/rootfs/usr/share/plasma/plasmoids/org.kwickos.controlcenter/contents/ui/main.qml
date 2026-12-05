@@ -1,6 +1,8 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Window
+import QtCore
+import Qt.labs.folderlistmodel
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.components as PlasmaComponents3
@@ -19,9 +21,16 @@ PlasmoidItem {
     readonly property var media: playerSource.item
     readonly property var nearby: nearbySource.item
     readonly property var cell: cellSource.item
+    readonly property url kwickDir: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kwick"
     property double now: Date.now()
     property string page: ""
     property bool rotationLocked: false
+    property bool efficient: false
+    property bool reduceMotion: false
+    property int shadeSeq: 0
+    property int openSeq: 0
+    readonly property int shadeAnimMs: reduceMotion ? 0 : (efficient ? 120 : 170)
+    readonly property bool darkMode: Kirigami.Theme.backgroundColor.hslLightness < 0.5
     readonly property string rotationCmd: "sh -c 'sed -n \"s/^rotation=//p\" \"${XDG_CONFIG_HOME:-$HOME/.config}/kwick/touch\" 2>/dev/null | tail -n 1'"
     readonly property bool focusOn: {
         const until = focusSettings.notificationsInhibitedUntil
@@ -36,10 +45,32 @@ PlasmoidItem {
         touchState.connectSource(rotationCmd)
     }
 
+    function readMotionPrefs() {
+        perfStore.sync()
+        a11yStore.sync()
+        root.efficient = String(perfStore.value("efficient", "false")) === "true"
+        root.reduceMotion = String(a11yStore.value("motion", "")) === "reduced"
+    }
+
+    function checkShadeState() {
+        shadeStore.sync()
+        const seq = parseInt(String(shadeStore.value("seq", "0")), 10) || 0
+        if (seq === root.shadeSeq)
+            return
+        root.shadeSeq = seq
+        const active = String(shadeStore.value("active", ""))
+        if (active !== "quicksettings" && root.expanded)
+            root.expanded = false
+    }
+
     function toggleRotation() {
         const next = !rotationLocked
         rotationLocked = next
         run("kwick-touch rotation " + (next ? "locked" : "auto"))
+    }
+
+    function toggleDarkMode() {
+        run("kwick-layout appearance " + (root.darkMode ? "light" : "dark"))
     }
 
     function takeScreenshot() {
@@ -78,7 +109,9 @@ PlasmoidItem {
         if (!root.expanded) {
             page = ""
         } else {
+            readMotionPrefs()
             readRotation()
+            openSeq += 1
             if (root.nearby)
                 root.nearby.refresh()
             if (root.cell)
@@ -86,7 +119,46 @@ PlasmoidItem {
         }
     }
 
-    Component.onCompleted: readRotation()
+    Component.onCompleted: {
+        readMotionPrefs()
+        readRotation()
+        shadeStore.sync()
+        root.shadeSeq = parseInt(String(shadeStore.value("seq", "0")), 10) || 0
+    }
+
+    Settings {
+        id: perfStore
+        location: root.kwickDir + "/performance"
+    }
+
+    Settings {
+        id: a11yStore
+        location: root.kwickDir + "/a11y"
+    }
+
+    Settings {
+        id: shadeStore
+        location: root.kwickDir + "/shade"
+    }
+
+    FolderListModel {
+        folder: root.kwickDir
+        nameFilters: ["shade", "performance", "a11y"]
+        showDirs: false
+        showHidden: true
+        onDataChanged: {
+            root.readMotionPrefs()
+            root.checkShadeState()
+        }
+        onRowsInserted: {
+            root.readMotionPrefs()
+            root.checkShadeState()
+        }
+        onModelReset: {
+            root.readMotionPrefs()
+            root.checkShadeState()
+        }
+    }
 
     P5Support.DataSource {
         id: exec
@@ -183,369 +255,506 @@ PlasmoidItem {
     fullRepresentation: Item {
         id: fullRoot
         readonly property bool narrow: Screen.width < 600 || width < 340
-        readonly property real contentH: (root.page === "nearby" ? nearbyDetail : root.page ? detail : panel).implicitHeight
-        Layout.minimumWidth: Math.min(Touch.active ? 360 : Kirigami.Units.gridUnit * 17, Math.max(280, Screen.width - 16))
+        readonly property real contentH: (root.page === "nearby" ? nearbyDetail : root.page ? detail : panel).implicitHeight + grabHandle.height
+
+        function playOpen() {
+            snapAnim.stop()
+            openAnim.stop()
+            sheet.dragY = 0
+            if (root.shadeAnimMs <= 0) {
+                sheet.slideY = 0
+                sheet.enterOpacity = 1
+                return
+            }
+            sheet.slideY = -28
+            sheet.enterOpacity = 0
+            openAnim.restart()
+        }
+
+        clip: true
+        Layout.minimumWidth: Math.min(Touch.active ? 366 : Kirigami.Units.gridUnit * 17, Math.max(280, Screen.width - 24))
         Layout.preferredWidth: Layout.minimumWidth
         Layout.maximumWidth: Layout.minimumWidth
-        Layout.minimumHeight: Math.min(contentH, Math.max(300, Screen.height - 72))
+        Layout.minimumHeight: Math.min(contentH, Math.max(320, Screen.height - 84))
         Layout.preferredHeight: Layout.minimumHeight
         Layout.maximumHeight: Layout.minimumHeight
 
-        BluetoothPage {
-            id: detail
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            visible: root.page === "bluetooth"
-            bt: root.bt
-            onBack: root.page = ""
-            onOpenSettings: {
-                root.expanded = false
-                root.run("kwick-bluetooth settings")
+        Connections {
+            target: root
+            function onOpenSeqChanged() {
+                if (root.expanded)
+                    fullRoot.playOpen()
             }
         }
 
-        NearbyPage {
-            id: nearbyDetail
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            visible: root.page === "nearby"
-            nearby: root.nearby
-            onBack: root.page = ""
-            onShare: {
-                root.expanded = false
-                root.run("kwick-nearby --choose")
-            }
-            onOpenSettings: {
-                root.expanded = false
-                root.run("sh -c 'KWICK_SETTINGS_PAGE=nearby exec kwick-settings'")
-            }
+        Component.onCompleted: {
+            if (root.expanded)
+                fullRoot.playOpen()
         }
 
-        Flickable {
-            anchors.fill: parent
-            visible: root.page === ""
-            contentWidth: width
-            contentHeight: panel.implicitHeight
-            interactive: contentHeight > height
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
+        Item {
+            id: sheet
+            property real slideY: 0
+            property real dragY: 0
+            property real enterOpacity: 1
+            width: parent.width
+            height: parent.height
+            y: slideY + dragY
+            opacity: enterOpacity * Math.max(0.25, 1 + dragY / Math.max(120, height * 0.45))
 
-            ColumnLayout {
-                id: panel
-                width: parent.width
-                spacing: Touch.pick(8, 10)
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-
-                Tile {
-                    Layout.preferredWidth: 1
-                    Layout.fillHeight: true
-
-                    ToggleRow {
-                        visible: !!root.net && root.net.wifiAvailable
-                        icon: "network-wireless-symbolic"
-                        title: "Wi-Fi"
-                        on: !!root.net && root.net.wifiOn
-                        subtitle: !root.net ? "" : root.net.wifiName || (root.net.wifiOn ? "On" : "Off")
-                        onClicked: root.net.setWifi(!root.net.wifiOn)
-                    }
-                    ToggleRow {
-                        visible: !!root.cell && root.cell.available
-                        icon: "network-mobile-100-symbolic"
-                        title: "Cellular"
-                        on: !!root.cell && root.cell.enabled
-                        subtitle: root.cell ? root.cell.subtitle : ""
-                        onClicked: root.cell.toggle()
-                    }
-                    ToggleRow {
-                        visible: !!root.bt
-                        icon: "bluetooth-active-symbolic"
-                        title: "Bluetooth"
-                        hasDetails: true
-                        on: !!root.bt && root.bt.on
-                        subtitle: !root.bt ? "" : !root.bt.available ? "Not Available" : !root.bt.on ? "Off" : root.bt.connected > 0 ? root.bt.connected + " Connected" : "On"
-                        onClicked: if (root.bt.available) root.bt.setOn(!root.bt.on)
-                        onDetails: root.page = "bluetooth"
-                    }
-                    ToggleRow {
-                        visible: !!root.nearby && root.nearby.available
-                        icon: "kwick-nearby-symbolic"
-                        title: "Send Nearby"
-                        hasDetails: true
-                        on: !!root.nearby && root.nearby.on
-                        subtitle: root.nearby ? root.nearby.subtitle : ""
-                        onClicked: root.nearby.toggle()
-                        onDetails: root.page = "nearby"
-                    }
-                    ToggleRow {
-                        icon: "network-wired-symbolic"
-                        title: "Network"
-                        on: !!root.net && root.net.wiredName !== ""
-                        subtitle: !root.net ? "" : root.net.wiredName !== "" ? "Connected" : "Not Connected"
-                        onClicked: root.settings("kcm_networkmanagement")
-                    }
+            ParallelAnimation {
+                id: openAnim
+                NumberAnimation {
+                    target: sheet
+                    property: "slideY"
+                    to: 0
+                    duration: root.shadeAnimMs
+                    easing.type: Easing.OutCubic
                 }
+                NumberAnimation {
+                    target: sheet
+                    property: "enterOpacity"
+                    to: 1
+                    duration: root.shadeAnimMs
+                    easing.type: Easing.OutCubic
+                }
+            }
+
+            NumberAnimation {
+                id: snapAnim
+                target: sheet
+                property: "dragY"
+                to: 0
+                duration: root.reduceMotion ? 0 : (root.efficient ? 110 : 150)
+                easing.type: Easing.OutCubic
+            }
+
+            BluetoothPage {
+                id: detail
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                visible: root.page === "bluetooth"
+                bt: root.bt
+                onBack: root.page = ""
+                onOpenSettings: {
+                    root.expanded = false
+                    root.run("kwick-bluetooth settings")
+                }
+            }
+
+            NearbyPage {
+                id: nearbyDetail
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                visible: root.page === "nearby"
+                nearby: root.nearby
+                onBack: root.page = ""
+                onShare: {
+                    root.expanded = false
+                    root.run("kwick-nearby --choose")
+                }
+                onOpenSettings: {
+                    root.expanded = false
+                    root.run("sh -c 'KWICK_SETTINGS_PAGE=nearby exec kwick-settings'")
+                }
+            }
+
+            Flickable {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.bottom: grabHandle.top
+                visible: root.page === ""
+                contentWidth: width
+                contentHeight: panel.implicitHeight
+                interactive: contentHeight > height
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
 
                 ColumnLayout {
-                    Layout.preferredWidth: 1
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    spacing: 8
+                    id: panel
+                    width: parent.width
+                    spacing: Touch.pick(8, 10)
 
-                    Tile {
-                        Layout.fillHeight: true
-                        ToggleRow {
-                            icon: "night-light-symbolic"
-                            title: "Focus"
-                            on: root.focusOn
-                            subtitle: root.focusOn ? "Do Not Disturb" : ""
-                            onClicked: root.setFocus(!root.focusOn)
-                        }
-                    }
-
-                    Tile {
-                        Layout.fillHeight: true
-                        visible: !!root.display && root.display.nightAvailable
-                        ToggleRow {
-                            icon: "redshift-status-day-symbolic"
-                            title: "Night Light"
-                            on: !!root.display && root.display.nightOn
-                            onClicked: root.display.toggleNight()
-                        }
-                    }
-                }
-            }
-
-            SliderTile {
-                visible: !!root.display && root.display.available
-                title: "Display"
-                icon: "brightness-high-symbolic"
-                value: root.display ? root.display.value : 0
-                onMoved: v => root.display.setValue(Math.max(0.05, v))
-            }
-
-            SliderTile {
-                title: "Sound"
-                icon: root.sound ? root.sound.icon : "audio-volume-muted-symbolic"
-                value: root.sound && !root.sound.muted ? root.sound.value : 0
-                barActive: !!root.sound && root.sound.available
-                onMoved: v => root.sound.setValue(v)
-                onIconClicked: root.sound.toggleMute()
-            }
-
-            Tile {
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 10
-
-                    Rectangle {
-                        implicitWidth: 40
-                        implicitHeight: 40
-                        radius: 8
-                        color: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.1)
-                        clip: true
-
-                        Image {
-                            anchors.fill: parent
-                            visible: status === Image.Ready
-                            source: root.media && root.media.active ? root.media.art : ""
-                            fillMode: Image.PreserveAspectCrop
-                            sourceSize.width: 80
-                            sourceSize.height: 80
-                        }
-
-                        Kirigami.Icon {
-                            anchors.centerIn: parent
-                            width: 22
-                            height: 22
-                            visible: !(root.media && root.media.active && root.media.art)
-                            source: root.media && root.media.active && root.media.appIcon ? root.media.appIcon : "media-playback-start-symbolic"
-                            opacity: root.media && root.media.active ? 1 : 0.45
-                        }
-                    }
-
-                    ColumnLayout {
+                    RowLayout {
                         Layout.fillWidth: true
-                        spacing: 0
+                        spacing: 8
 
-                        PlasmaComponents3.Label {
-                            Layout.fillWidth: true
-                            text: root.media && root.media.active ? (root.media.track || root.media.identity) : "Not Playing"
-                            font.weight: Font.DemiBold
-                            opacity: root.media && root.media.active ? 1 : 0.55
-                            textFormat: Text.PlainText
-                            elide: Text.ElideRight
-                        }
-                        PlasmaComponents3.Label {
-                            Layout.fillWidth: true
-                            visible: text !== ""
-                            text: root.media && root.media.active ? root.media.artist : ""
-                            font: Kirigami.Theme.smallFont
-                            opacity: 0.6
-                            textFormat: Text.PlainText
-                            elide: Text.ElideRight
-                        }
-                    }
+                        Tile {
+                            Layout.preferredWidth: 1
+                            Layout.fillHeight: true
 
-                    Repeater {
-                        model: [
-                            { icon: root.media && root.media.playing ? "media-playback-pause-symbolic" : "media-playback-start-symbolic", act: "toggle" },
-                            { icon: "media-skip-forward-symbolic", act: "next" }
-                        ]
-                        delegate: MouseArea {
-                            required property var modelData
-                            implicitWidth: Touch.hit(24)
-                            implicitHeight: Touch.hit(24)
-                            enabled: !!root.media && root.media.active
-                            opacity: enabled ? 1 : 0.35
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.media[modelData.act]()
-
-                            Kirigami.Icon {
-                                anchors.centerIn: parent
-                                width: 18
-                                height: 18
-                                source: parent.modelData.icon
+                            ToggleRow {
+                                visible: !!root.net && root.net.wifiAvailable
+                                icon: "network-wireless-symbolic"
+                                title: "Wi-Fi"
+                                on: !!root.net && root.net.wifiOn
+                                subtitle: !root.net ? "" : root.net.wifiName || (root.net.wifiOn ? "On" : "Off")
+                                onClicked: root.net.setWifi(!root.net.wifiOn)
                             }
-                        }
-                    }
-                }
-            }
-
-            GridLayout {
-                visible: Touch.tablet
-                Layout.fillWidth: true
-                columns: fullRoot.narrow ? 2 : 4
-                columnSpacing: 8
-                rowSpacing: 8
-
-                Repeater {
-                    model: ["rotation", "screenshot", "keyboard", "tablet"]
-
-                    delegate: Rectangle {
-                        id: actionTile
-                        required property string modelData
-                        readonly property bool on: modelData === "rotation" ? root.rotationLocked : modelData === "tablet" ? Touch.tablet : false
-                        readonly property string iconName: modelData === "rotation"
-                            ? (root.rotationLocked ? "rotation-locked-symbolic" : "rotation-allowed-symbolic")
-                            : modelData === "screenshot" ? "transform-crop-symbolic"
-                            : modelData === "keyboard" ? "input-keyboard-virtual-show-symbolic"
-                            : "view-fullscreen-symbolic"
-                        readonly property string fallbackName: modelData === "rotation"
-                            ? (root.rotationLocked ? "object-locked-symbolic" : "object-rotate-right-symbolic")
-                            : modelData === "screenshot" ? "view-preview-symbolic"
-                            : modelData === "keyboard" ? "input-keyboard-virtual-hide-symbolic"
-                            : "window-maximize-symbolic"
-                        readonly property string labelText: modelData === "rotation"
-                            ? (root.rotationLocked ? (fullRoot.narrow ? "Rotation Lock" : "Locked") : (fullRoot.narrow ? "Auto-Rotate" : "Rotate"))
-                            : modelData === "screenshot" ? (fullRoot.narrow ? "Screenshot" : "Capture")
-                            : modelData === "keyboard" ? "Keyboard"
-                            : (fullRoot.narrow ? "Tablet Mode" : "Tablet")
-
-                        Layout.fillWidth: true
-                        Layout.preferredWidth: 1
-                        Layout.minimumHeight: Touch.hit(fullRoot.narrow ? 50 : 56)
-                        Layout.preferredHeight: Touch.hit(fullRoot.narrow ? 50 : 56)
-                        radius: Touch.pick(14, 16)
-                        scale: tileArea.pressed ? 0.96 : 1.0
-                        color: on ? Kirigami.Theme.focusColor
-                            : Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, tileArea.pressed ? 0.16 : 0.08)
-                        border.width: on ? 0 : 1
-                        border.color: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.06)
-
-                        Behavior on color { ColorAnimation { duration: Kirigami.Units.shortDuration } }
-                        Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
-
-                        RowLayout {
-                            visible: fullRoot.narrow
-                            anchors.fill: parent
-                            anchors.leftMargin: 12
-                            anchors.rightMargin: 10
-                            spacing: 8
-
-                            Kirigami.Icon {
-                                Layout.preferredWidth: 20
-                                Layout.preferredHeight: 20
-                                source: actionTile.iconName
-                                fallback: actionTile.fallbackName
-                                isMask: actionTile.on || actionTile.modelData === "rotation" || actionTile.modelData === "tablet"
-                                color: actionTile.on ? "#ffffff" : Kirigami.Theme.textColor
+                            ToggleRow {
+                                visible: !!root.cell && root.cell.available
+                                icon: "network-mobile-100-symbolic"
+                                title: "Cellular"
+                                on: !!root.cell && root.cell.enabled
+                                subtitle: root.cell ? root.cell.subtitle : ""
+                                onClicked: root.cell.toggle()
                             }
-
-                            PlasmaComponents3.Label {
-                                Layout.fillWidth: true
-                                text: actionTile.labelText
-                                font.family: Kirigami.Theme.smallFont.family
-                                font.pointSize: Kirigami.Theme.smallFont.pointSize
-                                font.weight: actionTile.on ? Font.DemiBold : Font.Medium
-                                color: actionTile.on ? "#ffffff" : Kirigami.Theme.textColor
-                                opacity: actionTile.on ? 1 : 0.9
-                                textFormat: Text.PlainText
-                                maximumLineCount: 1
-                                elide: Text.ElideRight
+                            ToggleRow {
+                                visible: !!root.bt
+                                icon: "network-bluetooth-symbolic"
+                                fallback: "bluetooth-active-symbolic"
+                                title: "Bluetooth"
+                                hasDetails: true
+                                on: !!root.bt && root.bt.on
+                                subtitle: !root.bt ? "" : !root.bt.available ? "Not Available" : !root.bt.on ? "Off" : root.bt.connected > 0 ? root.bt.connected + " Connected" : "On"
+                                onClicked: if (root.bt.available) root.bt.setOn(!root.bt.on)
+                                onDetails: root.page = "bluetooth"
+                            }
+                            ToggleRow {
+                                visible: !!root.nearby && root.nearby.available
+                                icon: "kwick-nearby-symbolic"
+                                title: "Send Nearby"
+                                hasDetails: true
+                                on: !!root.nearby && root.nearby.on
+                                subtitle: root.nearby ? root.nearby.subtitle : ""
+                                onClicked: root.nearby.toggle()
+                                onDetails: root.page = "nearby"
+                            }
+                            ToggleRow {
+                                icon: "network-wired-symbolic"
+                                title: "Network"
+                                on: !!root.net && root.net.wiredName !== ""
+                                subtitle: !root.net ? "" : root.net.wiredName !== "" ? "Connected" : "Not Connected"
+                                onClicked: root.settings("kcm_networkmanagement")
                             }
                         }
 
                         ColumnLayout {
-                            visible: !fullRoot.narrow
-                            anchors.fill: parent
-                            anchors.leftMargin: 4
-                            anchors.rightMargin: 4
-                            anchors.topMargin: 6
-                            anchors.bottomMargin: 6
-                            spacing: 3
+                            Layout.preferredWidth: 1
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            spacing: 8
 
-                            Kirigami.Icon {
-                                Layout.alignment: Qt.AlignHCenter
-                                Layout.preferredWidth: 20
-                                Layout.preferredHeight: 20
-                                source: actionTile.iconName
-                                fallback: actionTile.fallbackName
-                                isMask: actionTile.on || actionTile.modelData === "rotation" || actionTile.modelData === "tablet"
-                                color: actionTile.on ? "#ffffff" : Kirigami.Theme.textColor
+                            Tile {
+                                Layout.fillHeight: true
+                                ToggleRow {
+                                    icon: "notifications-disabled-symbolic"
+                                    fallback: "night-light-symbolic"
+                                    title: "Do Not Disturb"
+                                    on: root.focusOn
+                                    subtitle: root.focusOn ? "On" : "Off"
+                                    onClicked: root.setFocus(!root.focusOn)
+                                }
                             }
 
-                            PlasmaComponents3.Label {
-                                Layout.fillWidth: true
-                                horizontalAlignment: Text.AlignHCenter
-                                text: actionTile.labelText
-                                font.family: Kirigami.Theme.smallFont.family
-                                font.pointSize: Kirigami.Theme.smallFont.pointSize
-                                font.weight: actionTile.on ? Font.DemiBold : Font.Medium
-                                color: actionTile.on ? "#ffffff" : Kirigami.Theme.textColor
-                                opacity: actionTile.on ? 1 : 0.85
-                                textFormat: Text.PlainText
-                                maximumLineCount: 1
-                                elide: Text.ElideRight
+                            Tile {
+                                Layout.fillHeight: true
+                                ToggleRow {
+                                    icon: root.darkMode ? "weather-clear-night-symbolic" : "weather-clear-symbolic"
+                                    fallback: "contrast-symbolic"
+                                    title: "Dark Mode"
+                                    on: root.darkMode
+                                    subtitle: root.darkMode ? "On" : "Off"
+                                    onClicked: root.toggleDarkMode()
+                                }
+                            }
+
+                            Tile {
+                                Layout.fillHeight: true
+                                visible: !!root.display && root.display.nightAvailable
+                                ToggleRow {
+                                    icon: "redshift-status-day-symbolic"
+                                    title: "Night Light"
+                                    on: !!root.display && root.display.nightOn
+                                    onClicked: root.display.toggleNight()
+                                }
                             }
                         }
+                    }
 
-                        MouseArea {
-                            id: tileArea
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                if (actionTile.modelData === "rotation") {
-                                    root.toggleRotation()
-                                } else if (actionTile.modelData === "screenshot") {
-                                    root.takeScreenshot()
-                                } else if (actionTile.modelData === "keyboard") {
-                                    root.expanded = false
-                                    root.run("kwick-touch keyboard toggle")
-                                } else {
-                                    root.expanded = false
-                                    root.run("kwick-touch tablet off")
+                    SliderTile {
+                        visible: !!root.display && root.display.available
+                        title: "Display"
+                        icon: "brightness-high-symbolic"
+                        value: root.display ? root.display.value : 0
+                        onMoved: v => root.display.setValue(Math.max(0.05, v))
+                    }
+
+                    SliderTile {
+                        title: "Sound"
+                        icon: root.sound ? root.sound.icon : "audio-volume-muted-symbolic"
+                        value: root.sound && !root.sound.muted ? root.sound.value : 0
+                        barActive: !!root.sound && root.sound.available
+                        onMoved: v => root.sound.setValue(v)
+                        onIconClicked: root.sound.toggleMute()
+                    }
+
+                    Tile {
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 10
+
+                            Rectangle {
+                                implicitWidth: 40
+                                implicitHeight: 40
+                                radius: 8
+                                color: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.1)
+                                clip: true
+
+                                Image {
+                                    anchors.fill: parent
+                                    visible: status === Image.Ready
+                                    source: root.media && root.media.active ? root.media.art : ""
+                                    fillMode: Image.PreserveAspectCrop
+                                    sourceSize.width: 80
+                                    sourceSize.height: 80
+                                }
+
+                                Kirigami.Icon {
+                                    anchors.centerIn: parent
+                                    width: 22
+                                    height: 22
+                                    visible: !(root.media && root.media.active && root.media.art)
+                                    source: root.media && root.media.active && root.media.appIcon ? root.media.appIcon : "media-playback-start-symbolic"
+                                    opacity: root.media && root.media.active ? 1 : 0.45
+                                }
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 0
+
+                                PlasmaComponents3.Label {
+                                    Layout.fillWidth: true
+                                    text: root.media && root.media.active ? (root.media.track || root.media.identity) : "Not Playing"
+                                    font.weight: Font.DemiBold
+                                    opacity: root.media && root.media.active ? 1 : 0.55
+                                    textFormat: Text.PlainText
+                                    elide: Text.ElideRight
+                                }
+                                PlasmaComponents3.Label {
+                                    Layout.fillWidth: true
+                                    visible: text !== ""
+                                    text: root.media && root.media.active ? root.media.artist : ""
+                                    font: Kirigami.Theme.smallFont
+                                    opacity: 0.6
+                                    textFormat: Text.PlainText
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            Repeater {
+                                model: [
+                                    { icon: root.media && root.media.playing ? "media-playback-pause-symbolic" : "media-playback-start-symbolic", act: "toggle" },
+                                    { icon: "media-skip-forward-symbolic", act: "next" }
+                                ]
+                                delegate: MouseArea {
+                                    required property var modelData
+                                    implicitWidth: Touch.hit(24)
+                                    implicitHeight: Touch.hit(24)
+                                    enabled: !!root.media && root.media.active
+                                    opacity: enabled ? 1 : 0.35
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.media[modelData.act]()
+
+                                    Kirigami.Icon {
+                                        anchors.centerIn: parent
+                                        width: 18
+                                        height: 18
+                                        source: parent.modelData.icon
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    GridLayout {
+                        visible: Touch.tablet || Touch.active
+                        Layout.fillWidth: true
+                        columns: fullRoot.narrow ? 2 : 4
+                        columnSpacing: 8
+                        rowSpacing: 8
+
+                        Repeater {
+                            model: ["rotation", "screenshot", "keyboard", "tablet"]
+
+                            delegate: Rectangle {
+                                id: actionTile
+                                required property string modelData
+                                readonly property bool on: modelData === "rotation" ? root.rotationLocked : modelData === "tablet" ? Touch.tablet : false
+                                readonly property string iconName: modelData === "rotation"
+                                    ? (root.rotationLocked ? "rotation-locked-symbolic" : "rotation-allowed-symbolic")
+                                    : modelData === "screenshot" ? "transform-crop-symbolic"
+                                    : modelData === "keyboard" ? "input-keyboard-virtual-show-symbolic"
+                                    : "view-fullscreen-symbolic"
+                                readonly property string fallbackName: modelData === "rotation"
+                                    ? (root.rotationLocked ? "object-locked-symbolic" : "object-rotate-right-symbolic")
+                                    : modelData === "screenshot" ? "view-preview-symbolic"
+                                    : modelData === "keyboard" ? "input-keyboard-virtual-hide-symbolic"
+                                    : "window-maximize-symbolic"
+                                readonly property string labelText: modelData === "rotation"
+                                    ? (root.rotationLocked ? (fullRoot.narrow ? "Rotation Lock" : "Locked") : (fullRoot.narrow ? "Auto-Rotate" : "Rotate"))
+                                    : modelData === "screenshot" ? (fullRoot.narrow ? "Screenshot" : "Capture")
+                                    : modelData === "keyboard" ? "Keyboard"
+                                    : (fullRoot.narrow ? "Tablet Mode" : "Tablet")
+
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 1
+                                Layout.minimumHeight: Touch.hit(fullRoot.narrow ? 50 : 56)
+                                Layout.preferredHeight: Touch.hit(fullRoot.narrow ? 50 : 56)
+                                radius: Touch.pick(14, 16)
+                                scale: tileArea.pressed ? 0.96 : 1.0
+                                color: on ? Kirigami.Theme.focusColor
+                                    : Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, tileArea.pressed ? 0.16 : 0.08)
+                                border.width: on ? 0 : 1
+                                border.color: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.06)
+
+                                Behavior on color { ColorAnimation { duration: Kirigami.Units.shortDuration } }
+                                Behavior on scale {
+                                    enabled: !root.reduceMotion
+                                    NumberAnimation { duration: 90; easing.type: Easing.OutCubic }
+                                }
+
+                                RowLayout {
+                                    visible: fullRoot.narrow
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 12
+                                    anchors.rightMargin: 10
+                                    spacing: 8
+
+                                    Kirigami.Icon {
+                                        Layout.preferredWidth: 20
+                                        Layout.preferredHeight: 20
+                                        source: actionTile.iconName
+                                        fallback: actionTile.fallbackName
+                                        isMask: actionTile.on || actionTile.modelData === "rotation" || actionTile.modelData === "tablet"
+                                        color: actionTile.on ? "#ffffff" : Kirigami.Theme.textColor
+                                    }
+
+                                    PlasmaComponents3.Label {
+                                        Layout.fillWidth: true
+                                        text: actionTile.labelText
+                                        font.family: Kirigami.Theme.smallFont.family
+                                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                        font.weight: actionTile.on ? Font.DemiBold : Font.Medium
+                                        color: actionTile.on ? "#ffffff" : Kirigami.Theme.textColor
+                                        opacity: actionTile.on ? 1 : 0.9
+                                        textFormat: Text.PlainText
+                                        maximumLineCount: 1
+                                        elide: Text.ElideRight
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    visible: !fullRoot.narrow
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 4
+                                    anchors.rightMargin: 4
+                                    anchors.topMargin: 6
+                                    anchors.bottomMargin: 6
+                                    spacing: 3
+
+                                    Kirigami.Icon {
+                                        Layout.alignment: Qt.AlignHCenter
+                                        Layout.preferredWidth: 20
+                                        Layout.preferredHeight: 20
+                                        source: actionTile.iconName
+                                        fallback: actionTile.fallbackName
+                                        isMask: actionTile.on || actionTile.modelData === "rotation" || actionTile.modelData === "tablet"
+                                        color: actionTile.on ? "#ffffff" : Kirigami.Theme.textColor
+                                    }
+
+                                    PlasmaComponents3.Label {
+                                        Layout.fillWidth: true
+                                        horizontalAlignment: Text.AlignHCenter
+                                        text: actionTile.labelText
+                                        font.family: Kirigami.Theme.smallFont.family
+                                        font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                        font.weight: actionTile.on ? Font.DemiBold : Font.Medium
+                                        color: actionTile.on ? "#ffffff" : Kirigami.Theme.textColor
+                                        opacity: actionTile.on ? 1 : 0.85
+                                        textFormat: Text.PlainText
+                                        maximumLineCount: 1
+                                        elide: Text.ElideRight
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: tileArea
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        if (actionTile.modelData === "rotation") {
+                                            root.toggleRotation()
+                                        } else if (actionTile.modelData === "screenshot") {
+                                            root.takeScreenshot()
+                                        } else if (actionTile.modelData === "keyboard") {
+                                            root.expanded = false
+                                            root.run("kwick-touch keyboard toggle")
+                                        } else {
+                                            root.expanded = false
+                                            root.run("kwick-touch tablet " + (Touch.tablet ? "off" : "on"))
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-        }
+
+            Item {
+                id: grabHandle
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: Touch.hit(24)
+
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: handleDrag.active ? 48 : 38
+                    height: 4
+                    radius: 2
+                    color: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, handleDrag.active ? 0.65 : 0.32)
+
+                    Behavior on width {
+                        enabled: !root.reduceMotion
+                        NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
+                    }
+                }
+
+                DragHandler {
+                    id: handleDrag
+                    target: null
+                    xAxis.enabled: false
+                    yAxis.enabled: true
+                    onActiveChanged: {
+                        if (active) {
+                            openAnim.stop()
+                            snapAnim.stop()
+                        } else {
+                            if (sheet.dragY < -44) {
+                                root.expanded = false
+                            } else if (root.reduceMotion) {
+                                sheet.dragY = 0
+                            } else {
+                                snapAnim.restart()
+                            }
+                        }
+                    }
+                    onActiveTranslationChanged: {
+                        if (active)
+                            sheet.dragY = Math.min(0, activeTranslation.y)
+                    }
+                }
+
+                TapHandler {
+                    onTapped: root.expanded = false
+                }
+            }
         }
     }
 }

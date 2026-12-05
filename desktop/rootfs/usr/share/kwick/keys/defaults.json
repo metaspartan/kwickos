@@ -446,12 +446,12 @@
     },
     {
       "id": "forcequit",
-      "title": "Force Quit Applications",
-      "subtitle": "Quit an app that stopped responding",
+      "title": "Force Exit Applications",
+      "subtitle": "Exit an app that stopped responding",
       "category": "system",
-      "keywords": "force quit kill task manager not responding frozen hung relaunch",
+      "keywords": "force exit force quit kill task manager not responding frozen hung relaunch",
       "command": "kwick-force-quit --hotkey",
-      "kde": { "service": "kwick-force-quit-hotkey.desktop", "friendly": "Force Quit Applications" },
+      "kde": { "service": "kwick-force-quit-hotkey.desktop", "friendly": "Force Exit Applications" },
       "shares": "agents.stop",
       "keys": { "macos": ["Meta+Alt+Esc"] }
     },

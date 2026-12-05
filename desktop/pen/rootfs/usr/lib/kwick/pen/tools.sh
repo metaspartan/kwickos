@@ -63,8 +63,12 @@ pin_radare2_install() {
   t=$(mktmp)
   fetch_verify "$url" "$sha" "$t/radare2.deb" || { rm -rf "$t"; return 1; }
   apt_ready
-  DEBIAN_FRONTEND=noninteractive apt-get install -y "$t/radare2.deb"
-  r2rc=$?
+  if apt_safe_check "$t/radare2.deb"; then
+    DEBIAN_FRONTEND=noninteractive apt-get install -y "$t/radare2.deb"
+    r2rc=$?
+  else
+    r2rc=1
+  fi
   rm -rf "$t"
   return $r2rc
 }

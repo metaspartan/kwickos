@@ -805,7 +805,7 @@ fn open_window() -> i32 {
     let cfg = dumps(&window_config(), Style::Compact, false);
     let cmd: Vec<String> = if app_ok {
         env_set(&mut env, "KWICK_APP_ID", APP_ID);
-        env_set(&mut env, "KWICK_APP_NAME", "Force Quit Applications");
+        env_set(&mut env, "KWICK_APP_NAME", "Force Exit Applications");
         env_set(&mut env, "KWICK_APP_ICON", APP_ID);
         env_set(&mut env, "KWICK_APP_QML", &view);
         vec![app, "--".into(), cfg]
@@ -828,7 +828,7 @@ fn cmd_hotkey() -> i32 {
 }
 
 fn usage() {
-    out("usage: kwick-force-quit [open]           the Force Quit Applications window
+    out("usage: kwick-force-quit [open]           the Force Exit Applications window
        kwick-force-quit --hotkey         stop AI agent control if an agent controls the computer, otherwise open the window
        kwick-force-quit list [--json]    running apps, one per line
        kwick-force-quit quit PID:START...        SIGTERM, then SIGKILL after a few seconds
@@ -925,7 +925,7 @@ mod tests {
     #[test]
     fn relaunched_apps_do_not_inherit_the_window_environment() {
         let mut window = e(&[("PATH", "/usr/bin"), ("QT_QUICK_CONTROLS_STYLE", "Basic"), ("KWICK_FORCE_QUIT_STYLE", ""), ("KWICK_APP_ID", "kwick-force-quit"),
-                             ("KWICK_APP_NAME", "Force Quit Applications"), ("KWICK_APP_ICON", "kwick-force-quit"), ("KWICK_APP_QML", "/x/ForceQuit.qml")]);
+                             ("KWICK_APP_NAME", "Force Exit Applications"), ("KWICK_APP_ICON", "kwick-force-quit"), ("KWICK_APP_QML", "/x/ForceQuit.qml")]);
         assert_eq!(child_env(window.clone()), e(&[("PATH", "/usr/bin")]));
         env_set(&mut window, "KWICK_FORCE_QUIT_STYLE", "org.kde.desktop");
         assert_eq!(sorted(child_env(window)), sorted(e(&[("PATH", "/usr/bin"), ("QT_QUICK_CONTROLS_STYLE", "org.kde.desktop")])));

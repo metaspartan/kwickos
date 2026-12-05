@@ -131,7 +131,7 @@ QString glyphKey(const QString &key, const QFontMetrics &fm)
     return key.size() == 1 ? key.toUpper() : key;
 }
 
-QString shortcutOf(const QString &text, const QFont &font)
+QString shortcutOf(const QString &text, const QFontMetrics &fm)
 {
     const int tab = text.indexOf(QLatin1Char('\t'));
     if (tab < 0) {
@@ -163,7 +163,7 @@ QString shortcutOf(const QString &text, const QFont &font)
     if (!parts.isEmpty()) {
         return raw;
     }
-    return out + glyphKey(key, QFontMetrics(font));
+    return out + glyphKey(key, fm);
 }
 
 bool menuShowsIcons(const QWidget *widget)
@@ -256,9 +256,9 @@ QString rawShortcutOf(const QString &text)
     return parts.join(QLatin1Char('+'));
 }
 
-QString shortcutFor(const Look &look, const QString &text, const QFont &font)
+QString shortcutFor(const Look &look, const QString &text, const QFontMetrics &fm)
 {
-    return look.fluent ? rawShortcutOf(text) : shortcutOf(text, font);
+    return look.fluent ? rawShortcutOf(text) : shortcutOf(text, fm);
 }
 
 QColor accentColor()
@@ -384,6 +384,15 @@ QString kwickSetting(const QString &key, const QString &fallback)
     return settings.value(QStringLiteral("KwickOS/") + key, fallback).toString();
 }
 
+bool efficientMode()
+{
+    static const bool efficient = [] {
+        const QSettings performance(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/kwick/performance"), QSettings::IniFormat);
+        return performance.value(QStringLiteral("efficient")).toString() == QLatin1String("true");
+    }();
+    return efficient;
+}
+
 bool isSidebarView(const QWidget *widget)
 {
     return widget && widget->inherits("KFilePlacesView");
@@ -406,11 +415,17 @@ public:
         : QObject(parent)
         , m_look(look)
     {
+        refresh();
+    }
+
+    void refresh()
+    {
+        m_neutral = kwickSetting(QStringLiteral("SidebarSelection"), m_look.fluent ? QStringLiteral("highlight") : QStringLiteral("neutral")) == QLatin1String("neutral");
     }
 
     bool neutral() const
     {
-        return kwickSetting(QStringLiteral("SidebarSelection"), m_look.fluent ? QStringLiteral("highlight") : QStringLiteral("neutral")) == QLatin1String("neutral");
+        return m_neutral;
     }
 
     void apply(QWidget *view) const
@@ -455,6 +470,9 @@ public:
     bool eventFilter(QObject *object, QEvent *event) override
     {
         if (event->type() == QEvent::ApplicationPaletteChange || event->type() == QEvent::ApplicationFontChange) {
+            if (event->type() == QEvent::ApplicationPaletteChange) {
+                refresh();
+            }
             if (auto view = qobject_cast<QWidget *>(object)) {
                 apply(view);
             }
@@ -470,6 +488,7 @@ private:
     static constexpr int Inset = 8;
     static constexpr qreal FontScale = 0.9;
     Look m_look;
+    bool m_neutral = false;
 };
 
 class TintDecorator : public QObject
@@ -482,15 +501,17 @@ public:
         if (!widget->isWindow() || !qobject_cast<const QMainWindow *>(widget) || widget->isVisible()) {
             return false;
         }
-        if (kwickSetting(QStringLiteral("WallpaperTint"), QStringLiteral("false")) != QLatin1String("true")) {
-            return false;
-        }
-        const QSettings performance(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/kwick/performance"), QSettings::IniFormat);
-        if (performance.value(QStringLiteral("efficient")).toString() == QLatin1String("true")) {
-            return false;
-        }
-        const QStringList apps = kwickSetting(QStringLiteral("TintApps"), QStringLiteral("dolphin")).split(QLatin1Char(','), Qt::SkipEmptyParts);
-        return apps.contains(QCoreApplication::applicationName());
+        static const bool allowed = [] {
+            if (efficientMode()) {
+                return false;
+            }
+            if (kwickSetting(QStringLiteral("WallpaperTint"), QStringLiteral("false")) != QLatin1String("true")) {
+                return false;
+            }
+            const QStringList apps = kwickSetting(QStringLiteral("TintApps"), QStringLiteral("dolphin")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+            return apps.contains(QCoreApplication::applicationName());
+        }();
+        return allowed;
     }
 
     static QColor tint(const QPalette &palette)
@@ -502,9 +523,12 @@ public:
 
     static int cornerRadius()
     {
-        const QString path = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/kwinrc");
-        QSettings settings(path, QSettings::IniFormat);
-        return qBound(0, settings.value(QStringLiteral("Round-Corners/Size"), 12).toInt(), 40);
+        static const int radius = [] {
+            const QString path = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/kwinrc");
+            QSettings settings(path, QSettings::IniFormat);
+            return qBound(0, settings.value(QStringLiteral("Round-Corners/Size"), 12).toInt(), 40);
+        }();
+        return radius;
     }
 
     static QRegion glassRegion(QWidget *window)
@@ -622,11 +646,13 @@ public:
             break;
         case QEvent::Show:
         case QEvent::Resize: {
-            updateBlur(m_look, menu);
-            const Look look = m_look;
-            QTimer::singleShot(0, menu, [look, menu] {
-                updateBlur(look, menu);
-            });
+            if (blurAvailable()) {
+                updateBlur(m_look, menu);
+                const Look look = m_look;
+                QTimer::singleShot(0, menu, [look, menu] {
+                    updateBlur(look, menu);
+                });
+            }
             break;
         }
         default:
@@ -732,6 +758,14 @@ public Q_SLOTS:
         apply();
     }
 
+    void onTabletReply(const QDBusMessage &reply)
+    {
+        if (reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty()) {
+            m_tablet = qvariant_cast<QDBusVariant>(reply.arguments().constFirst()).variant().toBool();
+            apply();
+        }
+    }
+
 private:
     explicit TouchWatcher(QObject *parent)
         : QObject(parent)
@@ -801,10 +835,7 @@ private:
             QDBusMessage call = QDBusMessage::createMethodCall(QStringLiteral("org.kde.KWin"), QStringLiteral("/org/kde/KWin"), QStringLiteral("org.freedesktop.DBus.Properties"),
                                                                QStringLiteral("Get"));
             call << QStringLiteral("org.kde.KWin.TabletModeManager") << QStringLiteral("tabletMode");
-            const QDBusMessage reply = QDBusConnection::sessionBus().call(call, QDBus::Block, 400);
-            if (reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty()) {
-                m_tablet = qvariant_cast<QDBusVariant>(reply.arguments().constFirst()).variant().toBool();
-            }
+            QDBusConnection::sessionBus().callWithCallback(call, this, SLOT(onTabletReply(QDBusMessage)));
         }
     }
 
@@ -1851,10 +1882,10 @@ public:
                 if (item->menuItemType == QStyleOptionMenuItem::Separator) {
                     return QSize(contentsSize.width(), item->text.isEmpty() ? m_look.separatorHeight : m_look.headerHeight);
                 }
-                const QFontMetrics fm(item->font);
+                const QFontMetrics &fm = item->fontMetrics;
                 int width = m_look.leftPad + (hasLeadColumn(m_look, item, widget) ? m_look.iconSize + m_look.iconGap : 0)
                     + fm.horizontalAdvance(labelOf(item->text)) + m_look.rightPad;
-                const QString shortcut = shortcutFor(m_look, item->text, item->font);
+                const QString shortcut = shortcutFor(m_look, item->text, fm);
                 if (!m_look.fluent) {
                     width += 3;
                     if (!shortcut.isEmpty()) {
@@ -3047,9 +3078,14 @@ private:
                 const qreal seg = groove.width() * 0.3;
                 const qreal x = groove.left() - seg + phase * (groove.width() + seg);
                 painter->drawRoundedRect(QRectF(x, groove.top(), seg, groove.height()), 3.0, 3.0);
-                if (widget) {
-                    QTimer::singleShot(33, const_cast<QWidget *>(widget), [w = const_cast<QWidget *>(widget)] {
-                        w->update();
+                if (widget && widget->isVisible() && !widget->property("_kwick_busy_pending").toBool()) {
+                    auto w = const_cast<QWidget *>(widget);
+                    w->setProperty("_kwick_busy_pending", true);
+                    QTimer::singleShot(efficientMode() ? 50 : 33, w, [w] {
+                        w->setProperty("_kwick_busy_pending", false);
+                        if (w->isVisible()) {
+                            w->update();
+                        }
                     });
                 }
             } else {
@@ -3403,7 +3439,8 @@ private:
 
         int x = x0 + m_look.leftPad;
         const int cy = r.top() + r.height() / 2;
-        if (hasLeadColumn(m_look, item, widget)) {
+        const bool showsIcon = drawsIcon(m_look, widget);
+        if (item->menuHasCheckableItems || showsIcon) {
             const QRect iconRect(x, cy - m_look.iconSize / 2, m_look.iconSize, m_look.iconSize);
             if (item->checkType != QStyleOptionMenuItem::NotCheckable && item->checked) {
                 if (item->checkType == QStyleOptionMenuItem::Exclusive) {
@@ -3420,7 +3457,7 @@ private:
                     check.lineTo(iconRect.left() + 13.5, cy - 3.5);
                     painter->drawPath(check);
                 }
-            } else if (!item->icon.isNull() && drawsIcon(m_look, widget)) {
+            } else if (!item->icon.isNull() && showsIcon) {
                 const QIcon::Mode mode = !enabled ? QIcon::Disabled : QIcon::Normal;
                 item->icon.paint(painter, iconRect, Qt::AlignCenter, mode, QIcon::Off);
             }
@@ -3442,8 +3479,8 @@ private:
         }
 
         painter->setFont(item->font);
-        const QFontMetrics fm(item->font);
-        const QString shortcut = shortcutFor(m_look, item->text, item->font);
+        const QFontMetrics &fm = item->fontMetrics;
+        const QString shortcut = shortcutFor(m_look, item->text, fm);
         if (!shortcut.isEmpty()) {
             painter->setPen(secondary);
             painter->drawText(QRect(x, r.top(), right - x, r.height()), Qt::AlignRight | Qt::AlignVCenter | Qt::TextSingleLine, shortcut);
@@ -3538,7 +3575,8 @@ private:
 
         int x = r.left() + LeftPad;
         const int cy = r.top() + r.height() / 2;
-        if (hasLeadColumn(m_look, item, widget)) {
+        const bool showsIcons = menuShowsIcons(widget);
+        if (item->menuHasCheckableItems || showsIcons) {
             const QRect iconRect(x, cy - IconSize / 2, IconSize, IconSize);
             if (item->checkType != QStyleOptionMenuItem::NotCheckable && item->checked) {
                 QPen pen(fg, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
@@ -3555,7 +3593,7 @@ private:
                     check.lineTo(iconRect.left() + 12.5, cy - 3.5);
                     painter->drawPath(check);
                 }
-            } else if (!item->icon.isNull() && menuShowsIcons(widget)) {
+            } else if (!item->icon.isNull() && showsIcons) {
                 const QIcon::Mode mode = !enabled ? QIcon::Disabled : QIcon::Normal;
                 item->icon.paint(painter, iconRect, Qt::AlignCenter, mode, QIcon::Off);
             }
@@ -3577,14 +3615,15 @@ private:
         }
 
         painter->setFont(item->font);
-        const QString shortcut = shortcutOf(item->text, item->font);
+        const QFontMetrics &fm = item->fontMetrics;
+        const QString shortcut = shortcutOf(item->text, fm);
         if (!shortcut.isEmpty()) {
             painter->setPen(secondary);
             painter->drawText(QRect(x, r.top(), right - x, r.height()), Qt::AlignRight | Qt::AlignVCenter | Qt::TextSingleLine, shortcut);
         }
         painter->setPen(fg);
-        const int labelWidth = right - x - (shortcut.isEmpty() ? 0 : QFontMetrics(item->font).horizontalAdvance(shortcut) + ShortcutGap);
-        const QString label = QFontMetrics(item->font).elidedText(labelOf(item->text), Qt::ElideRight, std::max(0, labelWidth));
+        const int labelWidth = right - x - (shortcut.isEmpty() ? 0 : fm.horizontalAdvance(shortcut) + ShortcutGap);
+        const QString label = fm.elidedText(labelOf(item->text), Qt::ElideRight, std::max(0, labelWidth));
         painter->drawText(QRect(x, r.top(), std::max(0, labelWidth), r.height()), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, label);
         painter->restore();
     }

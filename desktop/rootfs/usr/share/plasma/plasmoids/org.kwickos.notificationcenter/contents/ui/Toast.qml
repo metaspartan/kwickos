@@ -13,6 +13,8 @@ MouseArea {
     property var image
     property date time
     property date now
+    property int groupCount: 0
+    property int animMs: 160
     property bool swiped: false
     property bool dismissing: false
     signal activated()
@@ -60,18 +62,18 @@ MouseArea {
 
     Timer {
         id: dismissTimer
-        interval: 160
+        interval: toast.animMs > 0 ? Math.min(160, toast.animMs) : 1
         onTriggered: toast.dismissed()
     }
 
     Behavior on x {
-        enabled: !toast.drag.active
-        NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+        enabled: !toast.drag.active && toast.animMs > 0
+        NumberAnimation { duration: Math.min(160, toast.animMs); easing.type: Easing.OutCubic }
     }
 
     Behavior on opacity {
-        enabled: !toast.drag.active
-        NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+        enabled: !toast.drag.active && toast.animMs > 0
+        NumberAnimation { duration: Math.min(160, toast.animMs); easing.type: Easing.OutCubic }
     }
 
     Rectangle {
@@ -96,19 +98,41 @@ MouseArea {
             Kirigami.Icon {
                 width: 16
                 height: 16
+                anchors.verticalCenter: parent.verticalCenter
                 source: toast.appIcon || "preferences-desktop-notification"
             }
 
             FluentText {
-                width: Math.max(0, parent.width - 16 - 8 - Math.max(stamp.width, dismissBtn.visible ? dismissBtn.width : 0) - 8)
+                width: Math.max(0, parent.width - 16 - 8 - (groupPill.visible ? groupPill.width + 8 : 0) - Math.max(stamp.width, dismissBtn.visible ? dismissBtn.width : 0) - 8)
+                anchors.verticalCenter: parent.verticalCenter
                 text: toast.appName
                 font.pixelSize: Fluent.caption
                 level: 1
                 elide: Text.ElideRight
             }
 
+            Rectangle {
+                id: groupPill
+                visible: toast.groupCount > 0
+                anchors.verticalCenter: parent.verticalCenter
+                width: groupLabel.implicitWidth + 10
+                height: 18
+                radius: 9
+                color: Qt.rgba(Fluent.accent.r, Fluent.accent.g, Fluent.accent.b, 0.2)
+
+                FluentText {
+                    id: groupLabel
+                    anchors.centerIn: parent
+                    text: "+" + toast.groupCount
+                    font.pixelSize: 10
+                    font.weight: Font.DemiBold
+                    color: Fluent.accent
+                }
+            }
+
             FluentText {
                 id: stamp
+                anchors.verticalCenter: parent.verticalCenter
                 text: toast.ago()
                 font.pixelSize: Fluent.caption
                 level: 2
@@ -129,7 +153,7 @@ MouseArea {
             }
 
             Column {
-                width: parent.width - (picture.visible ? 60 : 0)
+                width: parent.width - (picture.visible ? 60 : 0) - (dismissBtn.visible && !picture.visible ? Touch.pick(22, 32) : 0)
                 spacing: 2
 
                 FluentText {

@@ -60,6 +60,9 @@ void main()
         float tight = 0.5 - 0.5 * erfApprox(d / (sigma * 1.41421356));
         float wide = 0.5 - 0.5 * erfApprox(d / (sigma * 2.54558441));
         float a = clamp((tight * 0.72 + wide * 0.28) * uShadow, 0.0, 1.0);
+        if (a < 0.002) {
+            discard;
+        }
         fragColor = vec4(0.0, 0.0, 0.0, a);
         fragColor = sourceEncodingToNitsInDestinationColorspace(fragColor);
         fragColor = nitsToDestinationEncoding(fragColor);
@@ -75,12 +78,12 @@ void main()
     }
     float nv = clamp(dot(n, V), 0.0, 1.0);
 
-    vec3 L = normalize(vec3(-0.38, 0.62, 0.69));
-    vec3 L2 = normalize(vec3(0.72, -0.25, 0.64));
+    const vec3 L = vec3(-0.3790724, 0.6184866, 0.6883157);
+    const vec3 L2 = vec3(0.7234446, -0.2511960, 0.6430618);
+    const float lit0 = 0.8924415;
     float diff = max((dot(n, L) + 0.25) / 1.25, 0.0);
     float diff2 = max(dot(n, L2), 0.0);
     float lit = 0.5 + 0.42 * diff + 0.12 * diff2;
-    float lit0 = 0.5 + 0.42 * max((L.z + 0.25) / 1.25, 0.0) + 0.12 * L2.z;
     float shade = min(mix(1.0, lit / lit0, e), 1.03);
 
     vec3 H = normalize(L + V);

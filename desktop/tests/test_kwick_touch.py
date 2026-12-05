@@ -329,6 +329,67 @@ class TouchCli(unittest.TestCase):
         self.assertIn("kwriteconfig6 --notify --file kwinrc --group Windows --key BorderlessMaximizedWindows true", self.calls())
         self.assertFalse(os.path.exists(saved))
 
+    def test_multi_layout_tablet_top_bar_and_edges(self):
+        plasma_dir = os.path.join(KWICK, "plasma")
+        plugin = os.path.join(self.home, "kwick_tablet.so")
+        open(plugin, "w").close()
+        win_js = read(os.path.join(plasma_dir, "windows.js"))
+        self.assertIn('top.location = "top"', win_js)
+        self.assertIn('"org.kwickos.quicksettings"', win_js)
+        self.assertIn('"org.kwickos.notificationcenter"', win_js)
+        lin_js = read(os.path.join(plasma_dir, "linux.js"))
+        self.assertIn('"org.kwickos.quicksettings"', lin_js)
+        self.assertIn('"org.kwickos.notificationcenter"', lin_js)
+        for layout in ("windows", "linux"):
+            self.stub("kwick-layout", "#!/bin/sh\necho %s\n" % layout)
+            open(self.log, "w").close()
+            code, _, err = self.run_touch("tablet", "on", KWICK_PLASMA_DIR=plasma_dir, KWICK_TABLET_SO=plugin, KWICK_TEST_TABLET="true")
+            self.assertEqual(code, 0, err)
+            log = self.calls()
+            self.assertIn("var KWICK_TABLET_HIDE_DOCK = true;", log)
+            self.assertIn("--group TouchEdges --key Left None", log)
+            self.assertIn("--group TouchEdges --key Bottom None", log)
+
+    def test_gnome_and_hyprland_tablet_mode_parity(self):
+        self.stub("gsettings", '#!/bin/sh\nprintf "gsettings %s\\n" "$*" >> "$KWICK_TEST_LOG"\ncase "$*" in\n  "list-schemas") echo org.gnome.shell.extensions.dash-to-dock ;;\n  "get org.gnome.mutter auto-maximize") echo false ;;\n  "get org.gnome.shell.extensions.dash-to-dock dock-fixed") echo true ;;\n  "get org.gnome.shell.extensions.dash-to-dock autohide") echo false ;;\nesac\nexit 0\n')
+        code, _, err = self.run_touch("tablet", "on", XDG_CURRENT_DESKTOP="GNOME")
+        self.assertEqual(code, 0, err)
+        log = self.calls()
+        self.assertIn("gsettings set org.gnome.desktop.a11y.applications screen-keyboard-enabled true", log)
+        self.assertIn("gsettings set org.gnome.mutter auto-maximize true", log)
+        self.assertIn("gsettings set org.gnome.shell.extensions.dash-to-dock dock-fixed false", log)
+        self.assertIn("gsettings set org.gnome.shell.extensions.dash-to-dock autohide true", log)
+        open(self.log, "w").close()
+        code, _, err = self.run_touch("tablet", "off", XDG_CURRENT_DESKTOP="GNOME")
+        self.assertEqual(code, 0, err)
+        log = self.calls()
+        self.assertIn("gsettings set org.gnome.mutter auto-maximize false", log)
+        self.assertIn("gsettings set org.gnome.shell.extensions.dash-to-dock dock-fixed true", log)
+        self.assertIn("gsettings set org.gnome.shell.extensions.dash-to-dock autohide false", log)
+
+        open(self.log, "w").close()
+        code, _, err = self.run_touch("tablet", "on", HYPRLAND_INSTANCE_SIGNATURE="x")
+        self.assertEqual(code, 0, err)
+        conf_text = read(os.path.join(self.config, "hypr", "kwick-touch.conf"))
+        self.assertIn("gaps_in = 0", conf_text)
+        self.assertIn("border_size = 0", conf_text)
+        self.assertIn("pkill -f waybar.*dock\\.jsonc", self.calls())
+        hypr_shell = read(os.path.join(ROOT, "usr", "lib", "kwick", "hypr-shell"))
+        self.assertIn("tablet_hide_dock", hypr_shell)
+
+    def test_shade_dismiss_state_tracking(self):
+        self.stub("kwick-keys", '#!/bin/sh\nprintf "kwick-keys %s\\n" "$*" >> "$KWICK_TEST_LOG"\nexit 0\n')
+        self.stub("kwick-apps", '#!/bin/sh\nprintf "kwick-apps %s\\n" "$*" >> "$KWICK_TEST_LOG"\nexit 0\n')
+        self.run_touch("do", "notifications")
+        shade = read(os.path.join(self.config, "kwick", "shade"))
+        self.assertIn("active=notifications", shade)
+        self.run_touch("do", "quicksettings")
+        shade = read(os.path.join(self.config, "kwick", "shade"))
+        self.assertIn("active=quicksettings", shade)
+        self.run_touch("do", "home")
+        shade = read(os.path.join(self.config, "kwick", "shade"))
+        self.assertIn("active=none", shade)
+
 
 class TouchQml(unittest.TestCase):
     def qml_files(self):

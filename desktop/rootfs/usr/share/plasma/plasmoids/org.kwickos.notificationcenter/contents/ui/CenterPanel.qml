@@ -16,169 +16,351 @@ FocusScope {
     property bool collapsed: false
     property int focusMinutes: Plasmoid.configuration.focusMinutes
     readonly property int sidePad: panel.width < 340 ? 12 : 16
+    readonly property int animMs: nc ? nc.shadeAnimMs : 170
+    readonly property bool slideFromTop: (nc && nc.fromTop) || Touch.active
+    readonly property int maxHeight: Math.max(340, Screen.height - 84)
 
     function reset() {
         calendar.month = new Date(nc.now.getFullYear(), nc.now.getMonth(), 1)
+        snapAnim.stop()
+        openAnim.stop()
+        sheet.dragY = 0
+        if (animMs <= 0) {
+            sheet.slideY = 0
+            sheet.enterOpacity = 1
+        } else {
+            sheet.slideY = slideFromTop ? -28 : 18
+            sheet.enterOpacity = 0
+            openAnim.restart()
+        }
         forceActiveFocus()
     }
 
-    width: Math.min(360, Math.max(280, Screen.width - 16))
-    height: column.implicitHeight
-    Keys.onEscapePressed: Window.window.visible = false
+    width: Math.min(366, Math.max(280, Screen.width - 24))
+    height: Math.min(column.implicitHeight + grabHandle.height, maxHeight)
+    clip: true
+    Keys.onEscapePressed: panel.nc.close()
 
-    ColumnLayout {
-        id: column
+    Item {
+        id: sheet
+        property real slideY: 0
+        property real dragY: 0
+        property real enterOpacity: 1
         width: parent.width
-        spacing: 0
+        height: parent.height
+        y: slideY + dragY
+        opacity: enterOpacity * Math.max(0.25, 1 + dragY / Math.max(120, height * 0.45))
 
-        Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: Touch.hit(52)
-
-            FluentText {
-                x: panel.sidePad + 4
-                width: Math.max(0, headerActions.x - x - 8)
-                anchors.verticalCenter: parent.verticalCenter
-                text: "Notifications"
-                strong: true
-                elide: Text.ElideRight
+        ParallelAnimation {
+            id: openAnim
+            NumberAnimation {
+                target: sheet
+                property: "slideY"
+                to: 0
+                duration: panel.animMs
+                easing.type: Easing.OutCubic
             }
-
-            Row {
-                id: headerActions
-                anchors.right: parent.right
-                anchors.rightMargin: panel.sidePad - 4
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 4
-
-                MouseArea {
-                    id: clear
-                    visible: panel.history.count > 0
-                    width: Math.max(Touch.hit(44), clearLabel.implicitWidth + Touch.pick(20, 28))
-                    height: Touch.hit(36)
-                    hoverEnabled: true
-                    onClicked: panel.history.clear(NotificationManager.Notifications.ClearExpired)
-
-                    Subtle {
-                        anchors.fill: parent
-                        hovered: clear.containsMouse
-                        pressed: clear.pressed
-                    }
-
-                    FluentText {
-                        id: clearLabel
-                        anchors.centerIn: parent
-                        text: "Clear all"
-                        font.pixelSize: Fluent.caption
-                    }
-                }
-
-                IconButton {
-                    icon: panel.nc.quiet ? "notifications-disabled-symbolic" : "notifications-symbolic"
-                    checked: panel.nc.quiet
-                    onClicked: panel.nc.setQuiet(panel.nc.quiet ? 0 : 60 * 24 * 365)
-                }
+            NumberAnimation {
+                target: sheet
+                property: "enterOpacity"
+                to: 1
+                duration: panel.animMs
+                easing.type: Easing.OutCubic
             }
+        }
+
+        NumberAnimation {
+            id: snapAnim
+            target: sheet
+            property: "dragY"
+            to: 0
+            duration: panel.nc && panel.nc.reduceMotion ? 0 : (panel.nc && panel.nc.efficient ? 110 : 150)
+            easing.type: Easing.OutCubic
         }
 
         Flickable {
-            Layout.fillWidth: true
-            Layout.preferredHeight: Math.min(list.implicitHeight, Math.max(180, Math.round(Screen.height * 0.45)), 360)
-            Layout.leftMargin: 12
-            Layout.rightMargin: 12
-            contentHeight: list.implicitHeight
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: grabHandle.top
+            contentWidth: width
+            contentHeight: column.implicitHeight
+            interactive: contentHeight > height
             clip: true
-            visible: panel.history.count > 0
             boundsBehavior: Flickable.StopAtBounds
-            QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
 
-            Column {
-                id: list
+            ColumnLayout {
+                id: column
                 width: parent.width
-                spacing: 8
+                spacing: 0
 
-                Repeater {
-                    model: panel.history
+                Item {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Touch.hit(52)
 
-                    delegate: Toast {
-                        required property int index
-                        required property var model
-                        width: list.width
-                        appName: model.applicationName || ""
-                        appIcon: model.applicationIconName || ""
-                        summary: model.summary || ""
-                        body: model.body || ""
-                        image: model.image || model.iconName || ""
-                        time: model.updated || model.created
-                        now: panel.nc.now
-                        onActivated: panel.history.invokeDefaultAction(panel.history.index(index, 0))
-                        onDismissed: panel.history.close(panel.history.index(index, 0))
+                    Row {
+                        x: panel.sidePad + 4
+                        width: Math.max(0, headerActions.x - x - 8)
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 8
+
+                        FluentText {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "Notifications"
+                            strong: true
+                            elide: Text.ElideRight
+                        }
+
+                        Rectangle {
+                            visible: panel.history.count > 0
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.max(20, countBadge.implicitWidth + 10)
+                            height: 20
+                            radius: 10
+                            color: Qt.rgba(Fluent.accent.r, Fluent.accent.g, Fluent.accent.b, 0.2)
+
+                            FluentText {
+                                id: countBadge
+                                anchors.centerIn: parent
+                                text: String(panel.history.count)
+                                font.pixelSize: 11
+                                font.weight: Font.DemiBold
+                                color: Fluent.accent
+                            }
+                        }
+                    }
+
+                    Row {
+                        id: headerActions
+                        anchors.right: parent.right
+                        anchors.rightMargin: panel.sidePad - 4
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 4
+
+                        MouseArea {
+                            id: clear
+                            visible: panel.history.count > 0
+                            width: Math.max(Touch.hit(44), clearLabel.implicitWidth + Touch.pick(20, 28))
+                            height: Touch.hit(36)
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: panel.nc.clearAll()
+
+                            Subtle {
+                                anchors.fill: parent
+                                hovered: clear.containsMouse
+                                pressed: clear.pressed
+                            }
+
+                            FluentText {
+                                id: clearLabel
+                                anchors.centerIn: parent
+                                text: "Clear All"
+                                font.pixelSize: Fluent.caption
+                            }
+                        }
+
+                        IconButton {
+                            icon: panel.nc.quiet ? "notifications-disabled-symbolic" : "notifications-symbolic"
+                            checked: panel.nc.quiet
+                            onClicked: panel.nc.setQuiet(panel.nc.quiet ? 0 : 60 * 24 * 365)
+                        }
+                    }
+                }
+
+                Flickable {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Math.min(list.implicitHeight, Math.max(160, Math.round(Screen.height * 0.38)), 320)
+                    Layout.leftMargin: 12
+                    Layout.rightMargin: 12
+                    contentHeight: list.implicitHeight
+                    clip: true
+                    visible: panel.history.count > 0
+                    boundsBehavior: Flickable.StopAtBounds
+                    QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
+
+                    Column {
+                        id: list
+                        width: parent.width
+                        spacing: 8
+
+                        Repeater {
+                            model: panel.history
+
+                            delegate: Toast {
+                                required property int index
+                                required property var model
+                                width: list.width
+                                appName: model.applicationName || ""
+                                appIcon: model.applicationIconName || ""
+                                summary: model.summary || ""
+                                body: model.body || ""
+                                image: model.image || model.iconName || ""
+                                time: model.updated || model.created || panel.nc.now
+                                now: panel.nc.now
+                                groupCount: model.groupChildrenCount || 0
+                                animMs: panel.animMs
+                                onActivated: panel.history.invokeDefaultAction(panel.history.index(index, 0))
+                                onDismissed: panel.history.close(panel.history.index(index, 0))
+                            }
+                        }
+                    }
+                }
+
+                FluentText {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 64
+                    visible: panel.history.count === 0
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    text: panel.nc.quiet ? "Do Not Disturb is on" : "No new notifications"
+                    level: 1
+                }
+
+                Item {
+                    Layout.preferredHeight: 10
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 1
+                    color: Fluent.divider
+                }
+
+                Item {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Touch.hit(48)
+
+                    FluentText {
+                        x: panel.sidePad + 4
+                        width: Math.max(0, collapseBtn.x - x - 8)
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: Qt.formatDate(panel.nc.now, "dddd, MMMM d")
+                        strong: true
+                        elide: Text.ElideRight
+                    }
+
+                    IconButton {
+                        id: collapseBtn
+                        anchors.right: parent.right
+                        anchors.rightMargin: panel.sidePad - 4
+                        anchors.verticalCenter: parent.verticalCenter
+                        icon: panel.collapsed ? "arrow-up" : "arrow-down"
+                        iconSize: 12
+                        onClicked: panel.collapsed = !panel.collapsed
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 1
+                    color: Fluent.divider
+                    visible: !panel.collapsed
+                }
+
+                MonthGrid {
+                    id: calendar
+                    Layout.fillWidth: true
+                    visible: !panel.collapsed
+                    today: panel.nc.now
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Touch.hit(60)
+                    color: Fluent.footer
+
+                    Rectangle {
+                        width: parent.width
+                        height: 1
+                        color: Fluent.divider
+                    }
+
+                    Row {
+                        x: panel.sidePad
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: panel.width < 340 ? 2 : 4
+                        visible: !panel.nc.quiet
+
+                        IconButton {
+                            icon: "list-remove-symbolic"
+                            enabled: panel.focusMinutes > 5
+                            onClicked: Plasmoid.configuration.focusMinutes = panel.focusMinutes - (panel.focusMinutes > 30 ? 15 : 5)
+                        }
+
+                        FluentText {
+                            width: panel.width < 340 ? 52 : 64
+                            height: Touch.hit(32)
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            text: panel.focusMinutes + " mins"
+                        }
+
+                        IconButton {
+                            icon: "list-add-symbolic"
+                            enabled: panel.focusMinutes < 240
+                            onClicked: Plasmoid.configuration.focusMinutes = panel.focusMinutes + (panel.focusMinutes >= 30 ? 15 : 5)
+                        }
+                    }
+
+                    FluentText {
+                        x: panel.sidePad + 4
+                        width: Math.max(0, start.x - x - 8)
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: panel.nc.quiet
+                        text: "Focus session in progress"
+                        elide: Text.ElideRight
+                    }
+
+                    MouseArea {
+                        id: start
+                        anchors.right: parent.right
+                        anchors.rightMargin: panel.sidePad
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.max(Touch.hit(44), startRow.implicitWidth + Touch.pick(24, 20))
+                        height: Touch.hit(34)
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: panel.nc.setQuiet(panel.nc.quiet ? 0 : panel.focusMinutes)
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: Fluent.radius
+                            color: start.pressed ? Fluent.controlPressed : start.containsMouse ? Fluent.controlHover : Fluent.control
+                            border.width: 1
+                            border.color: Fluent.controlStroke
+                        }
+
+                        Row {
+                            id: startRow
+                            anchors.centerIn: parent
+                            spacing: 8
+
+                            Kirigami.Icon {
+                                width: 16
+                                height: 16
+                                anchors.verticalCenter: parent.verticalCenter
+                                source: panel.nc.quiet ? "media-playback-stop-symbolic" : "media-playback-start-symbolic"
+                                isMask: true
+                                color: Fluent.text
+                            }
+
+                            FluentText {
+                                text: panel.nc.quiet ? "End session" : "Focus"
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                        }
                     }
                 }
             }
         }
 
-        FluentText {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 72
-            visible: panel.history.count === 0
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            text: "No new notifications"
-            level: 1
-        }
-
-        Item {
-            Layout.preferredHeight: 12
-        }
-
         Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 1
-            color: Fluent.divider
-        }
-
-        Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: Touch.hit(48)
-
-            FluentText {
-                x: panel.sidePad + 4
-                width: Math.max(0, collapseBtn.x - x - 8)
-                anchors.verticalCenter: parent.verticalCenter
-                text: Qt.formatDate(panel.nc.now, "dddd, MMMM d")
-                strong: true
-                elide: Text.ElideRight
-            }
-
-            IconButton {
-                id: collapseBtn
-                anchors.right: parent.right
-                anchors.rightMargin: panel.sidePad - 4
-                anchors.verticalCenter: parent.verticalCenter
-                icon: panel.collapsed ? "arrow-up" : "arrow-down"
-                iconSize: 12
-                onClicked: panel.collapsed = !panel.collapsed
-            }
-        }
-
-        Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 1
-            color: Fluent.divider
-            visible: !panel.collapsed
-        }
-
-        MonthGrid {
-            id: calendar
-            Layout.fillWidth: true
-            visible: !panel.collapsed
-            today: panel.nc.now
-        }
-
-        Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: Touch.hit(64)
+            id: grabHandle
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: Touch.hit(24)
             color: Fluent.footer
             radius: Fluent.overlayRadius - 1
 
@@ -189,84 +371,45 @@ FocusScope {
             }
 
             Rectangle {
-                width: parent.width
-                height: 1
-                color: Fluent.divider
-            }
+                anchors.centerIn: parent
+                width: handleDrag.active ? 48 : 38
+                height: 4
+                radius: 2
+                color: Qt.rgba(Fluent.text.r, Fluent.text.g, Fluent.text.b, handleDrag.active ? 0.65 : 0.32)
 
-            Row {
-                x: panel.sidePad
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: panel.width < 340 ? 2 : 4
-                visible: !panel.nc.quiet
-
-                IconButton {
-                    icon: "list-remove-symbolic"
-                    enabled: panel.focusMinutes > 5
-                    onClicked: Plasmoid.configuration.focusMinutes = panel.focusMinutes - (panel.focusMinutes > 30 ? 15 : 5)
-                }
-
-                FluentText {
-                    width: panel.width < 340 ? 52 : 64
-                    height: Touch.hit(32)
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                    text: panel.focusMinutes + " mins"
-                }
-
-                IconButton {
-                    icon: "list-add-symbolic"
-                    enabled: panel.focusMinutes < 240
-                    onClicked: Plasmoid.configuration.focusMinutes = panel.focusMinutes + (panel.focusMinutes >= 30 ? 15 : 5)
+                Behavior on width {
+                    enabled: panel.animMs > 0
+                    NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
                 }
             }
 
-            FluentText {
-                x: panel.sidePad + 4
-                width: Math.max(0, start.x - x - 8)
-                anchors.verticalCenter: parent.verticalCenter
-                visible: panel.nc.quiet
-                text: "Focus session in progress"
-                elide: Text.ElideRight
-            }
-
-            MouseArea {
-                id: start
-                anchors.right: parent.right
-                anchors.rightMargin: panel.sidePad
-                anchors.verticalCenter: parent.verticalCenter
-                width: Math.max(Touch.hit(44), startRow.implicitWidth + Touch.pick(24, 20))
-                height: Touch.hit(32)
-                hoverEnabled: true
-                onClicked: panel.nc.setQuiet(panel.nc.quiet ? 0 : panel.focusMinutes)
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: Fluent.radius
-                    color: start.pressed ? Fluent.controlPressed : start.containsMouse ? Fluent.controlHover : Fluent.control
-                    border.width: 1
-                    border.color: Fluent.controlStroke
-                }
-
-                Row {
-                    id: startRow
-                    anchors.centerIn: parent
-                    spacing: 8
-
-                    Kirigami.Icon {
-                        width: 16
-                        height: 16
-                        anchors.verticalCenter: parent.verticalCenter
-                        source: panel.nc.quiet ? "media-playback-stop-symbolic" : "media-playback-start-symbolic"
-                        isMask: true
-                        color: Fluent.text
-                    }
-
-                    FluentText {
-                        text: panel.nc.quiet ? "End session" : "Focus"
-                        anchors.verticalCenter: parent.verticalCenter
+            DragHandler {
+                id: handleDrag
+                target: null
+                xAxis.enabled: false
+                yAxis.enabled: true
+                onActiveChanged: {
+                    if (active) {
+                        openAnim.stop()
+                        snapAnim.stop()
+                    } else {
+                        if (sheet.dragY < -44) {
+                            panel.nc.close()
+                        } else if (panel.animMs <= 0) {
+                            sheet.dragY = 0
+                        } else {
+                            snapAnim.restart()
+                        }
                     }
                 }
+                onActiveTranslationChanged: {
+                    if (active)
+                        sheet.dragY = Math.min(0, activeTranslation.y)
+                }
+            }
+
+            TapHandler {
+                onTapped: panel.nc.close()
             }
         }
     }

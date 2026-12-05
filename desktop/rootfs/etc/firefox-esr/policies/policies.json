@@ -1,0 +1,23 @@
+{
+  "policies": {
+    "SSLVersionMin": "tls1.2",
+    "Preferences": {
+      "security.tls.enable_kyber": {
+        "Value": true,
+        "Status": "default"
+      },
+      "network.http.http3.enable_kyber": {
+        "Value": true,
+        "Status": "default"
+      },
+      "security.tls.version.min": {
+        "Value": 3,
+        "Status": "default"
+      },
+      "security.tls.version.enable-deprecated": {
+        "Value": false,
+        "Status": "default"
+      }
+    }
+  }
+}

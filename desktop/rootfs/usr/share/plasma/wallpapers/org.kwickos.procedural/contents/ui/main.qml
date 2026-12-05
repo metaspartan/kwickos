@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Window
+import QtCore
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasma5support as P5Support
@@ -24,9 +25,12 @@ WallpaperItem {
     property bool locked: false
     property bool idle: false
     readonly property bool onBattery: battery.hasInternalBatteries && !battery.pluggedIn
+    readonly property bool efficient: performance.efficient === true || performance.efficient === "true"
+    readonly property bool software: performance.render === "software"
+    readonly property bool shown: root.visible && (!root.Window.window || root.Window.window.visibility !== Window.Hidden)
     readonly property bool resting: locked || (cfg.PauseCovered && covered) || (cfg.PauseIdle && idle)
-    readonly property bool animating: cfg.Animate && !userPaused && !resting && !(cfg.PauseOnBattery && onBattery) && root.visible
-    readonly property bool interactive: cfg.Interactive && !resting && root.visible
+    readonly property bool animating: !efficient && !software && cfg.Animate && !userPaused && !resting && !(cfg.PauseOnBattery && onBattery) && shown
+    readonly property bool interactive: !efficient && !software && cfg.Interactive && !resting && shown
     property bool easing: false
     property real clock: entry ? entry.time : 20
     property double lastTick: 0
@@ -102,6 +106,12 @@ WallpaperItem {
     }
 
     function pollSession() {
+        performance.sync()
+        if (root.efficient || root.software || !cfg.Animate || root.userPaused) {
+            root.locked = false
+            root.idle = false
+            return
+        }
         call("GetActive", function (v) {
             root.locked = v === true
         })
@@ -148,7 +158,8 @@ WallpaperItem {
         dark: root.darkness
         accent: root.accentNow
         mouse: root.pointer
-        renderScale: root.animating || root.easing ? Math.max(0.25, Math.min(1, root.cfg.Scale)) : 1
+        staticFallback: root.software
+        renderScale: root.animating || root.easing || root.efficient ? Math.max(0.25, Math.min(1, root.cfg.Scale)) : 1
     }
 
     HoverHandler {
@@ -192,15 +203,24 @@ WallpaperItem {
     Timer {
         interval: 60000
         repeat: true
-        running: true
+        running: root.cfg.FollowTimeOfDay && root.shown
+        onRunningChanged: if (running) root.updateDay()
         onTriggered: root.updateDay()
     }
 
     Timer {
-        interval: root.locked || root.idle ? 3000 : 15000
+        interval: root.efficient || root.software || !root.cfg.Animate || root.userPaused ? 30000 : (root.locked || root.idle ? 5000 : 15000)
         repeat: true
-        running: true
+        running: root.shown
         onTriggered: root.pollSession()
+    }
+
+    Settings {
+        id: performance
+
+        location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kwick/performance"
+        property var efficient: false
+        property var render: ""
     }
 
     Timer {
@@ -244,11 +264,11 @@ WallpaperItem {
         filterByActivity: true
         filterByScreen: true
         filterMinimized: true
-        onCountChanged: coverScan.restart()
-        onDataChanged: coverScan.restart()
-        onRowsInserted: coverScan.restart()
-        onRowsRemoved: coverScan.restart()
-        onModelReset: coverScan.restart()
+        onCountChanged: if (root.cfg.PauseCovered && root.cfg.Animate && !root.efficient && !root.software) coverScan.restart()
+        onDataChanged: if (root.cfg.PauseCovered && root.cfg.Animate && !root.efficient && !root.software) coverScan.restart()
+        onRowsInserted: if (root.cfg.PauseCovered && root.cfg.Animate && !root.efficient && !root.software) coverScan.restart()
+        onRowsRemoved: if (root.cfg.PauseCovered && root.cfg.Animate && !root.efficient && !root.software) coverScan.restart()
+        onModelReset: if (root.cfg.PauseCovered && root.cfg.Animate && !root.efficient && !root.software) coverScan.restart()
     }
 
     P5Support.DataSource {

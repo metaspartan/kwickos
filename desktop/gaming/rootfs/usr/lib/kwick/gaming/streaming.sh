@@ -22,7 +22,11 @@ streaming_install() {
     t=$(mktemp -d /var/tmp/kwick-gaming.XXXXXX)
     if fetch_verify "$url" "$sha" "$t/sunshine.deb"; then
       apt_ready
-      DEBIAN_FRONTEND=noninteractive apt-get install -y "$t/sunshine.deb" || rc=1
+      if apt_safe_check "$t/sunshine.deb"; then
+        DEBIAN_FRONTEND=noninteractive apt-get install -y "$t/sunshine.deb" || rc=1
+      else
+        rc=1
+      fi
     else
       rc=1
     fi

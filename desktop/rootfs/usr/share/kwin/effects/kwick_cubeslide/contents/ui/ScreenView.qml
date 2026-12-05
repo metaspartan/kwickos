@@ -114,6 +114,10 @@ Item {
         }
     }
 
+    KWinComponents.WindowModel {
+        id: sharedWindowModel
+    }
+
     component FaceContent: Item {
         id: content
         property QtObject desktop: null
@@ -131,7 +135,7 @@ Item {
                 activity: KWinComponents.Workspace.currentActivity
                 desktop: content.desktop
                 screenName: root.targetScreen.name
-                windowModel: KWinComponents.WindowModel {}
+                windowModel: sharedWindowModel
             }
             delegate: WindowLayer {
                 required property var model
@@ -155,31 +159,33 @@ Item {
                 }
             }
 
-            Item {
-                id: backdropWallpaper
+            Loader {
                 anchors.fill: parent
-                visible: !root.lite
-                layer.enabled: !root.lite
-                layer.effect: MultiEffect {
-                    blurEnabled: true
-                    blurMax: 48
-                    blur: 1.0
-                    brightness: -0.22
-                    saturation: -0.1
-                }
-
-                Repeater {
-                    model: KWinComponents.WindowFilterModel {
-                        activity: KWinComponents.Workspace.currentActivity
-                        desktop: KWinComponents.Workspace.currentDesktop
-                        screenName: root.targetScreen.name
-                        windowModel: KWinComponents.WindowModel {}
+                active: !root.lite
+                sourceComponent: Item {
+                    id: backdropWallpaper
+                    layer.enabled: true
+                    layer.effect: MultiEffect {
+                        blurEnabled: true
+                        blurMax: 48
+                        blur: 1.0
+                        brightness: -0.22
+                        saturation: -0.1
                     }
-                    delegate: KWinComponents.WindowThumbnail {
-                        required property var model
-                        visible: model.window.desktopWindow
-                        wId: model.window.internalId
-                        anchors.fill: parent
+
+                    Repeater {
+                        model: KWinComponents.WindowFilterModel {
+                            activity: KWinComponents.Workspace.currentActivity
+                            desktop: KWinComponents.Workspace.currentDesktop
+                            screenName: root.targetScreen.name
+                            windowModel: sharedWindowModel
+                        }
+                        delegate: KWinComponents.WindowThumbnail {
+                            required property var model
+                            visible: model.window.desktopWindow
+                            wId: model.window.internalId
+                            anchors.fill: parent
+                        }
                     }
                 }
             }
@@ -217,7 +223,7 @@ Item {
         environment: SceneEnvironment {
             backgroundMode: SceneEnvironment.Color
             clearColor: effect.configuration.BackgroundColor === undefined ? "#0b0c12" : effect.configuration.BackgroundColor
-            antialiasingMode: SceneEnvironment.MSAA
+            antialiasingMode: root.lite ? SceneEnvironment.NoAA : SceneEnvironment.MSAA
             antialiasingQuality: root.lite ? SceneEnvironment.Medium : SceneEnvironment.High
         }
 
@@ -264,8 +270,8 @@ Item {
 
                 Texture {
                     id: faceTex
-                    generateMipmaps: true
-                    mipFilter: Texture.Linear
+                    generateMipmaps: !root.lite
+                    mipFilter: root.lite ? Texture.None : Texture.Linear
                     sourceItem: FaceContent {
                         desktop: face.desktop
                     }

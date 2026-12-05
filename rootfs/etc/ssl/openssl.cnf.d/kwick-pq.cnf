@@ -5,4 +5,8 @@ ssl_conf = kwick_pq_ssl
 system_default = kwick_pq_tls
 
 [kwick_pq_tls]
-Groups = ?*X25519MLKEM768:?SecP256r1MLKEM768 / ?*X25519:?secp256r1 / ?X448:?secp384r1:?secp521r1 / ?ffdhe2048:?ffdhe3072
+MinProtocol = TLSv1.2
+Groups = ?*X25519MLKEM768:?SecP384r1MLKEM1024:?SecP256r1MLKEM768:?MLKEM1024:?MLKEM768 / ?*X25519:?secp384r1:?secp256r1 / ?X448:?secp521r1 / ?ffdhe3072:?ffdhe2048
+SignatureAlgorithms = ?mldsa87:?mldsa65:?mldsa44:ed25519:ed448:ecdsa_secp384r1_sha384:ecdsa_secp256r1_sha256:ecdsa_secp521r1_sha512:rsa_pss_rsae_sha384:rsa_pss_rsae_sha256:rsa_pss_rsae_sha512:rsa_pss_pss_sha384:rsa_pss_pss_sha256:rsa_pss_pss_sha512:rsa_pkcs1_sha384:rsa_pkcs1_sha256:rsa_pkcs1_sha512
+Ciphersuites = TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_128_GCM_SHA256
+CipherString = DEFAULT:@SECLEVEL=2:!kRSA:!aNULL:!eNULL:!MD5:!3DES:!RC4:!SHA1

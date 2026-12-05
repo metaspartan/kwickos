@@ -86,8 +86,27 @@ private:
     void scheduleRepaint(EffectWindow *w, const Animation &animation) const;
     void dropAnimation(EffectWindow *w);
 
+    struct Uniforms
+    {
+        int half = -1;
+        int normal = -1;
+        int eased = -1;
+        int progress = -1;
+        int opacity = -1;
+        int distance = -1;
+        int sampler = -1;
+        int mvp = -1;
+        int world = -1;
+        int quad = -1;
+        int sigma = -1;
+        int shadow = -1;
+        int pass = -1;
+    };
+
     std::map<EffectWindow *, Animation> m_animations;
     std::unique_ptr<GLShader> m_shader;
+    Uniforms m_loc;
+    int m_anisotropy = -1;
     bool m_shaderFailed = false;
     std::chrono::milliseconds m_duration{700};
     bool m_opening = true;

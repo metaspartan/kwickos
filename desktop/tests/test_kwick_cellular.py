@@ -515,7 +515,7 @@ class CellularIntegration(unittest.TestCase):
         self.assertIn("CellularSource", qs_main)
         self.assertIn("visible: cellSource.available", qs_main)
         qs_panel = read_text(os.path.join(PLASMOIDS, "org.kwickos.quicksettings", "contents", "ui", "QuickPanel.qml"))
-        self.assertIn("Mobile data", qs_panel)
+        self.assertIn('"Cellular"', qs_panel)
         self.assertIn("panel.qs.cell.toggle()", qs_panel)
         cc_main = read_text(os.path.join(PLASMOIDS, "org.kwickos.controlcenter", "contents", "ui", "main.qml"))
         self.assertIn("CellularSource.qml", cc_main)

@@ -116,11 +116,12 @@ rcfg() { q org.kde.KWin /Effects org.kde.kwin.Effects.reconfigureEffect "$1" >/d
 
 reload() {
   q org.kde.KWin /KWin reconfigure >/dev/null
+  loaded=" $(q org.kde.KWin /Effects org.kde.kwin.Effects.loadedEffects | tr '\n' ' ')"
   for id in $touched; do
     if isplug "$id" false; then
-      q org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect "$id" >/dev/null
+      case "$loaded" in " ") q org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect "$id" >/dev/null ;; *" $id "*) ;; *) q org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect "$id" >/dev/null ;; esac
     else
-      q org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect "$id" >/dev/null
+      case "$loaded" in " ") q org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect "$id" >/dev/null ;; *" $id "*) q org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect "$id" >/dev/null ;; esac
     fi
   done
   if isplug kwick_cubeslide false; then rcfg kwick_cubeslide; fi
@@ -157,8 +158,11 @@ kde_have() {
   [ "$kde_avail" = " " ] || case "$kde_avail" in *" $1 "*) ;; *) return 1 ;; esac
 }
 oc() {
-  for id in $(oc_kde_ids); do pl $id 0; done
   k=$(ocf "$1" 2)
+  for id in $(oc_kde_ids); do
+    [ "$id" = "$k" ] && continue
+    if [ "$id" = scale ] || isplug "$id" false; then pl "$id" 0; fi
+  done
   [ "$k" = - ] || pl "$k" 1
 }
 oc_now() {
@@ -702,6 +706,11 @@ case "$p" in
     echo "effects: automatic ($(hw_tier))"
     exit 0 ;;
   auto)
+    [ -s "$cfg/hwtier" ] || hw_probe
+    if [ "$(mode)" = automatic ] && [ "$(hw_tier)" = efficient ]; then
+      auto_apply 1
+      exit 0
+    fi
     if [ "$be" = kde ] && [ "$(mode)" = automatic ] && [ "$(hw_tier)" != efficient ] && [ -x /usr/lib/kwick/hwtier ]; then
       r=$(q org.kde.KWin /KWin org.kde.KWin.supportInformation | grep -i 'OpenGL renderer string' | head -1 | sed 's/^[^:]*: *//')
       c=$(/usr/lib/kwick/hwtier renderer "$r")

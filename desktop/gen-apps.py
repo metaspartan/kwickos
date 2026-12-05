@@ -19,7 +19,7 @@ VID = "video/mp4;video/x-matroska;video/webm;video/quicktime;video/vnd.avi;video
 AUD = "audio/mpeg;audio/mp4;audio/aac;audio/flac;audio/ogg;audio/x-vorbis+ogg;audio/x-opus+ogg;audio/x-flac+ogg;audio/x-speex+ogg;audio/webm;audio/x-matroska;audio/vnd.wave;audio/x-aiff;audio/x-aifc;audio/x-wavpack;audio/x-ape;audio/x-ms-wma;audio/x-musepack;audio/ac3;audio/vnd.dts;audio/x-tta;audio/x-m4b;audio/mp2;audio/AMR;audio/AMR-WB;audio/basic;audio/x-dsf;audio/midi;audio/x-mod;audio/x-xm;audio/x-it;audio/x-s3m;audio/x-mpegurl;audio/x-scpls;"
 
 APPS = [
-    ("editor", "Text Editor", "Plain text and code editor", "%F", TXT, "org.kde.kate",
+    ("editor", "Text Editor", "Plain text and code editor", "%F", TXT, "kwick-editor",
      "System;Utility;TextEditor;", "text;code;edit;notes;markdown;",
      [("org.kde.kate", "kate -b %U"), ("org.kde.kwrite", "kwrite %U"), ("org.gnome.TextEditor", "gnome-text-editor %U")]),
     ("software", "Software", "Find and install applications", "", "", "org.kde.discover",
@@ -56,7 +56,7 @@ ACTIONS = {
 }
 
 for aid, name, comment, arg, mime, wmclass, cats, kw, vendors in APPS:
-    ex = f"kwick-app {aid} {arg}".strip()
+    ex = f"kwick-editor {arg}".strip() if aid == "editor" else f"kwick-app {aid} {arg}".strip()
     lines = ["[Desktop Entry]", "Type=Application", f"Name={name}", f"Comment={comment}", f"Icon=kwick-{aid}",
              f"Exec={ex}", f"Categories={cats}", f"Keywords={kw}"]
     if mime:
@@ -105,7 +105,7 @@ role=${1:?usage: kwick-app <role> [args]}; shift
 de=$(printf '%s' "${XDG_CURRENT_DESKTOP:-}" | tr 'A-Z' 'a-z')
 [ -n "${SWAYSOCK:-}${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && de=tiling
 case $role in
-  editor)          kde="kate"; gnome="gnome-text-editor"; any="mousepad kate gnome-text-editor" ;;
+  editor)          kde="kwick-editor kate"; gnome="kwick-editor gnome-text-editor"; any="kwick-editor gnome-text-editor mousepad kate" ;;
   software)        kde="plasma-discover"; gnome="gnome-software"; any="plasma-discover gnome-software" ;;
   image-viewer)    kde="gwenview"; gnome="loupe eog"; any="imv loupe eog gwenview" ;;
   video-player)    kde="haruna"; gnome="showtime totem celluloid"; any="mpv celluloid showtime haruna" ;;

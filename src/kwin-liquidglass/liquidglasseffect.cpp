@@ -62,7 +62,7 @@ LiquidGlassEffect::LiquidGlassEffect()
         if (m_lastActive && m_windows.count(m_lastActive)) {
             effects->addRepaint(m_lastActive->expandedGeometry().toAlignedRect());
         }
-        if (w) {
+        if (w && m_windows.count(w)) {
             effects->addRepaint(w->expandedGeometry().toAlignedRect());
         }
         m_lastActive = w;
@@ -353,13 +353,12 @@ QRect LiquidGlassEffect::area(EffectWindow *w, const Glass &glass) const
     return result | shape;
 }
 
-double LiquidGlassEffect::radiusFor(EffectWindow *w, const Glass &glass, const QRectF &shape) const
+double LiquidGlassEffect::radiusFor(Kind kind, const QRectF &shape) const
 {
-    Q_UNUSED(w)
     const double cross = std::min(shape.width(), shape.height());
     const double s = std::clamp(m_radius / 10.0, 0.5, 1.3);
     double radius = 0.0;
-    switch (glass.kind) {
+    switch (kind) {
     case Kind::Dock:
         radius = cross * 0.36 * std::clamp(s, 0.7, 1.2);
         break;
@@ -440,10 +439,17 @@ void LiquidGlassEffect::slotMouseChanged(const QPointF &pos)
     if (!m_interactive) {
         return;
     }
+    const QPoint pt = pos.toPoint();
     for (auto &[w, glass] : m_windows) {
+        if (glass.kind == Kind::Window || glass.lastArea.isEmpty()) {
+            continue;
+        }
+        if (glass.hoverTarget == 0.0 && !glass.lastArea.adjusted(-24, -24, 24, 24).contains(pt)) {
+            continue;
+        }
         const QRectF shape = shapeRect(w, glass);
         const bool inside = shape.adjusted(-24, -24, 24, 24).contains(pos);
-        const double target = inside && !glass.lastArea.isEmpty() ? 1.0 : 0.0;
+        const double target = inside ? 1.0 : 0.0;
         if (inside || glass.hoverTarget != target) {
             glass.pointer = pos;
             glass.hoverTarget = target;
@@ -463,6 +469,9 @@ void LiquidGlassEffect::prePaintScreen(ScreenPrePaintData &data, std::chrono::mi
     m_animating = false;
     const double factor = effects->animationTimeFactor();
     for (auto &[w, glass] : m_windows) {
+        if (glass.kind == Kind::Window) {
+            continue;
+        }
         if (glass.hover != glass.hoverTarget) {
             const double step = factor > 0.0 ? delta.count() / (180.0 * factor) : 1.0;
             if (glass.hover < glass.hoverTarget) {
@@ -573,6 +582,61 @@ bool LiquidGlassEffect::ensureShaders()
         qWarning("kwick_liquidglass: shader compilation failed");
         return false;
     }
+    m_downLoc = {
+        m_downShader->uniformLocation("uMvp"),
+        m_downShader->uniformLocation("uOffset"),
+        m_downShader->uniformLocation("uTex"),
+        m_downShader->uniformLocation("uHalf"),
+    };
+    m_upLoc = {
+        m_upShader->uniformLocation("uMvp"),
+        m_upShader->uniformLocation("uOffset"),
+        m_upShader->uniformLocation("uTex"),
+        m_upShader->uniformLocation("uHalf"),
+    };
+    m_glassLoc = {
+        m_glassShader->uniformLocation("uMvp"),
+        m_glassShader->uniformLocation("uSharp"),
+        m_glassShader->uniformLocation("uBlur"),
+        m_glassShader->uniformLocation("uMean"),
+        m_glassShader->uniformLocation("uSize"),
+        m_glassShader->uniformLocation("uRect"),
+        m_glassShader->uniformLocation("uShape"),
+        m_glassShader->uniformLocation("uRadius"),
+        m_glassShader->uniformLocation("uBevel"),
+        m_glassShader->uniformLocation("uRefract"),
+        m_glassShader->uniformLocation("uFrost"),
+        m_glassShader->uniformLocation("uDisperse"),
+        m_glassShader->uniformLocation("uSpec"),
+        m_glassShader->uniformLocation("uSat"),
+        m_glassShader->uniformLocation("uDark"),
+        m_glassShader->uniformLocation("uMul"),
+        m_glassShader->uniformLocation("uTint"),
+        m_glassShader->uniformLocation("uStyle"),
+        m_glassShader->uniformLocation("uMilk"),
+        m_glassShader->uniformLocation("uOpacity"),
+        m_glassShader->uniformLocation("uScale"),
+        m_glassShader->uniformLocation("uLight"),
+        m_glassShader->uniformLocation("uShadow"),
+        m_glassShader->uniformLocation("uVeil"),
+        m_glassShader->uniformLocation("uAdapt"),
+        m_glassShader->uniformLocation("uPointer"),
+    };
+    m_clipLoc = {
+        m_clipShader->uniformLocation("uMvp"),
+        m_clipShader->uniformLocation("uModel"),
+        m_clipShader->uniformLocation("uTex"),
+        m_clipShader->uniformLocation("uRect"),
+        m_clipShader->uniformLocation("uRadius"),
+        m_clipShader->uniformLocation("uShadow"),
+        m_clipShader->uniformLocation("uAmbient"),
+        m_clipShader->uniformLocation("uStroke"),
+        m_clipShader->uniformLocation("uScale"),
+        m_clipShader->uniformLocation("uMean"),
+        m_clipShader->uniformLocation("uMeanUv"),
+        m_clipShader->uniformLocation("uAdapt"),
+        m_clipShader->uniformLocation("uInkLeft"),
+    };
     return true;
 }
 
@@ -627,10 +691,7 @@ bool LiquidGlassEffect::paintGlass(const RenderTarget &renderTarget, const Rende
     if (kind == Kind::Bar && topEdge && !m_menuBar) {
         return false;
     }
-    Glass probe;
-    probe.kind = kind;
-    probe.content = glass.content;
-    const double radius = radiusFor(w, probe, shape);
+    const double radius = radiusFor(kind, shape);
     glass.clipShape = shape;
     glass.clipRadius = radius;
     Look look = lookFor(kind);
@@ -744,12 +805,12 @@ bool LiquidGlassEffect::paintGlass(const RenderTarget &renderTarget, const Rende
         {
             ShaderBinder binder(m_downShader.get());
             GLShader *shader = binder.shader();
-            shader->setUniform("uMvp", projection);
-            shader->setUniform("uOffset", look.offset);
-            shader->setUniform("uTex", 0);
+            shader->setUniform(m_downLoc.mvp, projection);
+            shader->setUniform(m_downLoc.offset, look.offset);
+            shader->setUniform(m_downLoc.tex, 0);
             for (size_t i = 1; i < render.passes.size(); ++i) {
                 GLTexture *read = render.passes[i - 1].texture.get();
-                shader->setUniform("uHalf", QVector2D(0.5f / read->width(), 0.5f / read->height()));
+                shader->setUniform(m_downLoc.half, QVector2D(0.5f / read->width(), 0.5f / read->height()));
                 read->bind();
                 GLFramebuffer::pushFramebuffer(render.passes[i].framebuffer.get());
                 vbo->draw(GL_TRIANGLES, 0, 6);
@@ -759,12 +820,12 @@ bool LiquidGlassEffect::paintGlass(const RenderTarget &renderTarget, const Rende
         {
             ShaderBinder binder(m_upShader.get());
             GLShader *shader = binder.shader();
-            shader->setUniform("uMvp", projection);
-            shader->setUniform("uOffset", look.offset);
-            shader->setUniform("uTex", 0);
+            shader->setUniform(m_upLoc.mvp, projection);
+            shader->setUniform(m_upLoc.offset, look.offset);
+            shader->setUniform(m_upLoc.tex, 0);
             for (size_t i = render.passes.size() - 1; i > 1; --i) {
                 GLTexture *read = render.passes[i].texture.get();
-                shader->setUniform("uHalf", QVector2D(0.5f / read->width(), 0.5f / read->height()));
+                shader->setUniform(m_upLoc.half, QVector2D(0.5f / read->width(), 0.5f / read->height()));
                 read->bind();
                 GLFramebuffer::pushFramebuffer(render.passes[i - 1].framebuffer.get());
                 vbo->draw(GL_TRIANGLES, 0, 6);
@@ -806,41 +867,41 @@ bool LiquidGlassEffect::paintGlass(const RenderTarget &renderTarget, const Rende
 
     ShaderBinder binder(m_glassShader.get());
     GLShader *shader = binder.shader();
-    shader->setUniform("uMvp", viewport.projectionMatrix());
-    shader->setUniform("uSharp", 0);
-    shader->setUniform("uBlur", 1);
-    shader->setUniform("uMean", 2);
-    shader->setUniform("uSize", QVector2D(W, H));
-    shader->setUniform("uRect", QVector4D(float(sdfCenter.x()), float(sdfCenter.y()), float(sdfDevice.width() / 2.0), float(sdfDevice.height() / 2.0)));
-    shader->setUniform("uShape", QVector4D(float(shapeCenter.x()), float(shapeCenter.y()), float(shapeDevice.width() / 2.0), float(shapeDevice.height() / 2.0)));
-    shader->setUniform("uRadius", float(radius * scale));
-    shader->setUniform("uBevel", float(look.bevel * scale));
-    shader->setUniform("uRefract", look.refract);
-    shader->setUniform("uFrost", look.frost);
-    shader->setUniform("uDisperse", float(kind == Kind::Window || (kind == Kind::Bar && m_acrylic) ? 0.0 : m_dispersion));
-    shader->setUniform("uSpec", float(kind == Kind::Window ? 0.0 : (kind == Kind::Bar ? (m_acrylic ? 0.0 : m_specular * 0.35) : m_specular)));
-    shader->setUniform("uSat", look.sat);
-    shader->setUniform("uDark", QVector2D(look.darkMin, look.darkMax));
-    shader->setUniform("uMul", look.mul);
-    shader->setUniform("uTint", look.tint);
+    shader->setUniform(m_glassLoc.mvp, viewport.projectionMatrix());
+    shader->setUniform(m_glassLoc.sharp, 0);
+    shader->setUniform(m_glassLoc.blur, 1);
+    shader->setUniform(m_glassLoc.mean, 2);
+    shader->setUniform(m_glassLoc.size, QVector2D(W, H));
+    shader->setUniform(m_glassLoc.rect, QVector4D(float(sdfCenter.x()), float(sdfCenter.y()), float(sdfDevice.width() / 2.0), float(sdfDevice.height() / 2.0)));
+    shader->setUniform(m_glassLoc.shape, QVector4D(float(shapeCenter.x()), float(shapeCenter.y()), float(shapeDevice.width() / 2.0), float(shapeDevice.height() / 2.0)));
+    shader->setUniform(m_glassLoc.radius, float(radius * scale));
+    shader->setUniform(m_glassLoc.bevel, float(look.bevel * scale));
+    shader->setUniform(m_glassLoc.refract, look.refract);
+    shader->setUniform(m_glassLoc.frost, look.frost);
+    shader->setUniform(m_glassLoc.disperse, float(kind == Kind::Window || (kind == Kind::Bar && m_acrylic) ? 0.0 : m_dispersion));
+    shader->setUniform(m_glassLoc.spec, float(kind == Kind::Window ? 0.0 : (kind == Kind::Bar ? (m_acrylic ? 0.0 : m_specular * 0.35) : m_specular)));
+    shader->setUniform(m_glassLoc.sat, look.sat);
+    shader->setUniform(m_glassLoc.dark, QVector2D(look.darkMin, look.darkMax));
+    shader->setUniform(m_glassLoc.mul, look.mul);
+    shader->setUniform(m_glassLoc.tint, look.tint);
     const bool lightGlass = m_light && kind != Kind::Window && kind != Kind::Frame;
     QVector2D milk(0.32f, 0.14f);
     if (lightGlass) {
         milk = kind == Kind::Dock ? QVector2D(0.62f, 0.5f) : (kind == Kind::Bar ? QVector2D(0.82f, 0.74f) : QVector2D(0.88f, 0.8f));
     }
-    shader->setUniform("uStyle", lightGlass ? 1.0f : float(m_style));
-    shader->setUniform("uMilk", milk);
-    shader->setUniform("uOpacity", opacity);
-    shader->setUniform("uScale", float(scale));
-    shader->setUniform("uLight", light);
+    shader->setUniform(m_glassLoc.style, lightGlass ? 1.0f : float(m_style));
+    shader->setUniform(m_glassLoc.milk, milk);
+    shader->setUniform(m_glassLoc.opacity, opacity);
+    shader->setUniform(m_glassLoc.scale, float(scale));
+    shader->setUniform(m_glassLoc.light, light);
     const QRectF room(QPointF(0.0, 0.0), QSizeF(device.size()));
     const QRectF shapeLocal = shapeDevice.translated(-origin);
     const double margin = std::min({shapeLocal.left() - room.left(), shapeLocal.top() - room.top(), room.right() - shapeLocal.right(), room.bottom() - shapeLocal.bottom()});
     const float shadowRoom = float(std::clamp(margin / (10.0 * scale), 0.0, 1.0));
-    shader->setUniform("uShadow", kind == Kind::Bar || kind == Kind::Frame || kind == Kind::Window ? 0.0f : 0.24f * shadowRoom * shadowRoom);
-    shader->setUniform("uVeil", look.veil);
-    shader->setUniform("uAdapt", kind == Kind::Notification ? 1.0f : 0.0f);
-    shader->setUniform("uPointer",QVector3D(float(pointer.x()), float(pointer.y()), float(m_interactive && kind != Kind::Window ? hover : 0.0)));
+    shader->setUniform(m_glassLoc.shadow, kind == Kind::Bar || kind == Kind::Frame || kind == Kind::Window ? 0.0f : 0.24f * shadowRoom * shadowRoom);
+    shader->setUniform(m_glassLoc.veil, look.veil);
+    shader->setUniform(m_glassLoc.adapt, kind == Kind::Notification ? 1.0f : 0.0f);
+    shader->setUniform(m_glassLoc.pointer, QVector3D(float(pointer.x()), float(pointer.y()), float(m_interactive && kind != Kind::Window ? hover : 0.0)));
 
     glActiveTexture(GL_TEXTURE2);
     render.passes[last].texture->bind();
@@ -1034,11 +1095,11 @@ bool LiquidGlassEffect::drawClipped(const RenderTarget &renderTarget, const Rend
 
     ShaderBinder binder(m_clipShader.get());
     GLShader *shader = binder.shader();
-    shader->setUniform("uMvp", viewport.projectionMatrix());
-    shader->setUniform("uModel", model);
-    shader->setUniform("uTex", 0);
-    shader->setUniform("uRect", QVector4D(float(shapeDevice.center().x()), float(shapeDevice.center().y()), float(shapeDevice.width() / 2.0), float(shapeDevice.height() / 2.0)));
-    shader->setUniform("uRadius", float(glass.clipRadius * scale));
+    shader->setUniform(m_clipLoc.mvp, viewport.projectionMatrix());
+    shader->setUniform(m_clipLoc.model, model);
+    shader->setUniform(m_clipLoc.tex, 0);
+    shader->setUniform(m_clipLoc.rect, QVector4D(float(shapeDevice.center().x()), float(shapeDevice.center().y()), float(shapeDevice.width() / 2.0), float(shapeDevice.height() / 2.0)));
+    shader->setUniform(m_clipLoc.radius, float(glass.clipRadius * scale));
     const bool window = glass.kind == Kind::Window;
     const bool active = w == effects->activeWindow();
     const QRectF frameRect = w->frameGeometry();
@@ -1050,11 +1111,11 @@ bool LiquidGlassEffect::drawClipped(const RenderTarget &renderTarget, const Rend
     if (2.5 * sigma - offset > roomTop) {
         sigma = (roomTop + offset) / 2.5;
     }
-    shader->setUniform("uShadow", window ? QVector3D(active ? 0.62f : 0.42f, float(offset), float(sigma)) : QVector3D(0.0f, 0.0f, 1.0f));
-    shader->setUniform("uAmbient", float(std::max(0.5, std::min(5.0 * scale, std::min({roomSides, roomTop, roomBottom}) / 4.0))));
-    shader->setUniform("uStroke", window ? QVector2D(active ? 0.09f : 0.05f, active ? 0.38f : 0.26f) : QVector2D(0.0f, 0.0f));
-    shader->setUniform("uScale", float(scale));
-    shader->setUniform("uMean", 1);
+    shader->setUniform(m_clipLoc.shadow, window ? QVector3D(active ? 0.62f : 0.42f, float(offset), float(sigma)) : QVector3D(0.0f, 0.0f, 1.0f));
+    shader->setUniform(m_clipLoc.ambient, float(std::max(0.5, std::min(5.0 * scale, std::min({roomSides, roomTop, roomBottom}) / 4.0))));
+    shader->setUniform(m_clipLoc.stroke, window ? QVector2D(active ? 0.09f : 0.05f, active ? 0.38f : 0.26f) : QVector2D(0.0f, 0.0f));
+    shader->setUniform(m_clipLoc.scale, float(scale));
+    shader->setUniform(m_clipLoc.mean, 1);
     GLTexture *mean = nullptr;
     if (glass.kind == Kind::Notification) {
         const auto found = glass.render.find(m_currentScreen);
@@ -1064,11 +1125,11 @@ bool LiquidGlassEffect::drawClipped(const RenderTarget &renderTarget, const Rend
             const QPointF center = shapeDevice.center() - QPointF(render.device.topLeft());
             const float W = render.device.width();
             const float H = render.device.height();
-            shader->setUniform("uMeanUv", QVector3D(float(center.x() / W), float(1.0 - center.y() / H), float(shapeDevice.width() * 0.3 / W)));
+            shader->setUniform(m_clipLoc.meanUv, QVector3D(float(center.x() / W), float(1.0 - center.y() / H), float(shapeDevice.width() * 0.3 / W)));
         }
     }
-    shader->setUniform("uAdapt", mean ? 1.0f : 0.0f);
-    shader->setUniform("uInkLeft", float(shapeDevice.left() + 48.0 * scale));
+    shader->setUniform(m_clipLoc.adapt, mean ? 1.0f : 0.0f);
+    shader->setUniform(m_clipLoc.inkLeft, float(shapeDevice.left() + 48.0 * scale));
     if (mean) {
         glActiveTexture(GL_TEXTURE1);
         mean->bind();
@@ -1124,7 +1185,9 @@ void LiquidGlassEffect::postPaintScreen()
 {
     if (m_animating) {
         for (const auto &[w, glass] : m_windows) {
-            effects->addRepaint(glass.lastArea);
+            if (glass.hover != glass.hoverTarget && !glass.lastArea.isEmpty()) {
+                effects->addRepaint(glass.lastArea);
+            }
         }
     }
     if (m_profile && m_timerQueries > 0) {

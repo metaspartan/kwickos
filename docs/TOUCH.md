@@ -105,7 +105,7 @@ Card corners are a single mask pass, the card glow is dropped with Efficient eff
 One setting decides whether KwickOS is sized for a finger or for a pointer: `targets` in `~/.config/kwick/touch`
 (`kwick-touch targets auto|on|off`, Settings > Touch & Tablet > Larger touch targets). Automatic follows KWin's tablet mode, so a
 2-in-1 grows when the keyboard folds away; Always suits touchscreen laptops and all-in-ones; Off keeps pointer sizes. `size` picks
-44 px (Standard, the iPadOS minimum) or 52 px (Large). Everything reads the same file and KWin's `tabletModeChanged` signal and
+44 px (Standard) or 52 px (Large). Everything reads the same file and KWin's `tabletModeChanged` signal and
 switches live, without restarting apps. With touch targets off every surface stays pixel-identical to the pointer layout.
 
 | Reader | How it follows the setting | What grows |

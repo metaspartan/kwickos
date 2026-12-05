@@ -1,10 +1,14 @@
 #include "texttools.h"
+#include "highlighter.h"
 
+#include <QApplication>
 #include <QBrush>
 #include <QClipboard>
 #include <QColor>
 #include <QDateTime>
 #include <QDir>
+#include <QFile>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
@@ -16,10 +20,13 @@
 #include <QPdfWriter>
 #include <QQuickTextDocument>
 #include <QRegularExpression>
+#include <QSaveFile>
+#include <QStandardPaths>
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QTextDocumentFragment>
+#include <QTextLayout>
 #include <QTextList>
 #include <QTextTable>
 #include <QUrl>
@@ -1188,4 +1195,578 @@ QString TextTools::saveClipboardImage(const QString &directory) const
 void TextTools::copyText(const QString &text) const
 {
     QGuiApplication::clipboard()->setText(text);
+}
+
+void TextTools::attachHighlighter(QObject *document, const QString &language, bool dark)
+{
+    QTextDocument *d = docOf(document);
+    if (!d) {
+        return;
+    }
+    auto *hl = d->findChild<CodeHighlighter *>(QString(), Qt::FindDirectChildrenOnly);
+    if (!hl) {
+        hl = new CodeHighlighter(d);
+    }
+    hl->configure(language, dark);
+}
+
+QString TextTools::detectLanguage(const QString &pathOrName, const QString &firstLine) const
+{
+    const QFileInfo fi(pathOrName);
+    const QString name = fi.fileName().toLower();
+    const QString ext = fi.suffix().toLower();
+
+    if (ext == QLatin1String("c") || ext == QLatin1String("h") || ext == QLatin1String("cpp")
+        || ext == QLatin1String("cc") || ext == QLatin1String("cxx") || ext == QLatin1String("hpp")
+        || ext == QLatin1String("hh") || ext == QLatin1String("hxx") || ext == QLatin1String("ino")) {
+        return QStringLiteral("cpp");
+    }
+    if (ext == QLatin1String("rs")) {
+        return QStringLiteral("rust");
+    }
+    if (ext == QLatin1String("py") || ext == QLatin1String("pyw") || ext == QLatin1String("pyi")) {
+        return QStringLiteral("python");
+    }
+    if (ext == QLatin1String("js") || ext == QLatin1String("mjs") || ext == QLatin1String("cjs")
+        || ext == QLatin1String("jsx")) {
+        return QStringLiteral("js");
+    }
+    if (ext == QLatin1String("ts") || ext == QLatin1String("tsx") || ext == QLatin1String("mts")
+        || ext == QLatin1String("cts")) {
+        return QStringLiteral("ts");
+    }
+    if (ext == QLatin1String("json") || ext == QLatin1String("jsonc") || ext == QLatin1String("jsonl")) {
+        return QStringLiteral("json");
+    }
+    if (ext == QLatin1String("html") || ext == QLatin1String("htm") || ext == QLatin1String("xhtml")
+        || ext == QLatin1String("xml") || ext == QLatin1String("svg") || ext == QLatin1String("ui")
+        || ext == QLatin1String("qrc")) {
+        return QStringLiteral("html");
+    }
+    if (ext == QLatin1String("css") || ext == QLatin1String("scss") || ext == QLatin1String("less")
+        || ext == QLatin1String("qss")) {
+        return QStringLiteral("css");
+    }
+    if (ext == QLatin1String("sh") || ext == QLatin1String("bash") || ext == QLatin1String("zsh")
+        || ext == QLatin1String("ksh") || ext == QLatin1String("fish")) {
+        return QStringLiteral("shell");
+    }
+    if (ext == QLatin1String("md") || ext == QLatin1String("markdown") || ext == QLatin1String("mdown")) {
+        return QStringLiteral("markdown");
+    }
+    if (ext == QLatin1String("qml") || ext == QLatin1String("qbs")) {
+        return QStringLiteral("qml");
+    }
+    if (ext == QLatin1String("yaml") || ext == QLatin1String("yml")) {
+        return QStringLiteral("yaml");
+    }
+    if (ext == QLatin1String("toml") || ext == QLatin1String("ini") || ext == QLatin1String("cfg")
+        || ext == QLatin1String("conf") || ext == QLatin1String("desktop") || ext == QLatin1String("service")
+        || ext == QLatin1String("timer") || ext == QLatin1String("socket") || ext == QLatin1String("unit")) {
+        return QStringLiteral("toml");
+    }
+    if (ext == QLatin1String("sql")) {
+        return QStringLiteral("sql");
+    }
+    if (ext == QLatin1String("go")) {
+        return QStringLiteral("go");
+    }
+    if (ext == QLatin1String("diff") || ext == QLatin1String("patch")) {
+        return QStringLiteral("diff");
+    }
+
+    if (name == QLatin1String(".bashrc") || name == QLatin1String(".zshrc") || name == QLatin1String(".profile")
+        || name == QLatin1String("bashrc") || name == QLatin1String("zshrc") || name == QLatin1String("makefile")
+        || name == QLatin1String("pkgbuild")) {
+        return QStringLiteral("shell");
+    }
+    if (name == QLatin1String("qmldir") || name == QLatin1String("cargo.lock")) {
+        return QStringLiteral("toml");
+    }
+
+    const QString line = firstLine.trimmed();
+    if (line.startsWith(QStringLiteral("#!"))) {
+        if (line.contains(QStringLiteral("python"))) {
+            return QStringLiteral("python");
+        }
+        if (line.contains(QStringLiteral("node")) || line.contains(QStringLiteral("deno")) || line.contains(QStringLiteral("bun"))) {
+            return QStringLiteral("js");
+        }
+        if (line.contains(QStringLiteral("sh")) || line.contains(QStringLiteral("bash")) || line.contains(QStringLiteral("zsh"))) {
+            return QStringLiteral("shell");
+        }
+    }
+    if (line.startsWith(QStringLiteral("<?xml")) || line.startsWith(QStringLiteral("<!DOCTYPE html"), Qt::CaseInsensitive)
+        || line.startsWith(QStringLiteral("<html"), Qt::CaseInsensitive) || line.startsWith(QStringLiteral("<svg"), Qt::CaseInsensitive)) {
+        return QStringLiteral("html");
+    }
+    if (line.startsWith(QStringLiteral("diff --git ")) || line.startsWith(QStringLiteral("--- a/"))) {
+        return QStringLiteral("diff");
+    }
+    return QStringLiteral("plain");
+}
+
+QVariantList TextTools::languages() const
+{
+    static const std::pair<const char *, const char *> list[] = {
+        {"plain", "Plain Text"},
+        {"cpp", "C / C++"},
+        {"rust", "Rust"},
+        {"python", "Python"},
+        {"js", "JavaScript"},
+        {"ts", "TypeScript"},
+        {"qml", "QML"},
+        {"go", "Go"},
+        {"shell", "Shell"},
+        {"json", "JSON"},
+        {"html", "HTML / XML"},
+        {"css", "CSS"},
+        {"markdown", "Markdown"},
+        {"yaml", "YAML"},
+        {"toml", "TOML / INI"},
+        {"sql", "SQL"},
+        {"diff", "Diff / Patch"},
+    };
+    QVariantList out;
+    for (const auto &entry : list) {
+        out.append(QVariantMap{
+            {QStringLiteral("id"), QString::fromLatin1(entry.first)},
+            {QStringLiteral("label"), QString::fromLatin1(entry.second)},
+        });
+    }
+    return out;
+}
+
+QVariantMap TextTools::readTextFile(const QString &path) const
+{
+    QVariantMap out;
+    QString clean = path;
+    const QUrl u(path);
+    if (u.isLocalFile()) {
+        clean = u.toLocalFile();
+    }
+    const QFileInfo fi(clean);
+    out.insert(QStringLiteral("name"), fi.fileName());
+    out.insert(QStringLiteral("path"), fi.absoluteFilePath());
+    out.insert(QStringLiteral("size"), fi.exists() ? fi.size() : 0);
+    out.insert(QStringLiteral("readonly"), fi.exists() ? !fi.isWritable() : false);
+    out.insert(QStringLiteral("missing"), !fi.exists());
+
+    if (!fi.exists()) {
+        out.insert(QStringLiteral("ok"), false);
+        out.insert(QStringLiteral("text"), QString());
+        out.insert(QStringLiteral("error"), QStringLiteral("File does not exist."));
+        return out;
+    }
+    if (fi.isDir()) {
+        out.insert(QStringLiteral("ok"), false);
+        out.insert(QStringLiteral("text"), QString());
+        out.insert(QStringLiteral("error"), QStringLiteral("Cannot open a directory as a text file."));
+        return out;
+    }
+    constexpr qint64 maxBytes = 10 * 1024 * 1024;
+    if (fi.size() > maxBytes) {
+        out.insert(QStringLiteral("ok"), false);
+        out.insert(QStringLiteral("text"), QString());
+        out.insert(QStringLiteral("error"), QStringLiteral("File is larger than 10 MB."));
+        return out;
+    }
+    QFile file(fi.absoluteFilePath());
+    if (!file.open(QIODevice::ReadOnly)) {
+        out.insert(QStringLiteral("ok"), false);
+        out.insert(QStringLiteral("text"), QString());
+        out.insert(QStringLiteral("error"), file.errorString());
+        return out;
+    }
+    const QByteArray raw = file.readAll();
+    QString text = QString::fromUtf8(raw);
+    text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    out.insert(QStringLiteral("ok"), true);
+    out.insert(QStringLiteral("text"), text);
+    out.insert(QStringLiteral("error"), QString());
+    return out;
+}
+
+QVariantMap TextTools::writeTextFile(const QString &path, const QString &text) const
+{
+    QVariantMap out;
+    QString clean = path;
+    const QUrl u(path);
+    if (u.isLocalFile()) {
+        clean = u.toLocalFile();
+    }
+    if (clean.isEmpty()) {
+        out.insert(QStringLiteral("ok"), false);
+        out.insert(QStringLiteral("error"), QStringLiteral("No file path specified."));
+        return out;
+    }
+    const QFileInfo fi(clean);
+    if (!fi.absolutePath().isEmpty()) {
+        QDir().mkpath(fi.absolutePath());
+    }
+    QSaveFile file(fi.absoluteFilePath());
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        out.insert(QStringLiteral("ok"), false);
+        out.insert(QStringLiteral("error"), file.errorString());
+        return out;
+    }
+    const QByteArray bytes = text.toUtf8();
+    if (file.write(bytes) != bytes.size()) {
+        file.cancelWriting();
+        out.insert(QStringLiteral("ok"), false);
+        out.insert(QStringLiteral("error"), file.errorString());
+        return out;
+    }
+    if (!file.commit()) {
+        out.insert(QStringLiteral("ok"), false);
+        out.insert(QStringLiteral("error"), file.errorString());
+        return out;
+    }
+    out.insert(QStringLiteral("ok"), true);
+    out.insert(QStringLiteral("error"), QString());
+    return out;
+}
+
+QString TextTools::openFileDialog(const QString &startDir) const
+{
+    QString dir = startDir;
+    if (dir.isEmpty() || !QDir(dir).exists()) {
+        dir = QStandardPaths::writableLocation(QStandardPaths::HomeLocation);
+    }
+    const QString filter = QStringLiteral(
+        "All Files (*);;"
+        "Text & Code (*.txt *.md *.rs *.py *.c *.cpp *.h *.hpp *.js *.ts *.qml *.go *.sh *.json *.yaml *.yml *.toml *.ini *.html *.css *.sql *.diff)");
+    return QFileDialog::getOpenFileName(QApplication::activeWindow(), QStringLiteral("Open File"), dir, filter);
+}
+
+QString TextTools::saveFileDialog(const QString &startDir, const QString &suggestedName) const
+{
+    QString dir = startDir;
+    if (dir.isEmpty() || !QDir(dir).exists()) {
+        dir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+        if (dir.isEmpty() || !QDir(dir).exists()) {
+            dir = QStandardPaths::writableLocation(QStandardPaths::HomeLocation);
+        }
+    }
+    const QString initial = suggestedName.isEmpty() ? dir : QDir(dir).filePath(suggestedName);
+    return QFileDialog::getSaveFileName(QApplication::activeWindow(), QStringLiteral("Save File"), initial, QStringLiteral("All Files (*)"));
+}
+
+QVariantMap TextTools::cursorLineCol(QObject *document, int position) const
+{
+    QVariantMap out;
+    QTextDocument *d = docOf(document);
+    if (!d) {
+        out.insert(QStringLiteral("line"), 1);
+        out.insert(QStringLiteral("column"), 1);
+        out.insert(QStringLiteral("lines"), 1);
+        out.insert(QStringLiteral("words"), 0);
+        out.insert(QStringLiteral("chars"), 0);
+        return out;
+    }
+    const int maxPos = qMax(0, d->characterCount() - 1);
+    const int pos = qBound(0, position, maxPos);
+    const QTextBlock cur = d->findBlock(pos);
+    const int line = cur.isValid() ? cur.blockNumber() + 1 : 1;
+    const int column = cur.isValid() ? (pos - cur.position() + 1) : 1;
+    int words = 0;
+    for (QTextBlock b = d->begin(); b.isValid(); b = b.next()) {
+        const QString t = b.text();
+        bool inWord = false;
+        for (const QChar c : t) {
+            const bool space = c.isSpace();
+            if (!space && !inWord) {
+                ++words;
+                inWord = true;
+            } else if (space) {
+                inWord = false;
+            }
+        }
+    }
+    out.insert(QStringLiteral("line"), line);
+    out.insert(QStringLiteral("column"), column);
+    out.insert(QStringLiteral("lines"), qMax(1, d->blockCount()));
+    out.insert(QStringLiteral("words"), words);
+    out.insert(QStringLiteral("chars"), maxPos);
+    return out;
+}
+
+QVariantMap TextTools::findNext(QObject *document, const QString &query, int fromPos, bool caseSensitive, bool backwards) const
+{
+    QVariantMap out{
+        {QStringLiteral("found"), false},
+        {QStringLiteral("start"), -1},
+        {QStringLiteral("end"), -1},
+        {QStringLiteral("total"), 0},
+        {QStringLiteral("index"), 0},
+    };
+    QTextDocument *d = docOf(document);
+    if (!d || query.isEmpty()) {
+        return out;
+    }
+    QTextDocument::FindFlags baseFlags;
+    if (caseSensitive) {
+        baseFlags |= QTextDocument::FindCaseSensitively;
+    }
+    QTextDocument::FindFlags searchFlags = baseFlags;
+    if (backwards) {
+        searchFlags |= QTextDocument::FindBackward;
+    }
+    const int maxPos = qMax(0, d->characterCount() - 1);
+    const int pos = qBound(0, fromPos, maxPos);
+
+    QTextCursor match = d->find(query, pos, searchFlags);
+    if (match.isNull()) {
+        match = d->find(query, backwards ? maxPos : 0, searchFlags);
+    }
+    if (match.isNull()) {
+        return out;
+    }
+
+    const int foundStart = match.selectionStart();
+    const int foundEnd = match.selectionEnd();
+    int total = 0;
+    int index = 0;
+    int scanPos = 0;
+    while (total < 50000) {
+        QTextCursor m = d->find(query, scanPos, baseFlags);
+        if (m.isNull()) {
+            break;
+        }
+        ++total;
+        if (m.selectionStart() == foundStart) {
+            index = total;
+        }
+        scanPos = qMax(m.selectionEnd(), m.selectionStart() + 1);
+        if (scanPos > maxPos) {
+            break;
+        }
+    }
+
+    out.insert(QStringLiteral("found"), true);
+    out.insert(QStringLiteral("start"), foundStart);
+    out.insert(QStringLiteral("end"), foundEnd);
+    out.insert(QStringLiteral("total"), total);
+    out.insert(QStringLiteral("index"), index);
+    return out;
+}
+
+int TextTools::replaceAll(QObject *document, const QString &query, const QString &replacement, bool caseSensitive)
+{
+    QTextDocument *d = docOf(document);
+    if (!d || query.isEmpty()) {
+        return 0;
+    }
+    QTextDocument::FindFlags flags;
+    if (caseSensitive) {
+        flags |= QTextDocument::FindCaseSensitively;
+    }
+    QTextCursor edit(d);
+    edit.beginEditBlock();
+    int count = 0;
+    int pos = 0;
+    while (true) {
+        QTextCursor match = d->find(query, pos, flags);
+        if (match.isNull()) {
+            break;
+        }
+        const int start = match.selectionStart();
+        match.insertText(replacement);
+        ++count;
+        pos = start + replacement.size();
+        if (pos > d->characterCount() - 1) {
+            break;
+        }
+    }
+    edit.endEditBlock();
+    return count;
+}
+
+QVariantMap TextTools::indentSelection(QObject *document, int start, int end, bool outdent, int spaces)
+{
+    QVariantMap out{{QStringLiteral("start"), start}, {QStringLiteral("end"), end}};
+    QTextDocument *d = docOf(document);
+    if (!d) {
+        return out;
+    }
+    const int tabWidth = qBound(1, spaces, 8);
+    const QString pad(tabWidth, QLatin1Char(' '));
+    const int maxPos = qMax(0, d->characterCount() - 1);
+    int s = qBound(0, qMin(start, end), maxPos);
+    int e = qBound(0, qMax(start, end), maxPos);
+
+    if (!outdent && s == e) {
+        QTextCursor c(d);
+        c.beginEditBlock();
+        c.setPosition(s);
+        c.insertText(pad);
+        c.endEditBlock();
+        out.insert(QStringLiteral("start"), c.position());
+        out.insert(QStringLiteral("end"), c.position());
+        return out;
+    }
+
+    QTextBlock first = d->findBlock(s);
+    QTextBlock last = d->findBlock(e);
+    if (e > s && last.isValid() && e == last.position() && last.previous().isValid()) {
+        last = last.previous();
+    }
+    std::vector<int> blockNums;
+    for (QTextBlock b = first; b.isValid(); b = b.next()) {
+        blockNums.push_back(b.blockNumber());
+        if (b == last) {
+            break;
+        }
+    }
+
+    int firstDelta = 0;
+    int totalDelta = 0;
+    QTextCursor edit(d);
+    edit.beginEditBlock();
+    for (std::size_t idx = 0; idx < blockNums.size(); ++idx) {
+        const QTextBlock b = d->findBlockByNumber(blockNums[idx]);
+        if (!b.isValid()) {
+            continue;
+        }
+        QTextCursor c(d);
+        c.setPosition(b.position());
+        if (!outdent) {
+            c.insertText(pad);
+            if (idx == 0) {
+                firstDelta = pad.size();
+            }
+            totalDelta += pad.size();
+        } else {
+            const QString t = b.text();
+            int remove = 0;
+            if (!t.isEmpty() && t.at(0) == QLatin1Char('\t')) {
+                remove = 1;
+            } else {
+                while (remove < tabWidth && remove < t.size() && t.at(remove) == QLatin1Char(' ')) {
+                    ++remove;
+                }
+            }
+            if (remove > 0) {
+                c.setPosition(b.position() + remove, QTextCursor::KeepAnchor);
+                c.removeSelectedText();
+                if (idx == 0) {
+                    firstDelta = -remove;
+                }
+                totalDelta -= remove;
+            }
+        }
+    }
+    edit.endEditBlock();
+
+    const int newMax = qMax(0, d->characterCount() - 1);
+    const int newStart = qBound(0, s == e ? s + firstDelta : qMax(first.position(), s + firstDelta), newMax);
+    const int newEnd = qBound(newStart, e + totalDelta, newMax);
+    out.insert(QStringLiteral("start"), newStart);
+    out.insert(QStringLiteral("end"), newEnd);
+    return out;
+}
+
+int TextTools::autoIndentNewline(QObject *document, int position, int spaces)
+{
+    QTextDocument *d = docOf(document);
+    if (!d) {
+        return position;
+    }
+    const int tabWidth = qBound(1, spaces, 8);
+    const int maxPos = qMax(0, d->characterCount() - 1);
+    const int pos = qBound(0, position, maxPos);
+    const QTextBlock b = d->findBlock(pos);
+    const QString text = b.text();
+    const int col = qBound(0, pos - b.position(), text.size());
+
+    int lead = 0;
+    while (lead < col && (text.at(lead) == QLatin1Char(' ') || text.at(lead) == QLatin1Char('\t'))) {
+        ++lead;
+    }
+    QString indent = text.left(lead);
+    const QString before = text.left(col).trimmed();
+    if (before.endsWith(QLatin1Char('{')) || before.endsWith(QLatin1Char(':'))
+        || before.endsWith(QLatin1Char('(')) || before.endsWith(QLatin1Char('['))) {
+        indent += indent.contains(QLatin1Char('\t')) ? QStringLiteral("\t") : QString(tabWidth, QLatin1Char(' '));
+    }
+
+    QTextCursor c(d);
+    c.beginEditBlock();
+    c.setPosition(pos);
+    c.insertText(QLatin1Char('\n') + indent);
+    c.endEditBlock();
+    return c.position();
+}
+
+QVariantList TextTools::visibleLines(QObject *document, qreal contentY, qreal viewportHeight, qreal fallbackLineHeight) const
+{
+    QVariantList out;
+    QTextDocument *d = docOf(document);
+    if (!d) {
+        return out;
+    }
+    const qreal lh = fallbackLineHeight > 0 ? fallbackLineHeight : 20.0;
+    const qreal minY = contentY - 80.0;
+    const qreal maxY = contentY + viewportHeight + 80.0;
+
+    for (QTextBlock b = d->begin(); b.isValid(); b = b.next()) {
+        qreal y = b.blockNumber() * lh;
+        qreal h = lh;
+        if (QTextLayout *tl = b.layout(); tl && tl->lineCount() > 0) {
+            y = tl->position().y();
+            const qreal bh = tl->boundingRect().height();
+            if (bh > 0) {
+                h = bh;
+            }
+        }
+        if (y + h < minY) {
+            continue;
+        }
+        if (y > maxY) {
+            break;
+        }
+        out.append(QVariantMap{
+            {QStringLiteral("line"), b.blockNumber() + 1},
+            {QStringLiteral("y"), y},
+            {QStringLiteral("h"), h},
+        });
+    }
+    return out;
+}
+
+QVariantMap TextTools::blockGeometry(QObject *document, int position, qreal fallbackLineHeight) const
+{
+    QVariantMap out{{QStringLiteral("line"), 1}, {QStringLiteral("y"), 0.0}, {QStringLiteral("h"), fallbackLineHeight > 0 ? fallbackLineHeight : 20.0}};
+    QTextDocument *d = docOf(document);
+    if (!d) {
+        return out;
+    }
+    const qreal lh = fallbackLineHeight > 0 ? fallbackLineHeight : 20.0;
+    const int pos = qBound(0, position, qMax(0, d->characterCount() - 1));
+    const QTextBlock b = d->findBlock(pos);
+    if (!b.isValid()) {
+        return out;
+    }
+    qreal y = b.blockNumber() * lh;
+    qreal h = lh;
+    if (QTextLayout *tl = b.layout(); tl && tl->lineCount() > 0) {
+        y = tl->position().y();
+        const qreal bh = tl->boundingRect().height();
+        if (bh > 0) {
+            h = bh;
+        }
+    }
+    out.insert(QStringLiteral("line"), b.blockNumber() + 1);
+    out.insert(QStringLiteral("y"), y);
+    out.insert(QStringLiteral("h"), h);
+    return out;
+}
+
+void TextTools::clearUndo(QObject *document)
+{
+    QTextDocument *d = docOf(document);
+    if (d) {
+        d->clearUndoRedoStacks();
+        d->setModified(false);
+    }
 }

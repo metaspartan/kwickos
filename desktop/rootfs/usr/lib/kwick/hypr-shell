@@ -14,6 +14,19 @@ mode() { kwick-layout appearance 2>/dev/null || echo dark; }
 dms_bin() { echo "$data/dms/$DMS_VER/bin/dms"; }
 dms_dir() { echo "$data/dms/$DMS_VER/dms"; }
 
+tablet_hide_dock() {
+	[ -r "$cfg/touch" ] || return 1
+	_tn=no
+	_hs=on
+	while IFS='=' read -r _k _v; do
+		case $_k in
+		tabletnow) _tn=$_v ;;
+		homescreen) _hs=$_v ;;
+		esac
+	done <"$cfg/touch"
+	[ "$_tn" = yes ] && [ "$_hs" != off ]
+}
+
 ready() {
 	case $1 in
 	waybar) command -v waybar >/dev/null 2>&1 ;;
@@ -55,8 +68,10 @@ start_waybar() {
 	C=${XDG_CONFIG_HOME:-$HOME/.config}
 	(swaybg -m fill -i "$cfg/wallpaper" >/dev/null 2>&1 &)
 	(waybar -c "$C/waybar/hyprland.jsonc" -s "$C/waybar/style.css" >/dev/null 2>&1 &)
-	[ -f "$C/waybar/dock.jsonc" ] && (waybar -c "$C/waybar/dock.jsonc" -s "$C/waybar/dock.css" >/dev/null 2>&1 &)
-	(setsid /usr/lib/kwick/dock-watch >/dev/null 2>&1 &)
+	if ! tablet_hide_dock && [ -f "$C/waybar/dock.jsonc" ]; then
+		(waybar -c "$C/waybar/dock.jsonc" -s "$C/waybar/dock.css" >/dev/null 2>&1 &)
+		(setsid /usr/lib/kwick/dock-watch >/dev/null 2>&1 &)
+	fi
 	(mako >/dev/null 2>&1 &)
 }
 

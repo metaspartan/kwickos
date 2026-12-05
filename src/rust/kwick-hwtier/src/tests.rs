@@ -80,6 +80,41 @@ fn scale_choices() {
 }
 
 #[test]
+fn arm_sbc_and_older_laptops() {
+    let (m, n) = parse_cpuinfo("processor\t: 0\nCPU part\t: 0xd03\nprocessor\t: 1\nCPU part\t: 0xd03\nprocessor\t: 2\nCPU part\t: 0xd03\nprocessor\t: 3\nCPU part\t: 0xd03\n");
+    assert_eq!(n, 4);
+    assert_eq!(m, "Cortex-A53");
+    assert!(cpu_low(&cpu(&m, n, 1400)));
+
+    let (m_big, n_big) = parse_cpuinfo("processor\t: 0\nCPU part\t: 0xd05\nprocessor\t: 1\nCPU part\t: 0xd0b\nprocessor\t: 2\nCPU part\t: 0xd0b\nprocessor\t: 3\nCPU part\t: 0xd0b\n");
+    assert_eq!(n_big, 4);
+    assert!(m_big.is_empty());
+    assert!(!cpu_low(&cpu(&m_big, n_big, 2400)));
+
+    let p_a55 = Probe {
+        cpu: cpu("Cortex-A55", 4, 2000),
+        ram_mb: 4000,
+        gpu: Some(Gpu { driver: "panfrost".into(), vendor: 0, device: 0, render: Render::Hardware }),
+    };
+    assert_eq!(verdict(&p_a55).reasons, vec!["cpu"]);
+
+    let p_core2 = Probe {
+        cpu: cpu("Intel(R) Core(TM)2 Quad CPU Q6600 @ 2.40GHz", 4, 2400),
+        ram_mb: 4000,
+        gpu: Some(Gpu { driver: "nouveau".into(), vendor: 0x10de, device: 0x0640, render: Render::Hardware }),
+    };
+    assert_eq!(verdict(&p_core2).reasons, vec!["cpu"]);
+
+    assert!(!cpu_low(&cpu("Cortex-A72", 4, 2000)));
+    assert!(!cpu_low(&cpu("Cortex-A76", 4, 2400)));
+    assert!(!cpu_low(&cpu("Cortex-A510", 4, 2200)));
+    assert!(cpu_low(&cpu("ARMv7 Processor rev 5 (Cortex-A7)", 4, 2000)));
+
+    assert_eq!(classify_renderer("Mali-G31 (Panfrost)"), "low");
+    assert_eq!(classify_renderer("Adreno (TM) 405"), "low");
+}
+
+#[test]
 fn edid_detailed_timing() {
     let mut e = vec![0u8; 128];
     e[0..8].copy_from_slice(&[0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00]);

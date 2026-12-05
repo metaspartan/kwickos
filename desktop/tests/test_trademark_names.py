@@ -13,7 +13,7 @@ BANNED = [
     r"Control Cent(?:er|re)", r"Task Manager", r"Start [Mm]enu", r"(?<!Kwick )Snap Layouts", r"Task [Vv]iew", r"Windows Hello",
     r"\bAero\b", r"Copilot", r"Segoe", r"SF Pro", r"SF Mono", r"San Francisco", r"\bRetina\b", r"Magic (?:Mouse|Trackpad)",
     r"(?<![-\w])Fluent\b(?![.(\w])", r"KwickOS (?:macOS|Windows|Linux)\b", r"name: \"(?:Linux|Windows|macOS)\"",
-    r"Photoshop",
+    r"Photoshop", r"Force Quit", r"Cover Flow", r"\biOS\b", r"\biPadOS\b",
 ]
 PATTERN = re.compile("|".join("(?:%s)" % b for b in BANNED))
 

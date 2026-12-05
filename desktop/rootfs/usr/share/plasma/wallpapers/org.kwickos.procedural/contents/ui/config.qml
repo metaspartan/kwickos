@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import QtQuick.Controls as QQC2
 import QtQuick.Effects
 import QtQuick.Layouts
@@ -179,7 +180,7 @@ Kirigami.FormLayout {
     Timer {
         interval: 33
         repeat: true
-        running: root.cfg_Animate && root.visible
+        running: root.cfg_Animate && root.visible && (!root.Window.window || root.Window.window.active)
         onTriggered: root.previewClock += 0.033 * root.along(root.selected ? root.selected.speed : null, root.cfg_Speed)
     }
 

@@ -6,7 +6,7 @@ export PATH LC_ALL DEBIAN_FRONTEND
 
 VAR=${KWICK_STORE_STATE:-/var/lib/kwick/store}
 UPD=${KWICK_UPDATE_DIR:-/var/lib/kwick/update}
-PROTECT="kwick-desktop kwick-essentials kwick-base kwick-update kwick-gpu kwick-gaming kwick-hyprland"
+PROTECT="kwick-desktop kwick-essentials kwick-base kwick-update kwick-gpu kwick-gaming kwick-hyprland elogind libpam-elogind sddm plasma-desktop kwin-wayland network-manager"
 
 usage() {
 	cat <<'EOF'
@@ -139,6 +139,16 @@ protected() {
 	return 1
 }
 
+apt_safe_check() {
+	plan=$(DEBIAN_FRONTEND=noninteractive apt-get -s install "$@" 2>&1) || return 0
+	bad=$(printf '%s\n' "$plan" | grep -E '^(Remv (kwick-|elogind|libpam-elogind|sddm|plasma-desktop|kwin-wayland|network-manager)|Inst (systemd|systemd-sysv|systemd-zram-generator) )' | head -n 5)
+	if [ -n "$bad" ]; then
+		printf 'kwick-store: refusing apt install that would remove desktop/session packages or install systemd:\n%s\n' "$bad" >&2
+		return 1
+	fi
+	return 0
+}
+
 apt_remove_guard() {
 	protected "$1" && die "$1 is part of KwickOS and cannot be removed here"
 	plan=$(apt-get -s remove "$1" 2>&1) || die "$(printf '%s\n' "$plan" | grep -E '^E:' | tail -n 1 | sed 's/^E: //')"
@@ -160,6 +170,7 @@ install:apt)
 	[ $# = 1 ] && valid pkg "$1" || die "expected one package name"
 	command -v apt-get >/dev/null || die "apt-get is not available"
 	job_begin install "apt:$1" "Preparing $1…"
+	if ! apt_safe_check "$1"; then job_end 1 "installing $1 would remove desktop/session packages or install systemd"; fi
 	if run_fed apt apt-get install -y "$1"; then job_end 0 "Installed $1"; else job_end 1 "$(last_error)"; fi
 	;;
 remove:apt)
@@ -172,6 +183,7 @@ update:apt)
 	[ $# -ge 1 ] || die "expected package names"
 	for p; do valid pkg "$p" || die "invalid package name '$p'"; done
 	job_begin update "apt:$1" "Preparing updates…"
+	if ! apt_safe_check --only-upgrade "$@"; then job_end 1 "updating $* would remove desktop/session packages or install systemd"; fi
 	if run_fed apt apt-get install -y --only-upgrade "$@"; then job_end 0 "Updated $*"; else job_end 1 "$(last_error)"; fi
 	;;
 install:flatpak)

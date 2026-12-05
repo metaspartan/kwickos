@@ -30,18 +30,40 @@ put() {
   { grep -v "^$1=" "$conf" 2>/dev/null; echo "$1=$2"; } > "$conf.new" && mv -f "$conf.new" "$conf"
 }
 
-tablet=$(get tablet auto)
-osk=$(get osk on)
-rotation=$(get rotation auto)
-targets=$(get targets auto)
-size=$(get size standard)
-hold=$(get hold on)
-edges_on=$(get edges on)
-tap=$(get tap on)
-apps=$(get apps on)
-swipes=$(get swipes on)
-homescreen=$(get homescreen on)
-layout=$(kwick-layout 2>/dev/null || echo macos)
+tablet=auto
+osk=on
+rotation=auto
+targets=auto
+size=standard
+hold=on
+edges_on=on
+tap=on
+apps=on
+swipes=on
+homescreen=on
+tabletnow=no
+if [ -r "$conf" ]; then
+  while IFS='=' read -r _k _v; do
+    case $_k in
+      tablet) [ -n "$_v" ] && tablet=$_v ;;
+      osk) [ -n "$_v" ] && osk=$_v ;;
+      rotation) [ -n "$_v" ] && rotation=$_v ;;
+      targets) [ -n "$_v" ] && targets=$_v ;;
+      size) [ -n "$_v" ] && size=$_v ;;
+      hold) [ -n "$_v" ] && hold=$_v ;;
+      edges) [ -n "$_v" ] && edges_on=$_v ;;
+      tap) [ -n "$_v" ] && tap=$_v ;;
+      apps) [ -n "$_v" ] && apps=$_v ;;
+      swipes) [ -n "$_v" ] && swipes=$_v ;;
+      homescreen) [ -n "$_v" ] && homescreen=$_v ;;
+      tabletnow) [ -n "$_v" ] && tabletnow=$_v ;;
+    esac
+  done < "$conf"
+fi
+
+layout=
+[ -r "$cfg/kwick/layout" ] && read -r layout < "$cfg/kwick/layout"
+[ -n "$layout" ] || layout=$(kwick-layout 2>/dev/null || echo macos)
 
 session() {
   if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then echo hyprland
@@ -90,11 +112,7 @@ swipesnow() { [ "$de" = kde ] && [ "$swipes" = on ] && [ "$edges_on" = on ] && t
 edges() {
   [ "$edges_on" = off ] && { echo "- None None None"; return; }
   if swipesnow; then
-    case $layout in
-      macos) echo "- None None None" ;;
-      windows) echo "6 None None None" ;;
-      *) echo "- ApplicationLauncher None None" ;;
-    esac
+    echo "- None None None"
     return
   fi
   case $layout in
@@ -192,31 +210,109 @@ pad_actions() {
   esac
 }
 
+shade_set() {
+  sf=$cfg/kwick/shade
+  seq=0
+  if [ -r "$sf" ]; then
+    while IFS='=' read -r _sk _sv; do
+      [ "$_sk" = seq ] && seq=$_sv
+    done < "$sf"
+  fi
+  case $seq in *[!0-9]*|'') seq=0 ;; esac
+  seq=$((seq + 1))
+  mkdir -p "${sf%/*}"
+  printf 'active=%s\nseq=%s\n' "$1" "$seq" > "$sf.new" && mv -f "$sf.new" "$sf"
+}
+
+open_widget_chain() {
+  appletsrc=$cfg/plasma-org.kde.plasma.desktop-appletsrc
+  if [ -f "$appletsrc" ]; then
+    for w in "$@"; do
+      if grep -qs "^plugin=$w$" "$appletsrc"; then
+        kwick-keys widget "$w" >/dev/null 2>&1 && return 0
+      fi
+    done
+  fi
+  for w in "$@"; do
+    kwick-keys widget "$w" >/dev/null 2>&1 && return 0
+  done
+  return 1
+}
+
 widget() {
   case $layout:$1 in
-    macos:quick) w=org.kwickos.controlcenter ;;
-    macos:*) w=org.kwickos.clock ;;
-    windows:quick) w=org.kwickos.quicksettings ;;
-    windows:*) w=org.kwickos.notificationcenter ;;
-    *) w=org.kde.plasma.systemtray ;;
+    macos:quick) open_widget_chain org.kwickos.controlcenter org.kwickos.quicksettings org.kde.plasma.systemtray ;;
+    macos:*) open_widget_chain org.kwickos.clock org.kwickos.notificationcenter org.kde.plasma.systemtray ;;
+    windows:quick|linux:quick|*:quick) open_widget_chain org.kwickos.quicksettings org.kwickos.controlcenter org.kde.plasma.systemtray ;;
+    *) open_widget_chain org.kwickos.notificationcenter org.kwickos.clock org.kde.plasma.systemtray ;;
   esac
-  kwick-keys widget "$w" >/dev/null 2>&1
 }
 
 do_action() {
   case $1 in
-    overview) swipesnow || kwq org.kde.kglobalaccel /component/kwin org.kde.kglobalaccel.Component.invokeShortcut Overview ;;
+    overview)
+      shade_set none
+      case $de in
+        kde) swipesnow || kwq org.kde.kglobalaccel /component/kwin org.kde.kglobalaccel.Component.invokeShortcut Overview ;;
+        gnome) gdbus call --session --timeout 3 --dest org.gnome.Shell --object-path /org/gnome/Shell --method org.freedesktop.DBus.Properties.Set org.gnome.Shell OverviewActive "<true>" >/dev/null 2>&1 || true ;;
+        hyprland|sway) command -v kwick-apps >/dev/null 2>&1 && kwick-apps show >/dev/null 2>&1 || true ;;
+      esac ;;
     home)
+      shade_set none
       if command -v gdbus >/dev/null 2>&1 && gdbus call --session --timeout 3 --dest org.kwickos.Apps --object-path /Apps --method org.kwickos.Apps.Home >/dev/null 2>&1; then
         true
       elif command -v kwick-apps >/dev/null 2>&1; then
         kwick-apps show >/dev/null 2>&1
       fi ;;
-    quicksettings) widget quick ;;
-    notifications) widget notes ;;
+    back|dismiss)
+      shade_set none ;;
+    quicksettings)
+      shade_set quicksettings
+      case $de in
+        kde) widget quick ;;
+        hyprland|sway)
+          if pgrep -x noctalia >/dev/null 2>&1 && command -v noctalia >/dev/null 2>&1; then
+            noctalia msg control-center-toggle >/dev/null 2>&1 || kwick-settings >/dev/null 2>&1 &
+          elif command -v kwick-settings >/dev/null 2>&1; then
+            kwick-settings >/dev/null 2>&1 &
+          fi ;;
+        gnome) command -v kwick-settings >/dev/null 2>&1 && kwick-settings >/dev/null 2>&1 & ;;
+      esac ;;
+    notifications)
+      shade_set notifications
+      case $de in
+        kde) widget notes ;;
+        hyprland|sway)
+          if command -v swaync-client >/dev/null 2>&1; then
+            swaync-client -t >/dev/null 2>&1
+          elif command -v makoctl >/dev/null 2>&1; then
+            makoctl restore >/dev/null 2>&1
+          elif command -v kwick-settings >/dev/null 2>&1; then
+            kwick-settings >/dev/null 2>&1 &
+          fi ;;
+        gnome)
+          if command -v gdbus >/dev/null 2>&1; then
+            gdbus call --session --timeout 3 --dest org.gnome.Shell --object-path /org/gnome/Shell --method org.gnome.Shell.Eval "Main.panel.statusArea.dateMenu.menu.toggle()" >/dev/null 2>&1 || { command -v kwick-settings >/dev/null 2>&1 && kwick-settings >/dev/null 2>&1 & }
+          elif command -v kwick-settings >/dev/null 2>&1; then
+            kwick-settings >/dev/null 2>&1 &
+          fi ;;
+      esac ;;
     exposeclass) kwq org.kde.kglobalaccel /component/kwin org.kde.kglobalaccel.Component.invokeShortcut ExposeClass ;;
-    desktop) kwq org.kde.kglobalaccel /component/kwin org.kde.kglobalaccel.Component.invokeShortcut "Show Desktop" ;;
-    search) kwq org.kde.kglobalaccel /component/kwick_spotlight org.kde.kglobalaccel.Component.invokeShortcut toggle || kwq org.kde.krunner /App org.kde.krunner.App.display ;;
+    desktop)
+      shade_set none
+      kwq org.kde.kglobalaccel /component/kwin org.kde.kglobalaccel.Component.invokeShortcut "Show Desktop" ;;
+    search)
+      shade_set none
+      case $de in
+        kde) kwq org.kde.kglobalaccel /component/kwick_spotlight org.kde.kglobalaccel.Component.invokeShortcut toggle || kwq org.kde.krunner /App org.kde.krunner.App.display ;;
+        gnome)
+          if command -v kwick-search >/dev/null 2>&1; then
+            kwick-search >/dev/null 2>&1 &
+          elif command -v gdbus >/dev/null 2>&1; then
+            gdbus call --session --timeout 3 --dest org.gnome.Shell --object-path /org/gnome/Shell --method org.freedesktop.DBus.Properties.Set org.gnome.Shell OverviewActive "<true>" >/dev/null 2>&1
+          fi ;;
+        hyprland|sway) command -v kwick-search >/dev/null 2>&1 && kwick-search >/dev/null 2>&1 & ;;
+      esac ;;
   esac
 }
 
@@ -252,7 +348,16 @@ dock_kde() {
       mkdir -p "${saved%/*}"
       printf 'removed\n' > "$saved"
     fi
-    kwq org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript 'panels().forEach(function (p) { if (p.location !== "top") { p.remove(); } });'
+    if [ "$layout" = macos ]; then
+      kwq org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript 'panels().forEach(function (p) { if (p.location !== "top") { p.remove(); } });'
+    else
+      js=${KWICK_PLASMA_DIR:-/usr/share/kwick/plasma}/$layout.js
+      if [ -f "$js" ]; then
+        kwq org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "$(printf 'var KWICK_TABLET_HIDE_DOCK = true;\n'; cat "$js")"
+      else
+        kwq org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript 'panels().forEach(function (p) { if (p.location !== "top") { p.remove(); } });'
+      fi
+    fi
   elif [ -f "$saved" ]; then
     rm -f "$saved"
     if [ "$layout" = macos ] && command -v kwick-dock >/dev/null 2>&1; then
@@ -528,12 +633,55 @@ apply_kde() {
 }
 
 apply_gnome() {
+  ta=$(yn tabletactive)
   gsettings set org.gnome.settings-daemon.peripherals.touchscreen orientation-lock "$([ "$rotation" = locked ] && echo true || echo false)" 2>/dev/null
   gsettings set org.gnome.desktop.peripherals.touchpad tap-to-click "$([ "$tap" = off ] && echo false || echo true)" 2>/dev/null
+  if [ "$osk" = on ] && { [ "$ta" = yes ] || hasdev TOUCHSCREEN; }; then
+    gsettings set org.gnome.desktop.a11y.applications screen-keyboard-enabled true 2>/dev/null
+  elif [ "$osk" = off ] || [ "$tablet" = off ]; then
+    gsettings set org.gnome.desktop.a11y.applications screen-keyboard-enabled false 2>/dev/null
+  fi
+  am_saved=$cfg/kwick/gnome-tablet-automax
+  if [ "$ta" = yes ] && [ "$apps" = on ]; then
+    if [ ! -f "$am_saved" ]; then
+      prev_am=$(gsettings get org.gnome.mutter auto-maximize 2>/dev/null)
+      mkdir -p "${am_saved%/*}"
+      printf '%s\n' "${prev_am:-false}" > "$am_saved"
+    fi
+    gsettings set org.gnome.mutter auto-maximize true 2>/dev/null
+  elif [ -f "$am_saved" ]; then
+    prev_am=$(cat "$am_saved" 2>/dev/null)
+    rm -f "$am_saved"
+    [ "$prev_am" = true ] || prev_am=false
+    gsettings set org.gnome.mutter auto-maximize "$prev_am" 2>/dev/null
+  fi
+  dock_saved=$cfg/kwick/gnome-tablet-dock
+  if [ "$ta" = yes ] && [ "$homescreen" = on ]; then
+    if gsettings list-schemas 2>/dev/null | grep -qx org.gnome.shell.extensions.dash-to-dock; then
+      if [ ! -f "$dock_saved" ]; then
+        prev_df=$(gsettings get org.gnome.shell.extensions.dash-to-dock dock-fixed 2>/dev/null)
+        prev_ah=$(gsettings get org.gnome.shell.extensions.dash-to-dock autohide 2>/dev/null)
+        mkdir -p "${dock_saved%/*}"
+        printf '%s %s\n' "${prev_df:-true}" "${prev_ah:-false}" > "$dock_saved"
+      fi
+      gsettings set org.gnome.shell.extensions.dash-to-dock dock-fixed false 2>/dev/null
+      gsettings set org.gnome.shell.extensions.dash-to-dock autohide true 2>/dev/null
+    fi
+  elif [ -f "$dock_saved" ]; then
+    read -r prev_df prev_ah < "$dock_saved" 2>/dev/null || true
+    rm -f "$dock_saved"
+    if gsettings list-schemas 2>/dev/null | grep -qx org.gnome.shell.extensions.dash-to-dock; then
+      [ "$prev_df" = false ] || prev_df=true
+      [ "$prev_ah" = true ] || prev_ah=false
+      gsettings set org.gnome.shell.extensions.dash-to-dock dock-fixed "$prev_df" 2>/dev/null
+      gsettings set org.gnome.shell.extensions.dash-to-dock autohide "$prev_ah" 2>/dev/null
+    fi
+  fi
   true
 }
 
 apply_tiling() {
+  ta=$(yn tabletactive)
   f=$(hyprfingers)
   st=$([ "$edges_on" = off ] && echo false || echo true)
   tc=$([ "$tap" = off ] && echo false || echo true)
@@ -552,12 +700,47 @@ input {
   }
 }
 CONF
+  apps_saved=$cfg/kwick/tiling-tablet-apps
+  if [ "$ta" = yes ] && [ "$apps" = on ]; then
+    cat >> "$h/kwick-touch.conf" <<'CONF'
+general {
+  gaps_in = 0
+  gaps_out = 0
+  border_size = 0
+}
+CONF
+    mkdir -p "${apps_saved%/*}"
+    printf 'on\n' > "$apps_saved"
+  fi
   if [ "$de" = sway ] && command -v swaymsg >/dev/null 2>&1; then
     swaymsg "input type:touchpad tap $([ "$tap" = off ] && echo disabled || echo enabled)" >/dev/null 2>&1
   fi
   if [ "$de" = hyprland ] && command -v hyprctl >/dev/null 2>&1; then
-    hyprctl --batch "keyword gestures:workspace_swipe_fingers $f ; keyword gestures:workspace_swipe_touch $st ; keyword input:touchpad:tap-to-click $tc" >/dev/null 2>&1
+    if [ "$ta" = yes ] && [ "$apps" = on ]; then
+      hyprctl --batch "keyword gestures:workspace_swipe_fingers $f ; keyword gestures:workspace_swipe_touch $st ; keyword input:touchpad:tap-to-click $tc ; keyword general:gaps_in 0 ; keyword general:gaps_out 0 ; keyword general:border_size 0" >/dev/null 2>&1
+    else
+      hyprctl --batch "keyword gestures:workspace_swipe_fingers $f ; keyword gestures:workspace_swipe_touch $st ; keyword input:touchpad:tap-to-click $tc" >/dev/null 2>&1
+      if [ -f "$apps_saved" ]; then
+        rm -f "$apps_saved"
+        hyprctl reload >/dev/null 2>&1
+      fi
+    fi
     daemon rotated "$([ "$rotation" = auto ] && echo on || echo off)"
+  elif [ "$ta" != yes ] || [ "$apps" != on ]; then
+    rm -f "$apps_saved"
+  fi
+  dock_saved=$cfg/kwick/tiling-tablet-dock
+  if [ "$ta" = yes ] && [ "$homescreen" = on ]; then
+    mkdir -p "${dock_saved%/*}"
+    printf 'removed\n' > "$dock_saved"
+    pkill -f 'waybar.*dock\.jsonc' 2>/dev/null
+    pkill -f kwick-dock-watch 2>/dev/null
+  elif [ -f "$dock_saved" ]; then
+    rm -f "$dock_saved"
+    if live && [ -f "$cfg/waybar/dock.jsonc" ] && pgrep -x waybar >/dev/null 2>&1 && ! pgrep -f 'waybar.*dock\.jsonc' >/dev/null 2>&1; then
+      (waybar -c "$cfg/waybar/dock.jsonc" -s "$cfg/waybar/dock.css" >/dev/null 2>&1 &)
+      [ -x /usr/lib/kwick/dock-watch ] && (setsid /usr/lib/kwick/dock-watch >/dev/null 2>&1 &)
+    fi
   fi
   if [ "$osk" = on ] && { hasdev TOUCHSCREEN || [ "$tablet" = on ]; }; then live && { pkill -x "$wvkbd" 2>/dev/null; sleep 0.2; wvkbd_start; }; else pkill -x "$wvkbd" 2>/dev/null; fi
   pkill -RTMIN+8 -x waybar 2>/dev/null
@@ -565,17 +748,17 @@ CONF
 }
 
 mark_tablet() {
-  [ "$(get tabletnow no)" = "$1" ] || put tabletnow "$1"
+  [ "$tabletnow" = "$1" ] || { tabletnow=$1; put tabletnow "$1"; }
 }
 
 apply() {
-  case $de in
-    kde) apply_kde "${1:-}" ;; gnome) apply_gnome ;; hyprland|sway) apply_tiling ;;
-  esac
   case $tablet in
     on) mark_tablet yes ;;
     off) mark_tablet no ;;
     *) if hasdev TOUCHSCREEN; then mark_tablet "$(yn tabletactive)"; else mark_tablet no; fi ;;
+  esac
+  case $de in
+    kde) apply_kde "${1:-}" ;; gnome) apply_gnome ;; hyprland|sway) apply_tiling ;;
   esac
 }
 

@@ -165,6 +165,14 @@ private:
     void release();
     void held();
     void topRelease();
+    void clearTopTracking();
+    bool topIsRight(Output *output) const;
+    qreal topThreshold() const;
+    QRectF topPreviewRect(Output *output) const;
+    QRectF topScrimRect(Output *output) const;
+    QRect topPreviewDamageRect(Output *output) const;
+    bool ensureTopTexture(bool right, bool armed, qreal dpr);
+    void drawTopPreview(const RenderTarget &renderTarget, const RenderViewport &viewport, Output *screen);
     void complete();
     void goHome(int durationMs);
     void resetMultiTouch();
@@ -239,6 +247,13 @@ private:
     QPointF m_topStart;
     QPointF m_topDelta;
     QPointer<Output> m_topOutput;
+    QRect m_topDamage;
+    std::unique_ptr<GLTexture> m_topTexture;
+    bool m_topTexRight = false;
+    bool m_topTexArmed = false;
+    bool m_topTexDark = true;
+    bool m_topTexLean = false;
+    qreal m_topTexScale = 0.0;
 
     QPointer<Window> m_homeBarWindow;
     QRectF m_homeBarPainted;

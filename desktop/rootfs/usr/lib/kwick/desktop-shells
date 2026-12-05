@@ -173,6 +173,16 @@ fetch() {
 	curl -fsSL --retry 3 -o "$2" "$1"
 }
 
+apt_safe_check() {
+	plan=$(DEBIAN_FRONTEND=noninteractive apt-get -s install "$@" 2>&1) || return 0
+	bad=$(printf '%s\n' "$plan" | grep -E '^(Remv (kwick-|elogind|libpam-elogind|sddm|plasma-desktop|kwin-wayland|network-manager)|Inst (systemd|systemd-sysv|systemd-zram-generator) )' | head -n 5)
+	if [ -n "$bad" ]; then
+		printf 'kwick-desktop: refusing apt install that would remove desktop/session packages or install systemd:\n%s\n' "$bad" >&2
+		return 1
+	fi
+	return 0
+}
+
 install_system() {
 	meta "$1" || die "unknown desktop shell: $1"
 	[ "$(id -u)" -eq 0 ] || die "install-system needs root"
@@ -185,8 +195,10 @@ install_system() {
 	noctalia) pk="$(kwick_desktop_pkgs hyprland) kwick-noctalia" ;;
 	esac
 	say "installing $pk"
+	apt_safe_check $pk || die "refused unsafe install for $pk"
 	if ! apt-get install -y -q $pk </dev/null; then
 		apt-get update -q </dev/null >/dev/null 2>&1
+		apt_safe_check $pk || die "refused unsafe install for $pk"
 		apt-get install -y -q $pk </dev/null || die "could not install $pk"
 	fi
 }

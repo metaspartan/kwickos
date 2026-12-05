@@ -9,7 +9,7 @@ controllers_state() {
 }
 
 controllers_install() {
-  apt_get steam-devices game-devices-udev joystick jstest-gtk || return 1
+  apt_get steam-devices joystick jstest-gtk || return 1
   put /etc/udev/rules.d/70-kwick-gaming-input.rules <<'EOF'
 KERNEL=="uinput", SUBSYSTEM=="misc", OPTIONS+="static_node=uinput", TAG+="uaccess", GROUP="input", MODE="0660"
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="054c", TAG+="uaccess"

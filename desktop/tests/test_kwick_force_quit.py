@@ -33,7 +33,22 @@ class Files(unittest.TestCase):
         apps = os.path.join(ROOT, "usr", "share", "applications")
         for name, want in (("kwick-force-quit.desktop", "Exec=kwick-force-quit\n"), ("kwick-force-quit-hotkey.desktop", "Exec=kwick-force-quit --hotkey\n")):
             with open(os.path.join(apps, name), encoding="utf-8") as f:
-                self.assertIn(want, f.read())
+                text = f.read()
+            self.assertIn(want, text)
+            self.assertIn("Name=Force Exit Applications\n", text)
+            self.assertNotIn("Force Quit", text)
+        with open(os.path.join(apps, "kwick-force-quit.desktop"), encoding="utf-8") as f:
+            fq = f.read()
+        self.assertIn("force exit", fq)
+        self.assertIn("force quit", fq)
+        for name in ("kwick-homebrew.desktop", "kwick-gaming.desktop", "kwick-force-quit.desktop", "kwick-force-quit-hotkey.desktop"):
+            with open(os.path.join(apps, name), encoding="utf-8") as f:
+                self.assertRegex(f.read(), r"(?m)^NoDisplay=true$", name)
+        with open(os.path.join(DATA, "ForceQuit.qml"), encoding="utf-8") as f:
+            qml = f.read()
+        self.assertIn("Force Exit Applications", qml)
+        self.assertIn('"Force Exit"', qml)
+        self.assertNotIn("Force Quit", qml)
 
     def test_crate_replaces_the_script(self):
         with open(os.path.join(CRATE, "install-path"), encoding="utf-8") as f:
@@ -132,7 +147,7 @@ class Sandbox(unittest.TestCase):
     def test_usage_and_unknown_commands(self):
         code, out, err = self.fq("--help")
         self.assertEqual(code, 0)
-        self.assertTrue(out.startswith("usage: kwick-force-quit [open]           the Force Quit Applications window\n"))
+        self.assertTrue(out.startswith("usage: kwick-force-quit [open]           the Force Exit Applications window\n"))
         self.assertEqual(len(out.splitlines()), 5)
         code, out2, _ = self.fq("bogus")
         self.assertEqual((code, out2), (2, out))
@@ -292,7 +307,7 @@ class Sandbox(unittest.TestCase):
     def test_relaunch_desktop_restarts_plasmashell_with_a_clean_environment(self):
         shell = self.named("plasmashell")
         self.stub("kstart", 'printf "%s|%s|%s|%s\\n" "$*" "${KWICK_APP_ID-unset}" "${QT_QUICK_CONTROLS_STYLE-unset}" "${KWICK_FORCE_QUIT_STYLE-unset}" >> "$KWICK_TEST_LOG"\n')
-        self.env.update(KWICK_APP_ID="kwick-force-quit", KWICK_APP_NAME="Force Quit Applications", KWICK_APP_QML="/x/ForceQuit.qml",
+        self.env.update(KWICK_APP_ID="kwick-force-quit", KWICK_APP_NAME="Force Exit Applications", KWICK_APP_QML="/x/ForceQuit.qml",
                         QT_QUICK_CONTROLS_STYLE="Basic", KWICK_FORCE_QUIT_STYLE="")
         code, out, err = self.fq("relaunch", "desktop", "%d:%s" % (shell.pid, start_of(shell.pid)))
         self.assertEqual(code, 0, err)
@@ -318,13 +333,13 @@ class Sandbox(unittest.TestCase):
             f.write("<svg/>")
         self.write_app("org.kde.dolphin", "Dolphin", "dolphin", "org.kde.dolphin")
         self.write_app("org.kde.kate", "Kate", "kate", "kate")
-        self.write_app("kwick-force-quit", "Force Quit Applications", "kwick-force-quit")
+        self.write_app("kwick-force-quit", "Force Exit Applications", "kwick-force-quit")
         a, b, c, d = self.spawn(), self.spawn(), self.spawn(), self.spawn()
         os.kill(b.pid, signal.SIGSTOP)
         clients = [{"pid": a.pid, "class": "org.kde.dolphin", "title": "Home", "mapped": True},
                    {"pid": a.pid, "class": "org.kde.dolphin", "title": "Downloads", "mapped": True},
                    {"pid": b.pid, "class": "kate", "title": "notes.txt", "mapped": True},
-                   {"pid": c.pid, "class": "kwick-force-quit", "title": "Force Quit Applications", "mapped": True},
+                   {"pid": c.pid, "class": "kwick-force-quit", "title": "Force Exit Applications", "mapped": True},
                    {"pid": d.pid, "class": "mystery-tool", "title": "x", "mapped": True},
                    {"pid": 1, "class": "init", "title": "x", "mapped": True}]
         self.stub("hyprctl", "cat <<'EOF'\n%s\nEOF\n" % json.dumps(clients))

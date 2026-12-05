@@ -1,12 +1,13 @@
 [Desktop Entry]
 Type=Application
-Name=Force Quit Applications
-GenericName=Quit apps that stopped responding
-Comment=Quit an app that is not responding, or relaunch Files and the desktop
+Name=Force Exit Applications
+GenericName=Exit apps that stopped responding
+Comment=Exit an app that is not responding, or relaunch Files and the desktop
 Icon=kwick-force-quit
 Exec=kwick-force-quit
 Categories=System;Monitor;Qt;
-Keywords=force quit;kill;task manager;end task;not responding;frozen;hung;relaunch;quit;
+Keywords=force exit;force quit;kill;task manager;end task;not responding;frozen;hung;relaunch;exit;quit;
 StartupWMClass=kwick-force-quit
 StartupNotify=true
 Terminal=false
+NoDisplay=true

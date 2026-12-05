@@ -1573,6 +1573,16 @@ tools_needed() {
 	echo $pk
 }
 
+apt_safe_check() {
+	plan=$(DEBIAN_FRONTEND=noninteractive apt-get -s install "$@" 2>&1) || return 0
+	bad=$(printf '%s\n' "$plan" | grep -E '^(Remv (kwick-|elogind|libpam-elogind|sddm|plasma-desktop|kwin-wayland|network-manager)|Inst (systemd|systemd-sysv|systemd-zram-generator) )' | head -n 5)
+	if [ -n "$bad" ]; then
+		log "refusing apt install that would remove desktop/session packages or install systemd: $(printf '%s' "$bad" | tr '\n' '; ')"
+		return 1
+	fi
+	return 0
+}
+
 ensure_tools() {
 	pk=$(tools_needed)
 	[ -n "$pk" ] || { log "all required tools are present"; return 0; }
@@ -1580,6 +1590,10 @@ ensure_tools() {
 	have apt-get || { printf 'ERROR missing tools (%s) and no package manager to fetch them\n' "$pk"; exit 1; }
 	progress 3 "Downloading installer tools"
 	xrun apt-get update
+	if ! apt_safe_check --no-install-recommends $pk; then
+		printf 'ERROR refusing unsafe install for %s\n' "$pk"
+		exit 1
+	fi
 	if ! xrun apt-get install -y --no-install-recommends $pk; then
 		tail -n 6 "$LOGF" 2>/dev/null | while IFS= read -r l; do printf 'LOG %s\n' "$l"; done
 		printf 'ERROR could not install %s, check the network connection\n' "$pk"
@@ -1607,6 +1621,10 @@ ensure_zfs() {
 		progress 4 "Downloading OpenZFS"
 		zfs_apt_setup ""
 		xrun apt-get update
+		if ! apt_safe_check --no-install-recommends "kwick-zfs-modules-$(uname -r)" zfsutils-linux; then
+			printf 'ERROR refusing unsafe install for OpenZFS\n'
+			exit 1
+		fi
 		if ! xrun apt-get install -y --no-install-recommends "kwick-zfs-modules-$(uname -r)" zfsutils-linux; then
 			tail -n 6 "$LOGF" 2>/dev/null | while IFS= read -r l; do printf 'LOG %s\n' "$l"; done
 			printf 'ERROR could not install OpenZFS for kernel %s, check the network and the KwickOS repository\n' "$(uname -r)"

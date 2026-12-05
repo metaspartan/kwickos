@@ -10,7 +10,8 @@ Item {
     property point mouse: Qt.point(0.5, 0.5)
     property color accent: "#0a84ff"
     property real renderScale: 0.5
-    readonly property bool failed: !entry || fx.status === ShaderEffect.Error
+    property bool staticFallback: false
+    readonly property bool failed: staticFallback || !entry || fx.status === ShaderEffect.Error
 
     clip: true
 
@@ -22,7 +23,7 @@ Item {
         transformOrigin: Item.TopLeft
         scale: scene.width / width
         visible: !scene.failed
-        layer.enabled: scene.renderScale < 1
+        layer.enabled: !scene.failed
         layer.smooth: true
         layer.textureSize: Qt.size(width, height)
 
@@ -38,7 +39,7 @@ Item {
 
             anchors.fill: parent
             blending: false
-            fragmentShader: scene.entry ? Qt.resolvedUrl(scene.entry.shader) : ""
+            fragmentShader: !scene.staticFallback && scene.entry ? Qt.resolvedUrl(scene.entry.shader) : ""
         }
     }
 

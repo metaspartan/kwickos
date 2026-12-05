@@ -19,7 +19,7 @@ extension keeps white panel text in `stylesheet-light.css`, and on Hyprland the 
   ("Sun Nov 15  9:41 AM", the `org.kwickos.clock` applet with a calendar popup), a floating dock with 48 px icons, and
   traffic-light buttons at the top left of windows with 10 px corners, a hairline edge and a large soft shadow, and
   menus from the `KwickCupertino` widget style. The KwickOS mark opens the KwickOS menu (`org.kwickos.applemenu`: About This
-  Computer, System Settings, Software, Force Quit, Sleep, Restart, Shut Down, Lock Screen, Log Out). Next to the clock sits
+  Computer, System Settings, Software, Force Exit, Sleep, Restart, Shut Down, Lock Screen, Log Out). Next to the clock sits
   Quick Settings (`org.kwickos.controlcenter`): Wi-Fi, Bluetooth with a device list, network, Focus (Do Not Disturb), Night
   Light, display brightness, sound and now playing; volume and brightness leave the menu bar for it. On laptops the menu bar
   shows the battery (`org.kwickos.battery`: "87%" then the battery, a bolt while charging, a plug when the adapter
@@ -335,12 +335,12 @@ Each layout has its own UI and monospace fonts, applied by `kwick-layout`:
 Fontconfig aliases map common system font names to these.
 `kwick-fonts msfonts` fetches the real Microsoft core fonts after you accept the EULA.
 
-## Force Quit Applications
+## Force Exit Applications
 
-**Cmd+Option+Esc** in the Cupertino layout, **Force Quit…** in the KwickOS menu, or "Force Quit" in Search opens a small window
+**Cmd+Option+Esc** in the Cupertino layout, **Force Exit…** in the KwickOS menu, or "Force Exit" in Search opens a small window
 (`kwick-force-quit`, `/usr/share/kwick/force-quit/ForceQuit.qml`): one row per running app with its icon and name, red
 "(Not Responding)" when KWin reports the app as unresponsive (its `unresponsive` flag or the caption suffix) or the process is
-stopped or stuck in the kernel, and a Force Quit button with a confirmation sheet ("Do you want to force “Kate” to quit? You will
+stopped or stuck in the kernel, and a Force Exit button with a confirmation sheet ("Do you want to force “Kate” to exit? You will
 lose any unsaved changes."). Ctrl- or Cmd-click and Shift-click select several apps, the arrows and type-ahead move, Return asks,
 Esc closes. Files (Dolphin or Nautilus) gets **Relaunch** instead, and on Plasma a "Desktop & Dock" row (Taskbar,
 Panel in the other layouts) relaunches plasmashell. Quitting sends SIGTERM, waits three seconds and sends SIGKILL, only to your
@@ -417,7 +417,7 @@ for accounts created after install.
 
 Right-click a file, folder or drive in Files (Dolphin) and choose **What’s Using This?**, or Scripts > Whats Using This in GNOME
 Files, when a USB drive says "target is busy" or a file can't be deleted. A small window (`kwick-whats-using`,
-`/usr/share/kwick/whats-using/WhatsUsing.qml`) lists every app that holds it, grouped by app with the name and icon Force Quit uses
+`/usr/share/kwick/whats-using/WhatsUsing.qml`) lists every app that holds it, grouped by app with the name and icon Force Exit uses
 (a shell or script is shown under the terminal or app that started it), with the PID, the user and what it holds: an open file,
 an open folder, the working folder, a running program or a file loaded into memory, as "USB Stick/Movies/movie.mkv". For a folder
 or drive everything inside it counts, plus drives mounted inside it and disk images attached from it. It reads `/proc` directly

@@ -4,4 +4,5 @@ Name=Automatic brightness
 Comment=Adjusts the built-in display's brightness to the room's light when turned on in Settings > Displays and the computer has a light sensor
 Exec=/usr/lib/kwick/auto-brightness
 NoDisplay=true
+X-KDE-autostart-phase=2
 OnlyShowIn=KDE;

@@ -143,7 +143,7 @@ void FlipEffect::slotWindowAdded(EffectWindow *w)
     animation.timeLine.setDuration(m_duration);
     animation.timeLine.setEasingCurve(QEasingCurve::Linear);
     animation.itemEffect = ItemEffect(w->windowItem());
-    effects->addRepaintFull();
+    effects->addRepaint(w->expandedGeometry().toAlignedRect());
 }
 
 void FlipEffect::slotWindowClosed(EffectWindow *w)
@@ -187,7 +187,7 @@ void FlipEffect::slotWindowClosed(EffectWindow *w)
     const qreal remaining = std::clamp(1.0 - std::max(fromEased, fromProgress), 0.3, 1.0);
     animation.timeLine.setDuration(std::chrono::milliseconds(std::max(1, static_cast<int>(remaining * m_duration.count()))));
     animation.timeLine.setEasingCurve(QEasingCurve::Linear);
-    effects->addRepaintFull();
+    scheduleRepaint(w, animation);
 }
 
 void FlipEffect::slotWindowDeleted(EffectWindow *w)
@@ -213,9 +213,10 @@ void FlipEffect::dropAnimation(EffectWindow *w)
     if (it == m_animations.end()) {
         return;
     }
+    const QRegion area = QRegion(it->second.lastBounds) | QRegion(w->expandedGeometry().toAlignedRect());
     effects->makeOpenGLContextCurrent();
     m_animations.erase(it);
-    effects->addRepaintFull();
+    effects->addRepaint(area);
 }
 
 void FlipEffect::prePaintWindow(EffectWindow *w, WindowPrePaintData &data, std::chrono::milliseconds presentTime)
@@ -266,6 +267,21 @@ bool FlipEffect::ensureShader()
         m_shaderFailed = true;
         return false;
     }
+    m_loc = {
+        m_shader->uniformLocation("uHalf"),
+        m_shader->uniformLocation("uNormal"),
+        m_shader->uniformLocation("uEased"),
+        m_shader->uniformLocation("uProgress"),
+        m_shader->uniformLocation("uOpacity"),
+        m_shader->uniformLocation("uDistance"),
+        m_shader->uniformLocation("sampler"),
+        m_shader->uniformLocation("uMvp"),
+        m_shader->uniformLocation("uWorld"),
+        m_shader->uniformLocation("uQuad"),
+        m_shader->uniformLocation("uSigma"),
+        m_shader->uniformLocation("uShadow"),
+        m_shader->uniformLocation("uPass"),
+    };
     return true;
 }
 
@@ -293,7 +309,10 @@ bool FlipEffect::renderOffscreen(Animation &animation, EffectWindow *w, double s
         }
         animation.texture->setFilter(GL_LINEAR_MIPMAP_LINEAR);
         animation.texture->setWrapMode(GL_CLAMP_TO_EDGE);
-        if (epoxy_has_gl_extension("GL_EXT_texture_filter_anisotropic") || epoxy_has_gl_extension("GL_ARB_texture_filter_anisotropic")) {
+        if (m_anisotropy < 0) {
+            m_anisotropy = (epoxy_has_gl_extension("GL_EXT_texture_filter_anisotropic") || epoxy_has_gl_extension("GL_ARB_texture_filter_anisotropic")) ? 1 : 0;
+        }
+        if (m_anisotropy > 0) {
             animation.texture->bind();
             glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, 8.0f);
             animation.texture->unbind();
@@ -527,13 +546,13 @@ void FlipEffect::paintFlipped(const RenderTarget &renderTarget, const RenderView
 
     ShaderBinder binder(m_shader.get());
     GLShader *shader = binder.shader();
-    shader->setUniform("uHalf", QVector2D(float(half.width()), float(half.height())));
-    shader->setUniform("uNormal", ps.normal);
-    shader->setUniform("uEased", float(ps.eased));
-    shader->setUniform("uProgress", float(p));
-    shader->setUniform("uOpacity", float(data.opacity()));
-    shader->setUniform("uDistance", float(ps.distance));
-    shader->setUniform("sampler", 0);
+    shader->setUniform(m_loc.half, QVector2D(float(half.width()), float(half.height())));
+    shader->setUniform(m_loc.normal, ps.normal);
+    shader->setUniform(m_loc.eased, float(ps.eased));
+    shader->setUniform(m_loc.progress, float(p));
+    shader->setUniform(m_loc.opacity, float(data.opacity()));
+    shader->setUniform(m_loc.distance, float(ps.distance));
+    shader->setUniform(m_loc.sampler, 0);
     shader->setColorspaceUniforms(ColorDescription::sRGB, renderTarget.colorDescription(), RenderingIntent::Perceptual);
 
     const bool clipping = region != infiniteRegion();
@@ -548,18 +567,18 @@ void FlipEffect::paintFlipped(const RenderTarget &renderTarget, const RenderView
     animation.texture->bind();
 
     if (shadow) {
-        shader->setUniform("uMvp", screen);
-        shader->setUniform("uWorld", QMatrix4x4());
-        shader->setUniform("uQuad", quad);
-        shader->setUniform("uSigma", float(sigma));
-        shader->setUniform("uShadow", float(strength));
-        shader->setUniform("uPass", 1);
+        shader->setUniform(m_loc.mvp, screen);
+        shader->setUniform(m_loc.world, QMatrix4x4());
+        shader->setUniform(m_loc.quad, quad);
+        shader->setUniform(m_loc.sigma, float(sigma));
+        shader->setUniform(m_loc.shadow, float(strength));
+        shader->setUniform(m_loc.pass, 1);
         vbo->draw(clipRegion, GL_TRIANGLES, 0, 6, clipping);
     }
 
-    shader->setUniform("uMvp", mvp);
-    shader->setUniform("uWorld", ps.world);
-    shader->setUniform("uPass", 0);
+    shader->setUniform(m_loc.mvp, mvp);
+    shader->setUniform(m_loc.world, ps.world);
+    shader->setUniform(m_loc.pass, 0);
     vbo->draw(clipRegion, GL_TRIANGLES, 6, 6, clipping);
 
     animation.texture->unbind();

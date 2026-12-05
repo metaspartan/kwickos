@@ -56,4 +56,38 @@ for d in /sys/class/net/*; do
 done
 if is_wg_iface kwick-no-such-iface 2>/dev/null; then bad "missing interface is not wireguard"; else ok "missing interface is not wireguard"; fi
 
+psk=$(gen_psk)
+if valid_psk "$psk"; then ok "gen_psk produces valid 256-bit base64 key"; else bad "gen_psk output invalid: $psk"; fi
+if valid_psk "not-a-valid-key"; then bad "valid_psk accepted invalid key"; else ok "valid_psk rejects invalid key"; fi
+
+WGDIR="$T/wg"
+INDEX="$T/profiles"
+mkdir -p "$WGDIR"
+cat >"$WGDIR/office.conf" <<'EOF'
+[Interface]
+PrivateKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+Address = 10.8.0.2/24
+
+[Peer]
+PublicKey = BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=
+AllowedIPs = 0.0.0.0/0
+EOF
+if wg_conf_has_psk "$WGDIR/office.conf"; then bad "wg_conf_has_psk false positive"; else ok "wg_conf_has_psk detects missing PSK"; fi
+
+nm_ok() { return 1; }
+is_wg_iface() { [ "$1" = office ]; }
+iface_ip() { echo "10.8.0.2"; }
+tunnel_ifaces() { echo office; }
+check "status marks classical-only WireGuard profile" "$(cmd_status)" "up  office  10.8.0.2  [classical-only]"
+
+applied=$(cmd_pq_psk office 2>/dev/null)
+if valid_psk "$applied"; then ok "pq-psk generates and outputs valid PSK"; else bad "pq-psk output invalid: $applied"; fi
+if wg_conf_has_psk "$WGDIR/office.conf"; then ok "pq-psk writes PresharedKey into profile"; else bad "pq-psk did not write PresharedKey"; fi
+check "status marks PQ-PSK WireGuard profile" "$(cmd_status)" "up  office  10.8.0.2  [PQ-PSK]"
+
+fixed_psk="CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC="
+applied2=$(cmd_pq_psk office "$fixed_psk" 2>/dev/null)
+check "pq-psk replaces existing PresharedKey" "$applied2" "$fixed_psk"
+check "pq-psk keeps single PresharedKey line" "$(grep -ci '^[[:space:]]*PresharedKey[[:space:]]*=' "$WGDIR/office.conf")" "1"
+
 [ $fails -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

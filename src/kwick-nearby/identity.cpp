@@ -24,7 +24,7 @@ QByteArray bioBytes(BIO *bio)
 
 bool generate(QByteArray &certPem, QByteArray &keyPem)
 {
-    std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> pkey(EVP_RSA_gen(2048), EVP_PKEY_free);
+    std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> pkey(EVP_EC_gen("P-384"), EVP_PKEY_free);
     if (!pkey) {
         return false;
     }
@@ -44,7 +44,7 @@ bool generate(QByteArray &certPem, QByteArray &keyPem)
     X509_NAME *name = X509_get_subject_name(x509.get());
     X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char *>("KwickOS Send Nearby"), -1, -1, 0);
     X509_set_issuer_name(x509.get(), name);
-    if (X509_sign(x509.get(), pkey.get(), EVP_sha256()) <= 0) {
+    if (X509_sign(x509.get(), pkey.get(), EVP_sha384()) <= 0) {
         return false;
     }
     std::unique_ptr<BIO, decltype(&BIO_free)> certBio(BIO_new(BIO_s_mem()), BIO_free);
@@ -55,6 +55,17 @@ bool generate(QByteArray &certPem, QByteArray &keyPem)
     certPem = bioBytes(certBio.get());
     keyPem = bioBytes(keyBio.get());
     return !certPem.isEmpty() && !keyPem.isEmpty();
+}
+
+void applyPqTls(QSslConfiguration &config)
+{
+    config.setProtocol(QSsl::TlsV1_3);
+    config.setBackendConfigurationOption(
+        QByteArrayLiteral("Groups"),
+        QByteArrayLiteral("X25519MLKEM768:SecP384r1MLKEM1024:SecP256r1MLKEM768:MLKEM1024:MLKEM768:X25519:secp384r1:secp256r1"));
+    config.setBackendConfigurationOption(
+        QByteArrayLiteral("Ciphersuites"),
+        QByteArrayLiteral("TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_128_GCM_SHA256"));
 }
 
 bool writePrivate(const QString &path, const QByteArray &data)
@@ -92,13 +103,13 @@ bool Identity::load(const QString &dir)
         keyPem = keyFile.readAll();
     }
     certificate = QSslCertificate(certPem, QSsl::Pem);
-    key = QSslKey(keyPem, QSsl::Rsa, QSsl::Pem, QSsl::PrivateKey);
-    if (certificate.isNull() || key.isNull() || certificate.expiryDate() < QDateTime::currentDateTimeUtc().addDays(30)) {
+    key = QSslKey(keyPem, QSsl::Ec, QSsl::Pem, QSsl::PrivateKey);
+    if (certificate.isNull() || key.isNull() || key.length() < 384 || certificate.expiryDate() < QDateTime::currentDateTimeUtc().addDays(30)) {
         if (!generate(certPem, keyPem) || !writePrivate(keyPath, keyPem) || !writePrivate(certPath, certPem)) {
             return false;
         }
         certificate = QSslCertificate(certPem, QSsl::Pem);
-        key = QSslKey(keyPem, QSsl::Rsa, QSsl::Pem, QSsl::PrivateKey);
+        key = QSslKey(keyPem, QSsl::Ec, QSsl::Pem, QSsl::PrivateKey);
     }
     fingerprint = fingerprintOf(certificate);
     return !certificate.isNull() && !key.isNull();
@@ -109,7 +120,7 @@ QSslConfiguration Identity::serverConfiguration() const
     QSslConfiguration config = QSslConfiguration::defaultConfiguration();
     config.setLocalCertificate(certificate);
     config.setPrivateKey(key);
-    config.setProtocol(QSsl::TlsV1_2OrLater);
+    applyPqTls(config);
     config.setPeerVerifyMode(QSslSocket::QueryPeer);
     return config;
 }
@@ -119,7 +130,7 @@ QSslConfiguration Identity::clientConfiguration() const
     QSslConfiguration config = QSslConfiguration::defaultConfiguration();
     config.setLocalCertificate(certificate);
     config.setPrivateKey(key);
-    config.setProtocol(QSsl::TlsV1_2OrLater);
+    applyPqTls(config);
     config.setPeerVerifyMode(QSslSocket::VerifyNone);
     return config;
 }

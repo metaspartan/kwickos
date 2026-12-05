@@ -1,0 +1,20 @@
+[overrides]
+default-priority-string = NORMAL:-VERS-TLS1.0:-VERS-TLS1.1:-VERS-DTLS0.9:-VERS-DTLS1.0:-CIPHER-ALL:+AES-256-GCM:+CHACHA20-POLY1305:+AES-128-GCM:-KX-ALL:+ECDHE-ECDSA:+ECDHE-RSA:+DHE-RSA
+disabled-version = tls1.0
+disabled-version = tls1.1
+disabled-version = dtls0.9
+disabled-version = dtls1.0
+insecure-sig = rsa-sha1
+insecure-sig = ecdsa-sha1
+insecure-sig = dsa-sha1
+insecure-sig = rsa-md5
+insecure-sig = rsa-md2
+insecure-sig-for-cert = rsa-sha1
+insecure-sig-for-cert = ecdsa-sha1
+insecure-sig-for-cert = dsa-sha1
+insecure-sig-for-cert = rsa-md5
+insecure-sig-for-cert = rsa-md2
+min-verification-profile = medium
+
+[priorities]
+SYSTEM=NORMAL:-VERS-TLS1.0:-VERS-TLS1.1:-VERS-DTLS0.9:-VERS-DTLS1.0:-CIPHER-ALL:+AES-256-GCM:+CHACHA20-POLY1305:+AES-128-GCM:-KX-ALL:+ECDHE-ECDSA:+ECDHE-RSA:+DHE-RSA

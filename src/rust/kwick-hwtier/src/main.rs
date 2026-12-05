@@ -49,9 +49,23 @@ fn hex(s: &str) -> u32 {
     u32::from_str_radix(s.trim().trim_start_matches("0x"), 16).unwrap_or(0)
 }
 
+fn arm_little_name(part: u32) -> Option<&'static str> {
+    match part {
+        0xc05 => Some("Cortex-A5"),
+        0xc07 => Some("Cortex-A7"),
+        0xc08 => Some("Cortex-A8"),
+        0xc09 => Some("Cortex-A9"),
+        0xd03 => Some("Cortex-A53"),
+        0xd04 => Some("Cortex-A35"),
+        0xd05 => Some("Cortex-A55"),
+        _ => None,
+    }
+}
+
 pub fn parse_cpuinfo(text: &str) -> (String, usize) {
     let mut model = String::new();
     let mut threads = 0;
+    let mut parts: Vec<u32> = Vec::new();
     for line in text.lines() {
         let Some((k, v)) = line.split_once(':') else { continue };
         let k = k.trim();
@@ -59,8 +73,19 @@ pub fn parse_cpuinfo(text: &str) -> (String, usize) {
         if k == "processor" {
             threads += 1;
         }
+        if k == "CPU part" {
+            let p = hex(v);
+            if p != 0 {
+                parts.push(p);
+            }
+        }
         if model.is_empty() && (k == "model name" || k == "Model" || k == "uarch" || k == "cpu model") {
             model = v.to_string();
+        }
+    }
+    if model.is_empty() && !parts.is_empty() && parts.iter().all(|&p| arm_little_name(p).is_some()) {
+        if let Some(name) = arm_little_name(parts[0]) {
+            model = name.to_string();
         }
     }
     (model, threads.max(1))
@@ -75,7 +100,13 @@ pub fn parse_meminfo(text: &str) -> u64 {
 }
 
 fn probe_cpu(root: &Path) -> Cpu {
-    let (model, threads) = parse_cpuinfo(&read(root, "proc/cpuinfo"));
+    let (mut model, threads) = parse_cpuinfo(&read(root, "proc/cpuinfo"));
+    if model.is_empty() {
+        let dt = read(root, "proc/device-tree/model").trim_matches(|c: char| c == '\0' || c.is_whitespace()).to_string();
+        if !dt.is_empty() {
+            model = dt;
+        }
+    }
     let mut max_khz = 0u32;
     if let Ok(dir) = fs::read_dir(root.join("sys/devices/system/cpu")) {
         for e in dir.flatten() {
@@ -158,13 +189,27 @@ pub fn probe(root: &Path) -> Probe {
     Probe { cpu: probe_cpu(root), ram_mb: parse_meminfo(&read(root, "proc/meminfo")), gpu: probe_gpu(root) }
 }
 
+fn contains_model_token(haystack: &str, needle: &str) -> bool {
+    let mut rest = haystack;
+    while let Some(i) = rest.find(needle) {
+        let after = &rest[i + needle.len()..];
+        if !after.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+            return true;
+        }
+        rest = &rest[i + 1..];
+    }
+    false
+}
+
 pub fn cpu_low(cpu: &Cpu) -> bool {
     let m = cpu.model.to_ascii_lowercase();
-    const LOW: [&str; 16] = [
-        "atom", "celeron", "pentium(r) silver", "pentium silver", "pentium(r) cpu n", "pentium(r) cpu j", "pentium n", "pentium j",
-        "amd e-", "amd e1-", "amd e2-", "amd a4-", "amd a6-", "amd gx-", "athlon silver", "cortex-a53",
+    const LOW: [&str; 22] = [
+        "atom", "celeron", "pentium(r) silver", "pentium silver", "pentium(r) cpu n", "pentium(r) cpu j", "pentium n", "pentium j", "pentium(r) dual",
+        "core(tm)2", "amd e-", "amd e1-", "amd e2-", "amd c-", "amd a4-", "amd a6-", "amd gx-", "amd 3015e", "amd 3020e", "athlon silver",
+        "cortex-a35", "cortex-a53",
     ];
-    if LOW.iter().any(|p| m.contains(p)) {
+    const LOW_EXACT: [&str; 5] = ["cortex-a5", "cortex-a7", "cortex-a8", "cortex-a9", "cortex-a55"];
+    if LOW.iter().any(|p| m.contains(p)) || LOW_EXACT.iter().any(|p| contains_model_token(&m, p)) {
         return true;
     }
     if cpu.threads <= 2 {
@@ -177,7 +222,7 @@ pub fn gpu_low(g: &Gpu) -> bool {
     if g.vendor == 0x8086 {
         return matches!(intel_class(g.device), IntelClass::Old | IntelClass::Gen8 | IntelClass::Gen9Lp);
     }
-    matches!(g.driver.as_str(), "radeon" | "lima" | "etnaviv" | "vc4" | "v3d" | "gma500" | "i810" | "mgag200" | "ast")
+    matches!(g.driver.as_str(), "radeon" | "lima" | "etnaviv" | "vc4" | "v3d" | "gma500" | "i810" | "mgag200" | "ast" | "powervr" | "imagination")
 }
 
 pub fn verdict(p: &Probe) -> Verdict {

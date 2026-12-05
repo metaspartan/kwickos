@@ -41,8 +41,9 @@ Window {
     readonly property color lineStrong: light ? "#2e000000" : "#33ffffff"
     readonly property color hover: light ? "#0d000000" : "#14ffffff"
     readonly property color bad: light ? "#d70015" : "#ff453a"
+    readonly property bool compact: width < 380
     readonly property int rowHeight: mac ? 24 : windows ? 36 : 36
-    readonly property int iconSize: mac ? 16 : 20
+    readonly property int iconSize: Touch.active ? 22 : (mac ? 16 : 20)
     readonly property int radius: mac ? 6 : windows ? 4 : 10
 
     property var apps: []
@@ -59,9 +60,9 @@ Window {
 
     readonly property var chosen: apps.filter(a => picked[a.id] === true)
     readonly property bool relaunchOnly: chosen.length === 1 && chosen[0].relaunch
-    readonly property string action: relaunchOnly ? "Relaunch" : "Force Quit"
+    readonly property string action: relaunchOnly ? "Relaunch" : "Force Exit"
 
-    title: "Force Quit Applications"
+    title: "Force Exit Applications"
     color: bg
     width: 430
     height: mac ? 440 : 480
@@ -162,11 +163,11 @@ Window {
             ask = { ids: ids, icon: one.icon, name: one.name, button: "Relaunch", destructive: false,
                     title: "Do you want to relaunch “" + one.name + "”?", body: "Its windows close and open again. You will lose any unsaved changes." }
         } else if (one) {
-            ask = { ids: ids, icon: one.icon, name: one.name, button: "Force Quit", destructive: true,
-                    title: "Do you want to force “" + one.name + "” to quit?", body: "You will lose any unsaved changes." }
+            ask = { ids: ids, icon: one.icon, name: one.name, button: "Force Exit", destructive: true,
+                    title: "Do you want to force “" + one.name + "” to exit?", body: "You will lose any unsaved changes." }
         } else {
-            ask = { ids: ids, icon: "", name: "", button: "Force Quit", destructive: true,
-                    title: "Do you want to force the " + chosen.length + " selected apps to quit?", body: "You will lose any unsaved changes." }
+            ask = { ids: ids, icon: "", name: "", button: "Force Exit", destructive: true,
+                    title: "Do you want to force the " + chosen.length + " selected apps to exit?", body: "You will lose any unsaved changes." }
         }
     }
 
@@ -189,7 +190,7 @@ Window {
         })
         if (quit.length)
             cmds.unshift(sh(backend) + " quit " + quit.join(" "))
-        busy = relaunchOnly || targets.every(a => a.kind === "desktop") ? "Relaunching…" : "Quitting…"
+        busy = relaunchOnly || targets.every(a => a.kind === "desktop") ? "Relaunching…" : "Exiting…"
         run("{ " + cmds.join(" ; ") + " ; } 2>&1 >/dev/null | tail -n 1", function (out, code) {
             busy = ""
             const msg = String(out).trim().replace(/^kwick-force-quit: /, "")
@@ -274,7 +275,7 @@ Window {
         property bool active: true
         signal clicked()
         implicitWidth: Math.max(win.mac ? 92 : 104, t.implicitWidth + (win.mac ? 26 : 32))
-        implicitHeight: win.mac ? 24 : win.windows ? 32 : 34
+        implicitHeight: Touch.hit(win.mac ? 24 : win.windows ? 32 : 34)
         radius: win.mac ? 6 : win.windows ? 4 : 8
         opacity: active ? 1 : 0.42
         color: primary ? (m.pressed ? win.fillPressed : m.containsMouse ? win.fillHover : win.fill)
@@ -356,13 +357,14 @@ Window {
     Column {
         id: content
         anchors.fill: parent
-        anchors.margins: win.mac ? 20 : 24
-        spacing: win.mac ? 12 : 16
+        anchors.margins: win.compact ? 14 : (win.mac ? 20 : 24)
+        anchors.bottomMargin: (win.compact ? 14 : (win.mac ? 20 : 24)) + Touch.homeInset
+        spacing: win.compact ? 10 : (win.mac ? 12 : 16)
 
         Text {
             visible: !win.mac
             width: parent.width
-            text: "Force Quit Applications"
+            text: "Force Exit Applications"
             color: win.text
             font.family: win.sans
             font.pixelSize: win.windows ? 20 : 18
@@ -372,7 +374,7 @@ Window {
         Text {
             id: intro
             width: parent.width
-            text: "If an app doesn’t respond for a while, select its name and click Force Quit."
+            text: "If an app doesn’t respond for a while, select its name and click Force Exit."
             wrapMode: Text.Wrap
             color: win.text
             font.family: win.sans
@@ -522,10 +524,10 @@ Window {
     Rectangle {
         id: sheet
         readonly property var info: win.ask || ({ icon: "", name: "", title: "", body: "", button: "", destructive: false })
-        width: win.mac ? 272 : Math.min(win.width - 48, 380)
+        width: win.mac ? Math.min(win.width - 32, 272) : Math.min(win.width - 48, 380)
         height: win.windows ? winBody.implicitHeight : sheetBody.implicitHeight + 40
         x: (win.width - width) / 2
-        y: win.mac ? Math.round(win.height * 0.16) : (win.height - height) / 2
+        y: Math.max(12, Math.min(win.height - height - 12, win.mac ? Math.round(win.height * 0.16) : (win.height - height) / 2))
         radius: win.mac ? 12 : win.windows ? 8 : 14
         color: win.light ? (win.mac ? "#f2f2f2" : "#ffffff") : (win.mac ? "#353535" : win.windows ? "#2b2b2b" : "#383838")
         border.width: 1
@@ -647,15 +649,18 @@ Window {
                 }
             }
             Rectangle {
+                id: winFooter
+                readonly property int pad: win.compact ? 16 : 24
                 width: parent.width
-                height: 80
+                height: winBtnRow.implicitHeight + pad * 2
                 radius: sheet.radius
                 color: win.light ? "#f3f3f3" : "#202020"
                 Rectangle { width: parent.width; height: parent.radius; color: parent.color }
                 Rectangle { width: parent.width; height: 1; color: win.line }
                 Row {
+                    id: winBtnRow
                     anchors.fill: parent
-                    anchors.margins: 24
+                    anchors.margins: winFooter.pad
                     spacing: 8
                     Btn {
                         width: (parent.width - parent.spacing) / 2

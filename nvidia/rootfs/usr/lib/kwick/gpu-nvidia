@@ -56,13 +56,28 @@ kmod_pkg() {
   echo "kwick-nvidia-kmod-$(uname -r)"
 }
 
+apt_safe_check() {
+  plan=$(DEBIAN_FRONTEND=noninteractive apt-get -s install "$@" 2>&1) || return 0
+  bad=$(printf '%s\n' "$plan" | grep -E '^(Remv (kwick-|elogind|libpam-elogind|sddm|plasma-desktop|kwin-wayland|network-manager)|Inst (systemd|systemd-sysv|systemd-zram-generator) )' | head -n 5)
+  if [ -n "$bad" ]; then
+    echo "kwick-gpu-nvidia: refusing apt install that would remove desktop/session packages or install systemd:" >&2
+    printf '%s\n' "$bad" >&2
+    return 1
+  fi
+  return 0
+}
+
 prepare() {
   [ -n "$repoarch" ] || { echo "kwick-gpu-nvidia: NVIDIA's driver repository has no $arch build" >&2; return 1; }
   need=""
   command -v curl >/dev/null || need="$need curl"
   command -v gpg >/dev/null || need="$need gnupg"
   [ -e /etc/ssl/certs/ca-certificates.crt ] || need="$need ca-certificates"
-  if [ -n "$need" ]; then apt-get update >/dev/null 2>&1; apt-get install -y --no-install-recommends $need || return 1; fi
+  if [ -n "$need" ]; then
+    apt-get update >/dev/null 2>&1
+    apt_safe_check --no-install-recommends $need || return 1
+    apt-get install -y --no-install-recommends $need || return 1
+  fi
   tmp=$(mktemp -d)
   kdeb="$tmp/cuda-keyring.deb"
   curl -fsSL -o "$kdeb" "$BASE/$repoarch/cuda-keyring_1.1-1_all.deb" || { rm -rf "$tmp"; return 1; }
@@ -105,6 +120,7 @@ case "${1:-}" in
     apt-get update >/dev/null 2>&1
     km=$(kmod_pkg)
     if apt-cache show "$km" >/dev/null 2>&1; then
+      apt_safe_check "$km" || exit 1
       apt-get install -y "$km" || exit 1
     else
       hp=$(headers_pkg)
@@ -113,10 +129,13 @@ case "${1:-}" in
         exit 1
       fi
       echo "kwick-gpu-nvidia: no prebuilt module for $(uname -r); falling back to DKMS with $hp"
+      apt_safe_check "$hp" dkms || exit 1
       apt-get install -y "$hp" dkms || exit 1
+      apt_safe_check "nvidia-kernel-open-dkms=$VERSION-$REVISION" || exit 1
       apt-get install -y "nvidia-kernel-open-dkms=$VERSION-$REVISION" || exit 1
     fi
     pk=$(userspace_pkgs)
+    apt_safe_check $pk || exit 1
     apt-get install -y $pk || exit 1
     echo "kwick-gpu-nvidia: NVIDIA $VERSION installed. Reboot (or modprobe nvidia) to load the driver." ;;
   status)

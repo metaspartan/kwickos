@@ -1,11 +1,11 @@
 #!/bin/sh
 set -u
 
-WGDIR=/etc/wireguard
-OVDIR=/etc/openvpn/client
-PIDDIR=/run/kwick-vpn
-INDEX=/var/lib/kwick-vpn/profiles
-NMVPN=/usr/lib/NetworkManager/VPN
+WGDIR=${WGDIR:-/etc/wireguard}
+OVDIR=${OVDIR:-/etc/openvpn/client}
+PIDDIR=${PIDDIR:-/run/kwick-vpn}
+INDEX=${INDEX:-/var/lib/kwick-vpn/profiles}
+NMVPN=${NMVPN:-/usr/lib/NetworkManager/VPN}
 TAB=$(printf '\t')
 ESC_COLON=$(printf '\001')
 ESC_BS=$(printf '\002')
@@ -25,6 +25,8 @@ usage: kwick-vpn <command> [args]
   down <name>                    disconnect
   toggle <name>                  connect or disconnect
   status [--json]                show active VPN connections
+  gen-psk                        generate a 256-bit post-quantum WireGuard PresharedKey
+  pq-psk <name> [key]            set or generate a post-quantum PresharedKey on a WireGuard profile
   menu                           pick a profile to toggle from a fuzzel menu
   providers                      list optional providers and their state
   install [--progress] <what>    install base, plugins, tailscale, mullvad,
@@ -232,8 +234,8 @@ cmd_import() {
   if nm_ok && [ "$kind" = openvpn ]; then name=${f##*/}; name=${name%.*}; fi
   profile_exists "$name" && die "a VPN named $name already exists"
   if nm_ok; then nm_import; else direct_import; fi
-  if [ "$kind" = wireguard ] && ! grep -qiE '^[[:space:]]*presharedkey[[:space:]]*=' "$f"; then
-    echo "note: this WireGuard profile has no PresharedKey, so its key exchange is classical only; a PresharedKey from your provider (or Rosenpass) adds post-quantum protection" >&2
+  if [ "$kind" = wireguard ] && ! wg_conf_has_psk "$f"; then
+    echo "note: this WireGuard profile has no PresharedKey, so its key exchange is classical only; run 'kwick-vpn pq-psk $name' or add a PresharedKey from your provider (or Rosenpass) for post-quantum protection" >&2
   fi
   printf 'imported %s as %s (%s)\n' "${f##*/}" "$name" "$label"
   refresh_bar
@@ -345,8 +347,159 @@ connected_lines() {
   extra_tunnels "$1"
 }
 
+valid_psk() {
+  printf '%s' "$1" | grep -Eq '^[A-Za-z0-9+/]{43}=$'
+}
+
+gen_psk() {
+  psk=
+  if have wg; then psk=$(wg genpsk 2>/dev/null)
+  elif have openssl; then psk=$(openssl rand -base64 32 2>/dev/null)
+  elif have base64; then psk=$(head -c 32 /dev/urandom | base64 | tr -d '\n')
+  else die "wg, openssl, or base64 is required to generate a PresharedKey"
+  fi
+  valid_psk "$psk" || die "failed to generate a valid 256-bit PresharedKey"
+  printf '%s\n' "$psk"
+}
+
+wg_conf_has_psk() {
+  [ -r "$1" ] || return 1
+  awk '
+    { sub(/#.*/, ""); gsub(/^[ \t]+|[ \t]+$/, "") }
+    /^\[/ { sec = tolower($0); next }
+    sec == "[peer]" && tolower($0) ~ /^presharedkey[ \t]*=[ \t]*[^ \t]+/ { found = 1 }
+    END { exit !found }' "$1"
+}
+
+nm_wg_has_psk() {
+  out=$(nmcli -s -t connection show id "$1" 2>/dev/null || nmcli -t connection show id "$1" 2>/dev/null) || return 1
+  printf '%s\n' "$out" | grep -Eq '(^|\.)preshared-key:[^[:space:]]+'
+}
+
+wg_profile_has_psk() {
+  if nm_ok; then nm_wg_has_psk "$1"
+  else wg_conf_has_psk "$WGDIR/$1.conf"
+  fi
+}
+
+wg_apply_psk_file() {
+  conf=$1; psk=$2
+  tmp=$(umask 077 && mktemp) || die "mktemp failed"
+  { if [ -r "$conf" ]; then cat "$conf"; else as_root cat "$conf"; fi; } | awk -v psk="$psk" '
+    BEGIN { in_peer = 0; replaced = 0; seen_peer = 0 }
+    /^[ \t]*\[/ {
+      if (in_peer && !replaced) { print "PresharedKey = " psk; replaced = 1 }
+      sec = tolower($0); gsub(/^[ \t]+|[ \t]+$/, "", sec)
+      in_peer = (sec == "[peer]")
+      if (in_peer) { seen_peer = 1; replaced = 0 }
+      print; next
+    }
+    in_peer && tolower($0) ~ /^[ \t]*presharedkey[ \t]*=/ {
+      print "PresharedKey = " psk; replaced = 1; next
+    }
+    { print }
+    END {
+      if (in_peer && !replaced) print "PresharedKey = " psk
+      if (!seen_peer) exit 2
+    }' > "$tmp"
+  rc=$?
+  if [ $rc -ne 0 ]; then
+    rm -f "$tmp"
+    die "no [Peer] section found in $conf"
+  fi
+  if [ -w "$conf" ]; then cp "$tmp" "$conf" && chmod 600 "$conf"
+  else as_root install -m 600 "$tmp" "$conf"
+  fi
+  rm -f "$tmp"
+}
+
+nm_apply_psk_file() {
+  conf=$1; psk=$2
+  tmp=$(umask 077 && mktemp) || die "mktemp failed"
+  { if [ -r "$conf" ]; then cat "$conf"; else as_root cat "$conf"; fi; } | awk -v psk="$psk" '
+    BEGIN { in_peer = 0; replaced = 0; seen_peer = 0 }
+    /^[ \t]*\[/ {
+      if (in_peer && !replaced) { print "preshared-key=" psk; print "preshared-key-flags=0"; replaced = 1 }
+      sec = tolower($0); gsub(/^[ \t]+|[ \t]+$/, "", sec)
+      in_peer = (sec ~ /^\[wireguard-peer\./)
+      if (in_peer) { seen_peer = 1; replaced = 0 }
+      print; next
+    }
+    in_peer && tolower($0) ~ /^[ \t]*preshared-key[ \t]*=/ {
+      print "preshared-key=" psk; replaced = 1; next
+    }
+    in_peer && tolower($0) ~ /^[ \t]*preshared-key-flags[ \t]*=/ {
+      print "preshared-key-flags=0"; next
+    }
+    { print }
+    END {
+      if (in_peer && !replaced) { print "preshared-key=" psk; print "preshared-key-flags=0" }
+      if (!seen_peer) exit 2
+    }' > "$tmp"
+  rc=$?
+  if [ $rc -ne 0 ]; then
+    rm -f "$tmp"
+    die "no [wireguard-peer.*] section found in $conf"
+  fi
+  if [ -w "$conf" ]; then cp "$tmp" "$conf" && chmod 600 "$conf"
+  else as_root install -m 600 "$tmp" "$conf"
+  fi
+  rm -f "$tmp"
+}
+
+cmd_gen_psk() {
+  [ $# -eq 0 ] || die "usage: kwick-vpn gen-psk"
+  gen_psk
+}
+
+cmd_pq_psk() {
+  [ $# -ge 1 ] && [ $# -le 2 ] || die "usage: kwick-vpn pq-psk <name> [key]"
+  name=$1
+  if [ $# -eq 2 ]; then
+    psk=$2
+    valid_psk "$psk" || die "invalid PresharedKey (expected 32-byte base64 key)"
+  else
+    psk=$(gen_psk)
+  fi
+  if nm_ok; then
+    profile_exists "$name" || die "no such profile: $name"
+    nmfile=/etc/NetworkManager/system-connections/$name.nmconnection
+    if [ -f "$nmfile" ] || as_root test -f "$nmfile" 2>/dev/null; then
+      nm_apply_psk_file "$nmfile" "$psk"
+      nmc connection reload || true
+    elif [ -f "$WGDIR/$name.conf" ] || as_root test -f "$WGDIR/$name.conf" 2>/dev/null; then
+      wg_apply_psk_file "$WGDIR/$name.conf" "$psk"
+    else
+      die "cannot locate NetworkManager connection file for $name"
+    fi
+  else
+    vtype=$(direct_type "$name")
+    [ -n "$vtype" ] || die "no such profile: $name"
+    [ "$vtype" = wireguard ] || die "$name is not a WireGuard profile"
+    conf=$WGDIR/$name.conf
+    [ -f "$conf" ] || as_root test -f "$conf" 2>/dev/null || die "profile file not found: $conf"
+    wg_apply_psk_file "$conf" "$psk"
+  fi
+  printf '%s\n' "$psk"
+  printf 'configured 256-bit post-quantum PresharedKey for %s; copy this key to the remote peer and reconnect\n' "$name" >&2
+}
+
+connected_status_lines() {
+  printf '%s\n' "$1" | while IFS="$TAB" read -r name type st ip; do
+    [ "$st" = connected ] || continue
+    tag=
+    if [ "$type" = wireguard ]; then
+      if wg_profile_has_psk "$name"; then tag="  [PQ-PSK]"
+      else tag="  [classical-only]"
+      fi
+    fi
+    printf '%s%s%s\n' "$name" "${ip:+  $ip}" "$tag"
+  done
+  extra_tunnels "$1"
+}
+
 cmd_status() {
-  act=$(connected_lines "$(profiles)")
+  act=$(connected_status_lines "$(profiles)")
   if [ -z "$act" ]; then
     echo "no VPN connected"
     return 1
@@ -570,6 +723,8 @@ case $cmd in
   down) cmd_down "$@" ;;
   toggle) cmd_toggle "$@" ;;
   status) if [ "${1:-}" = --json ]; then cmd_status_json; else cmd_status; fi ;;
+  gen-psk) cmd_gen_psk "$@" ;;
+  pq-psk) cmd_pq_psk "$@" ;;
   menu) cmd_menu ;;
   providers) cmd_providers ;;
   install) cmd_install "$@" ;;

@@ -107,6 +107,61 @@ private:
         float veil = 0.0f;
     };
 
+    struct BlurUniforms
+    {
+        int mvp = -1;
+        int offset = -1;
+        int tex = -1;
+        int half = -1;
+    };
+
+    struct GlassUniforms
+    {
+        int mvp = -1;
+        int sharp = -1;
+        int blur = -1;
+        int mean = -1;
+        int size = -1;
+        int rect = -1;
+        int shape = -1;
+        int radius = -1;
+        int bevel = -1;
+        int refract = -1;
+        int frost = -1;
+        int disperse = -1;
+        int spec = -1;
+        int sat = -1;
+        int dark = -1;
+        int mul = -1;
+        int tint = -1;
+        int style = -1;
+        int milk = -1;
+        int opacity = -1;
+        int scale = -1;
+        int light = -1;
+        int shadow = -1;
+        int veil = -1;
+        int adapt = -1;
+        int pointer = -1;
+    };
+
+    struct ClipUniforms
+    {
+        int mvp = -1;
+        int model = -1;
+        int tex = -1;
+        int rect = -1;
+        int radius = -1;
+        int shadow = -1;
+        int ambient = -1;
+        int stroke = -1;
+        int scale = -1;
+        int mean = -1;
+        int meanUv = -1;
+        int adapt = -1;
+        int inkLeft = -1;
+    };
+
     void slotWindowAdded(EffectWindow *w);
     void slotWindowDeleted(EffectWindow *w);
     void slotScreenRemoved(Output *output);
@@ -116,7 +171,7 @@ private:
     QRegion glassRegion(EffectWindow *w, const Glass &glass) const;
     QRectF shapeRect(EffectWindow *w, const Glass &glass) const;
     QRect area(EffectWindow *w, const Glass &glass) const;
-    double radiusFor(EffectWindow *w, const Glass &glass, const QRectF &shape) const;
+    double radiusFor(Kind kind, const QRectF &shape) const;
     Look lookFor(Kind kind) const;
     bool ensureShaders();
     bool ensurePasses(Render &render, const QSize &size, GLenum format, int levels);
@@ -130,6 +185,10 @@ private:
     std::unique_ptr<GLShader> m_upShader;
     std::unique_ptr<GLShader> m_glassShader;
     std::unique_ptr<GLShader> m_clipShader;
+    BlurUniforms m_downLoc;
+    BlurUniforms m_upLoc;
+    GlassUniforms m_glassLoc;
+    ClipUniforms m_clipLoc;
     bool m_shaderFailed = false;
     Output *m_currentScreen = nullptr;
     QRegion m_paintedArea;

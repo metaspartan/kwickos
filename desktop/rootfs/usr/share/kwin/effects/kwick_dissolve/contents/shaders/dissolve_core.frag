@@ -138,6 +138,9 @@ void main() {
         }
         outColor = vec4(min(rgb, vec3(a + 0.6)), clamp(a, 0.0, 1.0));
     }
+    if (outColor.a <= 0.0) {
+        discard;
+    }
     fragColor = outColor;
     fragColor = sourceEncodingToNitsInDestinationColorspace(fragColor);
     fragColor = nitsToDestinationEncoding(fragColor);

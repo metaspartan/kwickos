@@ -20,9 +20,10 @@ class KwickFlameEffect {
     }
 
     loadConfig() {
-        this.duration = animationTime(effect.readConfig("Style", 0) === 4 ? effect.readConfig("LegacyDuration", 1000) : effect.readConfig("Duration", 1100));
-        this.opening = effect.readConfig("Opening", true);
         this.style = effect.readConfig("Style", 0);
+        this.rawDuration = this.style === 4 ? effect.readConfig("LegacyDuration", 1000) : effect.readConfig("Duration", 1100);
+        this.duration = animationTime(this.rawDuration);
+        this.opening = effect.readConfig("Opening", true);
         this.heightScale = effect.readConfig("Height", 100) / 100;
         effect.setUniform(this.shader, "uStyle", this.style);
         effect.setUniform(this.shader, "uHeight", this.heightScale);
@@ -52,7 +53,7 @@ class KwickFlameEffect {
     }
 
     run(w, opening, elapsed, from, clock) {
-        this.loadConfig();
+        this.duration = animationTime(this.rawDuration);
         if (this.duration <= 1) {
             return null;
         }

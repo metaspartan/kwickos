@@ -375,7 +375,7 @@ ColumnLayout {
             visible: Sys.backend === "kde"
             last: true
             title: "Alt+Tab style"
-            subtitle: "Windows thumbnails, Cover Flow, Flip or an icon grid"
+            subtitle: "Window thumbnails, Cover Switch, Flip or an icon grid"
             Seg {
                 options: [{ id: "windows", label: "Windows" }, { id: "cover", label: "Cover" }, { id: "flip", label: "Flip" }, { id: "grid", label: "Grid" }]
                 current: Sys.tabboxMode

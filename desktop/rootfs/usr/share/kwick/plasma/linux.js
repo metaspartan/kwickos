@@ -7,6 +7,7 @@ for (var j = 0; j < desktopsArray.length; j++) {
     d.writeConfig("FillMode", "2");
 }
 panels().forEach(function (p) { p.remove(); });
+var hideDock = typeof KWICK_TABLET_HIDE_DOCK !== "undefined" && KWICK_TABLET_HIDE_DOCK;
 var launchers = [
     "applications:org.kde.dolphin.desktop", "applications:firefox-esr.desktop",
     "applications:org.kde.konsole.desktop", "applications:org.kde.kate.desktop",
@@ -33,29 +34,53 @@ gapL.writeConfig("margin", "10");
 
 top.addWidget("org.kde.plasma.panelspacer");
 
-var clk = top.addWidget("org.kde.plasma.digitalclock");
-clk.currentConfigGroup = ["Appearance"];
-clk.writeConfig("showDate", "true");
-clk.writeConfig("dateFormat", "custom");
-clk.writeConfig("customDateFormat", "ddd d MMM");
-clk.writeConfig("dateDisplayFormat", "BesideTime");
-clk.writeConfig("use24hFormat", 0);
-clk.writeConfig("showSeconds", "false");
-clk.writeConfig("fontFamily", "Ubuntu Sans");
-clk.writeConfig("fontWeight", "500");
-clk.writeConfig("fontSize", "9");
-clk.writeConfig("autoFontAndSize", "false");
+if (hideDock && knownWidgetTypes.indexOf("org.kwickos.notificationcenter") >= 0) {
+    top.addWidget("org.kwickos.notificationcenter");
+} else if (hideDock && knownWidgetTypes.indexOf("org.kwickos.clock") >= 0) {
+    top.addWidget("org.kwickos.clock");
+} else {
+    var clk = top.addWidget("org.kde.plasma.digitalclock");
+    clk.currentConfigGroup = ["Appearance"];
+    clk.writeConfig("showDate", "true");
+    clk.writeConfig("dateFormat", "custom");
+    clk.writeConfig("customDateFormat", "ddd d MMM");
+    clk.writeConfig("dateDisplayFormat", "BesideTime");
+    clk.writeConfig("use24hFormat", 0);
+    clk.writeConfig("showSeconds", "false");
+    clk.writeConfig("fontFamily", "Ubuntu Sans");
+    clk.writeConfig("fontWeight", "500");
+    clk.writeConfig("fontSize", "9");
+    clk.writeConfig("autoFontAndSize", "false");
+}
 
 top.addWidget("org.kde.plasma.panelspacer");
 var sepT = top.addWidget("org.kde.plasma.marginsseparator");
 sepT.currentConfigGroup = ["General"];
 sepT.writeConfig("margin", "6");
-top.addWidget("org.kde.plasma.systemtray");
+var tray = top.addWidget("org.kde.plasma.systemtray");
+if (hideDock) {
+    tray.currentConfigGroup = [];
+    var trayInner = desktopById(tray.readConfig("SystrayContainmentId"));
+    if (trayInner && (knownWidgetTypes.indexOf("org.kwickos.quicksettings") >= 0 || knownWidgetTypes.indexOf("org.kwickos.controlcenter") >= 0)) {
+        trayInner.currentConfigGroup = ["General"];
+        trayInner.writeConfig("iconSpacing", "2");
+        trayInner.writeConfig("hiddenItems", [
+            "org.kde.plasma.volume", "org.kde.plasma.battery", "org.kde.plasma.networkmanagement",
+            "org.kde.plasma.bluetooth", "org.kde.plasma.brightness", "org.kde.plasma.notifications",
+            "org.kde.plasma.mediacontroller", "org.kde.plasma.clipboard", "org.kwickos.vpn"
+        ]);
+    }
+    if (knownWidgetTypes.indexOf("org.kwickos.quicksettings") >= 0) {
+        top.addWidget("org.kwickos.quicksettings");
+    } else if (knownWidgetTypes.indexOf("org.kwickos.controlcenter") >= 0) {
+        top.addWidget("org.kwickos.controlcenter");
+    }
+}
 var edgeR = top.addWidget("org.kde.plasma.marginsseparator");
 edgeR.currentConfigGroup = ["General"];
 edgeR.writeConfig("margin", "12");
 
-if (typeof KWICK_TABLET_HIDE_DOCK === "undefined" || !KWICK_TABLET_HIDE_DOCK) {
+if (!hideDock) {
     var dock = new Panel;
     dock.location = "left";
     dock.height = 60;

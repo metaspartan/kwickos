@@ -16,13 +16,14 @@ check() { local what=$1; shift; if "$@" >/dev/null 2>&1; then ok "$what"; else b
 R=/repo/rootfs
 
 apt-get update -qq >/dev/null
-apt-get install -y -qq --no-install-recommends openssh-server openssh-client openssl python3 curl ca-certificates procps >/dev/null 2>&1 || { echo "apt failed"; exit 1; }
-echo "Debian: $(ssh -V 2>&1), $(openssl version)"
+apt-get install -y -qq --no-install-recommends openssh-server openssh-client openssl gnutls-bin python3 curl ca-certificates procps >/dev/null 2>&1 || { echo "apt failed"; exit 1; }
+echo "Debian: $(ssh -V 2>&1), $(openssl version), $(gnutls-cli --version | head -1)"
 
 install -Dm644 "$R/etc/ssh/sshd_config.d/40-kwick-pq.conf" /etc/ssh/sshd_config.d/40-kwick-pq.conf
 install -Dm644 "$R/etc/ssh/ssh_config.d/40-kwick-pq.conf" /etc/ssh/ssh_config.d/40-kwick-pq.conf
 install -Dm644 "$R/usr/share/kwick/ssh/kex-compat.conf" /usr/share/kwick/ssh/kex-compat.conf
 install -Dm644 "$R/etc/ssl/openssl.cnf.d/kwick-pq.cnf" /etc/ssl/openssl.cnf.d/kwick-pq.cnf
+install -Dm644 "$R/etc/gnutls/config" /etc/gnutls/config
 install -Dm755 "$R/usr/lib/kwick/openssl-pq" /usr/lib/kwick/openssl-pq
 
 echo "== SSH (Debian OpenSSH)"
@@ -30,6 +31,10 @@ mkdir -p /run/sshd; ssh-keygen -A >/dev/null
 check "sshd -t accepts the drop-in" sshd -t
 [ "$(sshd -T | awk 'tolower($1)=="kexalgorithms"{print $2}')" = mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com ] && ok "sshd offers only hybrid PQ KEX" || bad "sshd kexalgorithms: $(sshd -T | grep ^kexalgorithms)"
 [ "$(ssh -G example.org | awk 'tolower($1)=="kexalgorithms"{print $2}')" = mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com ] && ok "ssh client offers only hybrid PQ KEX" || bad "ssh kexalgorithms: $(ssh -G example.org | grep ^kexalgorithms)"
+[ "$(sshd -T | awk 'tolower($1)=="ciphers"{print $2}')" = chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes256-ctr ] && ok "sshd restricts ciphers to 256-bit" || bad "sshd ciphers: $(sshd -T | grep ^ciphers)"
+[ "$(sshd -T | awk 'tolower($1)=="macs"{print $2}')" = hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com ] && ok "sshd restricts MACs to SHA-2 ETM" || bad "sshd macs: $(sshd -T | grep ^macs)"
+hka=$(sshd -T | awk 'tolower($1)=="hostkeyalgorithms"{print $2}')
+case "$hka" in ssh-ed25519*) case ",$hka," in *,ssh-rsa,*) bad "sshd still allows legacy ssh-rsa" ;; *) ok "sshd prefers Ed25519 and excludes legacy ssh-rsa" ;; esac ;; *) bad "sshd hostkeyalgorithms: $hka" ;; esac
 ssh_kex() {
   timeout 10 ssh -vv -p "$1" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "${@:2}" nobody@127.0.0.1 true 2>&1 | tr -d '\r' | sed -n 's/^debug1: kex: algorithm: //p' | head -1
 }
@@ -63,15 +68,34 @@ srv() { pkill -f 's_server' 2>/dev/null; sleep 0.3; openssl s_server -quiet -acc
 grp() { echo | timeout 5 openssl s_client -connect localhost:4433 -servername localhost "$@" 2>/dev/null | sed -n 's/^Negotiated TLS1.3 group: //p'; }
 srv
 g=$(grp); [ "$g" = X25519MLKEM768 ] && ok "openssl s_client <-> s_server negotiate $g" || bad "negotiated '$g'"
-sed 's/?\*X25519MLKEM768:?SecP256r1MLKEM768/?*SecP256r1MLKEM768:?X25519MLKEM768/' /etc/ssl/openssl.cnf.d/kwick-pq.cnf > /tmp/probe.cnf
+c=$(echo | timeout 5 openssl s_client -connect localhost:4433 -servername localhost 2>/dev/null | sed -n 's/^New, TLSv1\.3, Cipher is //p')
+[ "$c" = TLS_AES_256_GCM_SHA384 ] && ok "TLS 1.3 prefers 256-bit cipher ($c)" || bad "TLS 1.3 cipher: '$c'"
+sed 's/?\*X25519MLKEM768:?SecP384r1MLKEM1024:?SecP256r1MLKEM768/?*SecP256r1MLKEM768:?X25519MLKEM768:?SecP384r1MLKEM1024/' /etc/ssl/openssl.cnf.d/kwick-pq.cnf > /tmp/probe.cnf
 cp /etc/ssl/openssl.cnf.d/kwick-pq.cnf /tmp/kwick-pq.cnf.keep; cp /tmp/probe.cnf /etc/ssl/openssl.cnf.d/kwick-pq.cnf
 srv -groups SecP256r1MLKEM768:X25519MLKEM768:X25519
 g=$(grp); [ "$g" = SecP256r1MLKEM768 ] && ok "the drop-in is really applied (probe group order honoured: $g)" || bad "drop-in not applied: '$g'"
 cp /tmp/kwick-pq.cnf.keep /etc/ssl/openssl.cnf.d/kwick-pq.cnf
+srv -groups SecP384r1MLKEM1024
+g=$(grp); [ "$g" = SecP384r1MLKEM1024 ] && ok "CNSA 2.0 hybrid group negotiates ($g)" || bad "SecP384r1MLKEM1024: '$g'"
+srv -groups MLKEM1024
+g=$(grp); [ "$g" = MLKEM1024 ] && ok "pure MLKEM1024 group negotiates ($g)" || bad "MLKEM1024: '$g'"
 srv -groups X25519MLKEM768
 check "curl (Debian, OpenSSL) handshakes with a ML-KEM-only server" curl -fsS -o /dev/null https://localhost:4433/
 check "python3 ssl (Debian) handshakes with a ML-KEM-only server" python3 -c 'import ssl,urllib.request; urllib.request.urlopen("https://localhost:4433/", context=ssl.create_default_context()).read()'
 g=$(grp -groups X25519); [ "$g" != X25519MLKEM768 ] && [ "$g" != X25519 ] && ok "a classical-only client cannot reach a ML-KEM-only server (sanity)" || bad "sanity: '$g'"
+openssl req -x509 -newkey mldsa65 -nodes -subj /CN=localhost -addext subjectAltName=DNS:localhost -days 2 -keyout /tmp/mldsa.key -out /tmp/mldsa.crt >/dev/null 2>&1
+pkill -f 's_server' 2>/dev/null; sleep 0.3
+openssl s_server -quiet -accept 4433 -cert /tmp/mldsa.crt -key /tmp/mldsa.key -www >/dev/null 2>&1 & sleep 1
+sig=$(echo | timeout 5 openssl s_client -connect localhost:4433 -servername localhost 2>/dev/null | sed -n 's/^Peer signature type: //p')
+[ "$sig" = mldsa65 ] && ok "ML-DSA-65 PQ signature negotiates ($sig)" || bad "ML-DSA-65 sig: '$sig'"
+check "curl handshakes with ML-DSA-65 PQ server" curl -fsS --cacert /tmp/mldsa.crt -o /dev/null https://localhost:4433/
+check "python3 ssl handshakes with ML-DSA-65 PQ server" python3 -c 'import ssl,urllib.request; urllib.request.urlopen("https://localhost:4433/", context=ssl.create_default_context(cafile="/tmp/mldsa.crt")).read()'
+openssl req -x509 -newkey rsa:2048 -nodes -subj /CN=localhost -addext subjectAltName=DNS:localhost -days 2 -keyout /tmp/rsa.key -out /tmp/rsa.crt >/dev/null 2>&1
+pkill -f 's_server' 2>/dev/null; sleep 0.3
+openssl s_server -quiet -accept 4433 -cert /tmp/rsa.crt -key /tmp/rsa.key -www >/dev/null 2>&1 & sleep 1
+if echo | timeout 5 openssl s_client -connect localhost:4433 -servername localhost -tls1_2 -cipher AES256-GCM-SHA384 2>/dev/null | grep -q 'Cipher is AES256-GCM-SHA384'; then bad "static kRSA cipher was accepted"; else ok "static kRSA key transport refused"; fi
+if echo | timeout 5 openssl s_client -connect localhost:4433 -servername localhost -tls1_1 2>/dev/null | grep -q 'Protocol: TLSv1.1'; then bad "TLS 1.1 was accepted"; else ok "TLS 1.1 refused"; fi
+srv -groups X25519MLKEM768
 mv /etc/ssl/openssl.cnf.d/kwick-pq.cnf /tmp/kwick-pq.cnf.off
 check "openssl still works with the include target missing (config_diagnostics=1)" openssl s_client -connect localhost:4433 -servername localhost </dev/null
 /usr/lib/kwick/openssl-pq
@@ -79,6 +103,15 @@ grep -q 'kwick-pq.cnf' $CNF && bad "hook did not unwire after the drop-in was re
 cmp -s $CNF /tmp/openssl.cnf.orig && ok "unwired openssl.cnf is byte-identical to Debian's" || bad "openssl.cnf differs after unwiring"
 mv /tmp/kwick-pq.cnf.off /etc/ssl/openssl.cnf.d/kwick-pq.cnf
 /usr/lib/kwick/openssl-pq
+
+echo "== GnuTLS (/etc/gnutls/config)"
+gl=$(gnutls-cli --list --priority @SYSTEM 2>&1)
+printf '%s\n' "$gl" | grep -q 'VERS-TLS1.3' && ! printf '%s\n' "$gl" | grep -qE 'VERS-TLS1\.0|VERS-TLS1\.1' && ok "GnuTLS @SYSTEM disables TLS < 1.2" || bad "GnuTLS protocols: $(printf '%s\n' "$gl" | grep ^Protocols:)"
+printf '%s\n' "$gl" | grep -q '^Ciphers: AES-256-GCM, CHACHA20-POLY1305' && ok "GnuTLS @SYSTEM prefers 256-bit AEAD ciphers" || bad "GnuTLS ciphers: $(printf '%s\n' "$gl" | grep ^Ciphers:)"
+! printf '%s\n' "$gl" | grep -q '^TLS_RSA_' && ok "GnuTLS @SYSTEM disables static RSA key exchange" || bad "GnuTLS still lists TLS_RSA_*"
+srv
+gdesc=$(echo | timeout 5 gnutls-cli --x509cafile /tmp/c.pem -p 4433 localhost 2>&1 | sed -n 's/^- Description: //p' | head -1)
+case "$gdesc" in *TLS1.3*AES-256-GCM*) ok "gnutls-cli negotiates $gdesc" ;; *) bad "gnutls-cli handshake: '$gdesc'" ;; esac
 
 if [ -d /lean ]; then
   echo "== lean musl builds"

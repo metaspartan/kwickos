@@ -8,3 +8,4 @@ Exec=kwick-terminal -e sh -c "kwick-brew install; printf '\\\\nPress Enter to cl
 Categories=System;PackageManager;
 Keywords=homebrew;brew;linuxbrew;packages;
 Terminal=false
+NoDisplay=true

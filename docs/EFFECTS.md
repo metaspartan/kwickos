@@ -15,7 +15,7 @@ kwick-effects off|subtle|fluid|full
 | off | no animations |
 | subtle | scale open/close, blur, sliding popups, magic lamp |
 | fluid | plus curvy wobbly windows, sheets and the 3D flip open/close |
-| full | plus flame open/close, translucency, dimmed inactive windows, the lit 3D desktop cube and Cover Flow Alt+Tab |
+| full | plus flame open/close, translucency, dimmed inactive windows, the lit 3D desktop cube and Cover Switch Alt+Tab |
 
 Every layout starts with the subtle look: magic lamp minimize into the dock and a quick scale open/close. On GNOME, fluid keeps GNOME's own scale and full uses Fire, since Flip and Flame are KWin effects.
 

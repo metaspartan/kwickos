@@ -25,7 +25,13 @@
 #include <QAction>
 #include <QColor>
 #include <QFile>
+#include <QFont>
+#include <QFontMetrics>
+#include <QImage>
 #include <QKeyEvent>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPen>
 #include <QProcess>
 #include <QQmlComponent>
 #include <QStandardPaths>
@@ -111,6 +117,7 @@ TabletEffect::TabletEffect()
     connect(effects, &EffectsHandler::hasActiveFullScreenEffectChanged, this, &TabletEffect::updateHomeBar);
     connect(effects, &EffectsHandler::screenLockingChanged, this, [this](bool locked) {
         if (locked) {
+            clearTopTracking();
             resetMultiTouch();
             if (isRunning()) {
                 setPhase(QStringLiteral("idle"));
@@ -161,6 +168,7 @@ void TabletEffect::reconfigure(ReconfigureFlags flags)
     const bool oldFullScreen = m_fullScreen;
     const int oldRadius = m_radius;
     const bool oldDark = m_dark;
+    const bool oldLean = m_lean;
     const bool oldReduceMotion = m_reduceMotion;
 
     KSharedConfigPtr config = effects->config();
@@ -212,6 +220,11 @@ void TabletEffect::reconfigure(ReconfigureFlags flags)
     }
     setTransitionDuration(m_duration);
 
+    if (m_dark != oldDark || m_lean != oldLean) {
+        m_topTexture.reset();
+        m_topTexScale = 0.0;
+    }
+
     Q_EMIT configChanged();
     updateTablet();
     if ((m_tablet || wasTablet) && (m_tablet != wasTablet || m_radius != oldRadius || m_fullScreen != oldFullScreen)) {
@@ -238,7 +251,7 @@ void TabletEffect::updateNeedsPaint()
 {
     bool need = false;
     if (m_tablet) {
-        if (m_homeBarWindow) {
+        if (m_homeBarWindow || m_topTracking) {
             need = true;
         } else if (m_fullScreen) {
             for (auto it = m_saved.constBegin(); it != m_saved.constEnd(); ++it) {
@@ -306,12 +319,25 @@ void TabletEffect::updateBorders()
             }
         });
         effects->registerRealtimeTouchBorder(ElectricTop, m_topAction.get(), [this](ElectricBorder, const QPointF &delta, Output *output) {
+            if (effects->isScreenLocked()) {
+                return;
+            }
             if (!m_topTracking) {
                 m_topTracking = true;
                 m_topStart = input()->touch()->position() - delta;
                 m_topOutput = output;
+                updateNeedsPaint();
             }
             m_topDelta = delta;
+            Output *target = output ? output : (m_topOutput ? m_topOutput.data() : effects->activeScreen());
+            const QRect nextDamage = topPreviewDamageRect(target);
+            if (m_topDamage.isValid()) {
+                effects->addRepaint(m_topDamage);
+            }
+            if (nextDamage.isValid()) {
+                effects->addRepaint(nextDamage);
+            }
+            m_topDamage = nextDamage;
         });
         m_padAction = std::make_unique<QAction>();
         connect(m_padAction.get(), &QAction::triggered, this, &TabletEffect::release);
@@ -333,7 +359,7 @@ void TabletEffect::updateBorders()
         effects->unregisterTouchBorder(ElectricTop, m_topAction.get());
         m_padAction.reset();
         m_source = Source::None;
-        m_topTracking = false;
+        clearTopTracking();
         resetMultiTouch();
     }
 }
@@ -1059,18 +1085,110 @@ void TabletEffect::release()
     setPhase(QStringLiteral("back"));
 }
 
+qreal TabletEffect::topThreshold() const
+{
+    return 40.0;
+}
+
+bool TabletEffect::topIsRight(Output *output) const
+{
+    const QRectF screen = output ? output->geometry() : QRectF();
+    return screen.isValid() && m_topStart.x() > screen.x() + screen.width() * (2.0 / 3.0);
+}
+
+QRectF TabletEffect::topPreviewRect(Output *output) const
+{
+    if (!output || !m_topTracking) {
+        return QRectF();
+    }
+    const QRectF screen = output->geometry();
+    if (!screen.isValid()) {
+        return QRectF();
+    }
+    const qreal rawY = std::max<qreal>(0.0, m_topDelta.y());
+    const qreal thresh = topThreshold();
+    const qreal progress = std::clamp(rawY / thresh, 0.0, 1.0);
+    const qreal ease = progress * (2.0 - progress);
+    const qreal over = std::max<qreal>(0.0, rawY - thresh);
+    const qreal extra = m_reduceMotion ? 0.0 : (26.0 * (1.0 - std::exp(-over / 56.0)));
+    const bool right = topIsRight(output);
+    const bool armed = rawY >= thresh;
+    const qreal baseW = screen.width() < 600.0
+        ? std::clamp(screen.width() * 0.56, 176.0, 224.0)
+        : std::clamp(screen.width() * 0.22, 196.0, 236.0);
+    const qreal scaleW = m_reduceMotion ? 1.0 : (0.90 + 0.10 * ease + (armed ? 0.03 : 0.0));
+    const qreal pillW = std::round(baseW * scaleW);
+    const qreal pillH = std::round((m_reduceMotion ? 42.0 : (30.0 + 14.0 * ease)) + (armed ? 2.0 : 0.0));
+    const qreal margin = 16.0;
+    qreal x = screen.center().x() - pillW / 2.0;
+    if (right) {
+        x = screen.right() - pillW - margin;
+    } else if (screen.width() >= 600.0) {
+        x = std::clamp(m_topStart.x() - pillW / 2.0, screen.left() + margin, screen.left() + screen.width() * (2.0 / 3.0) - pillW - 8.0);
+    }
+    x = std::round(std::clamp(x, screen.left() + 12.0, screen.right() - pillW - 12.0));
+    const qreal y = std::round(screen.y() + 6.0 + (m_reduceMotion ? 16.0 : (progress * 22.0 + extra * 0.65)));
+    return QRectF(x, y, pillW, pillH);
+}
+
+QRectF TabletEffect::topScrimRect(Output *output) const
+{
+    if (!output || !m_topTracking || m_lean) {
+        return QRectF();
+    }
+    const QRectF screen = output->geometry();
+    if (!screen.isValid()) {
+        return QRectF();
+    }
+    const qreal rawY = std::max<qreal>(0.0, m_topDelta.y());
+    const qreal progress = std::clamp(rawY / topThreshold(), 0.0, 1.0);
+    const qreal over = std::max<qreal>(0.0, rawY - topThreshold());
+    const qreal extra = m_reduceMotion ? 0.0 : (18.0 * (1.0 - std::exp(-over / 56.0)));
+    const qreal h = std::round(std::min<qreal>(96.0, 32.0 + progress * 44.0 + extra));
+    return QRectF(screen.x(), screen.y(), screen.width(), h);
+}
+
+QRect TabletEffect::topPreviewDamageRect(Output *output) const
+{
+    const QRectF pill = topPreviewRect(output);
+    if (!pill.isValid()) {
+        return QRect();
+    }
+    QRect dmg = pill.adjusted(-8, -8, 8, 8).toAlignedRect();
+    const QRectF scrim = topScrimRect(output);
+    if (scrim.isValid()) {
+        dmg |= scrim.toAlignedRect();
+    }
+    return dmg;
+}
+
+void TabletEffect::clearTopTracking()
+{
+    const bool had = m_topTracking || m_topDamage.isValid();
+    m_topTracking = false;
+    m_topDelta = QPointF();
+    m_topOutput = nullptr;
+    if (m_topDamage.isValid()) {
+        effects->addRepaint(m_topDamage);
+        m_topDamage = QRect();
+    }
+    if (had) {
+        updateNeedsPaint();
+    }
+}
+
 void TabletEffect::topRelease()
 {
     if (!m_topTracking) {
         return;
     }
-    m_topTracking = false;
-    if (m_topDelta.y() < 40.0 || effects->isScreenLocked()) {
+    const qreal dy = m_topDelta.y();
+    Output *output = m_topOutput ? m_topOutput.data() : effects->activeScreen();
+    const bool right = topIsRight(output);
+    clearTopTracking();
+    if (dy < topThreshold() || effects->isScreenLocked()) {
         return;
     }
-    Output *output = m_topOutput ? m_topOutput.data() : effects->activeScreen();
-    const QRectF screen = output ? output->geometry() : QRectF();
-    const bool right = screen.isValid() && m_topStart.x() > screen.x() + screen.width() * 0.6;
     run(right ? QStringLiteral("quicksettings") : QStringLiteral("notifications"));
 }
 
@@ -1477,6 +1595,7 @@ bool TabletEffect::touchUp(qint32 id, std::chrono::microseconds time)
 
 void TabletEffect::touchCancel()
 {
+    clearTopTracking();
     if (m_source == Source::Multi) {
         resetMultiTouch();
         m_drag = QPointF();
@@ -1611,6 +1730,9 @@ void TabletEffect::paintScreen(const RenderTarget &renderTarget, const RenderVie
     effects->paintScreen(renderTarget, viewport, mask, region, screen);
     if (m_homeBarWindow && m_homeBarDamage.isValid() && screen && screen->geometry().intersects(m_homeBarDamage) && (region == infiniteRegion() || region.intersects(m_homeBarDamage))) {
         drawHomeBar(renderTarget, viewport, screen, m_homeBarPainted);
+    }
+    if (m_topTracking && m_topDamage.isValid() && screen && screen->geometry().intersects(m_topDamage) && (region == infiniteRegion() || region.intersects(m_topDamage))) {
+        drawTopPreview(renderTarget, viewport, screen);
     }
 }
 
@@ -1827,6 +1949,225 @@ void TabletEffect::drawHomeBar(const RenderTarget &renderTarget, const RenderVie
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     vbo->render(GL_TRIANGLES);
+    glDisable(GL_BLEND);
+}
+
+bool TabletEffect::ensureTopTexture(bool right, bool armed, qreal dpr)
+{
+    const qreal clampedScale = std::clamp(dpr, 1.0, 3.0);
+    if (m_topTexture && m_topTexRight == right && m_topTexArmed == armed && m_topTexDark == m_dark && m_topTexLean == m_lean && std::abs(m_topTexScale - clampedScale) < 0.01) {
+        return true;
+    }
+    const int logicalW = 224;
+    const int logicalH = 44;
+    const int pxW = std::max(1, int(std::round(logicalW * clampedScale)));
+    const int pxH = std::max(1, int(std::round(logicalH * clampedScale)));
+    QImage img(pxW, pxH, QImage::Format_ARGB32_Premultiplied);
+    img.fill(Qt::transparent);
+
+    QPainter p(&img);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setRenderHint(QPainter::TextAntialiasing, true);
+    p.scale(clampedScale, clampedScale);
+
+    const QColor accent = m_dark ? QColor(96, 165, 250) : QColor(37, 99, 235);
+    const QColor fg = m_dark ? QColor(248, 250, 252) : QColor(20, 22, 26);
+
+    if (m_lean) {
+        const QColor bg = m_dark ? QColor(26, 28, 34, armed ? 242 : 224) : QColor(248, 249, 252, armed ? 246 : 234);
+        const QColor border = armed ? QColor(accent.red(), accent.green(), accent.blue(), 220)
+            : (m_dark ? QColor(255, 255, 255, 52) : QColor(0, 0, 0, 34));
+        QPainterPath pill;
+        pill.addRoundedRect(QRectF(1.0, 1.0, logicalW - 2.0, logicalH - 2.0), (logicalH - 2.0) / 2.0, (logicalH - 2.0) / 2.0);
+        p.fillPath(pill, bg);
+        p.setPen(QPen(border, armed ? 1.5 : 1.0));
+        p.drawPath(pill);
+    }
+
+    const QString label = right ? QStringLiteral("Quick Settings") : QStringLiteral("Notifications");
+    QFont font;
+    font.setPixelSize(13);
+    font.setWeight(QFont::DemiBold);
+    p.setFont(font);
+    const QFontMetrics fm(font);
+    const qreal iconSize = 15.0;
+    const qreal gap = 8.0;
+    const qreal textW = fm.horizontalAdvance(label);
+    const qreal dotSpace = armed ? 14.0 : 0.0;
+    const qreal totalW = iconSize + gap + textW + dotSpace;
+    const qreal startX = (logicalW - totalW) / 2.0;
+    const qreal cy = (logicalH - 4.0) / 2.0;
+
+    const QColor iconColor = armed ? accent : fg;
+    p.setPen(QPen(iconColor, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setBrush(Qt::NoBrush);
+    if (right) {
+        const qreal x0 = startX + 1.0;
+        const qreal x1 = startX + iconSize - 1.0;
+        p.drawLine(QPointF(x0, cy - 3.5), QPointF(x1, cy - 3.5));
+        p.drawLine(QPointF(x0, cy + 3.5), QPointF(x1, cy + 3.5));
+        p.setBrush(iconColor);
+        p.drawEllipse(QPointF(x0 + 4.0, cy - 3.5), 2.3, 2.3);
+        p.drawEllipse(QPointF(x1 - 4.0, cy + 3.5), 2.3, 2.3);
+    } else {
+        const qreal cx = startX + iconSize / 2.0;
+        QPainterPath bell;
+        bell.moveTo(cx - 5.2, cy + 3.5);
+        bell.lineTo(cx - 4.2, cy + 1.5);
+        bell.lineTo(cx - 4.2, cy - 1.2);
+        bell.arcTo(QRectF(cx - 4.2, cy - 5.4, 8.4, 8.4), 180.0, -180.0);
+        bell.lineTo(cx + 4.2, cy + 1.5);
+        bell.lineTo(cx + 5.2, cy + 3.5);
+        bell.closeSubpath();
+        p.drawPath(bell);
+        p.drawArc(QRectF(cx - 2.0, cy + 2.8, 4.0, 3.2), 180 * 16, 180 * 16);
+    }
+
+    p.setPen(fg);
+    p.drawText(QRectF(startX + iconSize + gap, 0.0, textW + 4.0, logicalH - 4.0), Qt::AlignVCenter | Qt::AlignLeft, label);
+
+    if (armed) {
+        p.setPen(Qt::NoPen);
+        p.setBrush(accent);
+        p.drawEllipse(QPointF(startX + iconSize + gap + textW + 9.0, cy), 3.2, 3.2);
+    }
+
+    p.end();
+
+    m_topTexture = GLTexture::upload(img);
+    if (!m_topTexture) {
+        return false;
+    }
+    m_topTexture->setFilter(GL_LINEAR);
+    m_topTexture->setWrapMode(GL_CLAMP_TO_EDGE);
+    m_topTexRight = right;
+    m_topTexArmed = armed;
+    m_topTexDark = m_dark;
+    m_topTexLean = m_lean;
+    m_topTexScale = clampedScale;
+    return true;
+}
+
+void TabletEffect::drawTopPreview(const RenderTarget &renderTarget, const RenderViewport &viewport, Output *screen)
+{
+    Q_UNUSED(renderTarget)
+    if (!m_topTracking || !screen) {
+        return;
+    }
+    const qreal rawY = std::max<qreal>(0.0, m_topDelta.y());
+    if (rawY < 2.0) {
+        return;
+    }
+    const qreal thresh = topThreshold();
+    const qreal progress = std::clamp(rawY / thresh, 0.0, 1.0);
+    const float fade = float(std::clamp(rawY / 14.0, 0.0, 1.0));
+    const bool right = topIsRight(screen);
+    const bool armed = rawY >= thresh;
+    const double scale = viewport.scale();
+    const QRectF pill = topPreviewRect(screen);
+    if (!pill.isValid()) {
+        return;
+    }
+
+    auto fillQuad = [scale](GLVertexBuffer *vbo, const QRectF &r) -> bool {
+        vbo->reset();
+        vbo->setAttribLayout(std::span(GLVertexBuffer::GLVertex2DLayout), sizeof(GLVertex2D));
+        const auto res = vbo->map<GLVertex2D>(6);
+        if (!res) {
+            return false;
+        }
+        auto map = *res;
+        const float x0 = float(r.left() * scale);
+        const float y0 = float(r.top() * scale);
+        const float x1 = float(r.right() * scale);
+        const float y1 = float(r.bottom() * scale);
+        map[0] = GLVertex2D{.position = QVector2D(x0, y0), .texcoord = QVector2D(0, 0)};
+        map[1] = GLVertex2D{.position = QVector2D(x1, y1), .texcoord = QVector2D(1, 1)};
+        map[2] = GLVertex2D{.position = QVector2D(x0, y1), .texcoord = QVector2D(0, 1)};
+        map[3] = GLVertex2D{.position = QVector2D(x0, y0), .texcoord = QVector2D(0, 0)};
+        map[4] = GLVertex2D{.position = QVector2D(x1, y0), .texcoord = QVector2D(1, 0)};
+        map[5] = GLVertex2D{.position = QVector2D(x1, y1), .texcoord = QVector2D(1, 1)};
+        vbo->unmap();
+        vbo->setVertexCount(6);
+        return true;
+    };
+
+    GLVertexBuffer *vbo = GLVertexBuffer::streamingBuffer();
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+
+    if (!m_lean) {
+        const QRectF scrim = topScrimRect(screen);
+        if (scrim.isValid() && fillQuad(vbo, scrim)) {
+            ShaderBinder binder(ShaderTrait::UniformColor);
+            if (GLShader *shader = binder.shader()) {
+                const float a = float((0.04 + 0.14 * progress) * fade);
+                const float c = m_dark ? 0.0f : 0.05f;
+                shader->setUniform(GLShader::Mat4Uniform::ModelViewProjectionMatrix, viewport.projectionMatrix());
+                shader->setUniform(GLShader::ColorUniform::Color, QVector4D(c * a, c * a, c * a, a));
+                vbo->render(GL_TRIANGLES);
+            }
+        }
+        if (ensureShader() && fillQuad(vbo, pill.adjusted(-4, -4, 4, 4))) {
+            ShaderBinder binder(m_shader.get());
+            GLShader *shader = binder.shader();
+            shader->setUniform(m_uMvp, viewport.projectionMatrix());
+            shader->setUniform(m_uMode, 1);
+            shader->setUniform(m_uRect, QVector4D(float(pill.center().x() * scale), float(pill.center().y() * scale), float(pill.width() * scale / 2.0), float(pill.height() * scale / 2.0)));
+            shader->setUniform(m_uRadius, float(pill.height() * scale / 2.0));
+            shader->setUniform(m_uScale, float(scale));
+            if (m_dark) {
+                const float bodyA = (armed ? 0.92f : 0.84f) * fade;
+                shader->setUniform(m_uColor, QVector4D(0.11f, 0.12f, 0.14f, bodyA));
+                if (armed) {
+                    shader->setUniform(m_uEdge, QVector4D(0.38f, 0.65f, 0.98f, 0.85f * fade));
+                } else {
+                    shader->setUniform(m_uEdge, QVector4D(1.0f, 1.0f, 1.0f, 0.22f * fade));
+                }
+            } else {
+                const float bodyA = (armed ? 0.95f : 0.88f) * fade;
+                shader->setUniform(m_uColor, QVector4D(0.96f, 0.97f, 0.98f, bodyA));
+                if (armed) {
+                    shader->setUniform(m_uEdge, QVector4D(0.15f, 0.39f, 0.92f, 0.78f * fade));
+                } else {
+                    shader->setUniform(m_uEdge, QVector4D(0.0f, 0.0f, 0.0f, 0.16f * fade));
+                }
+            }
+            vbo->render(GL_TRIANGLES);
+        }
+    }
+
+    if (ensureTopTexture(right, armed, scale) && fillQuad(vbo, pill)) {
+        ShaderBinder binder(ShaderTrait::MapTexture | ShaderTrait::Modulate);
+        if (GLShader *shader = binder.shader()) {
+            shader->setUniform(GLShader::Mat4Uniform::ModelViewProjectionMatrix, viewport.projectionMatrix());
+            shader->setUniform(GLShader::Vec4Uniform::ModulationConstant, QVector4D(fade, fade, fade, fade));
+            shader->setUniform(GLShader::IntUniform::Sampler, 0);
+            m_topTexture->bind();
+            vbo->render(GL_TRIANGLES);
+            m_topTexture->unbind();
+        }
+    }
+
+    const qreal barMaxW = std::max<qreal>(24.0, pill.width() - 48.0);
+    const qreal barW = std::max<qreal>(8.0, std::round(barMaxW * progress));
+    const QRectF barRect(std::round(pill.center().x() - barW / 2.0), std::round(pill.bottom() - 6.0), barW, 2.5);
+    if (fillQuad(vbo, barRect)) {
+        ShaderBinder binder(ShaderTrait::UniformColor);
+        if (GLShader *shader = binder.shader()) {
+            const float a = (armed ? 0.95f : 0.55f) * fade;
+            QVector4D col;
+            if (armed) {
+                col = m_dark ? QVector4D(0.38f * a, 0.65f * a, 0.98f * a, a) : QVector4D(0.15f * a, 0.39f * a, 0.92f * a, a);
+            } else {
+                col = m_dark ? QVector4D(1.0f * a, 1.0f * a, 1.0f * a, a) : QVector4D(0.12f * a, 0.14f * a, 0.18f * a, a);
+            }
+            shader->setUniform(GLShader::Mat4Uniform::ModelViewProjectionMatrix, viewport.projectionMatrix());
+            shader->setUniform(GLShader::ColorUniform::Color, col);
+            vbo->render(GL_TRIANGLES);
+        }
+    }
+
     glDisable(GL_BLEND);
 }
 

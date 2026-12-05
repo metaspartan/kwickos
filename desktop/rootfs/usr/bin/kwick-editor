@@ -1,0 +1,54 @@
+#!/bin/sh
+set -u
+dir=${KWICK_EDITOR_QML:-/usr/share/kwick/editor}
+app=${KWICK_SETTINGS_APP:-/usr/lib/kwick/kwick-settings-app}
+page=""
+decode_path() {
+  raw=$1
+  case $raw in
+    file://*)
+      raw=$(printf '%s' "${raw#file://}" | sed 's/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g')
+      raw=$(printf '%b' "$raw")
+      ;;
+  esac
+  realpath -m -- "$raw" 2>/dev/null || realpath -- "$raw" 2>/dev/null || printf '%s' "$raw"
+}
+if [ "$#" -gt 0 ]; then
+  case $1 in
+    --new)
+      page="new"
+      ;;
+    *)
+      paths=""
+      for arg in "$@"; do
+        case $arg in
+          -*) continue ;;
+        esac
+        resolved=$(decode_path "$arg")
+        if [ -z "$paths" ]; then
+          paths=$resolved
+        else
+          paths=$(printf '%s\t%s' "$paths" "$resolved")
+        fi
+      done
+      if [ -n "$paths" ]; then
+        page="open:$paths"
+      fi
+      ;;
+  esac
+fi
+if [ ! -x "$app" ]; then
+  echo "kwick-editor needs $app" >&2
+  exit 1
+fi
+export QT_QUICK_CONTROLS_STYLE=Basic
+export QML_XHR_ALLOW_FILE_READ=1
+export KWICK_APP_ID=kwick-editor
+export KWICK_APP_ICON=kwick-editor
+export KWICK_APP_NAME="Text Editor"
+export KWICK_APP_SINGLE=1
+export KWICK_APP_QML="$dir/Main.qml"
+if [ -n "$page" ]; then
+  exec "$app" --page "$page"
+fi
+exec "$app"

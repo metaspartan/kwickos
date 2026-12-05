@@ -103,4 +103,74 @@ if (!hideDock) {
         c.writeConfig("autoFontAndSize", "false");
         gap(8);
     }
+} else {
+    var fluentTop = knownWidgetTypes.indexOf("org.kwickos.start") >= 0;
+    var top = new Panel;
+    top.location = "top";
+    top.height = 30;
+    top.floating = false;
+    top.hiding = "none";
+    top.opacity = "translucent";
+
+    var topEdgeL = top.addWidget("org.kde.plasma.marginsseparator");
+    topEdgeL.currentConfigGroup = ["General"];
+    topEdgeL.writeConfig("margin", "8");
+
+    if (fluentTop) {
+        var topStart = top.addWidget("org.kwickos.start");
+        topStart.globalShortcut = "Alt+F1";
+        var topSearch = top.addWidget("org.kwickos.taskbutton");
+        topSearch.currentConfigGroup = ["General"];
+        topSearch.writeConfig("icon", "kwick-search-taskbar-symbolic");
+        topSearch.writeConfig("title", "Search");
+        topSearch.writeConfig("command", "kwick-search");
+    } else {
+        var topK = top.addWidget("org.kde.plasma.kickoff");
+        topK.currentConfigGroup = ["General"];
+        topK.writeConfig("icon", "kwick-start-fluent");
+    }
+
+    top.addWidget("org.kde.plasma.panelspacer");
+
+    var topTray = top.addWidget("org.kde.plasma.systemtray");
+    topTray.currentConfigGroup = [];
+    var topTrayInner = desktopById(topTray.readConfig("SystrayContainmentId"));
+    if (topTrayInner && (knownWidgetTypes.indexOf("org.kwickos.quicksettings") >= 0 || knownWidgetTypes.indexOf("org.kwickos.controlcenter") >= 0)) {
+        topTrayInner.currentConfigGroup = ["General"];
+        topTrayInner.writeConfig("iconSpacing", "2");
+        topTrayInner.writeConfig("hiddenItems", [
+            "org.kde.plasma.volume", "org.kde.plasma.battery", "org.kde.plasma.networkmanagement",
+            "org.kde.plasma.bluetooth", "org.kde.plasma.brightness", "org.kde.plasma.notifications",
+            "org.kde.plasma.mediacontroller", "org.kde.plasma.clipboard", "org.kwickos.vpn"
+        ]);
+    }
+
+    if (knownWidgetTypes.indexOf("org.kwickos.quicksettings") >= 0) {
+        top.addWidget("org.kwickos.quicksettings");
+    } else if (knownWidgetTypes.indexOf("org.kwickos.controlcenter") >= 0) {
+        top.addWidget("org.kwickos.controlcenter");
+    }
+
+    if (knownWidgetTypes.indexOf("org.kwickos.notificationcenter") >= 0) {
+        top.addWidget("org.kwickos.notificationcenter");
+    } else if (knownWidgetTypes.indexOf("org.kwickos.clock") >= 0) {
+        top.addWidget("org.kwickos.clock");
+    } else {
+        var topClk = top.addWidget("org.kde.plasma.digitalclock");
+        topClk.currentConfigGroup = ["Appearance"];
+        topClk.writeConfig("showDate", "true");
+        topClk.writeConfig("dateFormat", "custom");
+        topClk.writeConfig("customDateFormat", "ddd MMM d");
+        topClk.writeConfig("dateDisplayFormat", "BesideTime");
+        topClk.writeConfig("use24hFormat", 0);
+        topClk.writeConfig("showSeconds", "false");
+        topClk.writeConfig("fontFamily", "Selawik");
+        topClk.writeConfig("fontWeight", "500");
+        topClk.writeConfig("fontSize", "9");
+        topClk.writeConfig("autoFontAndSize", "false");
+    }
+
+    var topEdgeR = top.addWidget("org.kde.plasma.marginsseparator");
+    topEdgeR.currentConfigGroup = ["General"];
+    topEdgeR.writeConfig("margin", "8");
 }

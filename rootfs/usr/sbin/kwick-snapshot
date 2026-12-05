@@ -87,6 +87,17 @@ jstr() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr '\n\r\t' ' 
 jbool() { if [ "$1" = 1 ]; then echo true; else echo false; fi; }
 have() { command -v "$1" >/dev/null 2>&1; }
 need_root() { [ "$(id -u)" = 0 ] || die "$1 needs root (try sudo)"; }
+
+apt_safe_check() {
+	plan=$(DEBIAN_FRONTEND=noninteractive apt-get -s install "$@" 2>&1) || return 0
+	bad=$(printf '%s\n' "$plan" | grep -E '^(Remv (kwick-|elogind|libpam-elogind|sddm|plasma-desktop|kwin-wayland|network-manager)|Inst (systemd|systemd-sysv|systemd-zram-generator) )' | head -n 5)
+	if [ -n "$bad" ]; then
+		warn "refusing apt install that would remove desktop/session packages or install systemd:"
+		printf '%s\n' "$bad" >&2
+		return 1
+	fi
+	return 0
+}
 now() { date +%s; }
 iconf() { sed -n "s/^$1=//p" "$ICONF" 2>/dev/null | head -n 1; }
 num() { case $1 in '' | *[!0-9]*) return 1 ;; esac; }
@@ -199,7 +210,7 @@ detect_device() {
 	fi
 	if ! have btrfs && have apt-get && [ "$(id -u)" = 0 ]; then
 		say "fetching btrfs-progs"
-		apt-get install -y --no-install-recommends btrfs-progs >/dev/null 2>&1 || { apt-get update >/dev/null 2>&1 && apt-get install -y --no-install-recommends btrfs-progs >/dev/null 2>&1; }
+		apt_safe_check --no-install-recommends btrfs-progs && { apt-get install -y --no-install-recommends btrfs-progs >/dev/null 2>&1 || { apt-get update >/dev/null 2>&1 && apt_safe_check --no-install-recommends btrfs-progs && apt-get install -y --no-install-recommends btrfs-progs >/dev/null 2>&1; }; }
 	fi
 	have btrfs || die "btrfs-progs is needed (apt install btrfs-progs)"
 	DEV=$DEVICE

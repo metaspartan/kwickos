@@ -68,9 +68,9 @@ pub fn classify_renderer(s: &str) -> &'static str {
     if SOFT.iter().any(|p| l.contains(p)) {
         return "software";
     }
-    const LOW: [&str; 22] = [
+    const LOW: [&str; 26] = [
         "(chv", "(byt", "(bsw", "(bdw", "(hsw", "(ivb", "(snb", "(ilk", "(apl", "(glk", "(bxt", "(vlv", "cherryview", "baytrail", "bay trail", "ironlake", "sandybridge", "ivybridge",
-        "mali-4", "mali-t", "videocore", "adreno (tm) 3",
+        "mali-4", "mali-t", "mali-g31", "videocore", "adreno (tm) 3", "adreno 3", "adreno (tm) 4", "adreno 4",
     ];
     if LOW.iter().any(|p| l.contains(p)) {
         return "low";
