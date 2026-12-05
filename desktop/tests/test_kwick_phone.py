@@ -379,6 +379,7 @@ class PhoneIntegrationTests(unittest.TestCase):
     def test_phone_qml_structure_and_idle_discipline(self):
         look = read_text(os.path.join(PHONE_QML, "Look.qml"))
         self.assertIn("onConfigChanged", look)
+        self.assertIn("Qt.rgba(accent.r, accent.g, accent.b", look)
         self.assertNotIn("Timer", look)
 
         overlay = read_text(os.path.join(PHONE_QML, "ActiveCallOverlay.qml"))
@@ -392,6 +393,7 @@ class PhoneIntegrationTests(unittest.TestCase):
             "Recents",
             "Contacts",
             "kwick-messages",
+            "Qt.FramelessWindowHint",
             "Layout.preferredHeight: 20",
             "verticalAlignment: Text.AlignVCenter",
         ):
@@ -401,6 +403,8 @@ class PhoneIntegrationTests(unittest.TestCase):
     def test_messages_qml_structure_and_idle_discipline(self):
         look = read_text(os.path.join(MSG_QML, "Look.qml"))
         self.assertIn("onConfigChanged", look)
+        self.assertIn("Qt.rgba(accent.r, accent.g, accent.b", look)
+        self.assertNotIn("accentBlue", look)
         self.assertNotIn("Timer", look)
 
         qmldir = read_text(os.path.join(MSG_QML, "qmldir"))
@@ -415,11 +419,13 @@ class PhoneIntegrationTests(unittest.TestCase):
             "Text Message (SMS)",
             "Search messages",
             "kwick-phone",
+            "Qt.FramelessWindowHint",
             "Touch.keyboardInset",
             "Layout.preferredHeight: 20",
             "verticalAlignment: Text.AlignVCenter",
         ):
             self.assertIn(needle, main_qml)
+        self.assertNotIn("accentBlue", main_qml)
         self.assertNotIn("repeat: true", main_qml)
 
     def test_zero_comments_in_all_owned_files(self):

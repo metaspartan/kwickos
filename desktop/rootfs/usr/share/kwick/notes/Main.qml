@@ -53,8 +53,14 @@ ApplicationWindow {
 
     readonly property int availW: Screen.desktopAvailableWidth
     readonly property int availH: Screen.desktopAvailableHeight
+    readonly property bool mobileFrame: Touch.tablet || availW <= 680
     readonly property string screenKey: availW + "x" + availH
     property bool sized: false
+    flags: mobileFrame ? (Qt.Window | Qt.FramelessWindowHint) : Qt.Window
+    onMobileFrameChanged: {
+        if (visible && mobileFrame)
+            showMaximized()
+    }
 
     Settings {
         id: winMem

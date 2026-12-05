@@ -10,15 +10,21 @@ ApplicationWindow {
     visible: false
     width: 900
     height: 780
-    minimumWidth: 640
-    minimumHeight: 480
+    minimumWidth: 320
+    minimumHeight: 420
     title: "Updates"
     color: Theme.bg
 
     readonly property int availW: Screen.desktopAvailableWidth
     readonly property int availH: Screen.desktopAvailableHeight
+    readonly property bool mobileFrame: Touch.tablet || availW <= 680
     readonly property string screenKey: availW + "x" + availH
     property bool sized: false
+    flags: mobileFrame ? (Qt.Window | Qt.FramelessWindowHint) : Qt.Window
+    onMobileFrameChanged: {
+        if (visible && mobileFrame)
+            showMaximized()
+    }
 
     Settings {
         id: winMem
@@ -64,7 +70,7 @@ ApplicationWindow {
     Component.onCompleted: {
         Qt.application.domain = "softwareupdate.kwickos.org"
         var maxed = fitWindow()
-        if (maxed)
+        if (maxed || Touch.tablet)
             showMaximized()
         else
             visible = true
@@ -78,9 +84,9 @@ ApplicationWindow {
 
         RowLayout {
             Layout.fillWidth: true
-            Layout.leftMargin: 36
-            Layout.rightMargin: 36
-            Layout.topMargin: 24
+            Layout.leftMargin: win.width < 600 ? 16 : 36
+            Layout.rightMargin: win.width < 600 ? 16 : 36
+            Layout.topMargin: win.width < 600 ? 16 : 24
             Layout.bottomMargin: 14
             spacing: 14
             Image {
@@ -125,8 +131,8 @@ ApplicationWindow {
 
             Loader {
                 id: loader
-                x: 36
-                width: flick.width - 72
+                x: win.width < 600 ? 16 : 36
+                width: flick.width - (win.width < 600 ? 32 : 72)
                 source: "PageUpdate.qml"
             }
         }

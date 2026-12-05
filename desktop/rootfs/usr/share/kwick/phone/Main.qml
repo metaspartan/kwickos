@@ -18,8 +18,14 @@ ApplicationWindow {
 
     readonly property bool wide: width >= 820
     readonly property bool compact: width < 420
+    readonly property bool mobileFrame: !explicitSize && (Touch.tablet || Screen.desktopAvailableWidth <= 680)
     readonly property int kbInset: Touch.keyboardInset(Screen.devicePixelRatio, height)
     readonly property int homeInset: Touch.homeInset
+    flags: mobileFrame ? (Qt.Window | Qt.FramelessWindowHint) : Qt.Window
+    onMobileFrameChanged: {
+        if (visible && mobileFrame)
+            showMaximized()
+    }
 
     property string currentTab: "keypad"
     property string dialNumber: ""
@@ -384,7 +390,7 @@ ApplicationWindow {
                 height = Math.max(minimumHeight, Math.min(height, ah))
             }
         }
-        if (!explicitSize && (Touch.tablet || Screen.desktopAvailableWidth <= 680))
+        if (mobileFrame)
             showMaximized()
         else
             visible = true
@@ -486,9 +492,9 @@ ApplicationWindow {
                     Layout.preferredWidth: statusPillRow.implicitWidth + (win.hasTech ? 15 : 20)
                     Layout.preferredHeight: 30
                     radius: 15
-                    color: win.modem ? Look.accentSoft : Look.field
+                    color: Look.field
                     border.width: 1
-                    border.color: win.modem ? Qt.rgba(Look.accent.r, Look.accent.g, Look.accent.b, 0.25) : Look.fieldStroke
+                    border.color: Look.fieldStroke
 
                     RowLayout {
                         id: statusPillRow
@@ -545,7 +551,7 @@ ApplicationWindow {
                             Layout.preferredWidth: Math.max(28, techTxt.implicitWidth + 14)
                             Layout.preferredHeight: 20
                             radius: 10
-                            color: Look.accent
+                            color: Look.chipBg
 
                             Text {
                                 id: techTxt
@@ -557,7 +563,7 @@ ApplicationWindow {
                                 font.pixelSize: 11
                                 font.weight: Font.Bold
                                 lineHeight: 1.0
-                                color: "#ffffff"
+                                color: Look.text
                             }
                         }
                     }
@@ -1045,7 +1051,7 @@ ApplicationWindow {
                                 radius: 21
                                 color: recCard.modelData.direction === "missed"
                                     ? Qt.rgba(1, 0.27, 0.23, 0.16)
-                                    : Look.accentSoft
+                                    : (recCard.modelData.direction === "incoming" ? Look.goodSoft : Look.accentSoft)
 
                                 Glyph {
                                     anchors.centerIn: parent
@@ -1208,6 +1214,7 @@ ApplicationWindow {
                                 text: win.contactQuery
                                 onTextEdited: win.contactQuery = text
                                 color: Look.text
+                                selectionColor: Look.accentFill
                                 font.family: Look.sansFont
                                 font.pixelSize: 14
                                 clip: true
@@ -1286,6 +1293,7 @@ ApplicationWindow {
                                     text: win.newContactName
                                     onTextEdited: win.newContactName = text
                                     color: Look.text
+                                    selectionColor: Look.accentFill
                                     font.family: Look.sansFont
                                     font.pixelSize: 14
                                     clip: true
@@ -1319,6 +1327,7 @@ ApplicationWindow {
                                     text: win.newContactNumber
                                     onTextEdited: win.newContactNumber = text
                                     color: Look.text
+                                    selectionColor: Look.accentFill
                                     font.family: Look.monoFont
                                     font.pixelSize: 14
                                     clip: true
@@ -1370,7 +1379,7 @@ ApplicationWindow {
                                     Layout.preferredWidth: 82
                                     Layout.preferredHeight: 36
                                     radius: 18
-                                    color: saveAddArea.pressed ? Look.callGreenPressed : Look.accent
+                                    color: saveAddArea.pressed ? Qt.darker(Look.accentFill, 1.15) : Look.accentFill
 
                                     Text {
                                         anchors.fill: parent

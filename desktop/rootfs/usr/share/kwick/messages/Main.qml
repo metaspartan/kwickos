@@ -17,8 +17,14 @@ ApplicationWindow {
     font.family: Look.sansFont
 
     readonly property bool wide: width > 680
+    readonly property bool mobileFrame: !explicitSize && (Touch.tablet || Screen.desktopAvailableWidth <= 680)
     readonly property int kbInset: Touch.keyboardInset(Screen.devicePixelRatio, height)
     readonly property int homeInset: Touch.homeInset
+    flags: mobileFrame ? (Qt.Window | Qt.FramelessWindowHint) : Qt.Window
+    onMobileFrameChanged: {
+        if (visible && mobileFrame)
+            showMaximized()
+    }
 
     property var cellular: ({ available: false, enabled: false, modems: [] })
     readonly property var modem: (cellular.modems && cellular.modems.length > 0) ? cellular.modems[0] : null
@@ -335,7 +341,7 @@ ApplicationWindow {
                 height = Math.max(minimumHeight, Math.min(height, ah))
             }
         }
-        if (!explicitSize && (Touch.tablet || Screen.desktopAvailableWidth <= 680))
+        if (mobileFrame)
             showMaximized()
         else
             visible = true
@@ -388,9 +394,9 @@ ApplicationWindow {
                     Layout.preferredWidth: statusPillRow.implicitWidth + (win.hasTech ? 15 : 20)
                     Layout.preferredHeight: 30
                     radius: 15
-                    color: win.modem ? Look.accentSoft : Look.field
+                    color: Look.field
                     border.width: 1
-                    border.color: win.modem ? Qt.rgba(Look.accentBlue.r, Look.accentBlue.g, Look.accentBlue.b, 0.25) : Look.fieldStroke
+                    border.color: Look.fieldStroke
 
                     RowLayout {
                         id: statusPillRow
@@ -443,7 +449,7 @@ ApplicationWindow {
                             Layout.preferredWidth: Math.max(28, techTxt.implicitWidth + 14)
                             Layout.preferredHeight: 20
                             radius: 10
-                            color: Look.accentBlue
+                            color: Look.chipBg
 
                             Text {
                                 id: techTxt
@@ -455,7 +461,7 @@ ApplicationWindow {
                                 font.pixelSize: 11
                                 font.weight: Font.Bold
                                 lineHeight: 1.0
-                                color: "#ffffff"
+                                color: Look.text
                             }
                         }
                     }
@@ -466,7 +472,7 @@ ApplicationWindow {
                     Layout.preferredWidth: 34
                     Layout.preferredHeight: 34
                     radius: 17
-                    color: composeBtnArea.pressed ? Qt.darker(Look.accentBlue, 1.15) : Look.accentBlue
+                    color: composeBtnArea.pressed ? Qt.darker(Look.accentFill, 1.15) : Look.accentFill
                     scale: composeBtnArea.pressed ? 0.92 : 1.0
                     Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
 
@@ -519,7 +525,7 @@ ApplicationWindow {
                             radius: 21
                             color: Look.field
                             border.width: 1
-                            border.color: searchInput.activeFocus ? Look.accentBlue : Look.fieldStroke
+                            border.color: searchInput.activeFocus ? Look.accent : Look.fieldStroke
 
                             RowLayout {
                                 anchors.fill: parent
@@ -543,7 +549,7 @@ ApplicationWindow {
                                     text: win.threadQuery
                                     onTextEdited: win.threadQuery = text
                                     color: Look.text
-                                    selectionColor: Look.accentBlue
+                                    selectionColor: Look.accent
                                     font.family: Look.sansFont
                                     font.pixelSize: 14
                                     clip: true
@@ -604,7 +610,7 @@ ApplicationWindow {
                                     radius: Look.cardRadius
                                     color: isSelected ? Look.accentSoft : (thArea.pressed ? Look.pressed : Look.card)
                                     border.width: 1
-                                    border.color: isSelected ? Qt.rgba(Look.accentBlue.r, Look.accentBlue.g, Look.accentBlue.b, 0.38) : Look.cardStroke
+                                    border.color: isSelected ? Qt.rgba(Look.accent.r, Look.accent.g, Look.accent.b, 0.38) : Look.cardStroke
 
                                     MouseArea {
                                         id: thArea
@@ -623,7 +629,7 @@ ApplicationWindow {
                                             Layout.preferredWidth: 9
                                             Layout.preferredHeight: 9
                                             radius: 4.5
-                                            color: Look.accentBlue
+                                            color: Look.accent
                                             opacity: threadCard.isUnread ? 1.0 : 0.0
                                         }
 
@@ -671,7 +677,7 @@ ApplicationWindow {
                                                     font.family: Look.sansFont
                                                     font.pixelSize: 12
                                                     font.weight: threadCard.isUnread ? Font.DemiBold : Font.Normal
-                                                    color: threadCard.isUnread ? Look.accentBlue : Look.faint
+                                                    color: threadCard.isUnread ? Look.accent : Look.faint
                                                 }
 
                                                 Glyph {
@@ -783,7 +789,7 @@ ApplicationWindow {
                                         name: "back"
                                         size: 22
                                         stroke: 2.2
-                                        color: Look.accentBlue
+                                        color: Look.accent
                                     }
 
                                     MouseArea {
@@ -798,7 +804,7 @@ ApplicationWindow {
                                     Layout.preferredWidth: 38
                                     Layout.preferredHeight: 38
                                     radius: 19
-                                    color: win.selectedThread ? win.avatarTint(win.selectedThread.name || win.selectedThread.number) : Look.accentBlue
+                                    color: win.selectedThread ? win.avatarTint(win.selectedThread.name || win.selectedThread.number) : Look.accent
 
                                     Text {
                                         anchors.fill: parent
@@ -952,7 +958,7 @@ ApplicationWindow {
                                     radius: 21
                                     color: Look.field
                                     border.width: 1
-                                    border.color: smsInput.activeFocus ? Look.accentBlue : Look.fieldStroke
+                                    border.color: smsInput.activeFocus ? Look.accent : Look.fieldStroke
 
                                     TextInput {
                                         id: smsInput
@@ -963,7 +969,7 @@ ApplicationWindow {
                                         text: win.draftMessageText
                                         onTextEdited: win.draftMessageText = text
                                         color: Look.text
-                                        selectionColor: Look.accentBlue
+                                        selectionColor: Look.accent
                                         font.family: Look.sansFont
                                         font.pixelSize: 14
                                         clip: true
@@ -990,7 +996,7 @@ ApplicationWindow {
                                     Layout.preferredHeight: 40
                                     radius: 20
                                     readonly property bool canSend: win.draftMessageText.trim() !== ""
-                                    color: canSend ? (sendArea.pressed ? Qt.darker(Look.accentBlue, 1.15) : Look.accentBlue) : Look.field
+                                    color: canSend ? (sendArea.pressed ? Qt.darker(Look.accentFill, 1.15) : Look.accentFill) : Look.field
                                     scale: sendArea.pressed && canSend ? 0.92 : 1.0
                                     Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
 
@@ -1157,7 +1163,7 @@ ApplicationWindow {
                         radius: 21
                         color: Look.field
                         border.width: 1
-                        border.color: composeToInput.activeFocus ? Look.accentBlue : Look.fieldStroke
+                        border.color: composeToInput.activeFocus ? Look.accent : Look.fieldStroke
 
                         RowLayout {
                             anchors.fill: parent
@@ -1182,7 +1188,7 @@ ApplicationWindow {
                                 text: win.composeInput
                                 onTextEdited: win.composeInput = text
                                 color: Look.text
-                                selectionColor: Look.accentBlue
+                                selectionColor: Look.accent
                                 font.family: Look.sansFont
                                 font.pixelSize: 14
                                 clip: true
@@ -1206,7 +1212,7 @@ ApplicationWindow {
                         Layout.preferredHeight: 42
                         radius: 21
                         readonly property bool ready: win.composeInput.trim() !== ""
-                        color: ready ? (goComposeArea.pressed ? Qt.darker(Look.accentBlue, 1.15) : Look.accentBlue) : Look.field
+                        color: ready ? (goComposeArea.pressed ? Qt.darker(Look.accentFill, 1.15) : Look.accentFill) : Look.field
 
                         Glyph {
                             anchors.centerIn: parent

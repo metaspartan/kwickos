@@ -15,33 +15,35 @@ QtObject {
     readonly property string sansFont: "Inter"
     readonly property string monoFont: "JetBrains Mono"
 
-    readonly property color systemAccent: scheme.accent || (light ? "#1f6feb" : "#2f8cff")
+    readonly property color systemAccent: scheme.accent || (light ? "#ff9500" : "#ff9f0a")
     readonly property color accent: systemAccent
-    readonly property color accentSoft: light ? Qt.rgba(0.12, 0.44, 0.92, 0.12) : Qt.rgba(0.18, 0.55, 1.0, 0.20)
+    readonly property color accentFill: scheme.fill || (light ? "#d97f00" : "#d28308")
+    readonly property color accentSoft: Qt.rgba(accent.r, accent.g, accent.b, light ? 0.12 : 0.18)
     readonly property color accentFg: "#ffffff"
 
-    readonly property color window: light ? "#f2f4f8" : "#0e1116"
-    readonly property color surface: light ? "#ffffff" : "#161a22"
-    readonly property color surfaceAlt: light ? "#f7f9fc" : "#1c212b"
-    readonly property color card: light ? "#ffffff" : "#1a1f29"
+    readonly property color window: light ? "#f5f5f7" : "#111113"
+    readonly property color surface: light ? "#ffffff" : "#18181b"
+    readonly property color surfaceAlt: light ? "#f7f7f9" : "#202024"
+    readonly property color card: light ? "#ffffff" : "#1e1e21"
     readonly property color cardStroke: light ? Qt.rgba(0, 0, 0, 0.08) : Qt.rgba(1, 1, 1, 0.08)
-    readonly property color navBar: light ? "#f8f9fc" : "#13171f"
+    readonly property color navBar: light ? "#f8f8fa" : "#151518"
     readonly property color navStroke: light ? Qt.rgba(0, 0, 0, 0.08) : Qt.rgba(1, 1, 1, 0.08)
 
     readonly property color dialKey: light ? Qt.rgba(0, 0, 0, 0.055) : Qt.rgba(1, 1, 1, 0.085)
     readonly property color dialKeyHover: light ? Qt.rgba(0, 0, 0, 0.09) : Qt.rgba(1, 1, 1, 0.13)
     readonly property color dialKeyPressed: light ? Qt.rgba(0, 0, 0, 0.15) : Qt.rgba(1, 1, 1, 0.22)
-    readonly property color dialKeyStroke: light ? Qt.rgba(0, 0, 0, 0.08) : Qt.rgba(1, 1, 1, 0.11)
+    readonly property color dialKeyStroke: light ? Qt.rgba(0, 0, 0, 0.08) : Qt.rgba(1, 1, 1, 0.10)
 
-    readonly property color field: light ? "#ebeff5" : "#212733"
+    readonly property color field: light ? "#ececef" : "#26262a"
     readonly property color fieldStroke: light ? Qt.rgba(0, 0, 0, 0.09) : Qt.rgba(1, 1, 1, 0.10)
+    readonly property color chipBg: light ? Qt.rgba(0, 0, 0, 0.08) : Qt.rgba(1, 1, 1, 0.14)
     readonly property color hover: light ? Qt.rgba(0, 0, 0, 0.045) : Qt.rgba(1, 1, 1, 0.065)
     readonly property color pressed: light ? Qt.rgba(0, 0, 0, 0.09) : Qt.rgba(1, 1, 1, 0.11)
     readonly property color line: light ? Qt.rgba(0, 0, 0, 0.08) : Qt.rgba(1, 1, 1, 0.08)
 
-    readonly property color text: light ? "#151921" : "#f2f5fa"
-    readonly property color sub: light ? "#596375" : "#97a1b3"
-    readonly property color faint: light ? "#8a94a6" : "#677185"
+    readonly property color text: light ? "#1d1d1f" : "#f5f5f7"
+    readonly property color sub: light ? "#636369" : "#98989f"
+    readonly property color faint: light ? "#8e8e95" : "#6b6b72"
 
     readonly property color callGreen: "#26c95c"
     readonly property color callGreenPressed: "#1ba84a"
@@ -49,16 +51,17 @@ QtObject {
     readonly property color endRedPressed: "#d93025"
     readonly property color missedRed: "#ff453a"
     readonly property color good: light ? "#15803d" : "#30d158"
+    readonly property color goodSoft: Qt.rgba(good.r, good.g, good.b, light ? 0.14 : 0.18)
     readonly property color warn: light ? "#b45309" : "#ff9f0a"
 
-    readonly property color bubbleOut: light ? "#1f6feb" : "#257cff"
+    readonly property color bubbleOut: accentFill
     readonly property color bubbleOutText: "#ffffff"
-    readonly property color bubbleIn: light ? "#e6eaf2" : "#252b37"
-    readonly property color bubbleInText: light ? "#151921" : "#eef2f8"
+    readonly property color bubbleIn: light ? "#e8e8ed" : "#27272b"
+    readonly property color bubbleInText: light ? "#1d1d1f" : "#f2f2f5"
 
-    readonly property color callTop: "#11222e"
-    readonly property color callMid: "#0d1622"
-    readonly property color callBot: "#080b12"
+    readonly property color callTop: "#222226"
+    readonly property color callMid: "#161619"
+    readonly property color callBot: "#0b0b0d"
     readonly property color callBtn: Qt.rgba(1, 1, 1, 0.12)
     readonly property color callBtnActive: "#ffffff"
 

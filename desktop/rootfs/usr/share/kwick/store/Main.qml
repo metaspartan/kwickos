@@ -17,8 +17,14 @@ ApplicationWindow {
 
     readonly property int availW: Screen.desktopAvailableWidth
     readonly property int availH: Screen.desktopAvailableHeight
+    readonly property bool mobileFrame: Touch.tablet || availW <= 680
     readonly property string screenKey: availW + "x" + availH
     property bool sized: false
+    flags: mobileFrame ? (Qt.Window | Qt.FramelessWindowHint) : Qt.Window
+    onMobileFrameChanged: {
+        if (visible && mobileFrame)
+            showMaximized()
+    }
     readonly property bool compact: width < 680
     readonly property bool sideDocked: width >= 780 && !compact
     readonly property bool efficient: typeof Platform !== "undefined" && Platform.efficient === true
