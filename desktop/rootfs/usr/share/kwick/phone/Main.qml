@@ -31,7 +31,6 @@ ApplicationWindow {
     property string dialNumber: ""
     property var cellular: ({ available: false, enabled: false, modems: [] })
     readonly property var modem: (cellular.modems && cellular.modems.length > 0) ? cellular.modems[0] : null
-    readonly property bool hasTech: !!modem && String(modem.tech || "") !== ""
     property var recentsList: []
     property var contactsList: []
     property string contactQuery: ""

@@ -26,9 +26,6 @@ ApplicationWindow {
             showMaximized()
     }
 
-    property var cellular: ({ available: false, enabled: false, modems: [] })
-    readonly property var modem: (cellular.modems && cellular.modems.length > 0) ? cellular.modems[0] : null
-    readonly property bool hasTech: !!modem && String(modem.tech || "") !== ""
     property var threadsList: []
     property var contactsList: []
     property string selectedThreadNumber: ""
@@ -202,10 +199,6 @@ ApplicationWindow {
     }
 
     function refreshAll() {
-        cell.run(["status"], function (data, code) {
-            if (code === 0 && data && typeof data === "object")
-                win.cellular = data
-        })
         cell.run(["contacts"], function (data, code) {
             if (code === 0 && data && Array.isArray(data.contacts))
                 win.contactsList = data.contacts

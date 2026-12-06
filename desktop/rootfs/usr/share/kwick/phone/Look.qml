@@ -36,7 +36,6 @@ QtObject {
 
     readonly property color field: light ? "#ececef" : "#26262a"
     readonly property color fieldStroke: light ? Qt.rgba(0, 0, 0, 0.09) : Qt.rgba(1, 1, 1, 0.10)
-    readonly property color chipBg: light ? Qt.rgba(0, 0, 0, 0.08) : Qt.rgba(1, 1, 1, 0.14)
     readonly property color hover: light ? Qt.rgba(0, 0, 0, 0.045) : Qt.rgba(1, 1, 1, 0.065)
     readonly property color pressed: light ? Qt.rgba(0, 0, 0, 0.09) : Qt.rgba(1, 1, 1, 0.11)
     readonly property color line: light ? Qt.rgba(0, 0, 0, 0.08) : Qt.rgba(1, 1, 1, 0.08)
@@ -53,11 +52,6 @@ QtObject {
     readonly property color good: light ? "#15803d" : "#30d158"
     readonly property color goodSoft: Qt.rgba(good.r, good.g, good.b, light ? 0.14 : 0.18)
     readonly property color warn: light ? "#b45309" : "#ff9f0a"
-
-    readonly property color bubbleOut: accentFill
-    readonly property color bubbleOutText: "#ffffff"
-    readonly property color bubbleIn: light ? "#e8e8ed" : "#27272b"
-    readonly property color bubbleInText: light ? "#1d1d1f" : "#f2f2f5"
 
     readonly property color callTop: "#222226"
     readonly property color callMid: "#161619"

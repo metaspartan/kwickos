@@ -1,11 +1,10 @@
 #!/bin/sh
 command -v gsettings >/dev/null 2>&1 || exit 0
 cfg=${XDG_CONFIG_HOME:-$HOME/.config}/kwick/appearance
-gsettings monitor org.gnome.desktop.interface color-scheme 2>/dev/null | while IFS= read -r line; do
-  case $line in
+gsettings monitor org.gnome.desktop.interface color-scheme 2>/dev/null | while IFS= read -r _ _; do
+  case $(gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null) in
     *prefer-dark*) m=dark ;;
-    *color-scheme*) m=light ;;
-    *) continue ;;
+    *) m=light ;;
   esac
   cur=
   [ -r "$cfg" ] && IFS= read -r cur < "$cfg"
