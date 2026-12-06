@@ -358,144 +358,6 @@ ApplicationWindow {
         anchors.bottomMargin: win.kbInset
         spacing: 0
 
-        Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 58
-            color: Look.surface
-            z: 2
-
-            Rectangle {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                height: 1
-                color: Look.line
-            }
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 18
-                anchors.rightMargin: 14
-                spacing: 10
-
-                Text {
-                    Layout.alignment: Qt.AlignVCenter
-                    text: "Messages"
-                    font.family: Look.sansFont
-                    font.pixelSize: 21
-                    font.weight: Font.Bold
-                    color: Look.text
-                }
-
-                Item { Layout.fillWidth: true }
-
-                Rectangle {
-                    Layout.alignment: Qt.AlignVCenter
-                    Layout.preferredWidth: statusPillRow.implicitWidth + (win.hasTech ? 15 : 20)
-                    Layout.preferredHeight: 30
-                    radius: 15
-                    color: Look.field
-                    border.width: 1
-                    border.color: Look.fieldStroke
-
-                    RowLayout {
-                        id: statusPillRow
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.left: parent.left
-                        anchors.leftMargin: 10
-                        spacing: 6
-
-                        Row {
-                            visible: !!win.modem
-                            Layout.preferredHeight: 14
-                            spacing: 2
-                            Layout.alignment: Qt.AlignVCenter
-
-                            Repeater {
-                                model: 4
-                                delegate: Rectangle {
-                                    required property int index
-                                    width: 3
-                                    height: 5 + index * 3
-                                    radius: 1.5
-                                    anchors.bottom: parent.bottom
-                                    color: (win.modem && index < Number(win.modem.bars || 0)) ? Look.good : Look.faint
-                                }
-                            }
-                        }
-
-                        Glyph {
-                            visible: !win.modem
-                            Layout.alignment: Qt.AlignVCenter
-                            name: "sim"
-                            size: 14
-                            stroke: 1.8
-                            color: Look.sub
-                        }
-
-                        Text {
-                            Layout.alignment: Qt.AlignVCenter
-                            verticalAlignment: Text.AlignVCenter
-                            text: win.modem ? String(win.modem.carrier || "Cellular") : "No SIM / Modem"
-                            font.family: Look.sansFont
-                            font.pixelSize: 12
-                            font.weight: Font.Medium
-                            color: win.modem ? Look.text : Look.sub
-                        }
-
-                        Rectangle {
-                            visible: win.hasTech
-                            Layout.alignment: Qt.AlignVCenter
-                            Layout.preferredWidth: Math.max(28, techTxt.implicitWidth + 14)
-                            Layout.preferredHeight: 20
-                            radius: 10
-                            color: Look.chipBg
-
-                            Text {
-                                id: techTxt
-                                anchors.fill: parent
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
-                                text: win.modem ? String(win.modem.tech || "") : ""
-                                font.family: Look.sansFont
-                                font.pixelSize: 11
-                                font.weight: Font.Bold
-                                lineHeight: 1.0
-                                color: Look.text
-                            }
-                        }
-                    }
-                }
-
-                Rectangle {
-                    Layout.alignment: Qt.AlignVCenter
-                    Layout.preferredWidth: 34
-                    Layout.preferredHeight: 34
-                    radius: 17
-                    color: composeBtnArea.pressed ? Qt.darker(Look.accentFill, 1.15) : Look.accentFill
-                    scale: composeBtnArea.pressed ? 0.92 : 1.0
-                    Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
-
-                    Glyph {
-                        anchors.centerIn: parent
-                        name: "plus"
-                        size: 18
-                        stroke: 2.3
-                        color: "#ffffff"
-                    }
-
-                    MouseArea {
-                        id: composeBtnArea
-                        anchors.fill: parent
-                        onClicked: {
-                            win.composeInput = ""
-                            win.composeOpen = true
-                        }
-                    }
-                }
-            }
-        }
-
         Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -513,16 +375,16 @@ ApplicationWindow {
 
                     ColumnLayout {
                         anchors.fill: parent
-                        anchors.leftMargin: 12
-                        anchors.rightMargin: 12
-                        anchors.topMargin: 12
+                        anchors.leftMargin: 14
+                        anchors.rightMargin: 14
+                        anchors.topMargin: 14
                         anchors.bottomMargin: win.kbInset === 0 ? win.homeInset : 0
-                        spacing: 10
+                        spacing: 12
 
                         Rectangle {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 42
-                            radius: 21
+                            Layout.preferredHeight: 44
+                            radius: 22
                             color: Look.field
                             border.width: 1
                             border.color: searchInput.activeFocus ? Look.accent : Look.fieldStroke
@@ -595,7 +457,7 @@ ApplicationWindow {
 
                             ListView {
                                 anchors.fill: parent
-                                bottomMargin: 12
+                                bottomMargin: 96
                                 spacing: 8
                                 clip: true
                                 model: win.filteredThreads
@@ -605,12 +467,15 @@ ApplicationWindow {
                                     required property var modelData
                                     readonly property bool isUnread: Number(modelData.unread || 0) > 0
                                     readonly property bool isSelected: win.wide && win.numberKey(win.selectedThreadNumber) === win.numberKey(modelData.number)
+                                    readonly property string displayName: modelData.name || win.findContactName(modelData.number) || modelData.formatted || modelData.number
                                     width: ListView.view.width
                                     height: 76
                                     radius: Look.cardRadius
                                     color: isSelected ? Look.accentSoft : (thArea.pressed ? Look.pressed : Look.card)
                                     border.width: 1
                                     border.color: isSelected ? Qt.rgba(Look.accent.r, Look.accent.g, Look.accent.b, 0.38) : Look.cardStroke
+                                    scale: thArea.pressed ? 0.985 : 1.0
+                                    Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
 
                                     MouseArea {
                                         id: thArea
@@ -663,7 +528,7 @@ ApplicationWindow {
 
                                                 Text {
                                                     Layout.fillWidth: true
-                                                    text: threadCard.modelData.name || threadCard.modelData.formatted || threadCard.modelData.number
+                                                    text: threadCard.displayName
                                                     font.family: Look.sansFont
                                                     font.pixelSize: 15
                                                     font.weight: threadCard.isUnread ? Font.Bold : Font.DemiBold
@@ -733,6 +598,40 @@ ApplicationWindow {
                                     font.pixelSize: 13
                                     color: Look.sub
                                 }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        id: composeFab
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        anchors.rightMargin: 18
+                        anchors.bottomMargin: (win.kbInset === 0 ? win.homeInset : 0) + 18
+                        width: 58
+                        height: 58
+                        radius: 18
+                        color: composeBtnArea.pressed ? Qt.darker(Look.accentFill, 1.15) : Look.accentFill
+                        border.width: 1
+                        border.color: Qt.rgba(1, 1, 1, Look.light ? 0.28 : 0.16)
+                        scale: composeBtnArea.pressed ? 0.92 : 1.0
+                        z: 10
+                        Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
+
+                        Glyph {
+                            anchors.centerIn: parent
+                            name: "plus"
+                            size: 24
+                            stroke: 2.5
+                            color: "#ffffff"
+                        }
+
+                        MouseArea {
+                            id: composeBtnArea
+                            anchors.fill: parent
+                            onClicked: {
+                                win.composeInput = ""
+                                win.composeOpen = true
                             }
                         }
                     }

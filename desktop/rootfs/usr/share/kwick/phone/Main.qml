@@ -402,175 +402,6 @@ ApplicationWindow {
         anchors.bottomMargin: win.kbInset
         spacing: 0
 
-        Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 58
-            color: Look.surface
-            z: 2
-
-            Rectangle {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                height: 1
-                color: Look.line
-            }
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 18
-                anchors.rightMargin: 16
-                spacing: 10
-
-                Text {
-                    Layout.alignment: Qt.AlignVCenter
-                    text: {
-                        if (win.currentTab === "keypad") return "Phone"
-                        if (win.currentTab === "recents") return "Recents"
-                        return "Contacts"
-                    }
-                    font.family: Look.sansFont
-                    font.pixelSize: 21
-                    font.weight: Font.Bold
-                    color: Look.text
-                }
-
-                Item { Layout.fillWidth: true }
-
-                Rectangle {
-                    visible: win.currentTab === "recents" && win.recentsList.length > 0
-                    Layout.alignment: Qt.AlignVCenter
-                    Layout.preferredWidth: clearLbl.implicitWidth + 20
-                    Layout.preferredHeight: 32
-                    radius: 16
-                    color: clearArea.pressed ? Look.pressed : Look.hover
-
-                    Text {
-                        id: clearLbl
-                        anchors.fill: parent
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                        text: "Clear"
-                        font.family: Look.sansFont
-                        font.pixelSize: 13
-                        font.weight: Font.Medium
-                        color: Look.accent
-                    }
-
-                    MouseArea {
-                        id: clearArea
-                        anchors.fill: parent
-                        onClicked: win.clearRecents()
-                    }
-                }
-
-                Rectangle {
-                    visible: win.currentTab === "contacts"
-                    Layout.alignment: Qt.AlignVCenter
-                    Layout.preferredWidth: 34
-                    Layout.preferredHeight: 34
-                    radius: 17
-                    color: addBtnArea.pressed ? Look.pressed : Look.accentSoft
-
-                    Glyph {
-                        anchors.centerIn: parent
-                        name: win.addingContact ? "close" : "plus"
-                        size: 18
-                        stroke: 2.2
-                        color: Look.accent
-                    }
-
-                    MouseArea {
-                        id: addBtnArea
-                        anchors.fill: parent
-                        onClicked: win.addingContact = !win.addingContact
-                    }
-                }
-
-                Rectangle {
-                    Layout.alignment: Qt.AlignVCenter
-                    Layout.preferredWidth: statusPillRow.implicitWidth + (win.hasTech ? 15 : 20)
-                    Layout.preferredHeight: 30
-                    radius: 15
-                    color: Look.field
-                    border.width: 1
-                    border.color: Look.fieldStroke
-
-                    RowLayout {
-                        id: statusPillRow
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.left: parent.left
-                        anchors.leftMargin: 10
-                        spacing: 6
-
-                        Row {
-                            visible: !!win.modem
-                            Layout.preferredHeight: 14
-                            spacing: 2
-                            Layout.alignment: Qt.AlignVCenter
-
-                            Repeater {
-                                model: 4
-                                delegate: Rectangle {
-                                    required property int index
-                                    width: 3
-                                    height: 5 + index * 3
-                                    radius: 1.5
-                                    anchors.bottom: parent.bottom
-                                    color: (win.modem && index < Number(win.modem.bars || 0)) ? Look.good : Look.faint
-                                }
-                            }
-                        }
-
-                        Glyph {
-                            visible: !win.modem
-                            Layout.alignment: Qt.AlignVCenter
-                            name: "sim"
-                            size: 14
-                            stroke: 1.8
-                            color: Look.sub
-                        }
-
-                        Text {
-                            Layout.alignment: Qt.AlignVCenter
-                            verticalAlignment: Text.AlignVCenter
-                            text: {
-                                if (!win.modem)
-                                    return "No SIM / Modem"
-                                return String(win.modem.carrier || "Cellular")
-                            }
-                            font.family: Look.sansFont
-                            font.pixelSize: 12
-                            font.weight: Font.Medium
-                            color: win.modem ? Look.text : Look.sub
-                        }
-
-                        Rectangle {
-                            visible: win.hasTech
-                            Layout.alignment: Qt.AlignVCenter
-                            Layout.preferredWidth: Math.max(28, techTxt.implicitWidth + 14)
-                            Layout.preferredHeight: 20
-                            radius: 10
-                            color: Look.chipBg
-
-                            Text {
-                                id: techTxt
-                                anchors.fill: parent
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
-                                text: win.modem ? String(win.modem.tech || "") : ""
-                                font.family: Look.sansFont
-                                font.pixelSize: 11
-                                font.weight: Font.Bold
-                                lineHeight: 1.0
-                                color: Look.text
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
         Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -591,7 +422,41 @@ ApplicationWindow {
                         height: Math.min(parent.height - 16, 660)
                         spacing: win.compact ? 10 : 14
 
-                        Item { Layout.fillHeight: true; Layout.maximumHeight: 18 }
+                        Item { Layout.fillHeight: true; Layout.maximumHeight: 24 }
+
+                        Rectangle {
+                            visible: !win.modem
+                            Layout.alignment: Qt.AlignHCenter
+                            Layout.preferredWidth: noSimRow.implicitWidth + 20
+                            Layout.preferredHeight: 28
+                            radius: 14
+                            color: Look.field
+                            border.width: 1
+                            border.color: Look.fieldStroke
+
+                            RowLayout {
+                                id: noSimRow
+                                anchors.centerIn: parent
+                                spacing: 6
+
+                                Glyph {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    name: "sim"
+                                    size: 13
+                                    stroke: 1.8
+                                    color: Look.sub
+                                }
+
+                                Text {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    text: "No SIM / Modem"
+                                    font.family: Look.sansFont
+                                    font.pixelSize: 12
+                                    font.weight: Font.Medium
+                                    color: Look.sub
+                                }
+                            }
+                        }
 
                         ColumnLayout {
                             Layout.fillWidth: true
@@ -1012,16 +877,55 @@ ApplicationWindow {
                 anchors.fill: parent
                 visible: win.currentTab === "recents"
 
-                ListView {
+                ColumnLayout {
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: Math.min(parent.width - 28, 720)
-                    topMargin: 14
-                    bottomMargin: 14
-                    spacing: 8
-                    clip: true
-                    model: win.recentsList
+                    anchors.topMargin: 14
+                    spacing: 10
+
+                    RowLayout {
+                        visible: win.recentsList.length > 0
+                        Layout.fillWidth: true
+
+                        Item { Layout.fillWidth: true }
+
+                        Rectangle {
+                            Layout.preferredWidth: clearLbl.implicitWidth + 22
+                            Layout.preferredHeight: 32
+                            radius: 16
+                            color: clearArea.pressed ? Look.pressed : Look.field
+                            border.width: 1
+                            border.color: Look.fieldStroke
+
+                            Text {
+                                id: clearLbl
+                                anchors.fill: parent
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                text: "Clear All"
+                                font.family: Look.sansFont
+                                font.pixelSize: 12
+                                font.weight: Font.Medium
+                                color: Look.accent
+                            }
+
+                            MouseArea {
+                                id: clearArea
+                                anchors.fill: parent
+                                onClicked: win.clearRecents()
+                            }
+                        }
+                    }
+
+                    ListView {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        bottomMargin: 14
+                        spacing: 8
+                        clip: true
+                        model: win.recentsList
 
                     delegate: Rectangle {
                         id: recCard
@@ -1138,6 +1042,7 @@ ApplicationWindow {
                             }
                         }
                     }
+                }
                 }
 
                 ColumnLayout {
@@ -1405,6 +1310,7 @@ ApplicationWindow {
                     ListView {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
+                        bottomMargin: 96
                         spacing: 8
                         clip: true
                         model: win.filteredContacts
@@ -1562,6 +1468,37 @@ ApplicationWindow {
                         font.family: Look.sansFont
                         font.pixelSize: 13
                         color: Look.sub
+                    }
+                }
+
+                Rectangle {
+                    id: addContactFab
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.rightMargin: 18
+                    anchors.bottomMargin: 18
+                    width: 58
+                    height: 58
+                    radius: 18
+                    color: addBtnArea.pressed ? Qt.darker(Look.accentFill, 1.15) : Look.accentFill
+                    border.width: 1
+                    border.color: Qt.rgba(1, 1, 1, Look.light ? 0.28 : 0.16)
+                    scale: addBtnArea.pressed ? 0.92 : 1.0
+                    z: 10
+                    Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
+
+                    Glyph {
+                        anchors.centerIn: parent
+                        name: win.addingContact ? "close" : "plus"
+                        size: 24
+                        stroke: 2.5
+                        color: "#ffffff"
+                    }
+
+                    MouseArea {
+                        id: addBtnArea
+                        anchors.fill: parent
+                        onClicked: win.addingContact = !win.addingContact
                     }
                 }
             }

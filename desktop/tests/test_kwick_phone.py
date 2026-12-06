@@ -394,11 +394,12 @@ class PhoneIntegrationTests(unittest.TestCase):
             "Contacts",
             "kwick-messages",
             "Qt.FramelessWindowHint",
-            "Layout.preferredHeight: 20",
+            "id: addContactFab",
             "verticalAlignment: Text.AlignVCenter",
         ):
             self.assertIn(needle, main_qml)
         self.assertNotIn('{ id: "messages"', main_qml)
+        self.assertNotIn("statusPillRow", main_qml)
 
     def test_messages_qml_structure_and_idle_discipline(self):
         look = read_text(os.path.join(MSG_QML, "Look.qml"))
@@ -420,12 +421,13 @@ class PhoneIntegrationTests(unittest.TestCase):
             "Search messages",
             "kwick-phone",
             "Qt.FramelessWindowHint",
+            "id: composeFab",
             "Touch.keyboardInset",
-            "Layout.preferredHeight: 20",
             "verticalAlignment: Text.AlignVCenter",
         ):
             self.assertIn(needle, main_qml)
         self.assertNotIn("accentBlue", main_qml)
+        self.assertNotIn("statusPillRow", main_qml)
         self.assertNotIn("repeat: true", main_qml)
 
     def test_zero_comments_in_all_owned_files(self):
