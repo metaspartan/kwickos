@@ -203,13 +203,18 @@ fn contains_model_token(haystack: &str, needle: &str) -> bool {
 
 pub fn cpu_low(cpu: &Cpu) -> bool {
     let m = cpu.model.to_ascii_lowercase();
-    const LOW: [&str; 22] = [
+    const LOW: [&str; 42] = [
         "atom", "celeron", "pentium(r) silver", "pentium silver", "pentium(r) cpu n", "pentium(r) cpu j", "pentium n", "pentium j", "pentium(r) dual",
-        "core(tm)2", "amd e-", "amd e1-", "amd e2-", "amd c-", "amd a4-", "amd a6-", "amd gx-", "amd 3015e", "amd 3020e", "athlon silver",
-        "cortex-a35", "cortex-a53",
+        "core(tm)2", "core(tm) m", "core m3", "core m5", "core m7", "-7y", "-8y", "3965y", "4415y", "4425y", "6500y", "8100y", "8200y", "8310y", "8500y",
+        "10110y", "10210y", "10310y", "10510y", "n5095", "n5100", "n5105", "n6000", "n6005",
+        "amd e-", "amd e1-", "amd e2-", "amd c-", "amd a4-", "amd a6-", "amd gx-", "amd 3015e", "amd 3020e",
     ];
-    const LOW_EXACT: [&str; 5] = ["cortex-a5", "cortex-a7", "cortex-a8", "cortex-a9", "cortex-a55"];
-    if LOW.iter().any(|p| m.contains(p)) || LOW_EXACT.iter().any(|p| contains_model_token(&m, p)) {
+    const LOW_MORE: [&str; 3] = ["athlon silver", "cortex-a35", "cortex-a53"];
+    const LOW_EXACT: [&str; 13] = [
+        "cortex-a5", "cortex-a7", "cortex-a8", "cortex-a9", "cortex-a55",
+        " n95", " n97", " n100", " n150", " n200", " n250", " n300", " n305",
+    ];
+    if LOW.iter().any(|p| m.contains(p)) || LOW_MORE.iter().any(|p| m.contains(p)) || LOW_EXACT.iter().any(|p| contains_model_token(&m, p)) {
         return true;
     }
     if cpu.threads <= 2 {
@@ -220,7 +225,7 @@ pub fn cpu_low(cpu: &Cpu) -> bool {
 
 pub fn gpu_low(g: &Gpu) -> bool {
     if g.vendor == 0x8086 {
-        return matches!(intel_class(g.device), IntelClass::Old | IntelClass::Gen8 | IntelClass::Gen9Lp);
+        return matches!(intel_class(g.device), IntelClass::Old | IntelClass::Gen8 | IntelClass::Gen9Lp | IntelClass::LowPower);
     }
     matches!(g.driver.as_str(), "radeon" | "lima" | "etnaviv" | "vc4" | "v3d" | "gma500" | "i810" | "mgag200" | "ast" | "powervr" | "imagination")
 }

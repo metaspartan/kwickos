@@ -158,7 +158,7 @@ WallpaperItem {
         dark: root.darkness
         accent: root.accentNow
         mouse: root.pointer
-        staticFallback: root.software
+        staticFallback: root.software || root.efficient
         renderScale: root.animating || root.easing || root.efficient ? Math.max(0.25, Math.min(1, root.cfg.Scale)) : 1
     }
 

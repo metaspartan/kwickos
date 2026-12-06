@@ -15,6 +15,18 @@ fn gpd_pocket_is_efficient() {
     let v = verdict(&p);
     assert!(v.efficient);
     assert_eq!(v.reasons, vec!["gpu", "cpu"]);
+
+    let p2_7y = Probe { cpu: cpu("Intel(R) Core(TM) m3-7Y30 CPU @ 1.00GHz", 4, 2600), ram_mb: 8000, gpu: intel(0x591E) };
+    assert_eq!(verdict(&p2_7y).reasons, vec!["gpu", "cpu"]);
+
+    let p2_8100y = Probe { cpu: cpu("Intel(R) Core(TM) m3-8100Y CPU @ 1.10GHz", 4, 3400), ram_mb: 8000, gpu: intel(0x591C) };
+    assert_eq!(verdict(&p2_8100y).reasons, vec!["gpu", "cpu"]);
+
+    let p3 = Probe { cpu: cpu("Intel(R) Pentium(R) Silver N6000 @ 1.10GHz", 4, 3300), ram_mb: 8000, gpu: intel(0x4E71) };
+    assert_eq!(verdict(&p3).reasons, vec!["gpu", "cpu"]);
+
+    let n100 = Probe { cpu: cpu("Intel(R) N100", 4, 3400), ram_mb: 8000, gpu: intel(0x46D1) };
+    assert_eq!(verdict(&n100).reasons, vec!["gpu", "cpu"]);
 }
 
 #[test]
@@ -47,6 +59,8 @@ fn software_rendering_and_low_ram() {
 fn renderer_strings() {
     assert_eq!(classify_renderer("Mesa Intel(R) HD Graphics (CHV)"), "low");
     assert_eq!(classify_renderer("Mesa Intel(R) HD Graphics 500 (APL 2)"), "low");
+    assert_eq!(classify_renderer("Mesa Intel(R) HD Graphics 615 (KBL GT2)"), "low");
+    assert_eq!(classify_renderer("Mesa Intel(R) UHD Graphics (JSL)"), "low");
     assert_eq!(classify_renderer("Mesa Intel(R) HD Graphics 520 (SKL GT2)"), "ok");
     assert_eq!(classify_renderer("llvmpipe (LLVM 19.1.7, 256 bits)"), "software");
     assert_eq!(classify_renderer("AMD Radeon Graphics (radeonsi, renoir, LLVM 19.1.7, DRM 3.61, 6.12.0)"), "ok");

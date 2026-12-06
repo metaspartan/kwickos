@@ -276,7 +276,7 @@ PlasmoidItem {
         id: fullRoot
         readonly property bool narrow: Screen.width < 600 || width < 340
         readonly property int pageMs: root.reduceMotion ? 0 : 150
-        readonly property real contentH: (root.page === "cellular" ? cellDetail : root.page === "nearby" ? nearbyDetail : root.page ? detail : panel).implicitHeight + grabHandle.height
+        readonly property real contentH: (root.page === "wifi" ? wifiDetail : root.page === "cellular" ? cellDetail : root.page === "nearby" ? nearbyDetail : root.page ? detail : panel).implicitHeight + grabHandle.height
 
         function resetClosed() {
             openAnim.stop()
@@ -414,6 +414,32 @@ PlasmoidItem {
                 anchors.bottom: grabHandle.top
                 clip: true
 
+                WifiPage {
+                    id: wifiDetail
+                    width: parent.width
+                    y: 0
+                    x: root.page === "wifi" ? 0 : 28
+                    opacity: root.page === "wifi" ? 1 : 0
+                    visible: opacity > 0.01
+                    enabled: root.page === "wifi"
+                    net: root.net
+                    onBack: root.page = ""
+                    onOpenSettings: {
+                        root.expanded = false
+                        root.run("kwick-settings network")
+                    }
+
+                    Behavior on x {
+                        enabled: fullRoot.pageMs > 0
+                        NumberAnimation { duration: fullRoot.pageMs; easing.type: Easing.OutCubic }
+                    }
+
+                    Behavior on opacity {
+                        enabled: fullRoot.pageMs > 0
+                        NumberAnimation { duration: fullRoot.pageMs; easing.type: Easing.OutCubic }
+                    }
+                }
+
                 BluetoothPage {
                     id: detail
                     width: parent.width
@@ -541,9 +567,11 @@ PlasmoidItem {
                                 visible: !!root.net && root.net.wifiAvailable
                                 icon: "network-wireless-symbolic"
                                 title: "Wi-Fi"
+                                hasDetails: true
                                 on: !!root.net && root.net.wifiOn
                                 subtitle: !root.net ? "" : root.net.wifiName || (root.net.wifiOn ? "On" : "Off")
                                 onClicked: root.net.setWifi(!root.net.wifiOn)
+                                onDetails: root.page = "wifi"
                             }
                             ToggleRow {
                                 visible: !!root.cell && root.cell.available
@@ -581,7 +609,10 @@ PlasmoidItem {
                                 title: "Network"
                                 on: !!root.net && root.net.wiredName !== ""
                                 subtitle: !root.net ? "" : root.net.wiredName !== "" ? "Connected" : "Not Connected"
-                                onClicked: root.settings("kcm_networkmanagement")
+                                onClicked: {
+                                    root.expanded = false
+                                    root.run("kwick-settings network")
+                                }
                             }
                         }
 

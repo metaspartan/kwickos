@@ -1,5 +1,5 @@
 [Wallet]
-Enabled=true
+Enabled=false
 First Use=false
 Default Wallet=kdewallet
 Local Wallet=kdewallet
@@ -10,4 +10,4 @@ Prompt on Open=false
 Launch Manager=false
 
 [org.freedesktop.secrets]
-apiEnabled=true
+apiEnabled=false

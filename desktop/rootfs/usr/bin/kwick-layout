@@ -692,6 +692,10 @@ gnomeaccent() {
   true
 }
 
+is_efficient() {
+  grep -qsx 'efficient=true' "$cfg/performance" 2>/dev/null || grep -qsx 'tier=efficient' "$cfg/hwtier" 2>/dev/null
+}
+
 kde() {
   fontconf kde
   case $want in
@@ -699,6 +703,10 @@ kde() {
     windows) LIB=org.kde.kwin.aurorae; DECO=__aurorae__svg__KwickFluent$(light && echo Light); L=M; R=IAX ;;
     linux)   LIB=org.kde.breeze; DECO=Breeze; L=M; R=IAX ;;
   esac
+  if is_efficient; then
+    LIB=org.kde.breeze
+    DECO=Breeze
+  fi
   ICO=$(icontheme)
   kdescheme
   kw kdeglobals Icons Theme "$ICO"
@@ -781,7 +789,7 @@ snaplayouts() {
 corners() {
   rad=$(curradius); [ -n "$rad" ] || rad=$(defrad)
   g=Round-Corners
-  if [ "$(kreadconfig6 --file kwinrc --group Plugins --key kwick_liquidglassEnabled --default false)" = true ] || grep -qsx 'render=software' "$cfg/hwtier"; then
+  if [ "$(kreadconfig6 --file kwinrc --group Plugins --key kwick_liquidglassEnabled --default false)" = true ] || grep -qsx 'render=software' "$cfg/hwtier" 2>/dev/null || is_efficient; then
     kw kwinrc Plugins kwin4_effect_shapecornersEnabled false
     qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect kwin4_effect_shapecorners >/dev/null 2>&1 || true
   else
@@ -807,7 +815,7 @@ corners() {
   kw kwinrc $g InactiveOuterOutlineThickness 0
   kw kwinrc $g Squircleness 0
   kw kwinrc $g AnimationDuration 250
-  kw kwinrc $g MarkWindowsTranslucent true
+  kw kwinrc $g MarkWindowsTranslucent false
   kw kwinrc $g UseNativeDecorationShadows true
   for k in ShadowSize InactiveShadowSize ActiveShadowAlpha InactiveShadowAlpha; do kw kwinrc $g $k 0; done
   for k in UseSquircleShape OutlineIsGradient InactiveOutlineIsGradient SecondOutlineIsGradient InactiveSecondOutlineIsGradient OuterOutlineIsGradient InactiveOuterOutlineIsGradient; do kw kwinrc $g $k false; done

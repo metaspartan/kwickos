@@ -29,11 +29,11 @@ if [ -r "$c/$de.applied" ] && [ -r "$cfg_root/kdeglobals" ]; then
 fi
 applied=
 [ -r "$c/$de.applied" ] && IFS= read -r applied < "$c/$de.applied"
+command -v kwick-effects >/dev/null 2>&1 && kwick-effects login >/dev/null 2>&1
 if [ "$applied" != "$state" ]; then
   kwick-layout "$layout" >/dev/null 2>&1
   printf '%s\n' "$state" > "$c/$de.applied"
 fi
-command -v kwick-effects >/dev/null 2>&1 && kwick-effects login >/dev/null 2>&1
 [ "$de" = gnome ] && command -v kwick-keys >/dev/null 2>&1 && kwick-keys apply --session gnome --if-needed --quiet >/dev/null 2>&1
 if [ "$de" != gnome ] && [ -x /usr/lib/kwick/liquidglass-theme ]; then
   if [ -d "$d/plasma/desktoptheme/kwick-liquidglass" ] || grep -qs 'kwick-liquidglass' "$cfg_root/plasmarc" 2>/dev/null; then

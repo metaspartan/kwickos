@@ -21,6 +21,7 @@ pub enum IntelClass {
     Old,
     Gen8,
     Gen9Lp,
+    LowPower,
     Gen9,
     Modern,
 }
@@ -31,6 +32,7 @@ impl IntelClass {
             IntelClass::Old => "gen7-or-older",
             IntelClass::Gen8 => "gen8",
             IntelClass::Gen9Lp => "gen9-lp",
+            IntelClass::LowPower => "low-power",
             IntelClass::Gen9 => "gen9",
             IntelClass::Modern => "gen11+",
         }
@@ -41,6 +43,10 @@ pub fn intel_class(id: u32) -> IntelClass {
     const LP: [u32; 7] = [0x0A84, 0x1A84, 0x1A85, 0x5A84, 0x5A85, 0x3184, 0x3185];
     if LP.contains(&id) {
         return IntelClass::Gen9Lp;
+    }
+    const ULX: [u32; 5] = [0x191E, 0x591C, 0x591E, 0x87C0, 0x87CA];
+    if ULX.contains(&id) || (0x4541..=0x4571).contains(&id) || (0x4E51..=0x4E71).contains(&id) || (0x46D0..=0x46D4).contains(&id) {
+        return IntelClass::LowPower;
     }
     if (0x22B0..=0x22B3).contains(&id) {
         return IntelClass::Gen8;
@@ -68,8 +74,10 @@ pub fn classify_renderer(s: &str) -> &'static str {
     if SOFT.iter().any(|p| l.contains(p)) {
         return "software";
     }
-    const LOW: [&str; 26] = [
-        "(chv", "(byt", "(bsw", "(bdw", "(hsw", "(ivb", "(snb", "(ilk", "(apl", "(glk", "(bxt", "(vlv", "cherryview", "baytrail", "bay trail", "ironlake", "sandybridge", "ivybridge",
+    const LOW: [&str; 36] = [
+        "(chv", "(byt", "(bsw", "(bdw", "(hsw", "(ivb", "(snb", "(ilk", "(apl", "(glk", "(bxt", "(vlv", "(jsl", "(ehl", "(aml",
+        "cherryview", "baytrail", "bay trail", "ironlake", "sandybridge", "ivybridge",
+        "hd graphics 500", "hd graphics 505", "hd graphics 515", "hd graphics 615", "uhd graphics 600", "uhd graphics 605", "uhd graphics 615",
         "mali-4", "mali-t", "mali-g31", "videocore", "adreno (tm) 3", "adreno 3", "adreno (tm) 4", "adreno 4",
     ];
     if LOW.iter().any(|p| l.contains(p)) {

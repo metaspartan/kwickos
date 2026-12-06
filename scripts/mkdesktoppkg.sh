@@ -69,8 +69,10 @@ if [ "$1" = triggered ]; then
   exit 0
 fi
 [ "$1" = configure ] || exit 0
-if [ ! -e /etc/xdg/kwalletrc ] && [ ! -e /etc/sudoers.d/kwick-live ] && [ -f /usr/share/kwick/kwalletrc ]; then
-  mkdir -p /etc/xdg && install -m 644 /usr/share/kwick/kwalletrc /etc/xdg/kwalletrc
+if [ ! -e /etc/sudoers.d/kwick-live ] && [ -f /usr/share/kwick/kwalletrc ]; then
+  if [ ! -e /etc/xdg/kwalletrc ] || [ "$(md5sum < /etc/xdg/kwalletrc 2>/dev/null | cut -d' ' -f1)" = bb2b4fc53bc35ec6469e60ea0f6ef82c ]; then
+    mkdir -p /etc/xdg && install -m 644 /usr/share/kwick/kwalletrc /etc/xdg/kwalletrc
+  fi
 fi
 FIRST=0; ADOPT=0
 if [ -z "${2:-}" ]; then
