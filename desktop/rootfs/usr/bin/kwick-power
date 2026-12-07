@@ -481,6 +481,7 @@ sleep_hook() {
       [ "$s_batteries" -gt 0 ] || return 0
       printf 'at\t%s\npct\t%s\nac\t%s\nmode\t%s\n' "$(now)" "$s_percent" "$s_ac" "${2:-suspend}" > "$RUN/sleep-pre" ;;
     post)
+      has_battery || return 0
       if [ -r "$RUN/sleep-pre" ]; then
         snap
         awk -F'\t' -v t="$(now)" -v p="$s_percent" -v ac="$s_ac" '
