@@ -2270,9 +2270,22 @@ cfg_liveclean() {
 	[ -s "$T/etc/machine-id" ] || cat /proc/sys/kernel/random/uuid | tr -d '-' >"$T/etc/machine-id"
 }
 
+cfg_live_wifi() {
+	[ -d /etc/NetworkManager/system-connections ] && [ -d "$T/etc/NetworkManager" ] || return 0
+	mkdir -p "$T/etc/NetworkManager/system-connections"
+	chmod 700 "$T/etc/NetworkManager/system-connections"
+	for f in /etc/NetworkManager/system-connections/*.nmconnection; do
+		[ -f "$f" ] || continue
+		case $(basename "$f") in kwick-hotspot*|Hotspot*) continue ;; esac
+		install -m 600 -o 0 -g 0 "$f" "$T/etc/NetworkManager/system-connections/$(basename "$f")" 2>/dev/null || true
+	done
+}
+
 cfg_swap() {
 	case $SWAP in
-	none) ;;
+	none)
+		rm -f "$T/etc/systemd/system/multi-user.target.wants/kwick-zram.service"
+		;;
 	zram)
 		mkdir -p "$T/etc/systemd/system/multi-user.target.wants"
 		ln -sf /usr/lib/systemd/system/kwick-zram.service "$T/etc/systemd/system/multi-user.target.wants/kwick-zram.service"
@@ -2369,6 +2382,7 @@ do_configure() {
 	cfg_hostname
 	cfg_fstab
 	cfg_liveclean
+	cfg_live_wifi
 	cfg_users
 	cfg_locale
 	cfg_time

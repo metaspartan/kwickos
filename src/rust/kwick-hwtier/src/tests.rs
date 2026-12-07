@@ -123,6 +123,9 @@ fn arm_sbc_and_older_laptops() {
     assert!(!cpu_low(&cpu("Cortex-A76", 4, 2400)));
     assert!(!cpu_low(&cpu("Cortex-A510", 4, 2200)));
     assert!(cpu_low(&cpu("ARMv7 Processor rev 5 (Cortex-A7)", 4, 2000)));
+    assert!(cpu_low(&cpu("AMD A9-9420 RADEON R5, 5 COMPUTE CORES 2C+3G", 4, 3000)));
+    assert!(cpu_low(&cpu("AMD Athlon Gold 3150U with Radeon Graphics", 4, 3300)));
+    assert!(!cpu_low(&cpu("AMD Ryzen 5 5500U with Radeon Graphics", 12, 4000)));
 
     assert_eq!(classify_renderer("Mali-G31 (Panfrost)"), "low");
     assert_eq!(classify_renderer("Adreno (TM) 405"), "low");

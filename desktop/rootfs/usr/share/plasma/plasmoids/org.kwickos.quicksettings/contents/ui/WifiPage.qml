@@ -26,7 +26,12 @@ SubPage {
         qs.net.setWifi(value)
     }
     onLinkClicked: qs.open("kwick-settings network")
-    onVisibleChanged: if (!visible) clearPrompt()
+    onVisibleChanged: {
+        if (visible && on)
+            handler.requestScan()
+        else if (!visible)
+            clearPrompt()
+    }
 
     function quote(s) {
         return "'" + String(s).replace(/'/g, "'\\''") + "'"

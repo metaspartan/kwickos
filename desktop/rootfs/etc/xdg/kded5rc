@@ -1,3 +1,6 @@
+[Module-baloosearchmodule]
+autoload=false
+
 [Module-donationmessage]
 autoload=false
 

@@ -23,7 +23,12 @@ ColumnLayout {
     signal openSettings()
 
     spacing: 0
-    onVisibleChanged: if (!visible) clearPrompt()
+    onVisibleChanged: {
+        if (visible && !!page.net && page.net.wifiOn)
+            handler.requestScan()
+        else if (!visible)
+            clearPrompt()
+    }
 
     function quote(s) {
         return "'" + String(s).replace(/'/g, "'\\''") + "'"

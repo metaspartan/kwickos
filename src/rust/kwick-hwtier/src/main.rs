@@ -209,7 +209,10 @@ pub fn cpu_low(cpu: &Cpu) -> bool {
         "10110y", "10210y", "10310y", "10510y", "n5095", "n5100", "n5105", "n6000", "n6005",
         "amd e-", "amd e1-", "amd e2-", "amd c-", "amd a4-", "amd a6-", "amd gx-", "amd 3015e", "amd 3020e",
     ];
-    const LOW_MORE: [&str; 3] = ["athlon silver", "cortex-a35", "cortex-a53"];
+    const LOW_MORE: [&str; 9] = [
+        "athlon silver", "athlon gold 3150", "amd a8-", "amd a9-", "amd a10-", "3050e", "3050u",
+        "cortex-a35", "cortex-a53",
+    ];
     const LOW_EXACT: [&str; 13] = [
         "cortex-a5", "cortex-a7", "cortex-a8", "cortex-a9", "cortex-a55",
         " n95", " n97", " n100", " n150", " n200", " n250", " n300", " n305",

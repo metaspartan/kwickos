@@ -364,13 +364,13 @@ preset_kde() {
   set_fx liquidglass_user ""
   [ "$1" = efficient ] || { baloo_light 0; deco_efficient 0; pl shakecursor 1; }
   case $1 in
-    efficient) oc scale; lamp 0; pl cube 0; pl wobblywindows 0; blurfx 0; glass 0 nocorners; pl kwin4_effect_shapecorners 0; pl translucency 0; pl sheet 0; pl diminactive 0; pl dimscreen 0
+    efficient) oc scale; pl magiclamp 0; pl squash 0; pl cube 0; pl wobblywindows 0; blurfx 0; glass 0 nocorners; pl kwin4_effect_shapecorners 0; pl translucency 0; pl sheet 0; pl diminactive 0; pl dimscreen 0
             popups 0; helpers 0; pl shakecursor 0; kde_switch_set none; kde_tabbox_set grid || kde_tabbox_set windows; baloo_light 1; deco_efficient 1
             kw kwinrc Round-Corners MarkWindowsTranslucent false
             kw kwinrc Compositing LatencyPolicy Low
             kw kwinrc Effect-scale Duration 100; factor=0.35
             [ "$(render)" = software ] && factor=0 ;;
-    off)    oc none; lamp 0; pl cube 0; pl wobblywindows 0; blurfx 0; glass 0 nocorners; pl kwin4_effect_shapecorners 0; pl translucency 0; pl sheet 0; pl diminactive 0; pl dimscreen 0; popups 0; helpers 0; kde_switch_set none; kw kwinrc Compositing LatencyPolicy Low; factor=0 ;;
+    off)    oc none; pl magiclamp 0; pl squash 0; pl cube 0; pl wobblywindows 0; blurfx 0; glass 0 nocorners; pl kwin4_effect_shapecorners 0; pl translucency 0; pl sheet 0; pl diminactive 0; pl dimscreen 0; popups 0; helpers 0; kde_switch_set none; kw kwinrc Compositing LatencyPolicy Low; factor=0 ;;
     subtle) oc scale; lamp 1; pl cube 0; pl wobblywindows 0; blurfx 1; glass 0; pl translucency 0; pl sheet 0; pl diminactive 0; pl dimscreen 1; popups 1; helpers 1; kde_switch_set slide; kde_tabbox_set windows; factor=0.7 ;;
     fluid)  oc flip; lamp 1; pl cube 0; pl wobblywindows 1; kde_wobbly_apply; blurfx 1; glass 1; pl translucency 0; pl sheet 1; pl diminactive 0; pl dimscreen 1; popups 1; helpers 1; kde_switch_set slide; kde_tabbox_set windows; factor=0.8 ;;
     full)   oc flame; lamp 1; pl wobblywindows 1; kde_wobbly_apply; blurfx 1; glass 1; pl translucency 1; pl sheet 1; pl diminactive 1; pl dimscreen 1; popups 1; helpers 1; factor=1
@@ -698,13 +698,13 @@ apply_preset() {
 auto_apply() {
   have=$(get_fx auto_applied)
   if [ "$(hw_tier)" = efficient ]; then
-    if [ "$have" = efficient2 ] && grep -qsx 'efficient=true' "$cfg/performance"; then perf_write true; return 0; fi
+    if [ "$have" = efficient3 ] && grep -qsx 'efficient=true' "$cfg/performance"; then perf_write true; return 0; fi
     apply_preset efficient "$1"
-    set_fx auto_applied efficient2
+    set_fx auto_applied efficient3
     return 0
   fi
   perf_write false
-  if [ "$have" = efficient ] || [ "$have" = efficient2 ] || [ "$have" = reset ]; then
+  if [ "$have" = efficient ] || [ "$have" = efficient2 ] || [ "$have" = efficient3 ] || [ "$have" = reset ]; then
     case $be in
       kde) kde_unefficient; [ "$1" = 1 ] && reload ;;
       gnome) preset_gnome subtle ;;

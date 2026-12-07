@@ -52,6 +52,7 @@ class WifiAndKWalletContractTest(unittest.TestCase):
             self.assertIn("kwick-network join --ssid", src, label)
             self.assertIn("--secret-file", src, label)
             self.assertIn("kwick-network up", src, label)
+            self.assertIn("handler.requestScan()", src, label)
         self.assertIn("kwick-settings network", qs_wifi)
         self.assertNotIn("kcm_networkmanagement", cc_main)
         self.assertIn('onDetails: root.page = "wifi"', cc_main)
@@ -105,6 +106,17 @@ class WifiAndKWalletContractTest(unittest.TestCase):
         self.assertIn("staticFallback: root.software || root.efficient", wall)
         sinit = read_text("desktop/rootfs/usr/lib/kwick/session-init")
         self.assertLess(sinit.index("kwick-effects login"), sinit.index('kwick-layout "$layout"'))
+        kded = read_text("desktop/rootfs/etc/xdg/kded5rc")
+        self.assertIn("[Module-baloosearchmodule]\nautoload=false", kded)
+        units = read_text("desktop/rootfs/usr/lib/kwick/desktop-units")
+        self.assertIn("kwick-zram", units)
+        zram = read_text("rootfs/usr/lib/kwick/zram-setup")
+        self.assertIn("grep -qs '^/dev/zram0 ' /proc/swaps", zram)
+        self.assertIn("/proc/sys/vm/page-cluster", zram)
+        inst = read_text("rootfs/usr/sbin/kwick-install")
+        self.assertIn("cfg_live_wifi()", inst)
+        self.assertIn("cfg_live_wifi\n", inst)
+        self.assertIn("install -m 600 -o 0 -g 0", inst)
 
 
 @unittest.skipUnless(os.name == "posix" and shutil.which("sh") and shutil.which("kwriteconfig6"), "needs posix shell and kwriteconfig6")
@@ -149,12 +161,18 @@ class EfficientModeBehavioralTest(unittest.TestCase):
             "kwin4_effect_shapecornersEnabled",
             "translucencyEnabled",
             "magiclampEnabled",
+            "squashEnabled",
             "fadingpopupsEnabled",
             "slidingpopupsEnabled",
             "maximizeEnabled",
             "dimscreenEnabled",
         ):
-            self.assertEqual(kwin.get("Plugins", key), "false", key)
+            val = subprocess.check_output(
+                ["kreadconfig6", "--file", "kwinrc", "--group", "Plugins", "--key", key, "--default", "false"],
+                env=self.env,
+                text=True,
+            ).strip()
+            self.assertEqual(val, "false", key)
         self.assertEqual(kwin.get("Round-Corners", "MarkWindowsTranslucent"), "false")
         self.assertEqual(kwin.get("Compositing", "LatencyPolicy"), "Low")
         self.assertEqual(kwin.get("org.kde.kdecoration2", "library"), "org.kde.breeze")

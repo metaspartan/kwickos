@@ -243,11 +243,13 @@ def main():
                 ser.drain(2.0)
 
         ok2, post = ser.run_cmd(
+            "echo ===RELEASE===; cat /etc/kwick-release /etc/kwick-edition; "
             "echo ===KWALLET===; cat /etc/xdg/kwalletrc; "
             "echo ===PLASMANM===; cat /etc/xdg/plasma-nm; "
             "echo ===WIFI===; cat /etc/NetworkManager/conf.d/20-kwick-wifi.conf; "
+            "echo ===INTERFACES===; cat /etc/network/interfaces; "
             "echo ===NET===; kwick-network status --json; "
-            "echo ===SWAP===; cat /proc/swaps; "
+            "echo ===SWAP===; cat /proc/swaps; echo page-cluster=$(cat /proc/sys/vm/page-cluster); "
             "echo ===PROCS===; ps -eo comm; "
             "echo ===KWIN===; cat /home/tester/.config/kwinrc",
             marker="POST_CHK",
@@ -257,14 +259,19 @@ def main():
         assert_contains(post, "Enabled=false", "installed kwalletrc")
         assert_contains(post, "apiEnabled=false", "installed kwalletrc secrets")
         assert_contains(post, "SystemConnectionsByDefault=true", "installed plasma-nm")
+        assert_contains(post, "wifi.powersave=2", "installed wifi powersave off")
+        assert_contains(post, "wifi.scan-rand-mac-address=no", "installed wifi scan rand mac off")
+        assert_not_contains(post, "auto eth0", "installed /etc/network/interfaces clean")
         assert_contains(post, '"running": true', "installed kwick-network")
         assert_contains(post, "/dev/zram0", "installed zram swap")
+        assert_contains(post, "page-cluster=0", "installed zram page-cluster=0")
         assert_contains(post, "kwin_wayland", "installed kwin_wayland")
         assert_contains(post, "plasmashell", "installed plasmashell")
         assert_not_contains(post, "kwalletd6", "installed kwalletd6")
         assert_not_contains(post, "baloo_file", "installed baloo_file")
         assert_not_contains(post, "localsearch-3", "installed localsearch-3")
         assert_contains(post, "blurEnabled=false", "installed efficient kwinrc")
+        assert_not_contains(post, "squashEnabled=true", "installed efficient squash")
         assert_contains(post, "kwin4_effect_shapecornersEnabled=false", "installed efficient shapecorners")
         assert_contains(post, "library=org.kde.breeze", "installed efficient decoration")
         print("INSTALLED OS E2E: PASS", flush=True)
