@@ -109,7 +109,7 @@ PlasmoidItem {
         PlasmaExtras.MenuItem {
             text: "Hide " + root.appName
             enabled: root.hasWindow
-            onClicked: tasksModel.requestToggleMinimized(root.activeIndex)
+            onClicked: if (root.activeIndex && root.activeIndex.valid) tasksModel.requestToggleMinimized(root.activeIndex)
         }
         PlasmaExtras.MenuItem {
             separator: true
@@ -117,7 +117,7 @@ PlasmoidItem {
         PlasmaExtras.MenuItem {
             text: "Quit " + root.appName
             enabled: root.hasWindow
-            onClicked: tasksModel.requestClose(root.activeIndex)
+            onClicked: if (root.activeIndex && root.activeIndex.valid) tasksModel.requestClose(root.activeIndex)
         }
     }
 

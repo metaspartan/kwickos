@@ -203,13 +203,15 @@ def main():
             "echo '---NM---'; nmcli general status; "
             "echo '---PROCS---'; ps -eo comm; "
             "mkdir -p /etc/NetworkManager/system-connections && "
-            "printf '[connection]\\nid=E2EWiFi\\ntype=wifi\\n[wifi]\\nssid=E2EWiFi\\nmode=infrastructure\\n[wifi-security]\\nkey-mgmt=wpa-psk\\npsk=E2ESecret123\\npsk-flags=0\\n' > /etc/NetworkManager/system-connections/E2EWiFi.nmconnection && "
-            "chmod 600 /etc/NetworkManager/system-connections/E2EWiFi.nmconnection",
+            "printf '[connection]\\nid=E2EWiFi\\ntype=wifi\\npermissions=user:kwick:;\\n[wifi]\\nssid=E2EWiFi\\nmode=infrastructure\\n[wifi-security]\\nkey-mgmt=wpa-psk\\npsk=E2ESecret123\\npsk-flags=0\\n' > /etc/NetworkManager/system-connections/E2EWiFi.nmconnection && "
+            "printf '[connection]\\nid=CustomAP\\ntype=wifi\\n[wifi]\\nssid=CustomAP\\nmode=ap\\n' > /etc/NetworkManager/system-connections/CustomAP.nmconnection && "
+            "chmod 600 /etc/NetworkManager/system-connections/E2EWiFi.nmconnection /etc/NetworkManager/system-connections/CustomAP.nmconnection",
             marker="LIVE_CHK",
             timeout=45,
         )
         assert_contains(live_out, "LIVE_CHK:0", "live diagnostics")
         assert_contains(live_out, "Enabled=false", "live kwalletrc")
+        assert_contains(live_out, "apiEnabled=false", "live kwalletrc secrets")
         assert_contains(live_out, "/dev/zram0", "live zram0")
         assert_contains(live_out, "connected", "live NetworkManager")
         assert_not_contains(live_out, "kwalletd6", "live kwalletd6")
@@ -248,11 +250,13 @@ def main():
             "echo '---RELEASE---'; cat /etc/kwick-release /etc/kwick-edition; "
             "echo '---MEM---'; free -m; "
             "echo '---KWALLET---'; cat /etc/xdg/kwalletrc; "
+            "test ! -e /usr/share/dbus-1/services/org.kwickos.kwallet-secrets.service && echo NO_KWALLET_DBUS_SVC; "
+            "test -x /usr/lib/elogind/system-sleep/kwick-wifi && echo WIFI_SLEEP_HOOK_OK; "
             "echo '---PLASMANM---'; cat /etc/xdg/plasma-nm; "
             "echo '---WIFI---'; cat /etc/NetworkManager/conf.d/20-kwick-wifi.conf; "
             "echo '---MODPROBE---'; cat /usr/lib/modprobe.d/kwick-wifi.conf; "
             "echo '---INTERFACES---'; cat /etc/network/interfaces; "
-            "echo '---CARRYOVER---'; echo testpass | sudo -S stat -c '%a %u:%g %n' /etc/NetworkManager/system-connections/E2EWiFi.nmconnection; "
+            "echo '---CARRYOVER---'; echo testpass | sudo -S sh -c 'stat -c \"%a %u:%g %n\" /etc/NetworkManager/system-connections/E2EWiFi.nmconnection; grep -c permissions= /etc/NetworkManager/system-connections/E2EWiFi.nmconnection || true; test ! -e /etc/NetworkManager/system-connections/CustomAP.nmconnection && echo NO_CUSTOM_AP'; "
             "echo '---NET---'; kwick-network status --json; "
             "echo '---SWAP---'; cat /proc/swaps; echo page-cluster=$(cat /proc/sys/vm/page-cluster); "
             "echo '---KDED---'; cat /etc/xdg/kded5rc; "
@@ -264,12 +268,15 @@ def main():
         assert_contains(post, "POST_CHK:0", "installed diagnostics")
         assert_contains(post, "Enabled=false", "installed kwalletrc")
         assert_contains(post, "apiEnabled=false", "installed kwalletrc secrets")
+        assert_contains(post, "NO_KWALLET_DBUS_SVC", "installed no kwallet dbus svc")
+        assert_contains(post, "WIFI_SLEEP_HOOK_OK", "installed wifi sleep hook")
         assert_contains(post, "SystemConnectionsByDefault=true", "installed plasma-nm")
         assert_contains(post, "wifi.powersave=2", "installed wifi powersave off")
         assert_contains(post, "wifi.scan-rand-mac-address=no", "installed wifi scan rand mac off")
         assert_contains(post, "roamoff=1", "installed brcmfmac roamoff")
         assert_contains(post, "uapsd_disable=1", "installed iwlwifi uapsd_disable")
         assert_contains(post, "600 0:0 /etc/NetworkManager/system-connections/E2EWiFi.nmconnection", "installed live wifi carryover")
+        assert_contains(post, "NO_CUSTOM_AP", "installed skips mode=ap hotspot")
         assert_not_contains(post, "auto eth0", "installed /etc/network/interfaces clean")
         assert_contains(post, '"running": true', "installed kwick-network")
         assert_contains(post, "/dev/zram0", "installed zram swap")
@@ -280,6 +287,7 @@ def main():
         assert_not_contains(post, "kwalletd6", "installed kwalletd6")
         assert_not_contains(post, "baloo_file", "installed baloo_file")
         assert_not_contains(post, "localsearch-3", "installed localsearch-3")
+        assert_not_contains(post, "evolution-alarm", "installed no evolution-alarm")
         assert_contains(post, "blurEnabled=false", "installed efficient kwinrc")
         assert_not_contains(post, "squashEnabled=true", "installed efficient squash")
         assert_contains(post, "kwin4_effect_shapecornersEnabled=false", "installed efficient shapecorners")

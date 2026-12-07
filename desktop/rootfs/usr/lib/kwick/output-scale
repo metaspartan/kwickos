@@ -7,7 +7,7 @@ read_one() {
   [ -r "$1" ] && IFS= read -r _ro < "$1"
 }
 ids() {
-  for s in /sys/class/drm/card*-*/status; do
+  for s in "${KWICK_DRM_DIR:-/sys/class/drm}"/card*-*/status; do
     [ -r "$s" ] || continue
     IFS= read -r st < "$s" && [ "$st" = connected ] || continue
     d=${s%/status}; n=${d##*/}
@@ -71,13 +71,26 @@ new=$(ids)
 [ ! -s "$seen" ] || new=$(printf '%s\n' "$new" | grep -vxF -f "$seen")
 [ -n "$new" ] || { placement; exit 0; }
 ks_out=$(kscreen-doctor -o 2>/dev/null)
+[ -n "$ks_out" ] || exit 0
+present=$(printf '%s\n' "$ks_out" | awk '{ gsub(/\033\[[0-9;]*m/, "") } /^Output:/ { print $3 }')
+[ -n "$present" ] || exit 0
+new_ready=$(printf '%s\n' "$new" | KW_PRES=$present awk '
+BEGIN {
+  n = split(ENVIRON["KW_PRES"], p, "\n")
+  for (i = 1; i <= n; i++) if (p[i] != "") ok[p[i]] = 1
+}
+{
+  c = index($0, ":")
+  if (c > 1 && (substr($0, 1, c - 1) in ok)) print $0
+}')
+[ -n "$new_ready" ] || { placement "$ks_out"; exit 0; }
 want=
 has_hwtier=0
 if [ -x /usr/lib/kwick/hwtier ]; then
   has_hwtier=1
   want=$(/usr/lib/kwick/hwtier scale 2>/dev/null)
 fi
-args=$(printf '%s\n' "$ks_out" | KW_NEW=$new KW_WANT=$want KW_HW=$has_hwtier awk '
+args=$(printf '%s\n' "$ks_out" | KW_NEW=$new_ready KW_WANT=$want KW_HW=$has_hwtier awk '
 BEGIN {
   n = split(ENVIRON["KW_NEW"], a, "\n")
   for (i = 1; i <= n; i++) {
@@ -108,10 +121,11 @@ BEGIN {
 }')
 set -- $args
 if [ $# -gt 0 ]; then
-  kscreen-doctor "$@" >/dev/null 2>&1
-  printf '%s\n' "$new" >> "$seen"
+  if kscreen-doctor "$@" >/dev/null 2>&1; then
+    printf '%s\n' "$new_ready" >> "$seen"
+  fi
   placement
 else
-  printf '%s\n' "$new" >> "$seen"
+  printf '%s\n' "$new_ready" >> "$seen"
   placement "$ks_out"
 fi

@@ -20,6 +20,9 @@ Rectangle {
     signal hangupRequested()
     signal answerRequested()
     signal dtmfPressed(string digit)
+    signal muteToggled(bool muted)
+    signal speakerToggled(bool enabled)
+    signal holdToggled(bool held)
 
     visible: active
     z: 50
@@ -224,14 +227,18 @@ Rectangle {
                             id: actArea
                             anchors.fill: parent
                             onClicked: {
-                                if (actCol.modelData.id === "mute")
+                                if (actCol.modelData.id === "mute") {
                                     overlay.muted = !overlay.muted
-                                else if (actCol.modelData.id === "speaker")
+                                    overlay.muteToggled(overlay.muted)
+                                } else if (actCol.modelData.id === "speaker") {
                                     overlay.speakerOn = !overlay.speakerOn
-                                else if (actCol.modelData.id === "hold")
+                                    overlay.speakerToggled(overlay.speakerOn)
+                                } else if (actCol.modelData.id === "hold") {
                                     overlay.onHold = !overlay.onHold
-                                else if (actCol.modelData.id === "keypad")
+                                    overlay.holdToggled(overlay.onHold)
+                                } else if (actCol.modelData.id === "keypad") {
                                     overlay.showKeypad = !overlay.showKeypad
+                                }
                             }
                         }
                     }

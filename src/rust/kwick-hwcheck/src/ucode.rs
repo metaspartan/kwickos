@@ -202,7 +202,7 @@ pub fn check(root: &Path, cpuinfo: &str, early: bool, log_revision: Option<u32>)
             }
         }
     }
-    m.available = revs.iter().copied().min();
+    m.available = revs.iter().copied().max();
     m.status = match (m.package_files, m.available, m.running) {
         (false, _, _) => "missing-package",
         (true, Some(a), Some(r)) if a > r => "not-loaded",

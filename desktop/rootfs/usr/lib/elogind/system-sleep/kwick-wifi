@@ -1,0 +1,29 @@
+#!/bin/sh
+set -u
+SYS=${KWICK_SYS:-/sys}
+RUN=${KWICK_WIFI_SLEEP_RUN:-/run}
+REGDOM=${KWICK_WIFI_REGDOM:-/usr/lib/kwick/wifi-regdom}
+MARKER="$RUN/kwick-wifi-brcm-sdio"
+case ${1:-} in
+  pre)
+    found=0
+    for d in "$SYS"/bus/sdio/drivers/brcmfmac/*; do
+      [ -e "$d" ] || continue
+      case ${d##*/} in bind|unbind|uevent|module|new_id|remove_id) continue ;; esac
+      [ -d "$d" ] || continue
+      found=1
+      break
+    done
+    if [ "$found" = 1 ]; then
+      mkdir -p "$RUN"
+      : > "$MARKER"
+      modprobe -r brcmfmac_wcc brcmfmac 2>/dev/null || true
+    fi ;;
+  post)
+    if [ -f "$MARKER" ]; then
+      rm -f "$MARKER"
+      modprobe brcmfmac 2>/dev/null || true
+    fi
+    [ -x "$REGDOM" ] && "$REGDOM" 2>/dev/null || true ;;
+esac
+exit 0

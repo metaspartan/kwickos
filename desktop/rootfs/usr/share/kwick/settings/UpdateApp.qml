@@ -17,13 +17,17 @@ ApplicationWindow {
 
     readonly property int availW: Screen.desktopAvailableWidth
     readonly property int availH: Screen.desktopAvailableHeight
-    readonly property bool mobileFrame: Touch.tablet || availW <= 680
+    readonly property bool mobileFrame: Touch.tablet
     readonly property string screenKey: availW + "x" + availH
     property bool sized: false
     flags: mobileFrame ? (Qt.Window | Qt.FramelessWindowHint) : Qt.Window
     onMobileFrameChanged: {
-        if (visible && mobileFrame)
+        if (!visible)
+            return
+        if (mobileFrame)
             showMaximized()
+        else
+            showNormal()
     }
 
     Settings {

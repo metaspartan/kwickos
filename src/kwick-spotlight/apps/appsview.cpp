@@ -392,7 +392,8 @@ AppsView::AppsView(bool warm, QObject *parent)
         });
         applyShortcut();
     }
-    if (warm && keyValue(readKwick(QStringLiteral("performance")), QStringLiteral("reasons")).split(QLatin1Char(',')).contains(QStringLiteral("ram"))) {
+    const bool lowRam = keyValue(readKwick(QStringLiteral("performance")), QStringLiteral("reasons")).split(QLatin1Char(',')).contains(QStringLiteral("ram"));
+    if (warm && (m_efficient || lowRam)) {
         warm = false;
     }
     if (warm) {
@@ -402,7 +403,7 @@ AppsView::AppsView(bool warm, QObject *parent)
             }
             if (m_homeMode) {
                 updateHomeMode();
-            } else if (m_layout != QLatin1String("windows")) {
+            } else if (!m_efficient && m_layout != QLatin1String("windows")) {
                 refreshWallpaper();
                 createView();
             }

@@ -299,7 +299,7 @@ Spotlight::Spotlight(QObject *parent)
     const int envDelay = qEnvironmentVariableIntValue("KWICK_SPOTLIGHT_WARM_DELAY");
     m_warmTimer.setInterval(envDelay > 0 ? envDelay : (m_efficient ? 3000 : 1500));
     connect(&m_warmTimer, &QTimer::timeout, this, [this]() {
-        if (!m_lowRam) {
+        if (!m_lowRam && !m_efficient) {
             createView();
         }
         queueRunners();

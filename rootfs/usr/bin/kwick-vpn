@@ -463,7 +463,10 @@ cmd_pq_psk() {
   fi
   if nm_ok; then
     profile_exists "$name" || die "no such profile: $name"
-    nmfile=/etc/NetworkManager/system-connections/$name.nmconnection
+    nmfile=$(nmcli -t -f FILENAME connection show id "$name" 2>/dev/null | sed -n '1s/^FILENAME://p')
+    [ -n "$nmfile" ] || nmfile=$(nmcli -t -f FILENAME connection show id "$name" 2>/dev/null | head -n 1)
+    case $nmfile in /*) ;; *) nmfile=$(nm_fields NAME,FILENAME connection show | awk -F"$TAB" -v n="$name" '$1==n{print $2; exit}') ;; esac
+    [ -n "$nmfile" ] || nmfile=/etc/NetworkManager/system-connections/$name.nmconnection
     if [ -f "$nmfile" ] || as_root test -f "$nmfile" 2>/dev/null; then
       nm_apply_psk_file "$nmfile" "$psk"
       nmc connection reload || true

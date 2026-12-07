@@ -14,10 +14,10 @@ FocusScope {
     required property var start
     required property size area
     readonly property var favorites: start.rootModel.favoritesModel
-    readonly property int cols: area.width >= 1366 ? 8 : 6
-    readonly property int pad: 28
-    readonly property int recentCols: cols >= 8 ? 3 : 2
-    readonly property int inset: pad + 32
+    readonly property int pad: area.width < 632 ? 12 : 28
+    readonly property int cols: area.width >= 1366 ? 8 : Math.max(3, Math.min(6, Math.floor((area.width - pad * 2) / 96)))
+    readonly property int recentCols: cols >= 8 ? 3 : (cols >= 5 ? 2 : 1)
+    readonly property int inset: pad + (area.width < 632 ? 12 : 32)
     readonly property bool searching: search.text.length > 0
     readonly property var results: searching && start.runnerModel.count > 0 ? start.runnerModel.modelForRow(0) : null
     readonly property string view: Plasmoid.configuration.allView
@@ -40,7 +40,7 @@ FocusScope {
         return start.rootModel.modelForRow(row)
     }
 
-    width: cols * 96 + pad * 2
+    width: Math.min(area.width, cols * 96 + pad * 2)
     height: Math.min(864, area.height)
     focus: true
 
@@ -192,7 +192,7 @@ FocusScope {
             Item { width: 1; height: 8; visible: recent.count > 0 }
 
             Grid {
-                x: panel.pad + 20
+                x: panel.pad + (panel.area.width < 632 ? 8 : 20)
                 columns: panel.recentCols
                 columnSpacing: 8
                 rowSpacing: 4
@@ -205,7 +205,7 @@ FocusScope {
                         required property int index
                         required property var model
                         visible: index < panel.recentCols * 2
-                        width: (panel.width - (panel.pad + 20) * 2 - (panel.recentCols - 1) * 8) / panel.recentCols
+                        width: Math.max(120, (panel.width - (panel.pad + (panel.area.width < 632 ? 8 : 20)) * 2 - (panel.recentCols - 1) * 8) / panel.recentCols)
                         iconSize: 32
                         label: model.display
                         detail: model.description || "Recently added"
@@ -230,7 +230,7 @@ FocusScope {
 
             Loader {
                 x: panel.pad
-                width: panel.cols * 96
+                width: Math.min(panel.width - panel.pad * 2, panel.cols * 96)
                 sourceComponent: panel.view === "list" ? listView : panel.view === "grid" ? gridView : categoryView
             }
         }
@@ -385,7 +385,7 @@ FocusScope {
 
         MouseArea {
             id: account
-            x: 44
+            x: panel.area.width < 632 ? 16 : 44
             anchors.verticalCenter: parent.verticalCenter
             width: who.implicitWidth + 24
             height: Touch.hit(40)
@@ -454,7 +454,7 @@ FocusScope {
         IconButton {
             id: power
             anchors.right: parent.right
-            anchors.rightMargin: 52
+            anchors.rightMargin: panel.area.width < 632 ? 16 : 52
             anchors.verticalCenter: parent.verticalCenter
             width: Touch.hit(40)
             height: Touch.hit(40)
@@ -517,7 +517,7 @@ FocusScope {
             id: folderBox
             readonly property var apps: panel.folder >= 0 ? panel.categoryModel(panel.folder) : null
             anchors.centerIn: parent
-            width: Math.min(4, panel.cols) * 96 + 48
+            width: Math.min(panel.width - 24, Math.min(4, panel.cols) * 96 + 48)
             height: Math.min(parent.height - 96, folderGrid.implicitHeight + 88)
             radius: Fluent.overlayRadius
             color: Fluent.menu

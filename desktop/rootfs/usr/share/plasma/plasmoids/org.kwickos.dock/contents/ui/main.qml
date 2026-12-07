@@ -104,6 +104,23 @@ PlasmoidItem {
         property var efficient: false
     }
 
+    FolderListModel {
+        id: perfDir
+        folder: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kwick"
+        nameFilters: ["performance", "performance.new"]
+        showDirs: false
+        onCountChanged: perfSync.restart()
+        onRowsInserted: perfSync.restart()
+        onRowsRemoved: perfSync.restart()
+        onStatusChanged: if (status === FolderListModel.Ready) perfSync.restart()
+    }
+
+    Timer {
+        id: perfSync
+        interval: 150
+        onTriggered: performance.sync()
+    }
+
     Timer {
         id: tipHide
         interval: 160
@@ -148,7 +165,7 @@ PlasmoidItem {
             exe.run("gdbus call --session --dest org.kwickos.Apps --object-path /Apps --method org.kwickos.Apps.Toggle || kwick-apps");
             return;
         }
-        if (!task.running) {
+        if (!task.running && !root.efficient) {
             task.launchBounce();
         }
         tasksModel.requestActivate(idx);
@@ -396,12 +413,12 @@ PlasmoidItem {
         PlasmaExtras.MenuItem {
             text: "Open"
             visible: !taskMenu.running
-            onClicked: root.activate(root.menuTask)
+            onClicked: if (root.menuTask) root.activate(root.menuTask)
         }
         PlasmaExtras.MenuItem {
             text: "New Window"
             visible: taskMenu.running && taskMenu.url.length > 0
-            onClicked: tasksModel.requestNewInstance(tasksModel.makeModelIndex(root.menuTask.index))
+            onClicked: if (root.menuTask) tasksModel.requestNewInstance(tasksModel.makeModelIndex(root.menuTask.index))
         }
         PlasmaExtras.MenuItem {
             separator: true
@@ -409,12 +426,12 @@ PlasmoidItem {
         PlasmaExtras.MenuItem {
             text: "Keep in Dock"
             visible: !taskMenu.pinned && taskMenu.url.length > 0
-            onClicked: tasksModel.requestAddLauncher(taskMenu.url)
+            onClicked: if (taskMenu.url.length > 0) tasksModel.requestAddLauncher(taskMenu.url)
         }
         PlasmaExtras.MenuItem {
             text: "Remove from Dock"
             visible: taskMenu.pinned
-            onClicked: tasksModel.requestRemoveLauncher(taskMenu.url)
+            onClicked: if (taskMenu.url.length > 0) tasksModel.requestRemoveLauncher(taskMenu.url)
         }
         PlasmaExtras.MenuItem {
             separator: true
@@ -423,7 +440,7 @@ PlasmoidItem {
         PlasmaExtras.MenuItem {
             text: "Quit"
             visible: taskMenu.running
-            onClicked: tasksModel.requestClose(tasksModel.makeModelIndex(root.menuTask.index))
+            onClicked: if (root.menuTask) tasksModel.requestClose(tasksModel.makeModelIndex(root.menuTask.index))
         }
     }
 
@@ -596,8 +613,8 @@ PlasmoidItem {
                 SequentialAnimation {
                     id: bounce
                     readonly property real pace: Kirigami.Units.longDuration / 200
-                    running: pace > 0 && (task.starting || task.attention || task.kicked)
-                    loops: root.efficient && !task.attention ? 2 : Animation.Infinite
+                    running: !root.efficient && pace > 0 && (task.starting || task.attention || task.kicked)
+                    loops: root.efficient ? 1 : Animation.Infinite
                     alwaysRunToEnd: true
                     NumberAnimation {
                         target: task

@@ -5,7 +5,7 @@ fi
 d=${1#/dev/}
 printf '{"blockdevices":[{"path":"%s","type":"disk","children":[' "$1"
 first=1
-for p in /sys/class/block/"$d"*; do
+for p in /sys/block/"$d"/"$d"*; do
   [ -f "$p/partition" ] || continue
   n=${p##*/}
   size=$(( $(cat "$p/size") * 512 ))

@@ -149,3 +149,94 @@ fn edid_detailed_timing() {
     d[14] = 0;
     assert_eq!(edid_mode(&e), Some(((1200, 1920), (94, 151))));
 }
+
+#[test]
+fn edid_multi_slot_and_5k_preferred_mode() {
+    let mut e = vec![0u8; 128];
+    e[0..8].copy_from_slice(&[0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00]);
+    e[21] = 60;
+    e[22] = 34;
+    let d3 = &mut e[90..108];
+    d3[0] = 0x02;
+    d3[1] = 0x3A;
+    d3[2] = (3840 & 0xFF) as u8;
+    d3[4] = ((3840 >> 8) << 4) as u8;
+    d3[5] = (2160 & 0xFF) as u8;
+    d3[7] = ((2160 >> 8) << 4) as u8;
+    d3[12] = (597 & 0xFF) as u8;
+    d3[13] = (336 & 0xFF) as u8;
+    d3[14] = (((597 >> 8) & 0x0F) << 4) as u8 | ((336 >> 8) & 0x0F) as u8;
+    assert_eq!(edid_mode(&e), Some(((3840, 2160), (597, 336))));
+
+    let root = std::env::temp_dir().join(format!("kwick-hwtier-5k-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let c1 = root.join("sys/class/drm/card0-DP-1");
+    fs::create_dir_all(&c1).unwrap();
+    fs::write(c1.join("status"), "connected\n").unwrap();
+    fs::write(c1.join("modes"), "5120x2880\n3840x2160\n").unwrap();
+    fs::write(c1.join("edid"), &e).unwrap();
+
+    let mut e_did = vec![0u8; 128];
+    e_did[0..8].copy_from_slice(&[0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00]);
+    e_did[21] = 60;
+    e_did[22] = 34;
+    let c2 = root.join("sys/class/drm/card0-DP-2");
+    fs::create_dir_all(&c2).unwrap();
+    fs::write(c2.join("status"), "connected\n").unwrap();
+    fs::write(c2.join("modes"), "5120x2880\n").unwrap();
+    fs::write(c2.join("edid"), &e_did).unwrap();
+
+    let outs = scale::outputs(&root);
+    let _ = fs::remove_dir_all(&root);
+    assert_eq!(outs.len(), 2);
+    assert_eq!(outs[0].name, "DP-1");
+    assert_eq!(outs[0].px, (5120, 2880));
+    assert_eq!(outs[0].mm, (597, 336));
+    assert_eq!(outs[0].scale, 2.25);
+    assert_eq!(outs[1].name, "DP-2");
+    assert_eq!(outs[1].px, (5120, 2880));
+    assert_eq!(outs[1].mm, (600, 340));
+    assert_eq!(outs[1].scale, 2.25);
+}
+
+#[test]
+fn twin_lake_pentium_gold_and_v3d_tiers() {
+    assert!(cpu_low(&cpu("Intel(R) Core(TM) 3 N350", 8, 3900)));
+    assert!(cpu_low(&cpu("Intel(R) Core(TM) 3 N355", 8, 3900)));
+    assert!(cpu_low(&cpu("Intel(R) Pentium(R) CPU 4415U @ 2.30GHz", 4, 2300)));
+    assert!(cpu_low(&cpu("Intel(R) Pentium(R) Gold 5405U CPU @ 2.30GHz", 4, 2300)));
+    assert!(cpu_low(&cpu("Intel(R) Pentium(R) CPU 6405U @ 2.40GHz", 4, 2400)));
+    assert!(cpu_low(&cpu("Intel(R) Pentium(R) Gold 7505 @ 2.00GHz", 4, 3500)));
+    assert!(!cpu_low(&cpu("13th Gen Intel(R) Core(TM) i5-1340P", 16, 4600)));
+
+    let pi5 = Probe {
+        cpu: cpu("Raspberry Pi 5 Model B Rev 1.0", 4, 2400),
+        ram_mb: 8192,
+        gpu: Some(Gpu { driver: "v3d".into(), vendor: 0, device: 0, render: Render::Hardware }),
+    };
+    assert!(!verdict(&pi5).efficient);
+
+    let pi4 = Probe {
+        cpu: cpu("Raspberry Pi 4 Model B Rev 1.5", 4, 1800),
+        ram_mb: 4096,
+        gpu: Some(Gpu { driver: "v3d".into(), vendor: 0, device: 0, render: Render::Hardware }),
+    };
+    assert_eq!(verdict(&pi4).reasons, vec!["gpu", "cpu"]);
+
+    let pi4_gpu_only = Probe {
+        cpu: cpu("Raspberry Pi 4 Model B Rev 1.5", 4, 2000),
+        ram_mb: 4096,
+        gpu: Some(Gpu { driver: "v3d".into(), vendor: 0, device: 0x2711, render: Render::Hardware }),
+    };
+    assert_eq!(verdict(&pi4_gpu_only).reasons, vec!["gpu"]);
+}
+
+#[test]
+fn virtgpu_getparam_uses_u64_out() {
+    let mut out: u64 = 0;
+    assert_eq!(std::mem::size_of_val(&out), 8);
+    assert_eq!(std::mem::size_of::<VirtgpuGetparam>(), 16);
+    let req = virtgpu_getparam_req(&mut out);
+    assert_eq!(req.param, 1);
+    assert_eq!(req.value, (&mut out as *mut u64) as u64);
+}

@@ -18,13 +18,17 @@ ApplicationWindow {
 
     readonly property bool wide: width >= 820
     readonly property bool compact: width < 420
-    readonly property bool mobileFrame: !explicitSize && (Touch.tablet || Screen.desktopAvailableWidth <= 680)
+    readonly property bool mobileFrame: !explicitSize && (Touch.tablet || (Screen.desktopAvailableWidth <= 680 && Screen.desktopAvailableHeight > Screen.desktopAvailableWidth))
     readonly property int kbInset: Touch.keyboardInset(Screen.devicePixelRatio, height)
     readonly property int homeInset: Touch.homeInset
     flags: mobileFrame ? (Qt.Window | Qt.FramelessWindowHint) : Qt.Window
     onMobileFrameChanged: {
-        if (visible && mobileFrame)
+        if (!visible)
+            return
+        if (mobileFrame)
             showMaximized()
+        else
+            showNormal()
     }
 
     property string currentTab: "keypad"
@@ -250,9 +254,25 @@ ApplicationWindow {
             showToast("Could not open Messages", true)
     }
 
+    function safeDecode(s) {
+        try {
+            return decodeURIComponent(s)
+        } catch (e) {
+            return String(s || "")
+        }
+    }
+
+    function setCallMute(muted) {
+        cell.launch("wpctl", ["set-mute", "@DEFAULT_AUDIO_SOURCE@", muted ? "1" : "0"])
+    }
+
     function endActiveCall() {
         dialConnectTimer.stop()
         const cid = callOverlay.callId
+        if (callOverlay.muted) {
+            callOverlay.muted = false
+            setCallMute(false)
+        }
         callOverlay.active = false
         callOverlay.showKeypad = false
         callOverlay.dtmfLog = ""
@@ -341,18 +361,18 @@ ApplicationWindow {
             return
         }
         if (p.startsWith("tel:")) {
-            dialNumber = decodeURIComponent(p.slice(4)).trim()
+            dialNumber = safeDecode(p.slice(4)).trim()
             currentTab = "keypad"
             return
         }
         if (p.startsWith("call:")) {
-            const num = decodeURIComponent(p.slice(5)).trim()
+            const num = safeDecode(p.slice(5)).trim()
             dialNumber = num
             placeCall(num, "")
             return
         }
         if (p.startsWith("sms:")) {
-            openMessages(decodeURIComponent(p.slice(4)).trim())
+            openMessages(safeDecode(p.slice(4)).trim())
             return
         }
         if (p.startsWith("tab:")) {
@@ -1620,5 +1640,6 @@ ApplicationWindow {
         onHangupRequested: win.endActiveCall()
         onAnswerRequested: win.answerActiveCall()
         onDtmfPressed: function (digit) { win.sendDtmf(digit) }
+        onMuteToggled: function (muted) { win.setCallMute(muted) }
     }
 }

@@ -307,9 +307,23 @@ disk_transport() {
 	esac
 }
 
+part_busy() {
+	grep -Eq "^/dev/$1[[:space:]]" "${KWICK_PROC_MOUNTS:-/proc/mounts}" 2>/dev/null && return 0
+	grep -Eq "^/dev/$1[[:space:]]" "${KWICK_PROC_SWAPS:-/proc/swaps}" 2>/dev/null && return 0
+	return 1
+}
+
 disk_busy() {
-	grep -q "^/dev/$1" /proc/mounts 2>/dev/null && return 0
-	grep -q "^/dev/$1" /proc/swaps 2>/dev/null && return 0
+	if [ "${2:-}" = part ] || [ -f "/sys/class/block/$1/partition" ]; then
+		part_busy "$1"
+		return $?
+	fi
+	case $1 in
+	*[0-9]) pat="^/dev/$1([[:space:]]|p[0-9]+[[:space:]])" ;;
+	*) pat="^/dev/$1([[:space:]]|p?[0-9]+[[:space:]])" ;;
+	esac
+	grep -Eq "$pat" "${KWICK_PROC_MOUNTS:-/proc/mounts}" 2>/dev/null && return 0
+	grep -Eq "$pat" "${KWICK_PROC_SWAPS:-/proc/swaps}" 2>/dev/null && return 0
 	return 1
 }
 
@@ -569,12 +583,13 @@ alongside_eval() {
 		fi
 		if [ "$esp" = 1 ] && has_flag "$flags" winefi; then
 			winefi=$dev
-			AL_OTHER="$AL_OTHER windows-efi|$uu|${loaders#windows:}"
-			AL_OTHER=$(echo $AL_OTHER)
 		fi
 		if [ "$esp" = 1 ] && [ -n "$loaders" ]; then
 			for l in $loaders; do
-				case $l in linux:*) AL_OTHER=$(echo "$AL_OTHER linux-efi|$uu|${l#linux:}") ;; esac
+				case $l in
+				windows:*) AL_OTHER=$(echo "$AL_OTHER windows-efi|$uu|${l#windows:}") ;;
+				linux:*) AL_OTHER=$(echo "$AL_OTHER linux-efi|$uu|${l#linux:}") ;;
+				esac
 			done
 		fi
 		has_flag "$flags" bitlocker && bitlocker=$dev
@@ -683,8 +698,13 @@ EOF
 		[ "$AL_DEF" -gt "$AL_MAX" ] && AL_DEF=$AL_MAX
 	fi
 	if [ "$DI_LABEL" = dos ]; then
+		eff_fs=${FS:-$(default_fs)}
 		add=1
-		[ "$FW" = bios ] && [ "${FS:-ext4}" != ext4 ] && add=2
+		if [ "$FW" = uefi ]; then
+			[ "$AL_ESP_FREE" -ge 0 ] && [ "$AL_ESP_FREE" -lt "$(esp_need_mib)" ] && add=2
+		elif [ "$ENCRYPT" = 1 ] || [ "$eff_fs" = zfs ] || [ "$eff_fs" = btrfs ]; then
+			add=2
+		fi
 		if [ $((nprim + add)) -gt 4 ]; then
 			AL_REASON="This disk uses the older MBR layout and already has $nprim primary partitions, so there is no room for KwickOS. Use Manual partitioning instead."
 			return 0
@@ -1161,7 +1181,10 @@ validate_common() {
 	case $LAYOUT in macos | windows | linux) ;; *) bad "unknown layout: $LAYOUT" ;; esac
 	case $SWAP in
 	none | zram) ;;
-	file:*[0-9] | file:*[0-9][MmGg] | file:*[0-9][MmGg][Bb] | file:*[0-9][MmGg][Ii][Bb]) ;;
+	file:*)
+		printf '%s' "$SWAP" | grep -Eq '^file:[1-9][0-9]*([MmGg](i?[Bb])?)?$' || bad "--swap takes none, zram or file:<size> such as file:2G"
+		[ "$FS" != zfs ] || bad "swap files are not supported on a ZFS root; use --swap zram or --swap none"
+		;;
 	*) bad "--swap takes none, zram or file:<size> such as file:2G" ;;
 	esac
 	if ! printf '%s' "$HNAME" | grep -Eq '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'; then
@@ -1259,7 +1282,7 @@ layout_manual() {
 		[ -n "$p" ] || continue
 		part_exists "$p" || bad "no such partition: $p"
 		disk_is_live "$(parent_disk "$p")" && bad "$p is on the live medium"
-		disk_busy "${p#/dev/}" && bad "$p is mounted or used as swap"
+		part_busy "${p#/dev/}" && bad "$p is mounted or used as swap"
 	done
 	[ "$ENCRYPT" = 1 ] && [ "$FW" = bios ] && [ -z "$BOOT_PART" ] && bad "encrypted BIOS installs need --boot-part for an unencrypted /boot"
 	[ "$FS" = zfs ] && [ "$FW" = bios ] && [ -z "$BOOT_PART" ] && bad "ZFS BIOS installs need --boot-part for an ext4 /boot"
@@ -1285,8 +1308,17 @@ layout_manual() {
 	fi
 	if [ -n "$P_HOME" ]; then
 		fmthome=true
-		if [ "$KEEP_HOME" = 1 ] && blkid "$P_HOME" 2>/dev/null | grep -Eq 'TYPE="(ext4|btrfs|xfs)"'; then fmthome=false; else ERASES="$ERASES,\"$P_HOME\""; fi
-		add_part home "$P_HOME" $(($(sectors_of "$P_HOME") / 2048)) "$FS" /home $fmthome ""
+		HOME_FS=$FS
+		if [ "$KEEP_HOME" = 1 ]; then
+			hfs=$(bk "$P_HOME" TYPE)
+			case $hfs in
+			ext4 | btrfs | xfs) fmthome=false; HOME_FS=$hfs ;;
+			*) ERASES="$ERASES,\"$P_HOME\"" ;;
+			esac
+		else
+			ERASES="$ERASES,\"$P_HOME\""
+		fi
+		add_part home "$P_HOME" $(($(sectors_of "$P_HOME") / 2048)) "$HOME_FS" /home $fmthome ""
 		HOME_FMT=$fmthome
 	fi
 }
@@ -1682,8 +1714,10 @@ do_partition() {
 	need dd if=/dev/zero of="$DISK" bs=1M seek=$endmib count=2 conv=fsync
 	sfscript=$W/partition.sfdisk
 	gap=1
-	flba=2048
-	[ "$(sbc_kind)" = sbc ] && { gap=16; flba=32768; }
+	[ "$(sbc_kind)" = sbc ] && gap=16
+	lbs=$(cat "/sys/block/$DN/queue/logical_block_size" 2>/dev/null)
+	case $lbs in '' | *[!0-9]* | 0) lbs=512 ;; esac
+	flba=$((gap * 1048576 / lbs))
 	{
 		printf 'label: gpt\nunit: sectors\nfirst-lba: %s\n' "$flba"
 		if [ -n "$P_ESP" ]; then
@@ -1913,8 +1947,14 @@ do_mount() {
 		need mount -t vfat "$P_ESP" "$T/boot/efi"
 	fi
 	if [ -n "$P_HOME" ]; then
+		hfs=${HOME_FS:-$FS}
+		case $hfs in btrfs | xfs) modprobe -q "$hfs" >/dev/null 2>&1 ;; esac
 		mkdir -p "$T/home"
-		need mount -t "$FS" -o noatime "$P_HOME" "$T/home"
+		if [ "$hfs" = btrfs ]; then
+			need mount -t btrfs -o "$BTRFS_OPTS" "$P_HOME" "$T/home"
+		else
+			need mount -t "$hfs" -o noatime "$P_HOME" "$T/home"
+		fi
 	fi
 }
 
@@ -2074,7 +2114,14 @@ cfg_fstab() {
 		fi
 		[ -n "$P_BOOT" ] && printf 'UUID=%s /boot ext4 defaults,noatime 0 2\n' "$BOOT_UUID"
 		[ -n "$P_ESP" ] && printf 'UUID=%s /boot/efi vfat umask=0077 0 2\n' "$ESP_UUID"
-		[ -n "$P_HOME" ] && printf 'UUID=%s /home %s %s 0 2\n' "$HOME_UUID" "$FS" "$ro"
+		if [ -n "$P_HOME" ]; then
+			hfs=${HOME_FS:-$FS}
+			ho="defaults,noatime"
+			[ "$hfs" = btrfs ] && ho="defaults,$BTRFS_OPTS"
+			hp=2
+			[ "$hfs" = btrfs ] && hp=0
+			printf 'UUID=%s /home %s %s 0 %s\n' "$HOME_UUID" "$hfs" "$ho" "$hp"
+		fi
 		case $SWAP in
 		file:*) if [ "$FS" = btrfs ]; then printf '/swap/swapfile none swap sw 0 0\n'; else printf '/swapfile none swap sw 0 0\n'; fi ;;
 		esac
@@ -2128,6 +2175,9 @@ cfg_users() {
 		printf '%s:!::\n' "$USERN" >>"$T/etc/gshadow"
 		printf '%s:x:%s:%s:%s:/home/%s:%s\n' "$USERN" "$uid" "$gid" "$gecos" "$USERN" "$sh_" >>"$T/etc/passwd"
 		printf '%s:!:%s:0:99999:7:::\n' "$USERN" $(($(date +%s) / 86400)) >>"$T/etc/shadow"
+	else
+		awk -F: -v OFS=: -v u="$USERN" -v g="$gecos" -v s="$sh_" '$1 == u { if (g != "") $5 = g; $7 = s } { print }' "$T/etc/passwd" >"$T/etc/passwd.new" && cat "$T/etc/passwd.new" >"$T/etc/passwd"
+		rm -f "$T/etc/passwd.new"
 	fi
 	uid=$(awk -F: -v u="$USERN" '$1 == u { print $3 }' "$T/etc/passwd")
 	gid=$(awk -F: -v u="$USERN" '$1 == u { print $4 }' "$T/etc/passwd")
@@ -2271,13 +2321,21 @@ cfg_liveclean() {
 }
 
 cfg_live_wifi() {
-	[ -d /etc/NetworkManager/system-connections ] && [ -d "$T/etc/NetworkManager" ] || return 0
+	nm_src=${KWICK_LIVE_NM_DIR:-/etc/NetworkManager/system-connections}
+	[ -d "$nm_src" ] && [ -d "$T/etc/NetworkManager" ] || return 0
 	mkdir -p "$T/etc/NetworkManager/system-connections"
 	chmod 700 "$T/etc/NetworkManager/system-connections"
-	for f in /etc/NetworkManager/system-connections/*.nmconnection; do
+	for f in "$nm_src"/*.nmconnection; do
 		[ -f "$f" ] || continue
-		case $(basename "$f") in kwick-hotspot*|Hotspot*) continue ;; esac
-		install -m 600 -o 0 -g 0 "$f" "$T/etc/NetworkManager/system-connections/$(basename "$f")" 2>/dev/null || true
+		b=$(basename "$f")
+		case $b in kwick-hotspot* | Hotspot*) continue ;; esac
+		grep -qx 'type=wifi' "$f" 2>/dev/null || continue
+		grep -qx 'mode=ap' "$f" 2>/dev/null && continue
+		grep -qx 'psk-flags=1' "$f" 2>/dev/null && continue
+		dst="$T/etc/NetworkManager/system-connections/$b"
+		grep -vx 'permissions=user:kwick:;' "$f" >"$dst" 2>/dev/null || { rm -f "$dst"; continue; }
+		chmod 600 "$dst" 2>/dev/null || true
+		chown 0:0 "$dst" 2>/dev/null || true
 	done
 }
 
@@ -2291,6 +2349,7 @@ cfg_swap() {
 		ln -sf /usr/lib/systemd/system/kwick-zram.service "$T/etc/systemd/system/multi-user.target.wants/kwick-zram.service"
 		;;
 	file:*)
+		rm -f "$T/etc/systemd/system/multi-user.target.wants/kwick-zram.service"
 		sz=${SWAP#file:}
 		num=${sz%%[!0-9]*}
 		unit=${sz#"$num"}
@@ -2317,6 +2376,7 @@ cfg_conf() {
 		printf 'FIRMWARE=%s\n' "$FW"
 		efi32 && printf 'FIRMWARE_BITS=32\n'
 		printf 'FS=%s\n' "$FS"
+		printf 'SWAP=%s\n' "$SWAP"
 		printf 'ENCRYPT=%s\n' "$ENCRYPT"
 		printf 'ROOT_UUID=%s\n' "$ROOT_UUID"
 		[ "$FS" = zfs ] && printf 'ZPOOL=%s\n' "$ZPOOL"
@@ -2485,7 +2545,7 @@ make_initrd() {
 	bb=$(command -v busybox)
 	[ -n "$bb" ] || { printf 'ERROR busybox is needed to build the initramfs\n'; exit 1; }
 	cp "$bb" "$d/bin/busybox"
-	for a in sh mount umount mkdir sleep cat echo findfs insmod switch_root mknod ls kill stty printf read ps cttyhack setsid dd tr head ln rm awk; do
+	for a in sh mount umount mkdir sleep cat echo findfs insmod switch_root mknod ls kill stty printf read ps cttyhack setsid dd tr head ln rm awk grep; do
 		ln -sf busybox "$d/bin/$a"
 	done
 	: >"$d/kwick-snapshot"
@@ -2553,15 +2613,20 @@ for m in $(cat /lib/modules/load.list); do
 done
 export DM_DISABLE_UDEV=1
 consoles() {
+	found=0
 	for c in $(cat /sys/class/tty/console/active 2>/dev/null); do
+		found=1
 		[ "$c" = tty0 ] && echo /dev/tty0 && continue
 		echo "/dev/$c"
 	done
+	[ "$found" = 1 ] || echo /dev/console
 }
 ask_passphrase() {
 	rm -f /run/pw.*
+	cs=$(consoles)
+	[ -n "$cs" ] || cs=/dev/console
 	n=0
-	for c in $(consoles); do
+	for c in $cs; do
 		n=$((n + 1))
 		(
 			stty -echo <"$c" 2>/dev/null
@@ -2577,6 +2642,10 @@ ask_passphrase() {
 			[ -e "$f" ] || continue
 			PASS=$(cat "$f")
 			kill $(jobs -p) 2>/dev/null
+			wait 2>/dev/null
+			for c in $cs; do
+				stty echo <"$c" 2>/dev/null
+			done
 			rm -f /run/pw.*
 			return 0
 		done
@@ -2597,7 +2666,7 @@ if [ -n "$LUKS" ]; then
 	if [ -z "$LDEV" ]; then
 		for d in /dev/[a-z]*; do
 			[ -b "$d" ] || continue
-			if cryptsetup luksUUID "$d" 2>/dev/null | grep -qx "$LUKS"; then LDEV=$d; break; fi
+			if [ "$(cryptsetup luksUUID "$d" 2>/dev/null)" = "$LUKS" ]; then LDEV=$d; break; fi
 		done
 	fi
 	[ -n "$LDEV" ] || { echo "encrypted device $LUKS not found"; exec sh; }
@@ -3109,7 +3178,7 @@ cmd_refresh() {
 	FW=$FIRMWARE
 	ARCHN=$(archname)
 	REL=${1:-}
-	if [ -z "$REL" ]; then REL=$(ls -1 "$KDIR" 2>/dev/null | tail -n 1); fi
+	if [ -z "$REL" ]; then REL=$(ls -1 "$KDIR" 2>/dev/null | sort -V | tail -n 1); fi
 	KIMG=$KDIR/$REL/vmlinuz.efi
 	[ -f "$KIMG" ] || KIMG=$KDIR/$REL/vmlinuz
 	[ -f "$KIMG" ] || { echo "kwick-install: no kernel image for $REL" >&2; exit 1; }

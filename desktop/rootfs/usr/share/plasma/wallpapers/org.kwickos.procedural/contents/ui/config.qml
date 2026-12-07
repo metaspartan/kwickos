@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Window
+import QtCore
 import QtQuick.Controls as QQC2
 import QtQuick.Effects
 import QtQuick.Layouts
@@ -42,8 +43,18 @@ Kirigami.FormLayout {
     property bool cfg_LockScreenDefault
 
     readonly property bool dark: (0.299 * Kirigami.Theme.backgroundColor.r + 0.587 * Kirigami.Theme.backgroundColor.g + 0.114 * Kirigami.Theme.backgroundColor.b) < 0.5
+    readonly property bool efficient: performance.efficient === true || performance.efficient === "true"
+    readonly property bool software: performance.render === "software"
+    readonly property bool staticFallback: root.software || root.efficient
     readonly property var selected: Catalogue.find(cfg_Wallpaper)
     property real previewClock: 20
+
+    Settings {
+        id: performance
+        location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kwick/performance"
+        property var efficient: false
+        property var render: ""
+    }
 
     onCfg_WallpaperChanged: previewClock = selected ? selected.time : 20
 
@@ -135,6 +146,7 @@ Kirigami.FormLayout {
                             dark: root.dark ? 1 : 0
                             accent: Kirigami.Theme.highlightColor
                             mouse: hoverArea.containsMouse && root.cfg_Interactive ? Qt.point(hoverArea.mouseX / width, hoverArea.mouseY / height) : Qt.point(0.5, 0.5)
+                            staticFallback: root.software || root.efficient
                             renderScale: 1
                         }
                     }
@@ -180,7 +192,7 @@ Kirigami.FormLayout {
     Timer {
         interval: 33
         repeat: true
-        running: root.cfg_Animate && root.visible && (!root.Window.window || root.Window.window.active)
+        running: !root.staticFallback && root.cfg_Animate && root.visible && (!root.Window.window || root.Window.window.active)
         onTriggered: root.previewClock += 0.033 * root.along(root.selected ? root.selected.speed : null, root.cfg_Speed)
     }
 

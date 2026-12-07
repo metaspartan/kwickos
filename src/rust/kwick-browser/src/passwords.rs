@@ -74,11 +74,54 @@ fn available() -> bool {
     glib::find_program_in_path("secret-tool").is_some()
 }
 
+async fn secrets_active() -> bool {
+    if glib::find_program_in_path("dbus-send").is_some() {
+        let argv = [
+            "dbus-send",
+            "--session",
+            "--print-reply=literal",
+            "--dest=org.freedesktop.DBus",
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus.NameHasOwner",
+            "string:org.freedesktop.secrets",
+        ];
+        let refs: Vec<&std::ffi::OsStr> = argv.iter().map(|s| std::ffi::OsStr::new(*s)).collect();
+        if let Ok(p) = gio::Subprocess::newv(&refs, gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE) {
+            if let Ok((Some(out), _)) = p.communicate_utf8_future(None).await {
+                return p.is_successful() && out.contains("boolean true");
+            }
+        }
+        return false;
+    }
+    if glib::find_program_in_path("gdbus").is_some() {
+        let argv = [
+            "gdbus",
+            "call",
+            "--session",
+            "--dest",
+            "org.freedesktop.DBus",
+            "--object-path",
+            "/org/freedesktop/DBus",
+            "--method",
+            "org.freedesktop.DBus.NameHasOwner",
+            "org.freedesktop.secrets",
+        ];
+        let refs: Vec<&std::ffi::OsStr> = argv.iter().map(|s| std::ffi::OsStr::new(*s)).collect();
+        if let Ok(p) = gio::Subprocess::newv(&refs, gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE) {
+            if let Ok((Some(out), _)) = p.communicate_utf8_future(None).await {
+                return p.is_successful() && out.contains("true");
+            }
+        }
+        return false;
+    }
+    false
+}
+
 pub async fn lookup(origin: String) -> Vec<Login> {
-    if !available() {
+    if !available() || !secrets_active().await {
         return Vec::new();
     }
-    let mut argv: Vec<String> = vec!["secret-tool".into(), "search".into(), "--all".into(), "--unlock".into()];
+    let mut argv: Vec<String> = vec!["secret-tool".into(), "search".into(), "--all".into()];
     argv.extend(attrs(&origin, None));
     let refs: Vec<&std::ffi::OsStr> = argv.iter().map(|s| std::ffi::OsStr::new(s.as_str())).collect();
     let Ok(p) = gio::Subprocess::newv(&refs, gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_MERGE) else { return Vec::new() };

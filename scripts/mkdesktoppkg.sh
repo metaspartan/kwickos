@@ -70,7 +70,8 @@ if [ "$1" = triggered ]; then
 fi
 [ "$1" = configure ] || exit 0
 if [ ! -e /etc/sudoers.d/kwick-live ] && [ -f /usr/share/kwick/kwalletrc ]; then
-  if [ ! -e /etc/xdg/kwalletrc ] || [ "$(md5sum < /etc/xdg/kwalletrc 2>/dev/null | cut -d' ' -f1)" = bb2b4fc53bc35ec6469e60ea0f6ef82c ]; then
+  kw_md5=$(md5sum < /etc/xdg/kwalletrc 2>/dev/null | cut -d' ' -f1)
+  if [ ! -e /etc/xdg/kwalletrc ] || [ "$kw_md5" = bb2b4fc53bc35ec6469e60ea0f6ef82c ] || [ "$kw_md5" = d5d75946ae9f0578eee8e8a5ae1bfd0e ]; then
     mkdir -p /etc/xdg && install -m 644 /usr/share/kwick/kwalletrc /etc/xdg/kwalletrc
   fi
 fi
@@ -93,7 +94,18 @@ if [ $FIRST = 1 ] && [ -f /etc/network/interfaces ] && grep -E '^[[:space:]]*ifa
   cp /etc/network/interfaces /etc/network/interfaces.kwick-headless
   printf 'auto lo\niface lo inet loopback\n\nsource-directory /etc/network/interfaces.d\n' > /etc/network/interfaces
 fi
+ZRAM_WANTS=/etc/systemd/system/multi-user.target.wants/kwick-zram.service
+ZRAM_OFF=0
+if [ $FIRST = 0 ]; then
+  [ -e "$ZRAM_WANTS" ] || [ -L "$ZRAM_WANTS" ] || ZRAM_OFF=1
+  if [ -f /etc/kwick/install.conf ] && grep -Eq '^SWAP=(none|file:)' /etc/kwick/install.conf; then
+    ZRAM_OFF=1
+  fi
+fi
 /usr/lib/kwick/desktop-units enable >/dev/null
+if [ $ZRAM_OFF = 1 ]; then
+  rm -f "$ZRAM_WANTS"
+fi
 /usr/lib/kwick/plasma-overlay || true
 install -d -m 1733 /var/lib/kwick/cores
 [ -w /proc/sys/kernel/core_pattern ] && sed -n 's/^kernel.core_pattern = //p' /usr/lib/sysctl.d/60-kwick-cores.conf > /proc/sys/kernel/core_pattern 2>/dev/null || true
@@ -128,7 +140,7 @@ for t in KwickOS KwickOS-Fluent KwickOS-Linux hicolor; do command -v gtk-update-
 mkdir -p /etc/sddm.conf.d
 [ $FIRST = 0 ] || [ -f /etc/sddm.conf.d/20-autologin.conf ] || printf '[Autologin]\nUser=kwick\nSession=plasma\nRelogin=false\n' > /etc/sddm.conf.d/20-autologin.conf
 printf 'tty1\n' > /etc/kinit/no-getty
-if [ -d /etc/sudoers.d ]; then
+if [ -d /etc/sudoers.d ] && [ ! -f /etc/sudoers.d/kwick-steam ]; then
   printf 'kwick ALL=(root) NOPASSWD: /usr/sbin/kwick-gpu steam\n' > /etc/sudoers.d/kwick-steam
   chmod 440 /etc/sudoers.d/kwick-steam
 fi

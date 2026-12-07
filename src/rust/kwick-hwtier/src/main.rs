@@ -126,20 +126,29 @@ extern "C" {
 }
 
 #[repr(C)]
-struct VirtgpuGetparam {
-    param: u64,
-    value: u64,
+pub(crate) struct VirtgpuGetparam {
+    pub(crate) param: u64,
+    pub(crate) value: u64,
+}
+
+pub(crate) fn virtgpu_getparam_req(out: &mut u64) -> VirtgpuGetparam {
+    VirtgpuGetparam { param: 1, value: out as *mut u64 as u64 }
 }
 
 fn virtio_has_3d(node: &Path) -> Option<bool> {
     let f = fs::OpenOptions::new().read(true).write(true).open(node).ok()?;
-    let mut out: i32 = 0;
-    let mut req = VirtgpuGetparam { param: 1, value: &mut out as *mut i32 as u64 };
+    let mut out: u64 = 0;
+    let mut req = virtgpu_getparam_req(&mut out);
     let r = unsafe { ioctl(f.as_raw_fd(), 0xC010_6443, &mut req as *mut VirtgpuGetparam) };
     if r != 0 {
         return None;
     }
     Some(out != 0)
+}
+
+fn is_pi4_model(s: &str) -> bool {
+    let l = s.to_ascii_lowercase();
+    l.contains("2711") || l.contains("raspberry pi 4") || l.contains("pi 400") || l.contains("compute module 4")
 }
 
 fn probe_gpu(root: &Path) -> Option<Gpu> {
@@ -167,7 +176,15 @@ fn probe_gpu(root: &Path) -> Option<Gpu> {
             driver = "virtio_gpu".into();
         }
         let vendor = hex(&fs::read_to_string(dev.join("vendor")).unwrap_or_default());
-        let device = hex(&fs::read_to_string(dev.join("device")).unwrap_or_default());
+        let mut device = hex(&fs::read_to_string(dev.join("device")).unwrap_or_default());
+        if driver == "v3d" && device == 0 {
+            let compat = fs::read_to_string(dev.join("of_node/compatible")).unwrap_or_default();
+            let dt_compat = read(root, "proc/device-tree/compatible");
+            let dt_model = read(root, "proc/device-tree/model");
+            if is_pi4_model(&compat) || is_pi4_model(&dt_compat) || is_pi4_model(&dt_model) {
+                device = 0x2711;
+            }
+        }
         let boot = fs::read_to_string(dev.join("boot_vga")).map(|s| s.trim() == "1").unwrap_or(false);
         let mut render = gpu::driver_render(&driver);
         if driver == "virtio_gpu" || driver == "virtio-gpu" {
@@ -209,13 +226,14 @@ pub fn cpu_low(cpu: &Cpu) -> bool {
         "10110y", "10210y", "10310y", "10510y", "n5095", "n5100", "n5105", "n6000", "n6005",
         "amd e-", "amd e1-", "amd e2-", "amd c-", "amd a4-", "amd a6-", "amd gx-", "amd 3015e", "amd 3020e",
     ];
-    const LOW_MORE: [&str; 9] = [
+    const LOW_MORE: [&str; 14] = [
         "athlon silver", "athlon gold 3150", "amd a8-", "amd a9-", "amd a10-", "3050e", "3050u",
         "cortex-a35", "cortex-a53",
+        "pentium(r) gold", "pentium gold", "4415u", "5405u", "6405u",
     ];
-    const LOW_EXACT: [&str; 13] = [
+    const LOW_EXACT: [&str; 15] = [
         "cortex-a5", "cortex-a7", "cortex-a8", "cortex-a9", "cortex-a55",
-        " n95", " n97", " n100", " n150", " n200", " n250", " n300", " n305",
+        " n95", " n97", " n100", " n150", " n200", " n250", " n300", " n305", " n350", " n355",
     ];
     if LOW.iter().any(|p| m.contains(p)) || LOW_MORE.iter().any(|p| m.contains(p)) || LOW_EXACT.iter().any(|p| contains_model_token(&m, p)) {
         return true;
@@ -230,7 +248,10 @@ pub fn gpu_low(g: &Gpu) -> bool {
     if g.vendor == 0x8086 {
         return matches!(intel_class(g.device), IntelClass::Old | IntelClass::Gen8 | IntelClass::Gen9Lp | IntelClass::LowPower);
     }
-    matches!(g.driver.as_str(), "radeon" | "lima" | "etnaviv" | "vc4" | "v3d" | "gma500" | "i810" | "mgag200" | "ast" | "powervr" | "imagination")
+    if g.driver == "v3d" {
+        return g.device == 0x2711;
+    }
+    matches!(g.driver.as_str(), "radeon" | "lima" | "etnaviv" | "vc4" | "gma500" | "i810" | "mgag200" | "ast" | "powervr" | "imagination")
 }
 
 pub fn verdict(p: &Probe) -> Verdict {
@@ -240,7 +261,7 @@ pub fn verdict(p: &Probe) -> Verdict {
         Some(g) => {
             if g.render == Render::Software {
                 reasons.push("software");
-            } else if gpu_low(g) {
+            } else if gpu_low(g) || (g.driver == "v3d" && g.device == 0 && is_pi4_model(&p.cpu.model)) {
                 reasons.push("gpu");
             }
         }

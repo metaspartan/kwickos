@@ -578,7 +578,7 @@ class Cli(Base):
     def test_apply_batches_changes(self):
         r = self.run_kn("apply", "u-1", json.dumps([["autoconnect", "off"], ["ipv4", "manual", "10.0.0.5/24", "10.0.0.1"], ["dns", "1.1.1.1"]]))
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("connection modify uuid u-1 connection.autoconnect no ipv4.method manual ipv4.addresses 10.0.0.5/24 ipv4.gateway 10.0.0.1 ipv4.dns 1.1.1.1 ipv4.ignore-auto-dns yes ipv6.dns  ipv6.ignore-auto-dns no\n", self.calls())
+        self.assertIn("connection modify uuid u-1 connection.autoconnect no ipv4.method manual ipv4.addresses 10.0.0.5/24 ipv4.gateway 10.0.0.1 ipv4.dns 1.1.1.1 ipv4.ignore-auto-dns yes ipv6.dns  ipv6.ignore-auto-dns yes\n", self.calls())
         self.assertIn("connection show --active\n", self.calls())
         r = self.run_kn("apply", "u-1", json.dumps([["ipv4", "manual", "nope"]]))
         self.assertEqual(r.returncode, 2)

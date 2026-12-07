@@ -5,7 +5,10 @@ QtObject {
     id: bt
 
     readonly property var manager: BluezQt.Manager
-    readonly property bool available: manager.adapters.length > 0
+    readonly property bool available: {
+        revision
+        return manager.adapters.length > 0
+    }
     readonly property bool on: manager.bluetoothOperational
     property int revision: 0
     readonly property var devices: {
@@ -47,7 +50,8 @@ QtObject {
     }
 
     function setOn(value) {
-        manager.bluetoothBlocked = !value
+        if (value)
+            manager.bluetoothBlocked = false
         for (let i = 0; i < manager.adapters.length; i++)
             manager.adapters[i].powered = value
     }
@@ -64,6 +68,8 @@ QtObject {
         function onDeviceAdded() { bt.revision++ }
         function onDeviceRemoved() { bt.revision++ }
         function onDeviceChanged() { bt.revision++ }
+        function onAdapterAdded() { bt.revision++ }
+        function onAdapterRemoved() { bt.revision++ }
         function onAdapterChanged() { bt.revision++ }
     }
 }

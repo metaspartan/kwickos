@@ -501,7 +501,12 @@ rotated() {
       *orientation*normal*) t=0 ;; *orientation*left-up*) t=1 ;; *orientation*bottom-up*) t=2 ;; *orientation*right-up*) t=3 ;; *) continue ;;
     esac
     [ "$(get rotation auto)" = locked ] && continue
-    hyprctl --batch "keyword monitor $mon,preferred,auto,1,transform,$t ; keyword input:touchdevice:transform $t ; keyword input:tablet:transform $t" >/dev/null 2>&1
+    sc=$(hyprctl monitors 2>/dev/null | awk -v m="$mon" '
+      /^Monitor / { cur = ($2 == m) }
+      cur && /^[[:space:]]*scale:/ { print $2; exit }
+    ')
+    case $sc in '' | *[!0-9.]*) sc=auto ;; esac
+    hyprctl --batch "keyword monitor $mon,preferred,auto,$sc,transform,$t ; keyword input:touchdevice:transform $t ; keyword input:tablet:transform $t" >/dev/null 2>&1
   done
 }
 
@@ -577,10 +582,14 @@ keyboard() {
 
 kde_rotation() {
   f=$cfg/kwinoutputconfig.json
-  [ -f "$f" ] || return 0
-  if [ "$rotation" = locked ]; then a=InTabletMode b=Never; else a=Never b=InTabletMode; fi
-  grep -q "\"autoRotation\": \"$a\"" "$f" || return 1
-  sed -i "s/\"autoRotation\": \"$a\"/\"autoRotation\": \"$b\"/" "$f"
+  [ -f "$f" ] || return 1
+  if [ "$rotation" = locked ]; then
+    grep -Eq '"autoRotation": "(InTabletMode|Always)"' "$f" || return 1
+    sed -Ei 's/"autoRotation": "(InTabletMode|Always)"/"autoRotation": "Never"/g' "$f"
+  else
+    grep -q '"autoRotation": "Never"' "$f" || return 1
+    sed -i 's/"autoRotation": "Never"/"autoRotation": "InTabletMode"/g' "$f"
+  fi
 }
 
 apply_kde() {

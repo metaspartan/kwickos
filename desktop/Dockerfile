@@ -104,7 +104,7 @@ RUN set -e; \
     printf '[Autologin]\nUser=kwick\nSession=plasma\nRelogin=false\n' > /etc/sddm.conf.d/20-autologin.conf; \
     rm -f /etc/kinit/autologin; \
     mkdir -p /etc/xdg; printf '[Daemon]\nAutolock=false\nLockOnResume=false\n' > /etc/xdg/kscreenlockerrc; \
-    printf '[Wallet]\nEnabled=false\nFirst Use=false\n' > /etc/xdg/kwalletrc; \
+    install -m 644 /usr/share/kwick/kwalletrc /etc/xdg/kwalletrc; \
     printf 'auto lo\niface lo inet loopback\n\nsource-directory /etc/network/interfaces.d\n' > /etc/network/interfaces; \
     for p in AC Battery LowBattery; do printf '[%s][SuspendAndShutdown]\nAutoSuspendAction=0\n\n[%s][Display]\nDimDisplayWhenIdle=false\nTurnOffDisplayWhenIdle=false\n\n' "$p" "$p"; done > /etc/xdg/powerdevilrc; \
     echo "KwickOS Desktop $(cat /etc/kwick-release | cut -d' ' -f2)" > /etc/kwick-edition; \

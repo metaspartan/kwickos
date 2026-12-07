@@ -32,6 +32,7 @@ Item {
         { name: "actions", label: "Actions", icon: "actions" },
         { name: "clipboard", label: "Clipboard", icon: "clipboard" }
     ]
+    readonly property var activeMode: spotlight.mode === "" ? null : (root.modes.find(m => m.name === spotlight.mode) || null)
     property int current: 0
     property bool settled: false
     property bool pendingRun: false
@@ -220,7 +221,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 width: 22
                 height: 22
-                source: root.icon(spotlight.mode === "" ? "search" : root.modes.find(m => m.name === spotlight.mode).icon)
+                source: root.icon(root.activeMode ? root.activeMode.icon : "search")
                 isMask: true
                 color: root.secondary
             }
@@ -277,7 +278,7 @@ Item {
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: input.text === ""
-                    text: spotlight.mode !== "" ? "Search " + root.modes.find(m => m.name === spotlight.mode).label : "Search"
+                    text: root.activeMode ? "Search " + root.activeMode.label : "Search"
                     color: root.tertiary
                     font: input.font
                     renderType: Text.NativeRendering

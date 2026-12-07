@@ -103,7 +103,7 @@ install_kernel() {
 	need_boot
 	if [ -f "$BOOT/kernel8.img" ] && ! cmp -s "$BOOT/kernel8.img" "$kimg"; then
 		cp "$BOOT/kernel8.img" "$BOOT/kernel8.prev.img"
-		[ -f "$BOOT/initramfs8" ] && cp "$BOOT/initramfs8" "$BOOT/initramfs8.prev"
+		if [ -f "$BOOT/initramfs8" ]; then cp "$BOOT/initramfs8" "$BOOT/initramfs8.prev"; else rm -f "$BOOT/initramfs8.prev"; fi
 		[ -f "$BOOT/kwick-current" ] && cp "$BOOT/kwick-current" "$BOOT/kwick-previous"
 	fi
 	sync_dtbs "$rel" "$src"
@@ -114,6 +114,8 @@ install_kernel() {
 	if [ -n "$initrd" ]; then
 		put "$initrd" "$BOOT/initramfs8"
 		put "$initrd" "$BOOT/initramfs_2712"
+	else
+		rm -f "$BOOT/initramfs8" "$BOOT/initramfs_2712"
 	fi
 	put "$kimg" "$BOOT/kernel8.img"
 	echo "$rel" > "$BOOT/kwick-current"
@@ -143,6 +145,8 @@ rollback() {
 	if [ -f "$BOOT/initramfs8.prev" ]; then
 		put "$BOOT/initramfs8.prev" "$BOOT/initramfs8"
 		put "$BOOT/initramfs8.prev" "$BOOT/initramfs_2712"
+	else
+		rm -f "$BOOT/initramfs8" "$BOOT/initramfs_2712"
 	fi
 	[ -f "$BOOT/kwick-previous" ] && cp "$BOOT/kwick-previous" "$BOOT/kwick-current"
 	sync

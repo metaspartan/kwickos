@@ -19,7 +19,7 @@ fixed=JetBrains Mono,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
 Theme=KwickOS
 
 [PreviewSettings]
-MaximumSize=1099511627776
+MaximumSize=52428800
 MaximumRemoteSize=104857600
 Plugins=imagethumbnail,jpegthumbnail,svgthumbnail,rawthumbnail,exrthumbnail,kraorathumbnail,windowsimagethumbnail,cursorthumbnail,ffmpegthumbs,audiothumbnail,gsthumbnail,comicbookthumbnail,ebookthumbnail,mobithumbnail,djvuthumbnail,opendocumentthumbnail,fontthumbnail,textthumbnail,directorythumbnail,appimagethumbnail,windowsexethumbnail,blenderthumbnail,kwickmodelthumbnail
 

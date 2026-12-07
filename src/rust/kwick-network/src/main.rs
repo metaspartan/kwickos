@@ -294,8 +294,16 @@ fn records(text: &str, first: &str) -> Vec<Rec> {
     for line in splitlines(text) {
         let Some((key, val)) = line.split_once(':') else { continue };
         let key = strip(key);
-        let mut val = unescape(strip(val));
-        if val == "--" {
+        let raw = matches!(
+            key,
+            "802-11-wireless.ssid" | "802-11-wireless-security.psk" | "802-11-wireless-security.wep-key0"
+        );
+        let mut val = if raw {
+            unescape(val.trim_end_matches(|c| c == '\r' || c == '\n'))
+        } else {
+            unescape(strip(val))
+        };
+        if val == "--" && key != "802-11-wireless.ssid" {
             val = String::new();
         }
         if key == first || out.is_empty() {
@@ -1071,6 +1079,15 @@ fn manual_match(arg: &str) -> Option<(String, String)> {
     Some((host.to_string(), port.to_string()))
 }
 
+fn gsettings_ignore_hosts(bypass: &str) -> String {
+    let hosts: Vec<String> = bypass.split(',').map(strip).filter(|x| !x.is_empty()).map(|h| format!("'{}'", h)).collect();
+    if hosts.is_empty() {
+        "@as []".to_string()
+    } else {
+        format!("[{}]", hosts.join(", "))
+    }
+}
+
 fn proxy_set(mode: &str, arg: &str, bypass: &str) {
     let path = join(&config(), &["kioslaverc"]);
     let mut vals: Vec<(String, String)> = Vec::new();
@@ -1139,8 +1156,8 @@ fn proxy_set(mode: &str, arg: &str, bypass: &str) {
                     run(&s(&["gsettings", "set", &schema, "host", host]), 5.0);
                     run(&s(&["gsettings", "set", &schema, "port", port]), 5.0);
                 }
-                let hosts: Vec<String> = bypass.split(',').map(strip).filter(|x| !x.is_empty()).map(|h| format!("'{}'", h)).collect();
-                run(&s(&["gsettings", "set", "org.gnome.system.proxy", "ignore-hosts", &format!("[{}]", hosts.join(", "))]), 5.0);
+                let ignore_val = gsettings_ignore_hosts(bypass);
+                run(&s(&["gsettings", "set", "org.gnome.system.proxy", "ignore-hosts", &ignore_val]), 5.0);
             }
         }
     }
@@ -1613,6 +1630,33 @@ fn nmcli_add_args(s: &dbus::Settings) -> Vec<String> {
     args
 }
 
+fn is_uuid(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 36
+        && b.iter().enumerate().all(|(i, c)| match i {
+            8 | 13 | 18 | 23 => *c == b'-',
+            _ => c.is_ascii_hexdigit(),
+        })
+}
+
+fn parse_added_uuid(out: &str) -> Option<String> {
+    for line in splitlines(out) {
+        if !line.contains("successfully added") {
+            continue;
+        }
+        let prefix = line.split("successfully added").next().unwrap_or("");
+        if let (Some(l), Some(r)) = (prefix.rfind('('), prefix.rfind(')')) {
+            if l < r {
+                let cand = strip(&prefix[l + 1..r]);
+                if is_uuid(cand) {
+                    return Some(cand.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
 fn add_connection(s: &dbus::Settings) -> String {
     match dbus::add(s) {
         Some(Ok(())) => {}
@@ -1633,6 +1677,9 @@ fn add_connection(s: &dbus::Settings) -> String {
             let (rc, out, err) = nm_v(&nmcli_add_args(s), 60.0);
             if rc != 0 {
                 die(&nm_error(if err.is_empty() { &out } else { &err }), 1);
+            }
+            if let Some(u) = parse_added_uuid(&out) {
+                return u;
             }
         }
     }
@@ -1834,10 +1881,132 @@ fn cmd_connect(r: &str, device: &str) {
     activate(&cid, &d, true);
 }
 
+fn find_known_all(ssid: &str) -> Vec<Value> {
+    let cons = wifi_cons();
+    if cons.is_empty() {
+        return Vec::new();
+    }
+    let profs = profiles_of(&cons, "connection,802-11-wireless");
+    let mut matches: Vec<Value> = profs
+        .into_values()
+        .filter(|p| gs(p, "ssid") == ssid && matches!(gs(p, "mode"), "" | "infrastructure"))
+        .collect();
+    matches.sort_by(|a, b| (gi(b, "priority"), gi(b, "timestamp")).cmp(&(gi(a, "priority"), gi(a, "timestamp"))));
+    matches
+}
+
+fn valid_wifi_secret(kind: &str, secret: &str) -> Result<(), &'static str> {
+    match kind {
+        "psk" => {
+            let n = secret.len();
+            if (8..=63).contains(&n) || (n == 64 && is_hex(secret)) {
+                Ok(())
+            } else {
+                Err("Wi-Fi passwords are 8 to 63 bytes, or 64 hex digits")
+            }
+        }
+        "sae" => {
+            if !secret.is_empty() {
+                Ok(())
+            } else {
+                Err("enter a Wi-Fi password")
+            }
+        }
+        "wep" => {
+            let n = secret.len();
+            if [5, 13].contains(&n) || ([10, 26].contains(&n) && is_hex(secret)) {
+                Ok(())
+            } else {
+                Err("WEP keys are 5 or 13 characters, or 10 or 26 hex digits")
+            }
+        }
+        _ => Ok(()),
+    }
+}
+
+fn resolve_join_security(ssid: &str, explicit: Option<&str>, aps_out: &str) -> String {
+    if let Some(s) = explicit {
+        return s.to_string();
+    }
+    let nets = group_networks(&parse_aps(aps_out), &HashMap::new());
+    if let Some(n) = nets.iter().find(|x| gs(x, "ssid") == ssid) {
+        let kind = gs(n, "security_kind");
+        if ["open", "owe", "wep", "psk", "sae", "eap"].contains(&kind) {
+            return kind.to_string();
+        }
+    }
+    "psk".to_string()
+}
+
+fn preserve_profile_args(old: &Value) -> Vec<String> {
+    let mut args = Vec::new();
+    if !gb(old, "autoconnect") {
+        args.push("connection.autoconnect".into());
+        args.push("no".into());
+    }
+    let prio = gi(old, "priority");
+    if prio != 0 {
+        args.push("connection.autoconnect-priority".into());
+        args.push(prio.to_string());
+    }
+    let met = gs(old, "metered");
+    if matches!(met, "yes" | "no") {
+        args.push("connection.metered".into());
+        args.push(met.into());
+    }
+    let dot = gs(old, "dot");
+    if !dot.is_empty() && dot != "-1" {
+        args.push("connection.dns-over-tls".into());
+        args.push(dot.into());
+    }
+    let mac = gs(old, "mac");
+    if matches!(mac, "permanent" | "stable" | "random") {
+        args.push("802-11-wireless.cloned-mac-address".into());
+        args.push(mac.into());
+    }
+    for fam in ["ipv4", "ipv6"] {
+        let Some(ip) = old.get(fam) else { continue };
+        let method = gs(ip, "method");
+        if !method.is_empty() && method != "auto" {
+            args.push(format!("{}.method", fam));
+            args.push(method.into());
+            if method == "manual" {
+                let addrs: Vec<String> = ip
+                    .get("addresses")
+                    .and_then(|v| v.as_array())
+                    .map(|a| a.iter().filter_map(|x| x.as_str()).filter(|s| !s.is_empty()).map(|s| s.to_string()).collect())
+                    .unwrap_or_default();
+                if !addrs.is_empty() {
+                    args.push(format!("{}.addresses", fam));
+                    args.push(addrs.join(","));
+                }
+                let gw = gs(ip, "gateway");
+                if !gw.is_empty() {
+                    args.push(format!("{}.gateway", fam));
+                    args.push(gw.into());
+                }
+            }
+        }
+        let dns: Vec<String> = ip
+            .get("dns")
+            .and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|x| x.as_str()).filter(|s| !s.is_empty()).map(|s| s.to_string()).collect())
+            .unwrap_or_default();
+        if !dns.is_empty() {
+            args.push(format!("{}.dns", fam));
+            args.push(dns.join(","));
+        }
+        if gb(ip, "ignore_auto_dns") {
+            args.push(format!("{}.ignore-auto-dns", fam));
+            args.push("yes".into());
+        }
+    }
+    args
+}
+
 fn cmd_join(argv: &[String]) {
     let keys = ["security", "hidden", "device", "eap", "phase2", "identity", "anonymous", "ca_cert", "secret_file", "ssid"];
     let mut opts: HashMap<&str, String> = HashMap::new();
-    opts.insert("security", "psk".into());
     opts.insert("eap", "peap".into());
     opts.insert("phase2", "mschapv2".into());
     let mut hidden = false;
@@ -1861,7 +2030,12 @@ fn cmd_join(argv: &[String]) {
     if ssid.is_empty() || ssid.len() > 32 {
         die("the network name must be 1 to 32 bytes", 1);
     }
-    let k = o("security");
+    let k = if let Some(sec) = opts.get("security") {
+        sec.clone()
+    } else {
+        let (_, aout, _) = nm(&["-t", "-f", AP_F, "device", "wifi", "list", "--rescan", "no"]);
+        resolve_join_security(&ssid, None, &aout)
+    };
     if !["open", "owe", "wep", "psk", "sae", "eap"].contains(&k.as_str()) {
         die(&format!("unknown security {}", k), 2);
     }
@@ -1872,20 +2046,33 @@ fn cmd_join(argv: &[String]) {
         die(&format!("unknown inner authentication {}", o("phase2")), 2);
     }
     let secret = read_secret(&o("secret_file"));
-    let n = secret.chars().count();
-    if (k == "psk" || k == "sae") && !((8..=63).contains(&n) || (n == 64 && is_hex(&secret))) {
-        die("Wi-Fi passwords are 8 to 63 characters", 1);
-    }
-    if k == "wep" && ![5, 10, 13, 26].contains(&n) {
-        die("WEP keys are 5 or 13 characters, or 10 or 26 hex digits", 1);
+    if let Err(msg) = valid_wifi_secret(&k, &secret) {
+        die(msg, 1);
     }
     if k == "eap" && o("identity").is_empty() {
         die("enter a user name", 1);
     }
-    let old = find_known(&ssid);
+    let old_matches = find_known_all(&ssid);
+    let preserved = if let Some(primary) = old_matches.first() {
+        let pu = gs(primary, "uuid");
+        let full = if !pu.is_empty() {
+            let (_, pout, _) = nm_t(&["-t", "-f", "connection,802-11-wireless,ipv4,ipv6", "connection", "show", "uuid", pu], 15.0);
+            parse_profiles(&pout).remove(pu).unwrap_or_else(|| primary.clone())
+        } else {
+            primary.clone()
+        };
+        preserve_profile_args(&full)
+    } else {
+        Vec::new()
+    };
     let jo = JoinOpts { hidden, eap: o("eap"), phase2: o("phase2"), identity: o("identity"), anonymous: o("anonymous"), ca_cert: o("ca_cert"), ..Default::default() };
     let s = wifi_settings(&ssid, &k, &secret, &jo);
     let cid = add_connection(&s);
+    if !preserved.is_empty() {
+        let mut margs: Vec<String> = sv(&["connection", "modify", "uuid", &cid]);
+        margs.extend(preserved);
+        let _ = nm_v(&margs, 30.0);
+    }
     let dev = wifi_device(&o("device"));
     let mut args: Vec<String> = ["-w", "45", "connection", "up", "uuid", &cid].iter().map(|s| s.to_string()).collect();
     if !dev.is_empty() {
@@ -1897,8 +2084,11 @@ fn cmd_join(argv: &[String]) {
         nm_t(&["connection", "delete", "uuid", &cid], 20.0);
         die_nm(&out, &err);
     }
-    if !old.is_empty() && old != cid {
-        nm_t(&["connection", "delete", "uuid", &old], 20.0);
+    for old in &old_matches {
+        let ou = gs(old, "uuid");
+        if !ou.is_empty() && ou != cid {
+            nm_t(&["connection", "delete", "uuid", ou], 20.0);
+        }
     }
     println!("connected");
 }
@@ -2028,11 +2218,11 @@ fn set_args(key: &str, vals: &[String]) -> (Vec<String>, bool) {
                     "ipv4.dns".into(),
                     four.join(","),
                     "ipv4.ignore-auto-dns".into(),
-                    if four.is_empty() { "no" } else { "yes" }.into(),
+                    "yes".into(),
                     "ipv6.dns".into(),
                     six.join(","),
                     "ipv6.ignore-auto-dns".into(),
-                    if six.is_empty() { "no" } else { "yes" }.into(),
+                    "yes".into(),
                 ],
                 true,
             )
@@ -2689,5 +2879,109 @@ mod tests {
         let p = gen_password();
         assert_eq!(p.len(), 14);
         assert_eq!(p.matches('-').count(), 2);
+    }
+
+    #[test]
+    fn nmcli_added_uuid_parsing() {
+        let line = "Connection 'Cafe (Guest)' (223d4af3-66d9-4755-922d-3b73793183d9) successfully added.\n";
+        assert_eq!(parse_added_uuid(line).as_deref(), Some("223d4af3-66d9-4755-922d-3b73793183d9"));
+        assert_eq!(parse_added_uuid("Error: failed\n"), None);
+        assert_eq!(parse_added_uuid("Connection 'X' (not-a-uuid) successfully added.\n"), None);
+    }
+
+    #[test]
+    fn records_preserve_edge_spaces_and_dash_ssid() {
+        let txt = concat!(
+            "connection.id:spaced\n",
+            "connection.uuid:11111111-2222-4333-8444-555555555555\n",
+            "802-11-wireless.ssid:  Cafe  \n",
+            "802-11-wireless-security.psk:  pass word \r\n",
+            "802-11-wireless-security.wep-key0: ab cd \n",
+            "ipv4.gateway:--\n",
+            "connection.id:dashes\n",
+            "connection.uuid:22222222-2222-4333-8444-555555555555\n",
+            "802-11-wireless.ssid:--\n",
+            "802-11-wireless-security.psk:--\n",
+        );
+        let recs = records(txt, "connection.id");
+        assert_eq!(recs.len(), 2);
+        assert_eq!(rs(&recs[0], "802-11-wireless.ssid", ""), "  Cafe  ");
+        assert_eq!(rs(&recs[0], "802-11-wireless-security.psk", ""), "  pass word ");
+        assert_eq!(rs(&recs[0], "802-11-wireless-security.wep-key0", ""), " ab cd ");
+        assert_eq!(rs(&recs[0], "ipv4.gateway", ""), "");
+        assert_eq!(rs(&recs[1], "802-11-wireless.ssid", ""), "--");
+        assert_eq!(rs(&recs[1], "802-11-wireless-security.psk", ""), "");
+    }
+
+    #[test]
+    fn dual_stack_dns_ignores_auto_dns_on_both_families() {
+        let (v4_args, reapply) = set_args("dns", &["1.1.1.1".into()]);
+        assert!(reapply);
+        assert_eq!(
+            v4_args,
+            sv(&["ipv4.dns", "1.1.1.1", "ipv4.ignore-auto-dns", "yes", "ipv6.dns", "", "ipv6.ignore-auto-dns", "yes"])
+        );
+        let (v6_args, _) = set_args("dns", &["2606:4700:4700::1111".into()]);
+        assert_eq!(
+            v6_args,
+            sv(&["ipv4.dns", "", "ipv4.ignore-auto-dns", "yes", "ipv6.dns", "2606:4700:4700::1111", "ipv6.ignore-auto-dns", "yes"])
+        );
+        let (auto_args, _) = set_args("dns", &["auto".into()]);
+        assert_eq!(
+            auto_args,
+            sv(&["ipv4.dns", "", "ipv4.ignore-auto-dns", "no", "ipv6.dns", "", "ipv6.ignore-auto-dns", "no"])
+        );
+    }
+
+    #[test]
+    fn wpa2_and_wpa3_secret_validation() {
+        assert!(valid_wifi_secret("psk", "12345678").is_ok());
+        assert!(valid_wifi_secret("psk", &"a".repeat(63)).is_ok());
+        assert!(valid_wifi_secret("psk", &"a".repeat(64)).is_ok());
+        assert!(valid_wifi_secret("psk", &"z".repeat(64)).is_err());
+        assert!(valid_wifi_secret("psk", "short").is_err());
+        let multibyte_64 = format!("{}é", "a".repeat(62));
+        assert_eq!(multibyte_64.chars().count(), 63);
+        assert_eq!(multibyte_64.len(), 64);
+        assert!(valid_wifi_secret("psk", &multibyte_64).is_err());
+        assert!(valid_wifi_secret("sae", "x").is_ok());
+        assert!(valid_wifi_secret("sae", &"z".repeat(100)).is_ok());
+        assert!(valid_wifi_secret("sae", "").is_err());
+    }
+
+    #[test]
+    fn auto_security_and_gsettings_ignore_hosts() {
+        let aps = " :Home:AA\\:BB\\:CC\\:DD\\:EE\\:01:Infra:36:5180 MHz:866 Mbit/s:80:WPA2 WPA3:wlan0\n :Pure3:AA\\:BB\\:CC\\:DD\\:EE\\:02:Infra:36:5180 MHz:866 Mbit/s:80:WPA3:wlan0\n";
+        assert_eq!(resolve_join_security("Home", None, aps), "psk");
+        assert_eq!(resolve_join_security("Pure3", None, aps), "sae");
+        assert_eq!(resolve_join_security("Unknown", None, aps), "psk");
+        assert_eq!(gsettings_ignore_hosts(""), "@as []");
+        assert_eq!(gsettings_ignore_hosts(" , "), "@as []");
+        assert_eq!(gsettings_ignore_hosts("localhost, *.local"), "['localhost', '*.local']");
+    }
+
+    #[test]
+    fn preserve_non_security_profile_settings() {
+        let old = json!({
+            "autoconnect": false,
+            "priority": 10,
+            "metered": "yes",
+            "dot": "opportunistic",
+            "mac": "stable",
+            "ipv4": {"method": "manual", "addresses": ["10.0.0.5/24"], "gateway": "10.0.0.1", "dns": ["1.1.1.1"], "ignore_auto_dns": true},
+            "ipv6": {"method": "auto", "addresses": [], "gateway": "", "dns": [], "ignore_auto_dns": true}
+        });
+        let args = preserve_profile_args(&old);
+        assert!(args.windows(2).any(|w| w == ["connection.autoconnect", "no"]));
+        assert!(args.windows(2).any(|w| w == ["connection.autoconnect-priority", "10"]));
+        assert!(args.windows(2).any(|w| w == ["connection.metered", "yes"]));
+        assert!(args.windows(2).any(|w| w == ["connection.dns-over-tls", "opportunistic"]));
+        assert!(args.windows(2).any(|w| w == ["802-11-wireless.cloned-mac-address", "stable"]));
+        assert!(args.windows(2).any(|w| w == ["ipv4.method", "manual"]));
+        assert!(args.windows(2).any(|w| w == ["ipv4.addresses", "10.0.0.5/24"]));
+        assert!(args.windows(2).any(|w| w == ["ipv4.gateway", "10.0.0.1"]));
+        assert!(args.windows(2).any(|w| w == ["ipv4.dns", "1.1.1.1"]));
+        assert!(args.windows(2).any(|w| w == ["ipv4.ignore-auto-dns", "yes"]));
+        assert!(args.windows(2).any(|w| w == ["ipv6.ignore-auto-dns", "yes"]));
     }
 }

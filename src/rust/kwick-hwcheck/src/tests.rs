@@ -268,6 +268,21 @@ fn amd_microcode_status_on_bare_metal() {
 }
 
 #[test]
+fn microcode_picks_highest_revision_across_firmware_dirs() {
+    let t = Tree::new("ucode-max");
+    t.file(
+        "proc/cpuinfo",
+        b"processor\t: 0\nvendor_id\t: GenuineIntel\ncpu family\t: 6\nmodel\t\t: 154\nstepping\t: 3\nmicrocode\t: 0x432\nflags\t\t: fpu sse\n\n",
+    );
+    t.file("usr/lib/firmware/intel-ucode/06-9a-03", &intel_update(0x906a3, 0x430));
+    t.file("usr/lib/firmware/updates/intel-ucode/06-9a-03", &intel_update(0x906a3, 0x436));
+    let cpu = fs::read_to_string(t.path("proc/cpuinfo")).unwrap();
+    let m = ucode::check(&t.0, &cpu, false, None);
+    assert_eq!(m.available, Some(0x436));
+    assert_eq!(m.status, "not-loaded");
+}
+
+#[test]
 fn secure_boot_states() {
     let t = Tree::new("sb");
     assert_eq!(secureboot::check(&t.0).state, "legacy-bios");

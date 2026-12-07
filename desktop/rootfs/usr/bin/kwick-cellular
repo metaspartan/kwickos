@@ -368,13 +368,34 @@ def wwan_radio_enabled():
     return out.strip().lower() == "enabled"
 
 
+def split_nm_terse(line):
+    out = []
+    cur = []
+    esc = False
+    for ch in line:
+        if esc:
+            cur.append(ch)
+            esc = False
+        elif ch == "\\":
+            esc = True
+        elif ch == ":":
+            out.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+    if esc:
+        cur.append("\\")
+    out.append("".join(cur))
+    return out
+
+
 def find_cellular_connections():
     code, out, _ = run_nm("-t", "-f", "UUID,TYPE,NAME,ACTIVE", "connection", "show")
     if code != 0:
         return []
     conns = []
     for line in out.splitlines():
-        parts = line.split(":")
+        parts = split_nm_terse(line)
         if len(parts) < 4:
             continue
         uuid, ctype, name, active = parts[0], parts[1], parts[2], parts[3]
@@ -392,11 +413,11 @@ def read_nm_gsm_props(uuid):
     apn = ""
     roaming = True
     for line in out.splitlines():
-        if ":" not in line:
+        parts = split_nm_terse(line)
+        if len(parts) < 2:
             continue
-        k, v = line.split(":", 1)
-        k = k.strip()
-        v = v.strip()
+        k = parts[0].strip()
+        v = ":".join(parts[1:]).strip()
         if k == "gsm.apn" and v != "--":
             apn = v
         elif k == "gsm.home-only":
@@ -667,6 +688,12 @@ def cmd_data(action):
         conns = find_cellular_connections()
         if conns:
             run_nm("connection", "up", "uuid", conns[0]["uuid"])
+        else:
+            ident = ensure_gsm_connection()
+            if re.match(r"^[0-9a-fA-F-]{36}$", ident):
+                run_nm("connection", "up", "uuid", ident)
+            else:
+                run_nm("connection", "up", ident)
     else:
         for c in find_cellular_connections():
             if c["active"]:

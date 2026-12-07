@@ -4,13 +4,13 @@ SRC=${SRC:-/src}; OUT=${OUT:-/out}
 . "$(cd "$(dirname "$0")" && pwd)/deb.sh"
 VER=$(kwick_version)
 P=$(mktemp -d); mkdir -p "$P/DEBIAN" "$P/usr/sbin" "$P/usr/lib/systemd/system" "$P/usr/lib/kwick" "$P/etc/apt/apt.conf.d"
-for f in kwick-update kwick-kernel kwick-kernel-install kwick-bootctl kwick-snapshot; do
+for f in kwick-update kwick-kernel kwick-kernel-install kwick-bootctl kwick-snapshot kwick-install; do
   sed 's/\r$//' "$SRC/rootfs/usr/sbin/$f" > "$P/usr/sbin/$f"; chmod 755 "$P/usr/sbin/$f"
 done
-for u in kwick-kernel-confirm crond ntpd kwick-boot-ok kwick-snapshot-boot kwick-hwcheck; do
+for u in kwick-kernel-confirm crond ntpd kwick-boot-ok kwick-snapshot-boot kwick-hwcheck kwick-zram; do
   sed 's/\r$//' "$SRC/rootfs/usr/lib/systemd/system/$u.service" > "$P/usr/lib/systemd/system/$u.service"; chmod 644 "$P/usr/lib/systemd/system/$u.service"
 done
-for f in boot-ok debsec ntp-event ucode-img; do
+for f in boot-ok debsec ntp-event ucode-img zram-setup; do
   sed 's/\r$//' "$SRC/rootfs/usr/lib/kwick/$f" > "$P/usr/lib/kwick/$f"; chmod 755 "$P/usr/lib/kwick/$f"
 done
 sed 's/\r$//' "$SRC/rootfs/etc/apt/apt.conf.d/80kwick-snapshot" > "$P/etc/apt/apt.conf.d/80kwick-snapshot"; chmod 644 "$P/etc/apt/apt.conf.d/80kwick-snapshot"
@@ -68,11 +68,16 @@ set -e
 B=/usr/share/kwick/base-etc
 S=/var/lib/kwick/update/base-etc-seen
 if [ -d "$B" ] && [ -f "$B.md5" ]; then
+  desktop=0
+  grep -qs Desktop /etc/kwick-edition 2>/dev/null && desktop=1
   mkdir -p /var/lib/kwick/update; touch "$S"
   (cd "$B" && find . -type f) | while read -r rel; do
     f=${rel#.}
     seen=; grep -qx "$f" "$S" && seen=1
     [ -n "$seen" ] || echo "$f" >> "$S"
+    if [ "$desktop" = 1 ]; then
+      case "$f" in /etc/dpkg/dpkg.cfg.d/excludes|/etc/kpkg.conf) continue ;; esac
+    fi
     new=$(md5sum "$B$f" | cut -c1-32)
     if [ -e "$f" ]; then
       cur=$(md5sum "$f" 2>/dev/null | cut -c1-32)

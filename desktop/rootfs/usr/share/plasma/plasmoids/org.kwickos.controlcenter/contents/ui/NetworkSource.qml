@@ -6,8 +6,8 @@ Item {
 
     property string wifiName: ""
     property string wiredName: ""
-    property bool wifiDevice: false
-    readonly property bool wifiAvailable: wifiDevice && enabled.wirelessHwEnabled
+    readonly property bool wifiDevice: avail.wirelessDeviceAvailable
+    readonly property bool wifiAvailable: avail.wirelessDeviceAvailable && enabled.wirelessHwEnabled
     readonly property bool wifiOn: enabled.wirelessEnabled
 
     function setWifi(on) {
@@ -17,13 +17,9 @@ Item {
     function rebuild() {
         let wifi = ""
         let wired = ""
-        let device = false
         for (let i = 0; i < rows.count; i++) {
             const row = rows.objectAt(i)
-            if (!row)
-                continue
-            device = device || row.kind === PlasmaNM.Enums.Wireless
-            if (!row.active)
+            if (!row || !row.active)
                 continue
             if (row.kind === PlasmaNM.Enums.Wireless && !wifi)
                 wifi = row.name
@@ -32,7 +28,10 @@ Item {
         }
         wifiName = wifi
         wiredName = wired
-        wifiDevice = device
+    }
+
+    PlasmaNM.AvailableDevices {
+        id: avail
     }
 
     PlasmaNM.EnabledConnections {

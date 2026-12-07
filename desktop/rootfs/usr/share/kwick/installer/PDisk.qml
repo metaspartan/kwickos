@@ -23,6 +23,7 @@ PageFrame {
         function onDiskChanged() { if (Inst.mode === "manual") Inst.loadPartitions() }
         function onModeChanged() {
             if (Inst.mode === "manual") { Inst.loadPartitions(); Inst.encrypt = false }
+            else if (Inst.mode === "alongside") { Inst.encrypt = false }
         }
     }
 
@@ -134,7 +135,7 @@ PageFrame {
 
         Flow {
             id: flow
-            width: Math.min(parent.width, Inst.disks.length * 172 - 12)
+            width: Math.min(parent.width, Math.max(0, Inst.disks.length * 172 - 12))
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 12
 

@@ -8,6 +8,7 @@ import unittest
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "rootfs")
 SCRIPT = os.path.abspath(os.path.join(ROOT, "usr", "bin", "kwick-power"))
+AWAKE = os.path.abspath(os.path.join(ROOT, "usr", "bin", "kwick-awake"))
 
 DBUS = r'''#!/bin/sh
 state=${KWICK_TEST_PPD:?}
@@ -286,6 +287,80 @@ class PowerTest(Base):
             self.assertNotEqual(self.run_power("set", *args, check=False).returncode, 0, args)
         self.assertEqual(self.conf(), {})
 
+    def test_usb_pd_and_usb_c_power_sources_detected_as_ac(self):
+        self.battery(status="Charging")
+        for kind in ("USB_PD", "USB_PD_DRP", "USB_C", "USB_DCP"):
+            self.ac(True, kind=kind, name="ucsi0")
+            self.assertTrue(self.status()["ac"], kind)
+            self.ac(False, kind=kind, name="ucsi0")
+            self.assertFalse(self.status()["ac"], kind)
+
+    def test_awake_held_display_distinguishes_system_only(self):
+        e = dict(self.env, XDG_RUNTIME_DIR=self.tmp, KWICK_AWAKE_HOLD=os.path.join(self.tmp, "no-hold"))
+        try:
+            r = subprocess.run(["sh", AWAKE, "on", "--system"], env=e, capture_output=True, text=True, timeout=15)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(subprocess.run(["sh", AWAKE, "held"], env=e, capture_output=True, timeout=15).returncode, 0)
+            self.assertNotEqual(subprocess.run(["sh", AWAKE, "held", "--display"], env=e, capture_output=True, timeout=15).returncode, 0)
+            r2 = subprocess.run(["sh", AWAKE, "on"], env=e, capture_output=True, text=True, timeout=15)
+            self.assertEqual(r2.returncode, 0, r2.stderr)
+            self.assertEqual(subprocess.run(["sh", AWAKE, "held"], env=e, capture_output=True, timeout=15).returncode, 0)
+            self.assertEqual(subprocess.run(["sh", AWAKE, "held", "--display"], env=e, capture_output=True, timeout=15).returncode, 0)
+        finally:
+            subprocess.run(["sh", AWAKE, "off"], env=e, capture_output=True, timeout=15)
+
+    def test_sleep_hook_post_clears_tuned_key_and_reapplies_charge_limit(self):
+        self.ac(False)
+        bat = self.battery()
+        os.makedirs(os.path.dirname(self.env["KWICK_POWER_CONF"]), exist_ok=True)
+        write(self.env["KWICK_POWER_CONF"], "charge_limit=on\ncharge_limit_end=80")
+        run = self.env["KWICK_POWER_RUN"]
+        write(os.path.join(run, "tuned"), "battery")
+        write(os.path.join(run, "key"), "battery:0")
+        write(os.path.join(bat, "charge_control_end_threshold"), 100)
+        self.run_power("sleep-hook", "post", "suspend")
+        self.assertFalse(os.path.exists(os.path.join(run, "tuned")))
+        self.assertFalse(os.path.exists(os.path.join(run, "key")))
+        self.assertEqual(read(os.path.join(bat, "charge_control_end_threshold")), "80")
+
+    def test_session_uses_display_held_restores_dpms_and_hibernate(self):
+        self.ac(True)
+        bat = self.battery(status="Charging")
+        write(os.path.join(self.sys, "power", "state"), "freeze mem disk")
+        write(os.path.join(self.proc, "cmdline"), "root=/dev/vda2 resume=UUID=abc")
+        write(os.path.join(self.proc, "swaps"), "Filename Type Size Used Priority\n/swapfile file 8000000 0 -2")
+        log = os.path.join(self.tmp, "session.log")
+        for tool in ("swaymsg", "loginctl", "notify-send"):
+            p = os.path.join(self.bin, tool)
+            with open(p, "w") as f:
+                f.write("#!/bin/sh\necho \"%s $*\" >> \"%s\"\n" % (tool, log))
+            os.chmod(p, 0o755)
+        swayidle = os.path.join(self.bin, "swayidle")
+        with open(swayidle, "w") as f:
+            f.write("#!/bin/sh\necho \"swayidle $*\" >> \"%s\"\nexec sleep 60\n" % log)
+        os.chmod(swayidle, 0o755)
+        e = dict(self.env, KWICK_POWER_SESSION_TICK="1")
+        e.pop("WAYLAND_DISPLAY", None)
+        proc = subprocess.Popen(["sh", SCRIPT, "session", "sway"], env=e, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            for _ in range(50):
+                if os.path.exists(log) and "swayidle" in read(log):
+                    break
+                time.sleep(0.05)
+            write(os.path.join(self.psu, "AC", "online"), 0)
+            write(os.path.join(bat, "status"), "Discharging")
+            for _ in range(60):
+                if os.path.exists(log) and "suspend-then-hibernate" in read(log):
+                    break
+                time.sleep(0.05)
+        finally:
+            proc.terminate()
+            proc.wait(timeout=10)
+        logged = read(log)
+        self.assertIn("kwick-awake held --display || swaylock -f", logged)
+        self.assertIn("kwick-awake held || loginctl suspend-then-hibernate", logged)
+        self.assertIn("swaymsg output * power on", logged)
+
 
 @unittest.skipUnless(os.getuid() == 0, "applying settings needs root")
 class PowerApplyTest(Base):
@@ -440,6 +515,53 @@ class PowerApplyTest(Base):
             write(self.ppd, "performance")
             self.env["KWICK_PROC"] = "/proc"
             self.run_power("kick")
+            for _ in range(100):
+                if self.conf().get("profile_battery") == "performance":
+                    break
+                time.sleep(0.05)
+            self.assertEqual(self.conf().get("profile_battery"), "performance")
+        finally:
+            p.terminate()
+            p.communicate(timeout=10)
+
+    def test_pci_denylist_and_classes_protect_sdio_lpss_and_usb(self):
+        self.ac(False)
+        self.battery()
+        pci = os.path.join(self.sys, "bus", "pci", "devices")
+        drivers = os.path.join(self.sys, "bus", "pci", "drivers")
+        cases = (
+            ("0000:00:1f.4", "i801_smbus", "0x0c0500", "auto"),
+            ("0000:00:1a.0", "sdhci-pci", "0x080501", "on"),
+            ("0000:00:15.0", "intel-lpss", "0x0c8000", "on"),
+            ("0000:00:15.1", "i2c-designware-pci", "0x0c8000", "on"),
+            ("0000:00:16.0", "8250_lpss", "0x078000", "on"),
+            ("0000:00:14.0", "dwc3-pci", "0x0c0330", "on"),
+            ("0000:00:1b.0", "custom_sd", "0x080500", "on"),
+            ("0000:00:1c.0", "custom_usb", "0x0c0320", "on"),
+            ("0000:00:1d.0", "custom_lpss", "0x0c8000", "on"),
+        )
+        for dev, drv, cls, _ in cases:
+            write(os.path.join(pci, dev, "power", "control"), "on")
+            write(os.path.join(pci, dev, "class"), cls)
+            os.makedirs(os.path.join(drivers, drv), exist_ok=True)
+            os.symlink(os.path.join(drivers, drv), os.path.join(pci, dev, "driver"))
+        self.run_power("apply")
+        for dev, _, _, want in cases:
+            self.assertEqual(read(os.path.join(pci, dev, "power", "control")), want, dev)
+
+    def test_mode_cmd_kicks_running_daemon(self):
+        self.ac(False)
+        self.battery()
+        self.env["KWICK_POWER_TICK"] = "30"
+        self.env["KWICK_PROC"] = "/proc"
+        p = subprocess.Popen(["sh", SCRIPT, "daemon"], env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            run = os.path.join(self.tmp, "run")
+            for _ in range(100):
+                if os.path.exists(os.path.join(run, "sleep.pid")):
+                    break
+                time.sleep(0.05)
+            self.run_power("mode", "performance")
             for _ in range(100):
                 if self.conf().get("profile_battery") == "performance":
                     break

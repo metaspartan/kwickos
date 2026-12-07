@@ -247,6 +247,7 @@ QtObject {
 
     onFsChanged: if (!inst.backendMissing && inst.disksLoaded) loadBoot()
     onEncryptChanged: if (!inst.backendMissing && inst.disksLoaded) loadBoot()
+    onModeChanged: if (!inst.backendMissing && inst.disksLoaded) loadBoot()
 
     function loadDisks() {
         inst.disksLoaded = false
@@ -433,7 +434,7 @@ QtObject {
     function usable(d) {
         return !d.live && d.size >= minDiskBytes
     }
-    readonly property real minDiskBytes: 8e9
+    readonly property real minDiskBytes: 12e9
 
     function diskByPath(p) {
         for (var i = 0; i < inst.disks.length; i++)
@@ -543,7 +544,7 @@ QtObject {
     function hostError() {
         if (inst.hostname === "") return "Enter a computer name."
         if (inst.hostname.length > 63) return "Use 63 characters or fewer."
-        if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/i.test(inst.hostname)) return "Use letters, digits and hyphens. It can’t start or end with a hyphen."
+        if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(inst.hostname)) return "Use lowercase letters, digits and hyphens. It can’t start or end with a hyphen."
         return ""
     }
 
@@ -630,7 +631,7 @@ QtObject {
             } else if (code !== 0) {
                 var m = (err + "\n" + out).split("\n").map(function (x) { return x.replace(/^ERROR\s+/, "").trim() }).filter(function (x) { return x !== "" })
                 inst.planError = m.length ? m[0] : "The installation plan could not be checked."
-                inst.planBlocking = false
+                inst.planBlocking = true
             }
         })
     }

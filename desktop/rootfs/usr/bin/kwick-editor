@@ -7,8 +7,35 @@ decode_path() {
   raw=$1
   case $raw in
     file://*)
-      raw=$(printf '%s' "${raw#file://}" | sed 's/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g')
-      raw=$(printf '%b' "$raw")
+      body=${raw#file://}
+      if command -v python3 >/dev/null 2>&1; then
+        raw=$(python3 -c 'import sys, urllib.parse; sys.stdout.write(urllib.parse.unquote(sys.argv[1]) + ".")' "$body")
+      else
+        raw=$(LC_ALL=C KWICK_RAW_URI="$body" awk 'BEGIN {
+          s = ENVIRON["KWICK_RAW_URI"]
+          for (i = 0; i < 16; i++) {
+            h[sprintf("%x", i)] = i
+            h[sprintf("%X", i)] = i
+          }
+          out = ""
+          n = length(s)
+          for (i = 1; i <= n; i++) {
+            c = substr(s, i, 1)
+            if (c == "%" && i + 2 <= n) {
+              a = substr(s, i + 1, 1)
+              b = substr(s, i + 2, 1)
+              if ((a in h) && (b in h)) {
+                out = out sprintf("%c", h[a] * 16 + h[b])
+                i += 2
+                continue
+              }
+            }
+            out = out c
+          }
+          printf "%s.", out
+        }')
+      fi
+      raw=${raw%.}
       ;;
   esac
   realpath -m -- "$raw" 2>/dev/null || realpath -- "$raw" 2>/dev/null || printf '%s' "$raw"

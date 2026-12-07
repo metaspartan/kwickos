@@ -573,6 +573,7 @@ ColumnLayout {
         danger: true
         icon: ""
         onConfirmed: {
+            details.forgetting = true
             details.close()
             page.act(dev.address, "removing", "kwick-bluetooth remove " + dev.address)
         }
@@ -581,6 +582,7 @@ ColumnLayout {
     Panel {
         id: details
         property string address: ""
+        property bool forgetting: false
         readonly property var dev: {
             for (var i = 0; i < page.devices.length; i++)
                 if (page.devices[i].address === details.address) return page.devices[i]
@@ -593,13 +595,14 @@ ColumnLayout {
         glyphColor: dev && dev.connected ? "#0a84ff" : page.idleTile
 
         function openFor(a) {
+            forgetting = false
             address = a
             renameField.text = dev ? dev.name : ""
             open()
         }
 
         function commitName() {
-            if (!dev) return
+            if (forgetting || !dev) return
             var n = renameField.text.trim()
             if (n !== dev.name)
                 page.act(dev.address, "", "kwick-bluetooth rename " + dev.address + " " + page.quote(n))
@@ -741,7 +744,7 @@ ColumnLayout {
             Layout.preferredWidth: 180
             mono: true
             maximumLength: pairPanel.prompt.type === "passkey" ? 6 : 16
-            onAccepted: if (/^[0-9A-Za-z]{1,16}$/.test(text)) { page.reply(text); pairPanel.close() }
+            onAccepted: if (pairPanel.prompt.type === "passkey" ? /^\d{1,6}$/.test(text) : /^[0-9A-Za-z]{1,16}$/.test(text)) { page.reply(text); pairPanel.close() }
         }
     }
 }

@@ -11,23 +11,36 @@ pub struct Output {
     pub scale: f64,
 }
 
+fn edid_cm(edid: &[u8]) -> (u32, u32) {
+    if edid.len() < 128 || edid[0..8] != [0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00] {
+        return (0, 0);
+    }
+    (edid[21] as u32 * 10, edid[22] as u32 * 10)
+}
+
 pub fn edid_mode(edid: &[u8]) -> Option<((u32, u32), (u32, u32))> {
     if edid.len() < 128 || edid[0..8] != [0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00] {
         return None;
     }
-    let d = &edid[54..72];
-    let clock = u16::from_le_bytes([d[0], d[1]]);
     let cm = (edid[21] as u32 * 10, edid[22] as u32 * 10);
-    if clock == 0 {
-        return None;
+    for off in [54, 72, 90, 108] {
+        let d = &edid[off..off + 18];
+        let clock = u16::from_le_bytes([d[0], d[1]]);
+        if clock == 0 {
+            continue;
+        }
+        let w = d[2] as u32 | ((d[4] as u32 & 0xF0) << 4);
+        let h = d[5] as u32 | ((d[7] as u32 & 0xF0) << 4);
+        if w == 0 || h == 0 {
+            continue;
+        }
+        let mut mm = (d[12] as u32 | ((d[14] as u32 & 0xF0) << 4), d[13] as u32 | ((d[14] as u32 & 0x0F) << 8));
+        if mm.0 == 0 || mm.1 == 0 {
+            mm = cm;
+        }
+        return Some(((w, h), mm));
     }
-    let w = d[2] as u32 | ((d[4] as u32 & 0xF0) << 4);
-    let h = d[5] as u32 | ((d[7] as u32 & 0xF0) << 4);
-    let mut mm = (d[12] as u32 | ((d[14] as u32 & 0xF0) << 4), d[13] as u32 | ((d[14] as u32 & 0x0F) << 8));
-    if mm.0 == 0 || mm.1 == 0 {
-        mm = cm;
-    }
-    Some(((w, h), mm))
+    None
 }
 
 pub fn quarter_round(x: f64) -> f64 {
@@ -94,12 +107,13 @@ pub fn outputs(root: &Path) -> Vec<Output> {
             continue;
         }
         let edid = fs::read(p.join("edid")).unwrap_or_default();
-        let (px, mm) = match edid_mode(&edid) {
-            Some(v) => v,
-            None => match first_mode(&p) {
-                Some(px) => (px, (0, 0)),
-                None => continue,
-            },
+        let from_edid = edid_mode(&edid);
+        let from_modes = first_mode(&p);
+        let (px, mm) = match (from_modes, from_edid) {
+            (Some(px), Some((_, mm))) => (px, mm),
+            (Some(px), None) => (px, edid_cm(&edid)),
+            (None, Some(v)) => v,
+            (None, None) => continue,
         };
         let internal = ["eDP", "LVDS", "DSI"].iter().any(|k| conn.starts_with(k));
         let (scale, dpi) = recommend(px, mm, internal);

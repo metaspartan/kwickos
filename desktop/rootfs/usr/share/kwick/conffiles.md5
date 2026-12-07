@@ -80,3 +80,6 @@ a6d1d74ddc15e98fb597b491bf1efbeb  /etc/xdg/kwinrc
 d80b349e70d155d171cac22892bf6671  /etc/xdg/kwick-kde/autostart/baloo_file.desktop
 38aaf028bc376794691135d271c4f995  /etc/NetworkManager/conf.d/20-kwick-wifi.conf
 92fdedbe060f23e185f05a5ccf94d0bc  /etc/xdg/kded5rc
+55949bf6a4cc9ad47edbcfe5732eea5b  /etc/xdg/kdeglobals
+b6570a546944ad07e9659d0a13c28ead  /etc/xdg/kwick-kde/autostart/org.gnome.Evolution-alarm-notify.desktop
+b6570a546944ad07e9659d0a13c28ead  /etc/xdg/kwick-kde/autostart/pam_kwallet_init.desktop

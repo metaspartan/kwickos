@@ -74,7 +74,7 @@
     "tooltip-format": "{ifname} {ipaddr} {essid}",
     "tooltip-format-disconnected": "Disconnected",
     "states": { "s100": 80, "s80": 60, "s60": 40, "s40": 20, "s20": 1 },
-    "on-click": "foot nmtui"
+    "on-click": "kwick-settings network"
   },
   "pulseaudio": {
     "format": " ",

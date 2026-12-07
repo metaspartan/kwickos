@@ -38,7 +38,7 @@ PageFrame {
             KField {
                 id: nameField
                 Layout.fillWidth: true
-                placeholder: "Jane Appleseed"
+                placeholder: "Alex Rivera"
                 text: Inst.fullname
                 invalid: nameRow.error
                 maximumLength: 120
@@ -55,7 +55,7 @@ PageFrame {
             KField {
                 id: userField
                 Layout.fillWidth: true
-                placeholder: "jane"
+                placeholder: "alex"
                 text: Inst.user
                 invalid: userRow.error
                 maximumLength: 32
@@ -146,7 +146,7 @@ PageFrame {
             KField {
                 id: hostField
                 Layout.fillWidth: true
-                placeholder: "jane-kwickos"
+                placeholder: "alex-kwickos"
                 text: Inst.hostname
                 invalid: hostRow.error
                 maximumLength: 63

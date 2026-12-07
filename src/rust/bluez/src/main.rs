@@ -27,6 +27,7 @@ const HOGP: &str = "00001812-0000-1000-8000-00805f9b34fb";
 const OBEX_PUSH: &str = "00001105-0000-1000-8000-00805f9b34fb";
 const LE_AUDIO: &str = "00001850-0000-1000-8000-00805f9b34fb";
 const RSSI_ONLY: [&str; 4] = ["RSSI", "ManufacturerData", "ServiceData", "TxPower"];
+const DISCOVERABLE_TIMEOUT_SECS: u32 = 180;
 
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 
@@ -697,13 +698,15 @@ fn cmd_power(conn: &Connection, on: bool) {
     }
 }
 
-extern "C" fn on_sigint(_: libc::c_int) {
+extern "C" fn on_signal(_: libc::c_int) {
     INTERRUPTED.store(true, Ordering::SeqCst);
 }
 
 fn sleep_interruptible(d: Duration) {
+    INTERRUPTED.store(false, Ordering::SeqCst);
     unsafe {
-        libc::signal(libc::SIGINT, on_sigint as *const () as usize);
+        libc::signal(libc::SIGINT, on_signal as *const () as usize);
+        libc::signal(libc::SIGTERM, on_signal as *const () as usize);
     }
     let end = Instant::now() + d;
     while !INTERRUPTED.load(Ordering::SeqCst) {
@@ -1299,7 +1302,7 @@ fn main() {
         "discoverable" => {
             let on = on_off(rest, "discoverable");
             let path = adapter_path(&conn);
-            let first = if on { set_prop(&conn, &path, "org.bluez.Adapter1", "DiscoverableTimeout", Z::U32(0)) } else { Ok(()) };
+            let first = if on { set_prop(&conn, &path, "org.bluez.Adapter1", "DiscoverableTimeout", Z::U32(DISCOVERABLE_TIMEOUT_SECS)) } else { Ok(()) };
             first.and_then(|_| set_prop(&conn, &path, "org.bluez.Adapter1", "Discoverable", Z::Bool(on)))
         }
         "name" => {
@@ -1481,5 +1484,26 @@ mod tests {
         assert_eq!(to_json(&v), json!("hi"));
         assert_eq!(to_json(&Z::from("x")), json!("x"));
         assert_eq!(to_json(&Z::I16(-40)), json!(-40));
+    }
+
+    #[test]
+    fn discoverable_timeout_is_finite() {
+        assert_eq!(DISCOVERABLE_TIMEOUT_SECS, 180);
+    }
+
+    #[test]
+    fn sleep_interruptible_traps_sigterm() {
+        let start = Instant::now();
+        let handle = thread::spawn(|| {
+            thread::sleep(Duration::from_millis(80));
+            unsafe {
+                libc::kill(libc::getpid(), libc::SIGTERM);
+            }
+        });
+        sleep_interruptible(Duration::from_secs(5));
+        handle.join().unwrap();
+        assert!(INTERRUPTED.load(Ordering::SeqCst));
+        assert!(start.elapsed() < Duration::from_secs(2));
+        INTERRUPTED.store(false, Ordering::SeqCst);
     }
 }

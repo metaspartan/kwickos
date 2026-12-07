@@ -23,9 +23,10 @@ SubPage {
     empty: on ? "No networks found" : "Wi-Fi is turned off"
     onToggled: value => {
         clearPrompt()
-        qs.net.setWifi(value)
+        if (qs && qs.net)
+            qs.net.setWifi(value)
     }
-    onLinkClicked: qs.open("kwick-settings network")
+    onLinkClicked: if (qs) qs.open("kwick-settings network")
     onVisibleChanged: {
         if (visible && on)
             handler.requestScan()
@@ -41,10 +42,31 @@ SubPage {
         joinSsid = ""
         joinSecurity = "psk"
         joinError = ""
-        busy = false
         passField.text = ""
         passField.echoMode = TextInput.Password
-        forgetSecret()
+        if (!busy)
+            forgetSecret()
+    }
+
+    function scrollToTop() {
+        var p = promptCard.parent
+        while (p) {
+            if (typeof p.contentY === "number") {
+                p.contentY = 0
+                return
+            }
+            p = p.parent
+        }
+    }
+
+    function openPrompt(ssid, sec, err) {
+        joinSsid = ssid
+        joinSecurity = sec || "auto"
+        joinError = err || ""
+        passField.text = ""
+        passField.echoMode = TextInput.Password
+        scrollToTop()
+        passField.forceActiveFocus()
     }
 
     function stash(secret) {
@@ -75,7 +97,7 @@ SubPage {
         if (sec === PlasmaNM.Enums.StaticWep)
             return "wep"
         if (sec === PlasmaNM.Enums.SAE)
-            return "sae"
+            return "auto"
         if (sec === PlasmaNM.Enums.OWE)
             return "owe"
         if (sec === PlasmaNM.Enums.DynamicWep || sec === PlasmaNM.Enums.WPAEap || sec === PlasmaNM.Enums.WPA2Eap || sec === PlasmaNM.Enums.Wpa3SuiteB192)
@@ -83,11 +105,14 @@ SubPage {
         return "psk"
     }
 
-    function runNet(cmd, keepPromptOnError) {
+    function runNet(cmd, keepPromptOnError, ssid, sec) {
         busy = true
         joinError = ""
         netExec.keepPrompt = !!keepPromptOnError
-        netExec.connectSource(cmd)
+        netExec.targetSsid = ssid || ""
+        netExec.targetSecurity = sec || "auto"
+        netExec.seq += 1
+        netExec.connectSource(cmd + " #" + netExec.seq)
     }
 
     function submitJoin() {
@@ -99,12 +124,18 @@ SubPage {
                 joinError = "Enter a valid WEP key (5, 10, 13, or 26 characters)"
                 return
             }
-        } else if (pw.length < 8 || pw.length > 63) {
-            joinError = "Password must be 8 to 63 characters"
+        } else if (joinSecurity === "psk") {
+            if ((pw.length < 8 || pw.length > 63) && !/^[0-9A-Fa-f]{64}$/.test(pw)) {
+                joinError = "Password must be 8 to 63 characters, or 64 hex digits"
+                return
+            }
+        } else if (pw.length === 0) {
+            joinError = "Enter a Wi-Fi password"
             return
         }
         var sf = stash(pw)
-        runNet("kwick-network join --ssid " + quote(joinSsid) + " --security " + joinSecurity + " --secret-file " + quote(sf) + " 2>&1", true)
+        var secArg = (joinSecurity !== "" && joinSecurity !== "auto") ? (" --security " + joinSecurity) : ""
+        runNet("kwick-network join --ssid " + quote(joinSsid) + secArg + " --secret-file " + quote(sf) + " 2>&1", true, joinSsid, joinSecurity)
     }
 
     Settings {
@@ -115,6 +146,9 @@ SubPage {
     P5Support.DataSource {
         id: netExec
         property bool keepPrompt: false
+        property int seq: 0
+        property string targetSsid: ""
+        property string targetSecurity: "auto"
         engine: "executable"
         onNewData: (source, data) => {
             disconnectSource(source)
@@ -124,10 +158,19 @@ SubPage {
             var out = ((data["stdout"] || "") + "\n" + (data["stderr"] || "")).trim()
             if (code === 0) {
                 page.clearPrompt()
-            } else if (keepPrompt) {
+            } else {
                 var lines = out.split("\n").map(l => l.trim()).filter(l => l.length > 0)
-                page.joinError = lines.length > 0 ? lines[lines.length - 1] : "Could not connect to network"
-                passField.forceActiveFocus()
+                var msg = lines.length > 0 ? lines[lines.length - 1].replace(/^kwick-network:\s*/, "") : "Could not connect to network"
+                var low = out.toLowerCase()
+                var needsSecret = low.indexOf("password is incorrect") >= 0 || low.indexOf("secrets") >= 0 || low.indexOf("wrong password") >= 0 || low.indexOf("refused the login") >= 0
+                if (netExec.keepPrompt) {
+                    page.joinError = msg
+                    passField.forceActiveFocus()
+                } else if (needsSecret && netExec.targetSsid !== "") {
+                    page.openPrompt(netExec.targetSsid, netExec.targetSecurity, msg)
+                } else {
+                    page.joinError = msg
+                }
             }
         }
     }
@@ -142,6 +185,29 @@ SubPage {
     }
 
     Rectangle {
+        visible: page.on && page.joinSsid === "" && page.joinError !== ""
+        width: parent.width - 24
+        x: 12
+        height: visible ? errBannerText.implicitHeight + 16 : 0
+        radius: 10
+        color: Qt.rgba(1, 0.36, 0.36, 0.16)
+        border.width: 1
+        border.color: "#ff5c5c"
+
+        FluentText {
+            id: errBannerText
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.margins: 8
+            text: page.joinError
+            color: "#ff5c5c"
+            wrapMode: Text.Wrap
+        }
+    }
+
+    Rectangle {
+        id: promptCard
         visible: page.on && page.joinSsid !== ""
         width: parent.width - 24
         x: 12
@@ -233,27 +299,25 @@ SubPage {
                   : secured ? "Secured" : "Open"
             active: connected
             onClicked: {
+                if (page.busy)
+                    return
                 if (connected) {
                     page.clearPrompt()
                     handler.deactivateConnection(model.ConnectionPath, model.DevicePath)
                 } else if (model.Uuid) {
                     page.clearPrompt()
-                    page.runNet("kwick-network up " + page.quote(model.Uuid) + " 2>&1", false)
+                    page.runNet("kwick-network up " + page.quote(model.Uuid) + " 2>&1", false, model.Name, page.securityKind(model.SecurityType))
                 } else {
                     var kind = page.securityKind(model.SecurityType)
                     if (kind === "open" || kind === "owe") {
                         page.clearPrompt()
-                        page.runNet("kwick-network join --ssid " + page.quote(model.Name) + " --security " + kind + " 2>&1", false)
+                        page.runNet("kwick-network join --ssid " + page.quote(model.Name) + " --security " + kind + " 2>&1", false, model.Name, kind)
                     } else if (kind === "eap") {
                         page.clearPrompt()
-                        qs.open("kwick-settings network")
+                        if (qs)
+                            qs.open("kwick-settings network")
                     } else {
-                        page.joinSsid = model.Name
-                        page.joinSecurity = kind
-                        page.joinError = ""
-                        passField.text = ""
-                        passField.echoMode = TextInput.Password
-                        passField.forceActiveFocus()
+                        page.openPrompt(model.Name, kind, "")
                     }
                 }
             }

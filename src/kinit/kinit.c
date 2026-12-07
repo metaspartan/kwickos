@@ -410,6 +410,9 @@ static void stage0(void)
 			else if (resolve_dev("PARTLABEL=kwick-root", dev, sizeof dev) &&
 			    try_mount(dev, "/newroot", "ext4,erofs,btrfs,xfs", ro ? MS_RDONLY : 0, flags) == 0)
 				mounted = 1;
+			else if (resolve_dev("LABEL=kwick-root", dev, sizeof dev) &&
+			    try_mount(dev, "/newroot", "ext4,erofs,btrfs,xfs", ro ? MS_RDONLY : 0, flags) == 0)
+				mounted = 1;
 			else if (resolve_dev("LABEL=KWICKOS", dev, sizeof dev) && setup_live(dev) == 0)
 				mounted = 1;
 		}
@@ -623,21 +626,32 @@ static void parse_unit_file(void *p, const char *path)
 
 static void parse_dropins(const char *name, void (*fn)(void *, const char *), void *ctx)
 {
-	for (int i = 0; unit_dirs[i]; i++) {
+	int nd = 0;
+	while (unit_dirs[nd]) nd++;
+	struct stat seen[8];
+	int nseen = 0;
+	for (int i = nd - 1; i >= 0; i--) {
 		char dd[PATH_MAX];
 		snprintf(dd, sizeof dd, "%s/%s.d", unit_dirs[i], name);
-		DIR *d = opendir(dd);
-		if (!d) continue;
-		struct dirent *de;
-		while ((de = readdir(d))) {
-			size_t l = strlen(de->d_name);
-			if (l > 5 && !strcmp(de->d_name + l - 5, ".conf")) {
+		struct stat st;
+		if (stat(dd, &st) != 0) continue;
+		int dup = 0;
+		for (int k = 0; k < nseen; k++)
+			if (seen[k].st_dev == st.st_dev && seen[k].st_ino == st.st_ino) { dup = 1; break; }
+		if (dup) continue;
+		if (nseen < 8) seen[nseen++] = st;
+		struct dirent **nl;
+		int n = scandir(dd, &nl, NULL, alphasort);
+		for (int j = 0; j < n; j++) {
+			size_t l = strlen(nl[j]->d_name);
+			if (l > 5 && !strcmp(nl[j]->d_name + l - 5, ".conf")) {
 				char p[PATH_MAX + 300];
-				snprintf(p, sizeof p, "%s/%s", dd, de->d_name);
+				snprintf(p, sizeof p, "%s/%s", dd, nl[j]->d_name);
 				fn(ctx, p);
 			}
+			free(nl[j]);
 		}
-		closedir(d);
+		if (n >= 0) free(nl);
 	}
 }
 
@@ -1597,6 +1611,7 @@ static int ctl_timer(const char *cmd, const char *arg, int root, char *out, size
 	char path[PATH_MAX] = "";
 	if (!t && !find_unit_file(arg, path, sizeof path)) { snprintf(out, sz, "Unit %s not found.\n", arg); return 5; }
 	if (!strcmp(cmd, "is-active")) { snprintf(out, sz, "%s\n", t ? "active" : "inactive"); return t ? 0 : 3; }
+	if (!strcmp(cmd, "is-failed")) { snprintf(out, sz, "%s\n", t ? "active" : "inactive"); return 1; }
 	if (!strcmp(cmd, "status")) {
 		int en = is_enabled(arg, NULL, 0);
 		if (!t) {
@@ -2084,6 +2099,9 @@ static void ctl_request(struct client *c)
 			if (cmd[0] == 's') fmt_status(s, out, sizeof out);
 			else snprintf(out, sizeof out, "%s\n", state_names[s->state]);
 			rc = (s->state == S_RUNNING || s->state == S_EXITED) ? 0 : 3;
+		} else if (!strcmp(cmd, "is-failed")) {
+			snprintf(out, sizeof out, "%s\n", state_names[s->state]);
+			rc = s->state == S_FAILED ? 0 : 1;
 		} else if (!root) rc = 4;
 		else if (!strcmp(cmd, "start") || !strcmp(cmd, "stop") || !strcmp(cmd, "restart")) {
 			if (!strcmp(cmd, "stop")) svc_stop(s);
@@ -2565,9 +2583,13 @@ static int cmd_systemctl(int argc, char **argv)
 			if (r < 0) { if (!quiet) printf("* %s\n     Active: inactive (no service manager running)\n", name); r = 3; }
 			if (!quiet) { printf("\n"); tail_log(name, 10, 0); }
 			rc |= r;
-		} else if (!strcmp(verb, "is-active") || !strcmp(verb, "is-failed")) {
+		} else if (!strcmp(verb, "is-active")) {
 			int r = ctl_send("is-active", name, quiet);
 			if (r < 0) { if (!quiet) puts("inactive"); r = 3; }
+			rc |= r;
+		} else if (!strcmp(verb, "is-failed")) {
+			int r = ctl_send("is-failed", name, quiet);
+			if (r < 0) { if (!quiet) puts("inactive"); r = 1; }
 			rc |= r;
 		} else if (!strcmp(verb, "start") || !strcmp(verb, "stop") || !strcmp(verb, "restart") ||
 			   !strcmp(verb, "reload") || !strcmp(verb, "try-restart") || !strcmp(verb, "reload-or-restart") ||

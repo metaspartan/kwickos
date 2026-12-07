@@ -4,6 +4,25 @@ cfg_root=${XDG_CONFIG_HOME:-$HOME/.config}
 c=$cfg_root/kwick
 d=${XDG_DATA_HOME:-$HOME/.local/share}
 [ -d "$c" ] && [ -d "$d/Trash/info" ] || mkdir -p "$c" "$d/Trash/files" "$d/Trash/info"
+st=${XDG_STATE_HOME:-$HOME/.local/state}/kwick
+if [ ! -e "$st/migrated-0721" ]; then
+  mkdir -p "$st"
+  if [ -f "$cfg_root/kwalletrc" ] && grep -qsE '^[[:space:]]*Enabled=true[[:space:]]*$' "$cfg_root/kwalletrc"; then
+    has_kwl=0
+    for f in "$d"/kwalletd/*.kwl; do
+      [ -e "$f" ] && { has_kwl=1; break; }
+    done
+    if [ "$has_kwl" = 0 ] && command -v kwriteconfig6 >/dev/null 2>&1; then
+      kwriteconfig6 --file "$cfg_root/kwalletrc" --group Wallet --key Enabled false
+      kwriteconfig6 --file "$cfg_root/kwalletrc" --group org.freedesktop.secrets --key apiEnabled false
+    fi
+  fi
+  if [ -f "$cfg_root/kwinrc" ] && command -v kwriteconfig6 >/dev/null 2>&1; then
+    grep -qsE '^[[:space:]]*MarkWindowsTranslucent=true[[:space:]]*$' "$cfg_root/kwinrc" && kwriteconfig6 --file "$cfg_root/kwinrc" --group Round-Corners --key MarkWindowsTranslucent false
+    grep -qsE '^[[:space:]]*squashEnabled=true[[:space:]]*$' "$cfg_root/kwinrc" && kwriteconfig6 --file "$cfg_root/kwinrc" --group Plugins --key squashEnabled false
+  fi
+  : > "$st/migrated-0721"
+fi
 [ -e "$cfg_root/gtk-3.0/bookmarks" ] || /usr/lib/kwick/user-dirs
 [ "$de" = gnome ] && [ ! -e "$d/gnome-shell/lock-warning-shown" ] && { mkdir -p -m 700 "$d/gnome-shell" && : > "$d/gnome-shell/lock-warning-shown"; }
 layout=

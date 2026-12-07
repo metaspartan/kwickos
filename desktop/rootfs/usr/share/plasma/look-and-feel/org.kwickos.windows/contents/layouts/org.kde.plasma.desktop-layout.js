@@ -74,6 +74,19 @@ if (!hideDock) {
     var tray = p.addWidget("org.kde.plasma.systemtray");
     tray.currentConfigGroup = [];
     var trayInner = desktopById(tray.readConfig("SystrayContainmentId"));
+    if (trayInner) {
+        var asList = function (v) {
+            if (!v) { return []; }
+            if (typeof v === "string") { return v.split(",").filter(function (s) { return s.length > 0; }); }
+            return Array.prototype.slice.call(v);
+        };
+        var outOfTray = ["org.kde.plasma.networkmanagement", "org.kde.plasma.bluetooth"];
+        trayInner.currentConfigGroup = ["General"];
+        var known = asList(trayInner.readConfig("knownItems", []));
+        outOfTray.forEach(function (s) { if (known.indexOf(s) < 0) { known.push(s); } });
+        trayInner.writeConfig("knownItems", known);
+        trayInner.writeConfig("extraItems", asList(trayInner.readConfig("extraItems", [])).filter(function (s) { return outOfTray.indexOf(s) < 0; }));
+    }
 
     if (fluent) {
         if (trayInner) {
@@ -88,6 +101,10 @@ if (!hideDock) {
         p.addWidget("org.kwickos.quicksettings");
         p.addWidget("org.kwickos.notificationcenter");
     } else {
+        if (trayInner) {
+            trayInner.currentConfigGroup = ["General"];
+            trayInner.writeConfig("hiddenItems", ["org.kde.plasma.networkmanagement", "org.kde.plasma.bluetooth"]);
+        }
         gap(8);
         var c = p.addWidget("org.kde.plasma.digitalclock");
         c.currentConfigGroup = ["Appearance"];

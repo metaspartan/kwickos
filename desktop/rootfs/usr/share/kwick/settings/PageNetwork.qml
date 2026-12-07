@@ -1169,6 +1169,7 @@ ColumnLayout {
                 ]
                 onPicked: id => {
                     proxyEdit.mode = id
+                    proxyEdit.dirty = (id === "pac" || id === "manual")
                     if (id === "none" || id === "auto")
                         page.act("proxy", "kwick-network proxy " + id)
                 }
@@ -1177,6 +1178,7 @@ ColumnLayout {
         ColumnLayout {
             id: proxyEdit
             property string mode: page.proxy.mode === "env" ? "none" : page.proxy.mode
+            property bool dirty: false
             visible: mode === "pac" || mode === "manual"
             Layout.fillWidth: true
             Layout.leftMargin: page.width < 460 ? 16 : 58
@@ -1187,15 +1189,17 @@ ColumnLayout {
             Connections {
                 target: page
                 function onProxyChanged() {
+                    if (proxyEdit.dirty)
+                        return
                     if (!pacField.input.activeFocus) pacField.text = page.proxy.pac || ""
                     if (!hostField.input.activeFocus) hostField.text = page.proxy.host ? page.proxy.host + (page.proxy.port ? ":" + page.proxy.port : "") : ""
                     if (!bypassField.input.activeFocus) bypassField.text = page.proxy.bypass || "localhost, 127.0.0.1"
                     proxyEdit.mode = page.proxy.mode === "env" ? "none" : page.proxy.mode
                 }
             }
-            Field { id: pacField; visible: proxyEdit.mode === "pac"; placeholder: "https://example.com/proxy.pac"; text: page.proxy.pac || "" }
-            Field { id: hostField; visible: proxyEdit.mode === "manual"; placeholder: "proxy.example.com:8080"; text: page.proxy.host ? page.proxy.host + ":" + page.proxy.port : "" }
-            Field { id: bypassField; visible: proxyEdit.mode === "manual"; placeholder: "Bypass: localhost, *.local"; text: page.proxy.bypass || "localhost, 127.0.0.1" }
+            Field { id: pacField; visible: proxyEdit.mode === "pac"; placeholder: "https://example.com/proxy.pac"; text: page.proxy.pac || ""; onEdited: proxyEdit.dirty = true }
+            Field { id: hostField; visible: proxyEdit.mode === "manual"; placeholder: "proxy.example.com:8080"; text: page.proxy.host ? page.proxy.host + ":" + page.proxy.port : ""; onEdited: proxyEdit.dirty = true }
+            Field { id: bypassField; visible: proxyEdit.mode === "manual"; placeholder: "Bypass: localhost, *.local"; text: page.proxy.bypass || "localhost, 127.0.0.1"; onEdited: proxyEdit.dirty = true }
             GridLayout {
                 Layout.fillWidth: true
                 columns: page.width < 460 ? 1 : 2
@@ -1207,7 +1211,7 @@ ColumnLayout {
                     text: "Apply"
                     primary: true
                     enabled: proxyEdit.mode === "pac" ? /^(https?|file):\/\/\S+$/.test(pacField.text.trim()) : /^[A-Za-z0-9.\-\[\]:]+:\d{1,5}$/.test(hostField.text.trim())
-                    onClicked: page.act("proxy", proxyEdit.mode === "pac" ? "kwick-network proxy pac " + page.quote(pacField.text.trim()) : "kwick-network proxy manual " + page.quote(hostField.text.trim()) + " " + page.quote(bypassField.text.trim()))
+                    onClicked: page.act("proxy", proxyEdit.mode === "pac" ? "kwick-network proxy pac " + page.quote(pacField.text.trim()) : "kwick-network proxy manual " + page.quote(hostField.text.trim()) + " " + page.quote(bypassField.text.trim()), function (out, code) { if (code === 0) proxyEdit.dirty = false })
                 }
             }
         }
@@ -1317,6 +1321,17 @@ ColumnLayout {
             var e = Object.assign({}, ed)
             e[key] = value
             ed = e
+        }
+
+        function baseIpv4() {
+            return ed.ipv4 || Object.assign({ method: "manual" }, cfg4)
+        }
+
+        function baseIpv6() {
+            if (ed.ipv6)
+                return ed.ipv6
+            var a = prof ? prof.ipv6 : ({ addresses: [], gateway: "" })
+            return { method: "manual", address: (a.addresses && a.addresses[0]) || "", gateway: a.gateway || "" }
         }
 
         function val(key, dflt) {
@@ -1512,7 +1527,7 @@ ColumnLayout {
                         }
                         ex.run("kwick-network password " + page.quote(details.uuid) + " 2>&1", function (out, code) {
                             if (code === 0) {
-                                details.password = out.trim()
+                                details.password = out.replace(/\r?\n$/, "")
                                 details.showPassword = true
                             } else {
                                 details.error = page.lastLine(out)
@@ -1552,7 +1567,7 @@ ColumnLayout {
                     text: details.ed.ipv4 !== undefined ? details.ed.ipv4.address || "" : details.cfg4.address
                     placeholder: "192.168.1.20"
                     mono: true
-                    onEdited: details.edit("ipv4", Object.assign({}, details.ed.ipv4, { address: text.trim() }))
+                    onEdited: details.edit("ipv4", Object.assign({}, details.baseIpv4(), { address: text.trim() }))
                 }
             }
             FormRow {
@@ -1562,7 +1577,7 @@ ColumnLayout {
                     text: details.ed.ipv4 !== undefined ? (/^\d+$/.test(details.ed.ipv4.mask) ? page.prefixMask(details.ed.ipv4.mask) : details.ed.ipv4.mask) : details.cfg4.mask
                     placeholder: "255.255.255.0"
                     mono: true
-                    onEdited: details.edit("ipv4", Object.assign({}, details.ed.ipv4, { mask: text.trim() }))
+                    onEdited: details.edit("ipv4", Object.assign({}, details.baseIpv4(), { mask: text.trim() }))
                 }
             }
             FormRow {
@@ -1572,7 +1587,7 @@ ColumnLayout {
                     text: details.ed.ipv4 !== undefined ? details.ed.ipv4.gateway || "" : details.cfg4.gateway
                     placeholder: "192.168.1.1"
                     mono: true
-                    onEdited: details.edit("ipv4", Object.assign({}, details.ed.ipv4, { gateway: text.trim() }))
+                    onEdited: details.edit("ipv4", Object.assign({}, details.baseIpv4(), { gateway: text.trim() }))
                 }
             }
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.line }
@@ -1596,7 +1611,7 @@ ColumnLayout {
                     text: details.ed.ipv6 !== undefined ? details.ed.ipv6.address || "" : details.prof && details.prof.ipv6.method === "manual" ? details.prof.ipv6.addresses[0] || "" : details.dev ? (details.dev.ip6 || []).filter(function (a) { return !/^fe80/i.test(a) })[0] || (details.dev.ip6 || [])[0] || "" : ""
                     placeholder: "2001:db8::20/64"
                     mono: true
-                    onEdited: details.edit("ipv6", Object.assign({}, details.ed.ipv6, { address: text.trim() }))
+                    onEdited: details.edit("ipv6", Object.assign({}, details.baseIpv6(), { address: text.trim() }))
                 }
             }
             FormRow {
@@ -1607,7 +1622,7 @@ ColumnLayout {
                     text: details.ed.ipv6 !== undefined ? details.ed.ipv6.gateway || "" : details.prof && details.prof.ipv6.method === "manual" ? details.prof.ipv6.gateway : details.dev ? details.dev.gateway6 : ""
                     placeholder: "fe80::1"
                     mono: true
-                    onEdited: details.edit("ipv6", Object.assign({}, details.ed.ipv6, { gateway: text.trim() }))
+                    onEdited: details.edit("ipv6", Object.assign({}, details.baseIpv6(), { gateway: text.trim() }))
                 }
             }
         }
@@ -1619,8 +1634,8 @@ ColumnLayout {
             PanelToggle {
                 title: "Automatic DNS"
                 subtitle: "Use the DNS servers the network hands out"
-                checked: details.ed.dns !== undefined ? details.ed.dns.trim() === "" : details.prof ? !(details.prof.ipv4.ignore_auto_dns || details.prof.ipv4.dns.length > 0) : true
-                onToggled: v => details.edit("dns", v ? "" : (details.prof && details.prof.ipv4.dns.length ? details.prof.ipv4.dns.concat(details.prof.ipv6.dns).join(", ") : "1.1.1.1, 1.0.0.1"))
+                checked: details.ed.dns !== undefined ? details.ed.dns.trim() === "" : details.prof ? !(details.prof.ipv4.ignore_auto_dns || details.prof.ipv4.dns.length > 0 || details.prof.ipv6.ignore_auto_dns || details.prof.ipv6.dns.length > 0) : true
+                onToggled: v => details.edit("dns", v ? "" : (details.prof && (details.prof.ipv4.dns.length > 0 || details.prof.ipv6.dns.length > 0) ? details.prof.ipv4.dns.concat(details.prof.ipv6.dns).join(", ") : "1.1.1.1, 1.0.0.1"))
             }
             Field {
                 id: dnsField
@@ -1767,7 +1782,8 @@ ColumnLayout {
 
         readonly property bool ready: {
             if (ssid.trim() === "" || joining) return false
-            if (security === "psk" || security === "sae") return pwField.text.length >= 8 && pwField.text.length <= 63
+            if (security === "psk") return (pwField.text.length >= 8 && pwField.text.length <= 63) || /^[0-9A-Fa-f]{64}$/.test(pwField.text)
+            if (security === "sae") return pwField.text.length >= 1
             if (security === "wep") return [5, 10, 13, 26].indexOf(pwField.text.length) >= 0
             if (security === "eap") return userField.text.trim() !== "" && (eap === "tls" || pwField.text.length > 0)
             return true

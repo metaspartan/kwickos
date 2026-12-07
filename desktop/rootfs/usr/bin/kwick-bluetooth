@@ -84,38 +84,51 @@ cmd_json() {
   printf ']}\n'
 }
 
+BLUEZ=${KWICK_BLUEZ:-/usr/lib/kwick/bluez}
+
+bluez_powered() {
+  "$BLUEZ" state 2>/dev/null | grep -Eq '"powered":[[:space:]]*true'
+}
+
+bluez_connected() {
+  mac=$(printf '%s' "$1" | tr 'a-z' 'A-Z')
+  "$BLUEZ" state 2>/dev/null | awk -v mac="$mac" '
+    BEGIN { RS = "{" }
+    toupper($0) ~ "\"ADDRESS\":[[:space:]]*\"" mac "\"" && $0 ~ /"connected":[[:space:]]*true/ { found = 1; exit }
+    END { exit !found }'
+}
+
 cmd_power() {
-  available || die "no Bluetooth adapter found"
   want=${1:-toggle}
-  [ "$want" = toggle ] && { if powered; then want=off; else want=on; fi; }
+  if [ "$want" = toggle ]; then
+    if bluez_powered; then want=off; else want=on; fi
+  fi
   case $want in
-    on)
-      out=$(btctl power on)
-      if ! powered; then
-        case $out in *Blocked*|*blocked*) rfkill unblock bluetooth 2>/dev/null; btctl power on >/dev/null ;; esac
-      fi
-      powered || die "could not switch Bluetooth on" ;;
-    off) btctl power off >/dev/null; ! powered || die "could not switch Bluetooth off" ;;
+    on|off) "$BLUEZ" power "$want" ;;
     *) usage >&2; exit 2 ;;
   esac
 }
 
-is_connected() { btctl info "$1" | grep -q 'Connected: yes'; }
+is_connected() { bluez_connected "$1"; }
 
 cmd_connect() {
   [ -n "${1:-}" ] || die "missing device address"
-  powered || cmd_power on
-  BT_WAIT=25 btctl connect "$1" | grep -q 'Connection successful' || is_connected "$1" || die "could not connect to $(device_name "$1")"
+  "$BLUEZ" connect "$1"
 }
 
 cmd_disconnect() {
   [ -n "${1:-}" ] || die "missing device address"
-  BT_WAIT=15 btctl disconnect "$1" >/dev/null
-  ! is_connected "$1" || die "could not disconnect $(device_name "$1")"
+  "$BLUEZ" disconnect "$1"
 }
 
 cmd_toggle() {
-  if is_connected "${1:-}"; then cmd_disconnect "$1"; else cmd_connect "$1"; fi
+  [ -n "${1:-}" ] || die "missing device address"
+  if bluez_connected "$1"; then
+    "$BLUEZ" disconnect "$1"
+  else
+    bluez_powered || "$BLUEZ" power on || return 1
+    "$BLUEZ" connect "$1"
+  fi
 }
 
 device_name() { n=$(device_line "$1" | cut -f2); echo "${n:-$1}"; }
@@ -178,13 +191,15 @@ case $cmd in
   status) if [ "${1:-}" = --json ]; then cmd_json; else cmd_status; fi ;;
   list|ls) cmd_list ;;
   json) cmd_json ;;
-  power) cmd_power "$@" ;;
-  connect) cmd_connect "$@" ;;
-  disconnect) cmd_disconnect "$@" ;;
+  power)
+    case ${1:-} in
+      on|off) exec "${KWICK_BLUEZ:-/usr/lib/kwick/bluez}" "$cmd" "$@" ;;
+      *) cmd_power "$@" ;;
+    esac ;;
   toggle) cmd_toggle "$@" ;;
   menu) cmd_menu ;;
   settings) cmd_settings ;;
-  state|watch|scan|pair|prompt|reply|cancel|remove|rename|name|discoverable|trust|profile)
+  connect|disconnect|state|watch|scan|pair|prompt|reply|cancel|remove|rename|name|discoverable|trust|profile)
     exec "${KWICK_BLUEZ:-/usr/lib/kwick/bluez}" "$cmd" "$@" ;;
   ""|-h|--help|help) usage ;;
   *) usage >&2; exit 2 ;;

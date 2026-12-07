@@ -52,7 +52,23 @@ if (!hideDock) {
     var sepT = top.addWidget("org.kde.plasma.marginsseparator");
     sepT.currentConfigGroup = ["General"];
     sepT.writeConfig("margin", "6");
-    top.addWidget("org.kde.plasma.systemtray");
+    var tray = top.addWidget("org.kde.plasma.systemtray");
+    tray.currentConfigGroup = [];
+    var trayInner = desktopById(tray.readConfig("SystrayContainmentId"));
+    if (trayInner) {
+        var asList = function (v) {
+            if (!v) { return []; }
+            if (typeof v === "string") { return v.split(",").filter(function (s) { return s.length > 0; }); }
+            return Array.prototype.slice.call(v);
+        };
+        var hideTray = ["org.kde.plasma.networkmanagement", "org.kde.plasma.bluetooth"];
+        trayInner.currentConfigGroup = ["General"];
+        var known = asList(trayInner.readConfig("knownItems", []));
+        hideTray.forEach(function (s) { if (known.indexOf(s) < 0) { known.push(s); } });
+        trayInner.writeConfig("knownItems", known);
+        trayInner.writeConfig("extraItems", asList(trayInner.readConfig("extraItems", [])).filter(function (s) { return hideTray.indexOf(s) < 0; }));
+        trayInner.writeConfig("hiddenItems", hideTray);
+    }
     var edgeR = top.addWidget("org.kde.plasma.marginsseparator");
     edgeR.currentConfigGroup = ["General"];
     edgeR.writeConfig("margin", "12");

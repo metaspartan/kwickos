@@ -8,7 +8,7 @@ usage: kwick-awake [status] [--json]          whether Keep Awake is on, and unti
        kwick-awake [-d|-i] [-t SECONDS] [-w PID] [COMMAND ...]
                                               -d keeps the display on, -i only the
                                               system, -t for SECONDS, -w until PID exits, or while COMMAND runs
-       kwick-awake held                       exit 0 while Keep Awake is on (idle handlers use this)
+       kwick-awake held [--display]           exit 0 while Keep Awake is on (--display: display sleep held)
 USAGE
 }
 set -u
@@ -35,7 +35,12 @@ held() {
   p=$(sget pid)
   [ -n "$p" ] && kill -0 "$p" 2>/dev/null || return 1
   u=$(sget until)
-  [ "${u:-0}" -eq 0 ] || [ "$u" -gt "$(now)" ]
+  [ "${u:-0}" -eq 0 ] || [ "$u" -gt "$(now)" ] || return 1
+  case ${1:-} in
+    --display) [ "$(sget display)" != no ] ;;
+    "") return 0 ;;
+    *) usage >&2; exit 2 ;;
+  esac
 }
 
 refresh_idle() {
@@ -159,7 +164,7 @@ cmd=${1:-status}
 case $cmd in
   status) [ "${2:-}" = --json ] && json=1; status ;;
   --json|json) json=1; status ;;
-  held) held ;;
+  held) held "${2:-}" ;;
   on)
     shift
     disp=yes d=

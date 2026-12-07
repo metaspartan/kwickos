@@ -725,7 +725,11 @@ kde() {
   kw kwinrc org.kde.kdecoration2 BorderSizeAuto false
   kwriteconfig6 --notify --file kwinrc --group org.kde.kdecoration2 --key ButtonsOnLeft "$L"
   kwriteconfig6 --notify --file kwinrc --group org.kde.kdecoration2 --key ButtonsOnRight "$R"
-  kw kwinrc TabBox LayoutName "$( [ "$want" = windows ] && echo kwick_fluent || echo thumbnail_grid )"
+  if is_efficient; then
+    kw kwinrc TabBox LayoutName big_icons
+  else
+    kw kwinrc TabBox LayoutName "$( [ "$want" = windows ] && echo kwick_fluent || echo thumbnail_grid )"
+  fi
   PT=$(case $want in macos) echo kwick-glass$(light && echo -light) ;; windows) echo kwick-fluent$(light && echo -light) ;; *) echo default ;; esac)
   if [ "$(kreadconfig6 --file kwinrc --group Plugins --key kwick_liquidglassEnabled --default false)" = true ]; then
     kw plasmarc Theme name "$PT"

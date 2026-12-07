@@ -348,7 +348,7 @@ deco_efficient() {
   fi
   return 0
 }
-EFF_PLUGS="magiclamp squash cube wobblywindows blur contrast kwick_liquidglass kwin4_effect_shapecorners translucency sheet diminactive dimscreen slidingpopups fadingpopups maximize login logout sessionquit dialogparent shakecursor slide fadedesktop kwick_cubeslide"
+EFF_PLUGS="magiclamp squash cube wobblywindows blur contrast kwick_liquidglass kwin4_effect_shapecorners translucency sheet diminactive dimscreen slidingpopups fadingpopups maximize login logout sessionquit dialogparent shakecursor startupfeedback morphingpopups slide fadedesktop kwick_cubeslide"
 kde_unefficient() {
   for id in $(oc_kde_ids) $EFF_PLUGS; do kwriteconfig6 --file kwinrc --group Plugins --key "${id}Enabled" --delete; touched="$touched $id"; done
   plugs=
@@ -356,6 +356,7 @@ kde_unefficient() {
   kwriteconfig6 --file kdeglobals --group KDE --key AnimationDurationFactor --delete
   kwriteconfig6 --file kwinrc --group Effect-scale --key Duration --delete
   kwriteconfig6 --file kwinrc --group TabBox --key LayoutName --delete
+  kwriteconfig6 --file klaunchrc --group BusyCursorSettings --key Bouncing --delete
   deco_efficient 0
   baloo_light 0
 }
@@ -365,7 +366,8 @@ preset_kde() {
   [ "$1" = efficient ] || { baloo_light 0; deco_efficient 0; pl shakecursor 1; }
   case $1 in
     efficient) oc scale; pl magiclamp 0; pl squash 0; pl cube 0; pl wobblywindows 0; blurfx 0; glass 0 nocorners; pl kwin4_effect_shapecorners 0; pl translucency 0; pl sheet 0; pl diminactive 0; pl dimscreen 0
-            popups 0; helpers 0; pl shakecursor 0; kde_switch_set none; kde_tabbox_set grid || kde_tabbox_set windows; baloo_light 1; deco_efficient 1
+            popups 0; helpers 0; pl shakecursor 0; pl startupfeedback 0; pl morphingpopups 0; kde_switch_set none; kde_tabbox_set grid || kde_tabbox_set windows; baloo_light 1; deco_efficient 1
+            kw klaunchrc BusyCursorSettings Bouncing false
             kw kwinrc Round-Corners MarkWindowsTranslucent false
             kw kwinrc Compositing LatencyPolicy Low
             kw kwinrc Effect-scale Duration 100; factor=0.35
@@ -678,9 +680,30 @@ mode() {
   m=$(cat "$cfg/effects" 2>/dev/null)
   case $m in ""|default|automatic) echo automatic ;; wobbly) echo fluid ;; *) echo "$m" ;; esac
 }
+HWTIER=${KWICK_HWTIER_BIN:-/usr/lib/kwick/hwtier}
 hw_probe() {
-  [ -x /usr/lib/kwick/hwtier ] || return 0
-  /usr/lib/kwick/hwtier ini > "$cfg/hwtier.new" 2>/dev/null && mv -f "$cfg/hwtier.new" "$cfg/hwtier"
+  [ -x "$HWTIER" ] || return 0
+  prev_gpu=$(sed -n 's/^gpu=//p' "$cfg/hwtier" 2>/dev/null | head -1)
+  prev_tier=$(sed -n 's/^tier=//p' "$cfg/hwtier" 2>/dev/null | head -1)
+  prev_reasons=$(sed -n 's/^reasons=//p' "$cfg/hwtier" 2>/dev/null | head -1)
+  prev_render=$(sed -n 's/^render=//p' "$cfg/hwtier" 2>/dev/null | head -1)
+  prev_renderer=$(sed -n 's/^renderer=//p' "$cfg/hwtier" 2>/dev/null | head -1)
+  "$HWTIER" ini > "$cfg/hwtier.new" 2>/dev/null || return 0
+  new_gpu=$(sed -n 's/^gpu=//p' "$cfg/hwtier.new" 2>/dev/null | head -1)
+  new_tier=$(sed -n 's/^tier=//p' "$cfg/hwtier.new" 2>/dev/null | head -1)
+  if [ "$prev_tier" = efficient ] && [ -n "$prev_gpu" ] && [ "$prev_gpu" = "$new_gpu" ] && [ "$new_tier" != efficient ]; then
+    keep_renderer=0
+    case ",$prev_reasons," in *,renderer,*) keep_renderer=1 ;; esac
+    [ "$prev_render" = software ] && keep_renderer=1
+    if [ "$keep_renderer" = 1 ]; then
+      nrs=$(sed -n 's/^reasons=//p' "$cfg/hwtier.new" 2>/dev/null | head -1)
+      case ",$nrs," in *,renderer,*) ;; *) nrs="${nrs:+$nrs,}renderer" ;; esac
+      sed -i "s/^tier=.*/tier=efficient/; s/^reasons=.*/reasons=$nrs/" "$cfg/hwtier.new"
+      [ "$prev_render" = software ] && sed -i 's/^render=.*/render=software/' "$cfg/hwtier.new"
+      [ -n "$prev_renderer" ] && ! grep -q '^renderer=' "$cfg/hwtier.new" && printf 'renderer=%s\n' "$prev_renderer" >> "$cfg/hwtier.new"
+    fi
+  fi
+  mv -f "$cfg/hwtier.new" "$cfg/hwtier"
 }
 hw_tier() { t=$(sed -n 's/^tier=//p' "$cfg/hwtier" 2>/dev/null); echo "${t:-standard}"; }
 perf_write() {
@@ -745,9 +768,9 @@ case "$p" in
       auto_apply 1
       exit 0
     fi
-    if [ "$be" = kde ] && [ "$(mode)" = automatic ] && [ "$(hw_tier)" != efficient ] && [ -x /usr/lib/kwick/hwtier ]; then
+    if [ "$be" = kde ] && [ "$(mode)" = automatic ] && [ "$(hw_tier)" != efficient ] && [ -x "$HWTIER" ]; then
       r=$(q org.kde.KWin /KWin org.kde.KWin.supportInformation | grep -i 'OpenGL renderer string' | head -1 | sed 's/^[^:]*: *//')
-      c=$(/usr/lib/kwick/hwtier renderer "$r")
+      c=$("$HWTIER" renderer "$r")
       if [ -n "$r" ] && [ "$c" != ok ]; then
         rs=$(sed -n 's/^reasons=//p' "$cfg/hwtier" 2>/dev/null)
         sed -i "s/^tier=.*/tier=efficient/; s/^reasons=.*/reasons=${rs:+$rs,}renderer/" "$cfg/hwtier"

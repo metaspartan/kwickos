@@ -28,7 +28,7 @@ pin_kde() {
   "$q" org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript '
 panels().forEach(function (p) {
   p.widgets().forEach(function (w) {
-    if (w.type !== "org.kde.plasma.icontasks" && w.type !== "org.kde.plasma.taskmanager") return;
+    if (w.type !== "org.kde.plasma.icontasks" && w.type !== "org.kde.plasma.taskmanager" && w.type !== "org.kwickos.dock") return;
     w.currentConfigGroup = ["General"];
     var cur = w.readConfig("launchers", "");
     var list = Array.isArray(cur) ? cur.slice() : String(cur).split(",");

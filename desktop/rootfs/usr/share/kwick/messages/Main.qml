@@ -17,13 +17,17 @@ ApplicationWindow {
     font.family: Look.sansFont
 
     readonly property bool wide: width > 680
-    readonly property bool mobileFrame: !explicitSize && (Touch.tablet || Screen.desktopAvailableWidth <= 680)
+    readonly property bool mobileFrame: !explicitSize && (Touch.tablet || (Screen.desktopAvailableWidth <= 680 && Screen.desktopAvailableHeight > Screen.desktopAvailableWidth))
     readonly property int kbInset: Touch.keyboardInset(Screen.devicePixelRatio, height)
     readonly property int homeInset: Touch.homeInset
     flags: mobileFrame ? (Qt.Window | Qt.FramelessWindowHint) : Qt.Window
     onMobileFrameChanged: {
-        if (visible && mobileFrame)
+        if (!visible)
+            return
+        if (mobileFrame)
             showMaximized()
+        else
+            showNormal()
     }
 
     property var threadsList: []
@@ -247,14 +251,22 @@ ApplicationWindow {
         showToast("Enter a valid phone number or pick a contact", true)
     }
 
+    function safeDecode(s) {
+        try {
+            return decodeURIComponent(s)
+        } catch (e) {
+            return String(s || "")
+        }
+    }
+
     function sendMessage(number, text) {
         const cleanNum = String(number || "").trim()
         const cleanText = String(text || "").trim()
         if (cleanNum === "" || cleanText === "")
             return
-        draftMessageText = ""
         cell.run(["sms", "send", cleanNum, cleanText], function (data, code) {
             if (code === 0) {
+                win.draftMessageText = ""
                 win.refreshMessages()
             } else {
                 win.showToast("Could not send SMS (no modem)", true)
@@ -296,11 +308,11 @@ ApplicationWindow {
         if (p.startsWith("sms:")) {
             const raw = p.slice(4)
             const qIdx = raw.indexOf("?")
-            const num = decodeURIComponent(qIdx >= 0 ? raw.slice(0, qIdx) : raw).trim()
+            const num = safeDecode(qIdx >= 0 ? raw.slice(0, qIdx) : raw).trim()
             if (qIdx >= 0) {
                 const bodyMatch = /(?:^|&)body=([^&]*)/.exec(raw.slice(qIdx + 1))
                 if (bodyMatch)
-                    draftMessageText = decodeURIComponent(bodyMatch[1].replace(/\+/g, " "))
+                    draftMessageText = safeDecode(bodyMatch[1].replace(/\+/g, " "))
             }
             if (num !== "")
                 openThread(num)
@@ -787,19 +799,26 @@ ApplicationWindow {
                                     spacing: 4
 
                                     Rectangle {
-                                        width: Math.min(msgRow.width * 0.78, Math.max(54, msgTxt.implicitWidth + 28))
-                                        height: msgTxt.implicitHeight + 20
+                                        readonly property real maxBubbleWidth: Math.max(54, msgRow.width * 0.78)
+                                        width: Math.max(54, msgTxt.width + 28)
+                                        height: msgTxt.height + 20
                                         radius: 18
                                         color: msgRow.outgoing ? Look.bubbleOut : Look.bubbleIn
 
                                         Text {
-                                            id: msgTxt
-                                            anchors.fill: parent
-                                            anchors.leftMargin: 14
-                                            anchors.rightMargin: 14
-                                            anchors.topMargin: 10
-                                            anchors.bottomMargin: 10
+                                            id: msgMeasure
+                                            visible: false
                                             text: String(msgRow.modelData.text || "")
+                                            font.family: Look.sansFont
+                                            font.pixelSize: 14
+                                        }
+
+                                        Text {
+                                            id: msgTxt
+                                            x: 14
+                                            y: 10
+                                            width: Math.min(Math.max(26, parent.maxBubbleWidth - 28), Math.ceil(msgMeasure.implicitWidth))
+                                            text: msgMeasure.text
                                             wrapMode: Text.Wrap
                                             font.family: Look.sansFont
                                             font.pixelSize: 14

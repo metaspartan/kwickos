@@ -395,7 +395,7 @@ s_mode() {
 		s_alongside_size
 		return $?
 		;;
-	erase) S_MODE=erase; return 0 ;;
+	erase) S_MODE=erase; S_ROOT_PART=""; S_EFI_PART=""; S_BOOT_PART=""; return 0 ;;
 	manual) S_MODE=manual ;;
 	esac
 	disk=${S_DISK#/dev/}
@@ -519,6 +519,12 @@ s_user() {
 			message "Invalid user name" "Use lowercase letters, digits, - and _, starting with a letter."
 			continue
 		fi
+		case $u in
+		root | daemon | bin | sys | sync | games | man | lp | mail | news | uucp | proxy | www-data | backup | list | irc | nobody | sshd | systemd-network | systemd-resolve | messagebus | sddm | polkitd | avahi)
+			message "Reserved user name" "The name $u is reserved by the system. Choose another user name."
+			continue
+			;;
+		esac
 		S_USER=$u
 		screen_begin "Your account" "Choose a name for this computer."
 		input_line "Computer name" "$S_HOST" || return $?

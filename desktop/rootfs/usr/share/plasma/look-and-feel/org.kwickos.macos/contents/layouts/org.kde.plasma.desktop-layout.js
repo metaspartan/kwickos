@@ -82,7 +82,7 @@ if (trayInner) {
         if (typeof v === "string") { return v.split(",").filter(function (s) { return s.length > 0; }); }
         return Array.prototype.slice.call(v);
     };
-    var outOfTray = ["org.kde.plasma.notifications"];
+    var outOfTray = ["org.kde.plasma.notifications", "org.kde.plasma.networkmanagement", "org.kde.plasma.bluetooth"];
     if (knownWidgetTypes.indexOf("org.kwickos.controlcenter") >= 0) {
         outOfTray.push("org.kde.plasma.volume", "org.kde.plasma.brightness");
     }
@@ -94,6 +94,12 @@ if (trayInner) {
     outOfTray.forEach(function (s) { if (known.indexOf(s) < 0) { known.push(s); } });
     trayInner.writeConfig("knownItems", known);
     trayInner.writeConfig("extraItems", asList(trayInner.readConfig("extraItems", [])).filter(function (s) { return outOfTray.indexOf(s) < 0; }));
+    var hidden = asList(trayInner.readConfig("hiddenItems", []));
+    ["org.kde.plasma.networkmanagement", "org.kde.plasma.bluetooth"].forEach(function (s) { if (hidden.indexOf(s) < 0) { hidden.push(s); } });
+    if (knownWidgetTypes.indexOf("org.kwickos.controlcenter") >= 0) {
+        ["org.kde.plasma.volume", "org.kde.plasma.brightness"].forEach(function (s) { if (hidden.indexOf(s) < 0) { hidden.push(s); } });
+    }
+    trayInner.writeConfig("hiddenItems", hidden);
 }
 if (!hideDock && knownWidgetTypes.indexOf("org.kwickos.battery") >= 0) {
     top.addWidget("org.kwickos.battery");
@@ -109,9 +115,6 @@ if (knownWidgetTypes.indexOf("org.kwickos.spotlight") >= 0) {
     sep5.writeConfig("margin", "2");
 }
 if (knownWidgetTypes.indexOf("org.kwickos.controlcenter") >= 0) {
-    if (trayInner) {
-        trayInner.writeConfig("hiddenItems", ["org.kde.plasma.volume", "org.kde.plasma.brightness"]);
-    }
     top.addWidget("org.kwickos.controlcenter");
     var sep4 = top.addWidget("org.kde.plasma.marginsseparator");
     sep4.currentConfigGroup = ["General"];

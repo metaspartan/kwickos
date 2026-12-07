@@ -23,6 +23,10 @@ deb_core_links "$W/root"
 deb_check_deps "$W/root" || { echo "mkdesktop-iso: the registered packages have unmet dependencies in the desktop root"; exit 1; }
 rm -f "$W/root/.dockerenv" "$W/root/etc/dpkg/dpkg.cfg.d/excludes"; : > "$W/root/etc/resolv.conf"; : > "$W/root/etc/machine-id"
 sed -i '/^lean-builds/d' "$W/root/etc/kpkg.conf"
+mkdir -p "$W/root/var/lib/kwick/update"
+for f in /etc/dpkg/dpkg.cfg.d/excludes /etc/kpkg.conf; do
+  grep -qx "$f" "$W/root/var/lib/kwick/update/base-etc-seen" 2>/dev/null || echo "$f" >> "$W/root/var/lib/kwick/update/base-etc-seen"
+done
 echo kwick-desktop > "$W/root/etc/hostname"
 echo "KwickOS Desktop $VER" > "$W/root/etc/kwick-edition"
 printf 'auto lo\niface lo inet loopback\n\nsource-directory /etc/network/interfaces.d\n' > "$W/root/etc/network/interfaces"

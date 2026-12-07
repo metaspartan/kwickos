@@ -5,7 +5,7 @@
   "spacing": 0,
   "modules-left": [],
   "modules-center": ["custom/start", "custom/search", "custom/files", "custom/web", "custom/term", "custom/editor", "custom/store", "custom/steam", "custom/settings", "wlr/taskbar"],
-  "modules-right": ["privacy", "tray", "custom/osk", "custom/vpn", "network", "pulseaudio", "battery", "custom/clock"],
+  "modules-right": ["privacy", "tray", "bluetooth", "custom/osk", "custom/vpn", "network", "pulseaudio", "battery", "custom/clock"],
   "custom/start": { "format": " ", "tooltip-format": "Start", "on-click": "fuzzel" },
   "custom/search": { "format": " ", "tooltip-format": "Search", "on-click": "kwick-search" },
   "custom/files": {
@@ -67,6 +67,15 @@
     "interval": 10,
     "justify": "center"
   },
+  "bluetooth": {
+    "format": "",
+    "format-disabled": "",
+    "format-off": "",
+    "format-connected": " {num_connections}",
+    "tooltip-format": "{status}",
+    "on-click": "kwick-bluetooth menu",
+    "on-click-right": "kwick-bluetooth settings"
+  },
   "custom/osk": {
     "exec": "kwick-touch bar",
     "return-type": "json",
@@ -91,7 +100,7 @@
     "format-ethernet": " ",
     "format-disconnected": " ",
     "tooltip-format": "{ifname} {ipaddr} {essid}",
-    "on-click": "foot nmtui"
+    "on-click": "kwick-settings network"
   },
   "pulseaudio": {
     "format": " ",
@@ -103,6 +112,7 @@
     "format": " ",
     "format-charging": " ",
     "tooltip-format": "{capacity}%",
+    "on-click": "kwick-settings battery",
     "states": { "warning": 25, "critical": 12 }
   },
   "tray": { "icon-size": 18, "spacing": 10 }

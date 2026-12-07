@@ -414,20 +414,19 @@ PlasmoidItem {
                 anchors.bottom: grabHandle.top
                 clip: true
 
-                WifiPage {
-                    id: wifiDetail
+                Flickable {
+                    id: wifiScroll
                     width: parent.width
-                    y: 0
+                    height: parent.height
                     x: root.page === "wifi" ? 0 : 28
                     opacity: root.page === "wifi" ? 1 : 0
                     visible: opacity > 0.01
                     enabled: root.page === "wifi"
-                    net: root.net
-                    onBack: root.page = ""
-                    onOpenSettings: {
-                        root.expanded = false
-                        root.run("kwick-settings network")
-                    }
+                    contentWidth: width
+                    contentHeight: wifiDetail.implicitHeight
+                    interactive: contentHeight > height
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
 
                     Behavior on x {
                         enabled: fullRoot.pageMs > 0
@@ -438,22 +437,32 @@ PlasmoidItem {
                         enabled: fullRoot.pageMs > 0
                         NumberAnimation { duration: fullRoot.pageMs; easing.type: Easing.OutCubic }
                     }
+
+                    WifiPage {
+                        id: wifiDetail
+                        width: parent.width
+                        net: root.net
+                        onBack: root.page = ""
+                        onOpenSettings: {
+                            root.expanded = false
+                            root.run("kwick-settings network")
+                        }
+                    }
                 }
 
-                BluetoothPage {
-                    id: detail
+                Flickable {
+                    id: btScroll
                     width: parent.width
-                    y: 0
+                    height: parent.height
                     x: root.page === "bluetooth" ? 0 : 28
                     opacity: root.page === "bluetooth" ? 1 : 0
                     visible: opacity > 0.01
                     enabled: root.page === "bluetooth"
-                    bt: root.bt
-                    onBack: root.page = ""
-                    onOpenSettings: {
-                        root.expanded = false
-                        root.run("kwick-bluetooth settings")
-                    }
+                    contentWidth: width
+                    contentHeight: detail.implicitHeight
+                    interactive: contentHeight > height
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
 
                     Behavior on x {
                         enabled: fullRoot.pageMs > 0
@@ -464,26 +473,32 @@ PlasmoidItem {
                         enabled: fullRoot.pageMs > 0
                         NumberAnimation { duration: fullRoot.pageMs; easing.type: Easing.OutCubic }
                     }
+
+                    BluetoothPage {
+                        id: detail
+                        width: parent.width
+                        bt: root.bt
+                        onBack: root.page = ""
+                        onOpenSettings: {
+                            root.expanded = false
+                            root.run("kwick-bluetooth settings")
+                        }
+                    }
                 }
 
-                NearbyPage {
-                    id: nearbyDetail
+                Flickable {
+                    id: nearbyScroll
                     width: parent.width
-                    y: 0
+                    height: parent.height
                     x: root.page === "nearby" ? 0 : 28
                     opacity: root.page === "nearby" ? 1 : 0
                     visible: opacity > 0.01
                     enabled: root.page === "nearby"
-                    nearby: root.nearby
-                    onBack: root.page = ""
-                    onShare: {
-                        root.expanded = false
-                        root.run("kwick-nearby --choose")
-                    }
-                    onOpenSettings: {
-                        root.expanded = false
-                        root.run("sh -c 'KWICK_SETTINGS_PAGE=nearby exec kwick-settings'")
-                    }
+                    contentWidth: width
+                    contentHeight: nearbyDetail.implicitHeight
+                    interactive: contentHeight > height
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
 
                     Behavior on x {
                         enabled: fullRoot.pageMs > 0
@@ -494,27 +509,36 @@ PlasmoidItem {
                         enabled: fullRoot.pageMs > 0
                         NumberAnimation { duration: fullRoot.pageMs; easing.type: Easing.OutCubic }
                     }
+
+                    NearbyPage {
+                        id: nearbyDetail
+                        width: parent.width
+                        nearby: root.nearby
+                        onBack: root.page = ""
+                        onShare: {
+                            root.expanded = false
+                            root.run("kwick-nearby --choose")
+                        }
+                        onOpenSettings: {
+                            root.expanded = false
+                            root.run("sh -c 'KWICK_SETTINGS_PAGE=nearby exec kwick-settings'")
+                        }
+                    }
                 }
 
-                CellularPage {
-                    id: cellDetail
+                Flickable {
+                    id: cellScroll
                     width: parent.width
-                    y: 0
+                    height: parent.height
                     x: root.page === "cellular" ? 0 : 28
                     opacity: root.page === "cellular" ? 1 : 0
                     visible: opacity > 0.01
                     enabled: root.page === "cellular"
-                    cell: root.cell
-                    reduceMotion: root.reduceMotion
-                    onBack: root.page = ""
-                    onOpenPhone: {
-                        root.expanded = false
-                        root.run("kwick-phone")
-                    }
-                    onOpenSettings: {
-                        root.expanded = false
-                        root.run("kwick-settings network")
-                    }
+                    contentWidth: width
+                    contentHeight: cellDetail.implicitHeight
+                    interactive: contentHeight > height
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
 
                     Behavior on x {
                         enabled: fullRoot.pageMs > 0
@@ -524,6 +548,22 @@ PlasmoidItem {
                     Behavior on opacity {
                         enabled: fullRoot.pageMs > 0
                         NumberAnimation { duration: fullRoot.pageMs; easing.type: Easing.OutCubic }
+                    }
+
+                    CellularPage {
+                        id: cellDetail
+                        width: parent.width
+                        cell: root.cell
+                        reduceMotion: root.reduceMotion
+                        onBack: root.page = ""
+                        onOpenPhone: {
+                            root.expanded = false
+                            root.run("kwick-phone")
+                        }
+                        onOpenSettings: {
+                            root.expanded = false
+                            root.run("kwick-settings network")
+                        }
                     }
                 }
 

@@ -144,6 +144,8 @@ PlasmoidItem {
     function setAirplane(on) {
         handler.enableAirplaneMode(on)
         PlasmaNM.Configuration.airplaneModeEnabled = on
+        if (bt)
+            bt.setOn(!on)
     }
 
     function toggleNight() {
