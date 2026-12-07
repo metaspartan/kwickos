@@ -529,10 +529,13 @@ fn wifi_powersave_drivers_follow_networkmanager_config() {
         let s = Tree::new("nmconf-shipped");
         s.file("etc/NetworkManager/conf.d/20-kwick-wifi.conf", text.as_bytes());
         let off = wifi::powersave_off_drivers(&s.0);
-        for d in ["brcmfmac", "rtw88_8821ce", "rtw88_8822ce", "rtw89_8852be", "mt7921e", "mt7925e", "mwifiex_pcie", "rtl8723bs"] {
-            assert!(off.contains(d), "{} missing from {:?}", d, off);
+        for d in ["brcmfmac", "iwlwifi", "ath10k_pci", "ath11k_pci", "rtw88_8821ce", "rtw88_8822ce", "rtw89_8852be", "mt7921e", "mt7925e", "mwifiex_pcie", "rtl8723bs"] {
+            assert!(wifi::powersave_off_for(&off, d), "{} missing from {:?}", d, off);
         }
-        assert!(!off.contains("iwlwifi"));
+        s.file("etc/NetworkManager/conf.d/90-mine.conf", b"[connection-mine]\nmatch-device=driver:iwlwifi\nwifi.powersave=3\n");
+        let off2 = wifi::powersave_off_drivers(&s.0);
+        assert!(!wifi::powersave_off_for(&off2, "iwlwifi"));
+        assert!(wifi::powersave_off_for(&off2, "brcmfmac"));
     }
 }
 

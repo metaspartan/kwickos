@@ -192,6 +192,13 @@ fn section_name(l: &str) -> Option<&str> {
     l.strip_prefix('[').and_then(|x| x.strip_suffix(']'))
 }
 
+pub fn powersave_off_for(off: &BTreeSet<String>, driver: &str) -> bool {
+    if off.contains(&format!("!{}", driver)) {
+        return false;
+    }
+    off.contains(driver) || off.contains("*")
+}
+
 pub fn powersave_off_drivers(root: &Path) -> BTreeSet<String> {
     let mut files: Vec<(String, std::path::PathBuf)> = Vec::new();
     for d in ["usr/lib/NetworkManager/conf.d", "run/NetworkManager/conf.d", "etc/NetworkManager/conf.d"] {
@@ -210,22 +217,38 @@ pub fn powersave_off_drivers(root: &Path) -> BTreeSet<String> {
     for (_, p) in files {
         let text = fs::read_to_string(&p).unwrap_or_default();
         let mut in_conn = false;
+        let mut has_match = false;
         let mut drivers: Vec<String> = Vec::new();
         let mut ps = String::new();
-        let flush =|drivers: &mut Vec<String>, ps: &mut String, off: &mut BTreeSet<String>| {
+        let flush = |has_match: &mut bool, drivers: &mut Vec<String>, ps: &mut String, off: &mut BTreeSet<String>| {
             if ps == "2" {
-                off.extend(drivers.iter().cloned());
+                if !*has_match {
+                    off.insert("*".to_string());
+                } else {
+                    for d in drivers.iter() {
+                        off.remove(&format!("!{}", d));
+                        off.insert(d.clone());
+                    }
+                }
             } else if !ps.is_empty() {
-                for d in drivers.iter() {
-                    off.remove(d);
+                if !*has_match {
+                    off.remove("*");
+                } else {
+                    for d in drivers.iter() {
+                        off.remove(d);
+                        if off.contains("*") {
+                            off.insert(format!("!{}", d));
+                        }
+                    }
                 }
             }
+            *has_match = false;
             drivers.clear();
             ps.clear();
         };
         for line in text.lines() {
             if let Some(s) = section_name(line) {
-                flush(&mut drivers, &mut ps, &mut off);
+                flush(&mut has_match, &mut drivers, &mut ps, &mut off);
                 in_conn = s.starts_with("connection");
                 continue;
             }
@@ -235,6 +258,7 @@ pub fn powersave_off_drivers(root: &Path) -> BTreeSet<String> {
             let Some((k, v)) = line.split_once('=') else { continue };
             match k.trim() {
                 "match-device" => {
+                    has_match = true;
                     for spec in v.split([',', ';']) {
                         if let Some(d) = spec.trim().strip_prefix("driver:") {
                             drivers.push(d.split('/').next().unwrap_or(d).to_string());
@@ -245,7 +269,7 @@ pub fn powersave_off_drivers(root: &Path) -> BTreeSet<String> {
                 _ => {}
             }
         }
-        flush(&mut drivers, &mut ps, &mut off);
+        flush(&mut has_match, &mut drivers, &mut ps, &mut off);
     }
     off
 }
@@ -435,7 +459,7 @@ pub fn issues(w: &Wifi, r: &Report) -> Vec<Issue> {
             }),
             _ => {}
         }
-        if x.power_save == Some(true) && w.powersave_off.contains(&x.driver) {
+        if x.power_save == Some(true) && powersave_off_for(&w.powersave_off, &x.driver) {
             let (fix, command) = if x.connection.is_empty() {
                 ("Reconnect to the network so the power-saving fix applies".to_string(), String::new())
             } else {
@@ -497,7 +521,7 @@ pub fn to_json(w: &Wifi) -> String {
                 .str("connection", &x.connection)
                 .str("firmware_version", &x.firmware_version)
                 .opt_bool("power_save", x.power_save)
-                .bool("power_save_fix", w.powersave_off.contains(&x.driver))
+                .bool("power_save_fix", powersave_off_for(&w.powersave_off, &x.driver))
                 .build()
         })
         .collect());
