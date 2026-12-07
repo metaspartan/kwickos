@@ -371,10 +371,19 @@ class PowerApplyTest(Base):
         bat = self.battery(status="Charging")
         pci = os.path.join(self.sys, "bus", "pci", "devices")
         drivers = os.path.join(self.sys, "bus", "pci", "drivers")
-        for dev, drv, ctl in (("0000:00:14.3", "iwlwifi", "on"), ("0000:00:0d.0", "xhci_hcd", "on"), ("0000:01:00.0", "nvme", "auto")):
+        for dev, drv, ctl in (
+            ("0000:00:1f.4", "i801_smbus", "on"),
+            ("0000:00:14.3", "iwlwifi", "on"),
+            ("0000:02:00.0", "custom_nic", "on"),
+            ("0000:03:00.0", "unknown_wifi", "on"),
+            ("0000:00:0d.0", "xhci_hcd", "on"),
+            ("0000:01:00.0", "nvme", "auto"),
+        ):
             write(os.path.join(pci, dev, "power", "control"), ctl)
             os.makedirs(os.path.join(drivers, drv), exist_ok=True)
             os.symlink(os.path.join(drivers, drv), os.path.join(pci, dev, "driver"))
+        os.makedirs(os.path.join(pci, "0000:02:00.0", "net", "wlan0"), exist_ok=True)
+        write(os.path.join(pci, "0000:03:00.0", "class"), "0x028000")
         hda = os.path.join(self.sys, "module", "snd_hda_intel", "parameters", "power_save")
         write(hda, 0)
         wb = os.path.join(self.proc, "sys", "vm", "dirty_writeback_centisecs")
@@ -383,14 +392,17 @@ class PowerApplyTest(Base):
         write(os.path.join(bat, "status"), "Discharging")
         self.run_power("apply")
         ctl = lambda d: read(os.path.join(pci, d, "power", "control"))
-        self.assertEqual(ctl("0000:00:14.3"), "auto")
+        self.assertEqual(ctl("0000:00:1f.4"), "auto")
+        self.assertEqual(ctl("0000:00:14.3"), "on")
+        self.assertEqual(ctl("0000:02:00.0"), "on")
+        self.assertEqual(ctl("0000:03:00.0"), "on")
         self.assertEqual(ctl("0000:00:0d.0"), "on")
         self.assertEqual(read(hda), "1")
         self.assertEqual(read(wb), "1500")
         write(os.path.join(self.psu, "AC", "online"), 1)
         write(os.path.join(bat, "status"), "Charging")
         self.run_power("apply")
-        self.assertEqual(ctl("0000:00:14.3"), "on")
+        self.assertEqual(ctl("0000:00:1f.4"), "on")
         self.assertEqual(ctl("0000:01:00.0"), "auto")
         self.assertEqual(read(hda), "0")
         self.assertEqual(read(wb), "500")
@@ -398,7 +410,7 @@ class PowerApplyTest(Base):
         write(os.path.join(self.psu, "AC", "online"), 0)
         write(os.path.join(bat, "status"), "Discharging")
         self.run_power("apply")
-        self.assertEqual(ctl("0000:00:14.3"), "on")
+        self.assertEqual(ctl("0000:00:1f.4"), "on")
         self.assertEqual(read(wb), "500")
 
     def test_apply_records_history_samples(self):

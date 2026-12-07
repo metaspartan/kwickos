@@ -78,3 +78,4 @@ be63d029c03a85e47812f84af5c44c55  /etc/apt/preferences.d/00-kwick-no-systemd
 f9c07a690b78d705f288d9f6df3ef606  /etc/xdg/autostart/kwick-auto-brightness.desktop
 a6d1d74ddc15e98fb597b491bf1efbeb  /etc/xdg/kwinrc
 d80b349e70d155d171cac22892bf6671  /etc/xdg/kwick-kde/autostart/baloo_file.desktop
+38aaf028bc376794691135d271c4f995  /etc/NetworkManager/conf.d/20-kwick-wifi.conf

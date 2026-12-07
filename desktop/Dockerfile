@@ -105,6 +105,7 @@ RUN set -e; \
     rm -f /etc/kinit/autologin; \
     mkdir -p /etc/xdg; printf '[Daemon]\nAutolock=false\nLockOnResume=false\n' > /etc/xdg/kscreenlockerrc; \
     printf '[Wallet]\nEnabled=false\nFirst Use=false\n' > /etc/xdg/kwalletrc; \
+    printf 'auto lo\niface lo inet loopback\n\nsource-directory /etc/network/interfaces.d\n' > /etc/network/interfaces; \
     for p in AC Battery LowBattery; do printf '[%s][SuspendAndShutdown]\nAutoSuspendAction=0\n\n[%s][Display]\nDimDisplayWhenIdle=false\nTurnOffDisplayWhenIdle=false\n\n' "$p" "$p"; done > /etc/xdg/powerdevilrc; \
     echo "KwickOS Desktop $(cat /etc/kwick-release | cut -d' ' -f2)" > /etc/kwick-edition; \
     flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo || true; \

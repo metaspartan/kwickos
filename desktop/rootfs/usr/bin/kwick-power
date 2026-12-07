@@ -34,7 +34,7 @@ PDRC=${KWICK_POWERDEVILRC:-/etc/xdg/powerdevilrc}
 TICK=${KWICK_POWER_TICK:-60}
 SAMPLE=${KWICK_POWER_SAMPLE:-600}
 KEEP_DAYS=11
-PCI_DENY="amdgpu i915 xe mei_me nouveau nvidia pcieport radeon xhci_hcd thunderbolt"
+PCI_DENY="amdgpu i915 xe mei_me nouveau nvidia pcieport radeon xhci_hcd thunderbolt iwlwifi brcmfmac ath9k ath10k_pci ath11k_pci ath12k mt7921e mt7925e mwifiex_pcie rtw88_pci rtw89_pci"
 PROFILES_ALL="power-saver balanced performance"
 
 now() { if [ -n "${KWICK_POWER_NOW:-}" ]; then echo "$KWICK_POWER_NOW"; else date +%s; fi; }
@@ -360,6 +360,9 @@ tune() {
     for d in "$SYS"/bus/pci/devices/*; do
       c=$d/power/control
       [ -w "$c" ] || continue
+      [ -d "$d/net" ] && continue
+      cls=; [ -r "$d/class" ] && read -r cls < "$d/class" 2>/dev/null
+      case $cls in 0x02*) continue ;; esac
       drv=; [ -L "$d/driver" ] && drv=$(basename "$(readlink "$d/driver")")
       case " $PCI_DENY " in *" $drv "*) continue ;; esac
       read -r cur < "$c" 2>/dev/null || continue

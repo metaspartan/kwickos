@@ -24,6 +24,8 @@ deb_check_deps "$W/root" || { echo "mkdesktop-iso: the registered packages have 
 rm -f "$W/root/.dockerenv" "$W/root/etc/dpkg/dpkg.cfg.d/excludes"; : > "$W/root/etc/resolv.conf"; : > "$W/root/etc/machine-id"
 sed -i '/^lean-builds/d' "$W/root/etc/kpkg.conf"
 echo kwick-desktop > "$W/root/etc/hostname"
+echo "KwickOS Desktop $VER" > "$W/root/etc/kwick-edition"
+printf 'auto lo\niface lo inet loopback\n\nsource-directory /etc/network/interfaces.d\n' > "$W/root/etc/network/interfaces"
 sed -i '/^127\.0\.1\.1/d' "$W/root/etc/hosts"
 printf '127.0.1.1\tkwick-desktop\n' >> "$W/root/etc/hosts"
 zstd -dc "$K/modules.tar.zst" | tar -C "$W/root/usr" -x
