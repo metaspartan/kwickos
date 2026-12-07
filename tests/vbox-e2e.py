@@ -124,6 +124,24 @@ class SerialConn:
                 pass
         return buf.decode("utf-8", "replace")
 
+    def login(self, user, password="", become_root=False):
+        for _ in range(5):
+            self.send("\n")
+            hit, _ = self.read_until(["login:", "$ ", "# ", "% "], timeout=10)
+            if hit in ("$ ", "# ", "% "):
+                break
+            if hit == "login:":
+                self.send(f"{user}\n")
+                hit2, _ = self.read_until(["Password:", "$ ", "# ", "% "], timeout=15)
+                if hit2 == "Password:":
+                    self.send(f"{password}\n")
+                    self.read_until(["$ ", "# ", "% "], timeout=15)
+                break
+        if become_root:
+            self.send("sudo -i\n")
+            self.read_until(["# "], timeout=15)
+        self.drain(0.5)
+
     def run_cmd(self, cmd, marker="E2E_DONE", timeout=60):
         self.drain(0.3)
         half = len(marker) // 2
@@ -159,7 +177,7 @@ def main():
     ap.add_argument("--out", default="")
     ap.add_argument("--port", type=int, default=23232)
     ap.add_argument("--memory", type=int, default=4096)
-    ap.add_argument("--cpus", type=int, default=2)
+    ap.add_argument("--cpus", type=int, default=1 if os.name == "nt" else 2)
     ap.add_argument("--live-only", action="store_true")
     ap.add_argument("--keep-vm", action="store_true")
     args = ap.parse_args()
@@ -175,30 +193,24 @@ def main():
         hit, _ = ser.read_until(["KWICK-DESKTOP-UP", "KWICK-DESKTOP-TIMEOUT"], timeout=240, log_file=os.path.join(out_dir, "live-serial.log"))
         if hit != "KWICK-DESKTOP-UP":
             raise AssertionError(f"live boot failed: {hit}")
-        time.sleep(20)
+        time.sleep(25)
         vbox(exe, "controlvm", args.vm, "screenshotpng", os.path.join(out_dir, "live-desktop.png"))
-        ser.send("\n")
-        time.sleep(1.5)
-        prompt = ser.drain(2.0)
-        if "login:" in prompt.lower():
-            ser.send("kwick\n")
-            time.sleep(2.0)
-            p2 = ser.drain(2.0)
-            if "password:" in p2.lower():
-                ser.send("\n")
-                time.sleep(2.0)
-                ser.drain(2.0)
-            ser.send("sudo -i\n")
-            time.sleep(1.5)
-            ser.drain(1.5)
+        ser.login("kwick", "", become_root=True)
 
         ok, live_out = ser.run_cmd(
-            "cat /etc/xdg/kwalletrc; echo ===NM===; nmcli general status; echo ===PROCS===; ps -eo comm",
+            "cat /etc/kwick-edition; echo '---SWAPS---'; cat /proc/swaps; "
+            "echo '---KWALLET---'; cat /etc/xdg/kwalletrc; "
+            "echo '---NM---'; nmcli general status; "
+            "echo '---PROCS---'; ps -eo comm; "
+            "mkdir -p /etc/NetworkManager/system-connections && "
+            "printf '[connection]\\nid=E2EWiFi\\ntype=wifi\\n[wifi]\\nssid=E2EWiFi\\nmode=infrastructure\\n[wifi-security]\\nkey-mgmt=wpa-psk\\npsk=E2ESecret123\\npsk-flags=0\\n' > /etc/NetworkManager/system-connections/E2EWiFi.nmconnection && "
+            "chmod 600 /etc/NetworkManager/system-connections/E2EWiFi.nmconnection",
             marker="LIVE_CHK",
             timeout=45,
         )
         assert_contains(live_out, "LIVE_CHK:0", "live diagnostics")
         assert_contains(live_out, "Enabled=false", "live kwalletrc")
+        assert_contains(live_out, "/dev/zram0", "live zram0")
         assert_contains(live_out, "connected", "live NetworkManager")
         assert_not_contains(live_out, "kwalletd6", "live kwalletd6")
         assert_not_contains(live_out, "baloo_file", "live baloo_file")
@@ -228,32 +240,26 @@ def main():
         hit2, _ = ser.read_until(["KWICK-DESKTOP-UP", "KWICK-DESKTOP-TIMEOUT"], timeout=240, log_file=os.path.join(out_dir, "installed-serial.log"))
         if hit2 != "KWICK-DESKTOP-UP":
             raise AssertionError(f"installed boot failed: {hit2}")
-        time.sleep(20)
+        time.sleep(45)
         vbox(exe, "controlvm", args.vm, "screenshotpng", os.path.join(out_dir, "installed-desktop.png"))
-        ser.send("\n")
-        time.sleep(1.5)
-        p3 = ser.drain(2.0)
-        if "login:" in p3.lower():
-            ser.send("tester\n")
-            time.sleep(1.5)
-            p4 = ser.drain(2.0)
-            if "password:" in p4.lower():
-                ser.send("testpass\n")
-                time.sleep(2.0)
-                ser.drain(2.0)
+        ser.login("tester", "testpass", become_root=False)
 
         ok2, post = ser.run_cmd(
-            "echo ===RELEASE===; cat /etc/kwick-release /etc/kwick-edition; "
-            "echo ===KWALLET===; cat /etc/xdg/kwalletrc; "
-            "echo ===PLASMANM===; cat /etc/xdg/plasma-nm; "
-            "echo ===WIFI===; cat /etc/NetworkManager/conf.d/20-kwick-wifi.conf; "
-            "echo ===INTERFACES===; cat /etc/network/interfaces; "
-            "echo ===NET===; kwick-network status --json; "
-            "echo ===SWAP===; cat /proc/swaps; echo page-cluster=$(cat /proc/sys/vm/page-cluster); "
-            "echo ===PROCS===; ps -eo comm; "
-            "echo ===KWIN===; cat /home/tester/.config/kwinrc",
+            "echo '---RELEASE---'; cat /etc/kwick-release /etc/kwick-edition; "
+            "echo '---MEM---'; free -m; "
+            "echo '---KWALLET---'; cat /etc/xdg/kwalletrc; "
+            "echo '---PLASMANM---'; cat /etc/xdg/plasma-nm; "
+            "echo '---WIFI---'; cat /etc/NetworkManager/conf.d/20-kwick-wifi.conf; "
+            "echo '---MODPROBE---'; cat /usr/lib/modprobe.d/kwick-wifi.conf; "
+            "echo '---INTERFACES---'; cat /etc/network/interfaces; "
+            "echo '---CARRYOVER---'; echo testpass | sudo -S stat -c '%a %u:%g %n' /etc/NetworkManager/system-connections/E2EWiFi.nmconnection; "
+            "echo '---NET---'; kwick-network status --json; "
+            "echo '---SWAP---'; cat /proc/swaps; echo page-cluster=$(cat /proc/sys/vm/page-cluster); "
+            "echo '---KDED---'; cat /etc/xdg/kded5rc; "
+            "echo '---PROCS---'; ps -eo comm; "
+            "echo '---KWIN---'; cat /home/tester/.config/kwinrc",
             marker="POST_CHK",
-            timeout=45,
+            timeout=60,
         )
         assert_contains(post, "POST_CHK:0", "installed diagnostics")
         assert_contains(post, "Enabled=false", "installed kwalletrc")
@@ -261,10 +267,14 @@ def main():
         assert_contains(post, "SystemConnectionsByDefault=true", "installed plasma-nm")
         assert_contains(post, "wifi.powersave=2", "installed wifi powersave off")
         assert_contains(post, "wifi.scan-rand-mac-address=no", "installed wifi scan rand mac off")
+        assert_contains(post, "roamoff=1", "installed brcmfmac roamoff")
+        assert_contains(post, "uapsd_disable=1", "installed iwlwifi uapsd_disable")
+        assert_contains(post, "600 0:0 /etc/NetworkManager/system-connections/E2EWiFi.nmconnection", "installed live wifi carryover")
         assert_not_contains(post, "auto eth0", "installed /etc/network/interfaces clean")
         assert_contains(post, '"running": true', "installed kwick-network")
         assert_contains(post, "/dev/zram0", "installed zram swap")
         assert_contains(post, "page-cluster=0", "installed zram page-cluster=0")
+        assert_contains(post, "autoload=false", "installed kded baloo disabled")
         assert_contains(post, "kwin_wayland", "installed kwin_wayland")
         assert_contains(post, "plasmashell", "installed plasmashell")
         assert_not_contains(post, "kwalletd6", "installed kwalletd6")
