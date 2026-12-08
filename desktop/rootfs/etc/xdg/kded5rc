@@ -12,3 +12,6 @@ autoload=false
 
 [Module-wpad-detector]
 autoload=false
+
+[Module-geotimezoned]
+autoload=false

@@ -335,12 +335,25 @@ baloo_light() {
 deco_efficient() {
   if [ "$1" = 1 ]; then
     curlib=$(kreadconfig6 --file kwinrc --group org.kde.kdecoration2 --key library --default "")
-    if [ "$curlib" != org.kde.breeze ]; then
-      set_fx eff_deco_lib "${curlib:-org.kde.kwin.aurorae}"
-      set_fx eff_deco_theme "$(kreadconfig6 --file kwinrc --group org.kde.kdecoration2 --key theme --default __aurorae__svg__KwickGlass)"
+    curtheme=$(kreadconfig6 --file kwinrc --group org.kde.kdecoration2 --key theme --default "")
+    lay=macos; [ -r "$cfg/layout" ] && IFS= read -r lay < "$cfg/layout"
+    app=dark; [ -r "$cfg/appearance" ] && IFS= read -r app < "$cfg/appearance"
+    if [ "$curlib" = org.kde.kwin.aurorae ] || { [ "$curlib" = org.kde.breeze ] && [ "$lay" != linux ]; } || [ -z "$curlib" ]; then
+      case $curtheme in
+        *RedmondLight*|*kwick_fluent*Light*|*Light*)
+          case $lay in
+            windows) want_theme=KwickRedmondLight ;;
+            *) want_theme=KwickCupertinoLight ;;
+          esac ;;
+        *)
+          case $lay in
+            windows) want_theme=KwickRedmond$([ "$app" = light ] && echo Light) ;;
+            *) want_theme=KwickCupertino$([ "$app" = light ] && echo Light) ;;
+          esac ;;
+      esac
+      kw kwinrc org.kde.kdecoration2 library org.kwickos.deco
+      kw kwinrc org.kde.kdecoration2 theme "$want_theme"
     fi
-    kw kwinrc org.kde.kdecoration2 library org.kde.breeze
-    kw kwinrc org.kde.kdecoration2 theme Breeze
   elif [ -n "$(get_fx eff_deco_lib)" ]; then
     kw kwinrc org.kde.kdecoration2 library "$(get_fx eff_deco_lib)"
     kw kwinrc org.kde.kdecoration2 theme "$(get_fx eff_deco_theme)"
@@ -721,13 +734,13 @@ apply_preset() {
 auto_apply() {
   have=$(get_fx auto_applied)
   if [ "$(hw_tier)" = efficient ]; then
-    if [ "$have" = efficient3 ] && grep -qsx 'efficient=true' "$cfg/performance"; then perf_write true; return 0; fi
+    if [ "$have" = efficient4 ] && grep -qsx 'efficient=true' "$cfg/performance"; then perf_write true; return 0; fi
     apply_preset efficient "$1"
-    set_fx auto_applied efficient3
+    set_fx auto_applied efficient4
     return 0
   fi
   perf_write false
-  if [ "$have" = efficient ] || [ "$have" = efficient2 ] || [ "$have" = efficient3 ] || [ "$have" = reset ]; then
+  if [ "$have" = efficient ] || [ "$have" = efficient2 ] || [ "$have" = efficient3 ] || [ "$have" = efficient4 ] || [ "$have" = reset ]; then
     case $be in
       kde) kde_unefficient; [ "$1" = 1 ] && reload ;;
       gnome) preset_gnome subtle ;;

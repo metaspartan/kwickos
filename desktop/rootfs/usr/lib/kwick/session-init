@@ -23,6 +23,23 @@ if [ ! -e "$st/migrated-0721" ]; then
   fi
   : > "$st/migrated-0721"
 fi
+if [ ! -e "$st/migrated-0722" ]; then
+  mkdir -p "$st"
+  if [ -f "$cfg_root/kwinrc" ] && command -v kreadconfig6 >/dev/null 2>&1 && command -v kwriteconfig6 >/dev/null 2>&1; then
+    mlay=macos; [ -r "$c/layout" ] && IFS= read -r mlay < "$c/layout"
+    mapp=dark; [ -r "$c/appearance" ] && IFS= read -r mapp < "$c/appearance"
+    mlib=$(kreadconfig6 --file "$cfg_root/kwinrc" --group org.kde.kdecoration2 --key library --default "")
+    if [ "$mlay" != linux ] && { [ "$mlib" = org.kde.kwin.aurorae ] || [ "$mlib" = org.kde.breeze ]; }; then
+      case $mlay in
+        windows) mtheme=KwickRedmond$([ "$mapp" = light ] && echo Light) ;;
+        *) mtheme=KwickCupertino$([ "$mapp" = light ] && echo Light) ;;
+      esac
+      kwriteconfig6 --file "$cfg_root/kwinrc" --group org.kde.kdecoration2 --key library org.kwickos.deco
+      kwriteconfig6 --file "$cfg_root/kwinrc" --group org.kde.kdecoration2 --key theme "$mtheme"
+    fi
+  fi
+  : > "$st/migrated-0722"
+fi
 [ -e "$cfg_root/gtk-3.0/bookmarks" ] || /usr/lib/kwick/user-dirs
 [ "$de" = gnome ] && [ ! -e "$d/gnome-shell/lock-warning-shown" ] && { mkdir -p -m 700 "$d/gnome-shell" && : > "$d/gnome-shell/lock-warning-shown"; }
 layout=

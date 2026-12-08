@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Window
 import QtCore
+import Qt.labs.folderlistmodel
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasma5support as P5Support
@@ -209,9 +210,27 @@ WallpaperItem {
     }
 
     Timer {
-        interval: root.efficient || root.software || !root.cfg.Animate || root.userPaused ? 30000 : (root.locked || root.idle ? 5000 : 15000)
+        interval: root.locked || root.idle ? 5000 : 15000
         repeat: true
-        running: root.shown
+        running: root.shown && !root.efficient && !root.software && root.cfg.Animate && !root.userPaused
+        onTriggered: root.pollSession()
+    }
+
+    FolderListModel {
+        id: perfWatch
+
+        folder: "file://" + StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/kwick"
+        nameFilters: ["performance"]
+        showDirs: false
+        onCountChanged: perfSync.restart()
+        onRowsInserted: perfSync.restart()
+        onRowsRemoved: perfSync.restart()
+    }
+
+    Timer {
+        id: perfSync
+
+        interval: 250
         onTriggered: root.pollSession()
     }
 

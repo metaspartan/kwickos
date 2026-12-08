@@ -1,0 +1,13 @@
+{
+    "KPlugin": {
+        "Description": "Native KwickOS Cupertino and Redmond window decoration",
+        "EnabledByDefault": true,
+        "Id": "org.kwickos.deco",
+        "Name": "KwickOS Cupertino"
+    },
+    "org.kde.kdecoration3": {
+        "blur": false,
+        "recommendedBorderSize": "None",
+        "themes": true
+    }
+}

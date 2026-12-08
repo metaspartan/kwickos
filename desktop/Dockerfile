@@ -20,6 +20,11 @@ COPY --from=macstylesrc . /style/src/kwick-macstyle
 COPY --from=kwickscripts mkmacstylepkg.sh kwin-plugin.sh /style/scripts/
 RUN bash /style/scripts/mkmacstylepkg.sh /style/out
 
+FROM debian:trixie AS kwindeco
+COPY --from=kwindecosrc . /deco/src/kwin-deco
+COPY --from=kwickscripts mkdecopkg.sh kwin-plugin.sh /deco/scripts/
+RUN bash /deco/scripts/mkdecopkg.sh /deco/out
+
 FROM debian:trixie AS spotlight
 COPY --from=spotlightsrc . /spot/src/kwick-spotlight
 COPY --from=kwickscripts mkspotlightpkg.sh kwin-plugin.sh /spot/scripts/
@@ -56,6 +61,7 @@ COPY --from=kwinflip /flip/out/ /kwin-flip/
 COPY --from=kwinglass /glass/out/ /kwin-liquidglass/
 COPY --from=kwintablet /tablet/out/ /kwin-tablet/
 COPY --from=macstyle /style/out/ /kwin-macstyle/
+COPY --from=kwindeco /deco/out/ /kwin-deco/
 COPY --from=spotlight /spot/out/ /kwin-spotlight/
 COPY --from=settingsapp /sapp/out/ /kwin-settings/
 COPY --from=native /native/out/ /kwin-native/
@@ -83,6 +89,7 @@ COPY --from=kwinflip /flip/out/ /
 COPY --from=kwinglass /glass/out/ /
 COPY --from=kwintablet /tablet/out/ /
 COPY --from=macstyle /style/out/ /
+COPY --from=kwindeco /deco/out/ /
 COPY --from=spotlight /spot/out/ /
 COPY --from=settingsapp /sapp/out/ /
 COPY --from=native /native/out/ /

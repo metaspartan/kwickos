@@ -291,7 +291,9 @@ def main():
         assert_contains(post, "blurEnabled=false", "installed efficient kwinrc")
         assert_not_contains(post, "squashEnabled=true", "installed efficient squash")
         assert_contains(post, "kwin4_effect_shapecornersEnabled=false", "installed efficient shapecorners")
-        assert_contains(post, "library=org.kde.breeze", "installed efficient decoration")
+        assert_contains(post, "library=org.kwickos.deco", "installed native cupertino decoration")
+        assert_contains(post, "theme=KwickCupertino", "installed cupertino theme")
+        assert_contains(post, "ButtonsOnLeft=XIA", "installed cupertino traffic lights left")
         print("INSTALLED OS E2E: PASS", flush=True)
     finally:
         if ser:

@@ -175,7 +175,8 @@ class EfficientModeBehavioralTest(unittest.TestCase):
             self.assertEqual(val, "false", key)
         self.assertEqual(kwin.get("Round-Corners", "MarkWindowsTranslucent"), "false")
         self.assertEqual(kwin.get("Compositing", "LatencyPolicy"), "Low")
-        self.assertEqual(kwin.get("org.kde.kdecoration2", "library"), "org.kde.breeze")
+        self.assertEqual(kwin.get("org.kde.kdecoration2", "library"), "org.kwickos.deco")
+        self.assertEqual(kwin.get("org.kde.kdecoration2", "theme"), "KwickCupertino")
         baloo = configparser.ConfigParser(interpolation=None)
         baloo.optionxform = str
         baloo.read(os.path.join(self.cfg, "baloofilerc"), encoding="utf-8")

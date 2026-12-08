@@ -699,14 +699,10 @@ is_efficient() {
 kde() {
   fontconf kde
   case $want in
-    macos)   LIB=org.kde.kwin.aurorae; DECO=__aurorae__svg__KwickGlass$(light && echo Light); L=XIA; R="" ;;
-    windows) LIB=org.kde.kwin.aurorae; DECO=__aurorae__svg__KwickFluent$(light && echo Light); L=M; R=IAX ;;
+    macos)   LIB=org.kwickos.deco; DECO=KwickCupertino$(light && echo Light); L=XIA; R="" ;;
+    windows) LIB=org.kwickos.deco; DECO=KwickRedmond$(light && echo Light); L=M; R=IAX ;;
     linux)   LIB=org.kde.breeze; DECO=Breeze; L=M; R=IAX ;;
   esac
-  if is_efficient; then
-    LIB=org.kde.breeze
-    DECO=Breeze
-  fi
   ICO=$(icontheme)
   kdescheme
   kw kdeglobals Icons Theme "$ICO"
@@ -855,7 +851,7 @@ kwin_deco_wait() {
     info=$(qdbus6 org.kde.KWin /KWin org.kde.KWin.supportInformation 2>/dev/null | sed -n '/^Decoration$/,/^$/p')
     [ -n "$info" ] || return 0
     if printf '%s\n' "$info" | grep -qx "Plugin: $1"; then
-      case $1 in *aurorae) printf '%s\n' "$info" | grep -qx "Theme: $2" && return 0 ;; *) return 0 ;; esac
+      case $1 in *aurorae|org.kwickos.deco) printf '%s\n' "$info" | grep -qx "Theme: $2" && return 0 ;; *) return 0 ;; esac
     fi
     sleep 0.25
   done

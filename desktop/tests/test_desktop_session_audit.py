@@ -339,7 +339,7 @@ class BehavioralSessionAuditTest(unittest.TestCase):
             self.assertEqual(val, "false", key)
 
         lay = os.path.join(ROOT, "usr", "bin", "kwick-layout")
-        for target in ("macos", "windows"):
+        for target, want_theme in (("macos", "KwickCupertino"), ("windows", "KwickRedmond")):
             r_lay = subprocess.run(["sh", lay, target], env=env, capture_output=True, text=True, timeout=30)
             self.assertEqual(r_lay.returncode, 0, r_lay.stderr)
             tb = subprocess.check_output(
@@ -348,6 +348,18 @@ class BehavioralSessionAuditTest(unittest.TestCase):
                 text=True,
             ).strip()
             self.assertEqual(tb, "big_icons", target)
+            deco_lib = subprocess.check_output(
+                ["kreadconfig6", "--file", "kwinrc", "--group", "org.kde.kdecoration2", "--key", "library", "--default", ""],
+                env=env,
+                text=True,
+            ).strip()
+            deco_theme = subprocess.check_output(
+                ["kreadconfig6", "--file", "kwinrc", "--group", "org.kde.kdecoration2", "--key", "theme", "--default", ""],
+                env=env,
+                text=True,
+            ).strip()
+            self.assertEqual(deco_lib, "org.kwickos.deco", target)
+            self.assertEqual(deco_theme, want_theme, target)
 
         with open(gpu_file, "w", encoding="utf-8") as f:
             f.write("amdgpu 1002:744c\n")
@@ -355,6 +367,52 @@ class BehavioralSessionAuditTest(unittest.TestCase):
         self.assertEqual(r_new.returncode, 0, r_new.stderr)
         with open(os.path.join(kwick_cfg, "hwtier"), encoding="utf-8") as f:
             self.assertIn("tier=standard", f.read())
+
+    def test_native_cupertino_deco_defaults_migration_and_wallpaper_perf(self):
+        kwin_default = read_text("desktop/rootfs/etc/xdg/kwinrc")
+        self.assertIn("library=org.kwickos.deco", kwin_default)
+        self.assertIn("theme=KwickCupertino", kwin_default)
+        self.assertIn("ButtonsOnLeft=XIA", kwin_default)
+
+        kded = read_text("desktop/rootfs/etc/xdg/kded5rc")
+        self.assertIn("[Module-geotimezoned]", kded)
+        self.assertIn("[Module-donationmessage]", kded)
+
+        self.assertTrue(os.path.isfile(os.path.join(REPO, "src", "kwin-deco", "kwickdeco.cpp")))
+        self.assertTrue(os.path.isfile(os.path.join(REPO, "scripts", "mkdecopkg.sh")))
+        self.assertIn("kwin_plugin deco mkdecopkg.sh", read_text("scripts/mkdesktoppkg.sh"))
+        self.assertIn("mkdecopkg.sh", read_text("desktop/Dockerfile"))
+        self.assertIn("kwindecosrc=src/kwin-deco", read_text(".github/workflows/desktop.yml"))
+        self.assertIn("mkdecopkg.sh", read_text(".github/workflows/release.yml"))
+
+        scene = read_text("desktop/rootfs/usr/share/plasma/wallpapers/org.kwickos.procedural/contents/ui/Scene.qml")
+        self.assertIn("Loader {", scene)
+        self.assertIn("active: !scene.staticFallback && !!scene.entry", scene)
+        self.assertIn("GradientStop", scene)
+
+        wmain = read_text("desktop/rootfs/usr/share/plasma/wallpapers/org.kwickos.procedural/contents/ui/main.qml")
+        self.assertIn("FolderListModel", wmain)
+        self.assertIn("!root.efficient && !root.software", wmain)
+
+        kwick_cfg = os.path.join(self.cfg, "kwick")
+        os.makedirs(kwick_cfg, exist_ok=True)
+        with open(os.path.join(kwick_cfg, "layout"), "w", encoding="utf-8") as f:
+            f.write("macos\n")
+        with open(os.path.join(kwick_cfg, "appearance"), "w", encoding="utf-8") as f:
+            f.write("dark\n")
+        with open(os.path.join(kwick_cfg, "kde.applied"), "w", encoding="utf-8") as f:
+            f.write("macos dark orange\n")
+        with open(os.path.join(self.cfg, "kwinrc"), "w", encoding="utf-8") as f:
+            f.write("[org.kde.kdecoration2]\nlibrary=org.kde.breeze\ntheme=Breeze\n")
+        sinit = os.path.join(ROOT, "usr", "lib", "kwick", "session-init")
+        r = subprocess.run(["sh", sinit, "kde"], env=self.env, capture_output=True, text=True, timeout=20)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(os.path.exists(os.path.join(self.state, "kwick", "migrated-0722")))
+        kwin = configparser.ConfigParser(interpolation=None)
+        kwin.optionxform = str
+        kwin.read(os.path.join(self.cfg, "kwinrc"), encoding="utf-8")
+        self.assertEqual(kwin.get("org.kde.kdecoration2", "library"), "org.kwickos.deco")
+        self.assertEqual(kwin.get("org.kde.kdecoration2", "theme"), "KwickCupertino")
 
 
 if __name__ == "__main__":
