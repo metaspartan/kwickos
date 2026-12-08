@@ -261,6 +261,7 @@ def main():
             "echo '---SWAP---'; cat /proc/swaps; echo page-cluster=$(cat /proc/sys/vm/page-cluster); "
             "echo '---KDED---'; cat /etc/xdg/kded5rc; "
             "echo '---PROCS---'; ps -eo comm; "
+            "echo '---DECO---'; echo library=$(kreadconfig6 --file kwinrc --group org.kde.kdecoration2 --key library); echo theme=$(kreadconfig6 --file kwinrc --group org.kde.kdecoration2 --key theme); echo ButtonsOnLeft=$(kreadconfig6 --file kwinrc --group org.kde.kdecoration2 --key ButtonsOnLeft); "
             "echo '---KWIN---'; cat /home/tester/.config/kwinrc",
             marker="POST_CHK",
             timeout=60,
