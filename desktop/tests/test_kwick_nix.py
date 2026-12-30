@@ -319,8 +319,9 @@ class CliTests(NixEnv):
         b = os.path.join(self.nixdir, "var/nix/profiles/default/bin")
         os.makedirs(b)
         self.log = os.path.join(self.tmp, "nix.log")
+        self.pinned_nix = dict(l.split("=", 1) for l in lf(PINS).splitlines() if "=" in l)["NIX_VERSION"]
         with open(os.path.join(b, "nix"), "w") as f:
-            f.write('#!/bin/sh\necho "UNFREE=${NIXPKGS_ALLOW_UNFREE:-} $*" >> "$KWICK_TEST_LOG"\n[ "$1" = --version ] && echo "nix (Nix) 2.36.0"\nexit 0\n')
+            f.write('#!/bin/sh\necho "UNFREE=${NIXPKGS_ALLOW_UNFREE:-} $*" >> "$KWICK_TEST_LOG"\n[ "$1" = --version ] && echo "nix (Nix) %s"\nexit 0\n' % self.pinned_nix)
         os.chmod(os.path.join(b, "nix"), 0o755)
         self.etc = os.path.join(self.tmp, "etc-nix")
         os.makedirs(self.etc)
@@ -348,8 +349,8 @@ class CliTests(NixEnv):
         self.assertEqual(p.returncode, 0, p.stderr)
         d = json.loads(p.stdout)
         self.assertTrue(d["enabled"])
-        self.assertEqual(d["version"], "2.36.0")
-        self.assertEqual(d["pinned"], "2.36.0")
+        self.assertEqual(d["version"], self.pinned_nix)
+        self.assertEqual(d["pinned"], self.pinned_nix)
         self.assertFalse(d["update"])
         self.assertEqual(d["branch"], "nixos-26.05")
         self.assertEqual(d["index"]["count"], 6)

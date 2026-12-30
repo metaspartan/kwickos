@@ -1,9 +1,9 @@
-# Single-Board Computers (ARM64)
+# Single-Board Computers (ARM64 and RISC-V)
 
-KwickOS supports ARM64 single-board computers across two boot paths:
+KwickOS supports ARM64 and RISC-V single-board computers across two boot paths:
 
 * **Raspberry Pi** (Pi 3, Zero 2 W, Pi 4, Pi 400, CM4, Pi 5, Pi 500, CM5): built with `scripts/mkrpiimage.sh` (`kwickos-arm64-rpi.img.zst`) and managed by `kwick-rpi-boot`.
-* **Radxa, Rockchip, Amlogic, Allwinner, CIX and Orange Pi SBCs**: built with `scripts/mksbcimage.sh` (`kwickos-arm64-sbc-<board>.img.zst` or generic `kwickos-arm64-sbc.img.zst`), cataloged in `sbc/boards.json` and managed by `kwick-sbc-boot`.
+* **Radxa, Rockchip, Amlogic, Allwinner, CIX, Orange Pi, StarFive and SpacemiT SBCs**: built with `scripts/mksbcimage.sh` (`kwickos-<arch>-sbc-<board>.img.zst` or generic `kwickos-<arch>-sbc.img.zst`), cataloged in `sbc/boards.json` and managed by `kwick-sbc-boot`.
 
 Both paths also work with `kwick-install` for installing onto NVMe, eMMC, USB or SD storage.
 
@@ -26,6 +26,10 @@ Board metadata lives in `sbc/boards.json`.
 | Radxa Cubie A5E | Allwinner A527 | `allwinner/sun55i-a527-cubie-a5e.dtb` | `ttyS0,115200` | `panfrost` | `extlinux-uboot` |
 | Radxa Orion O6 | CIX CD8180 | `cix/sky1-orion-o6.dtb` | `ttyAMA2,115200` | `panthor` | `uefi-edk2` |
 | Orange Pi 5 / 5 Plus | RK3588S / RK3588 | `rockchip/rk3588s-orangepi-5.dtb` / `rk3588-orangepi-5-plus.dtb` | `ttyS2,1500000` | `panthor` | `extlinux-uboot` / `uefi-edk2` |
+| Orange Pi RV | StarFive JH7110 | `starfive/jh7110-orangepi-rv.dtb` | `ttyS0,115200` | `powervr` | `extlinux-uboot` / `uefi` |
+| Orange Pi RV2 | SpacemiT K1 | `spacemit/k1-orangepi-rv2.dtb` | `ttyS0,115200` | `powervr` | `extlinux-uboot` / `uefi` |
+| StarFive VisionFive 2 | StarFive JH7110 | `starfive/jh7110-starfive-visionfive-2-v1.3b.dtb` | `ttyS0,115200` | `powervr` | `extlinux-uboot` / `uefi` |
+| Banana Pi BPI-F3 | SpacemiT K1 | `spacemit/k1-bananapi-f3.dtb` | `ttyS0,115200` | `powervr` | `extlinux-uboot` / `uefi` |
 | Raspberry Pi 3 / Zero 2 W | BCM2837 / BCM2710A1 | `broadcom/bcm2837-rpi-3-b.dtb` / `zero-2-w.dtb` | `serial0,115200` | `vc4` | `rpi-firmware` |
 | Raspberry Pi 4 / 400 / CM4 | BCM2711 | `broadcom/bcm2711-rpi-4-b.dtb` / `cm4.dtb` | `serial0,115200` | `v3d` | `rpi-firmware` / `uefi-edk2` |
 | Raspberry Pi 5 / 500 / CM5 | BCM2712 | `broadcom/bcm2712-rpi-5-b.dtb` / `cm5-cm5io.dtb` | `serial0,115200` | `v3d` | `rpi-firmware` / `uefi-edk2` |
@@ -63,6 +67,12 @@ Monolithic U-Boot binary (for example `u-boot-rockchip.bin` at `32 KiB` or Allwi
 scripts/mksbcimage.sh \
   --board radxa-rock-3a \
   --uboot-bin /path/to/u-boot-rockchip.bin
+```
+
+RISC-V SBC image for the Orange Pi RV (StarFive JH7110, boots from factory SPI U-Boot via `extlinux.conf` with explicit `starfive/jh7110-orangepi-rv.dtb` override):
+
+```sh
+scripts/mksbcimage.sh --arch riscv64 --board orangepi-rv
 ```
 
 ## Flashing to SD, eMMC or NVMe

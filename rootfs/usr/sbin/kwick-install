@@ -98,13 +98,16 @@ need() {
 have() { command -v "$1" >/dev/null 2>&1; }
 
 sbc_kind() {
-	[ "$(archname)" = arm64 ] || return 0
+	case $(archname) in
+	arm64 | riscv64) ;;
+	*) return 0 ;;
+	esac
 	compat=${KWICK_INSTALL_DT_COMPAT:-/proc/device-tree/compatible}
 	[ -r "$compat" ] || return 0
 	tr '\0' '\n' <"$compat" 2>/dev/null | while IFS= read -r c; do
 		case $c in
 		raspberrypi,*) echo rpi; return 0 ;;
-		radxa,* | rockchip,* | amlogic,* | allwinner,* | xunlong,* | cix,*) echo sbc; return 0 ;;
+		radxa,* | rockchip,* | amlogic,* | allwinner,* | xunlong,* | cix,* | starfive,* | spacemit,* | bananapi,*) echo sbc; return 0 ;;
 		esac
 	done | head -n 1
 }

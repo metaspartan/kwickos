@@ -127,6 +127,9 @@ jobs:
         run: make rootfs ARCH=$ARCH
       - name: Images (efi, img, qcow2, iso, initramfs)
         run: make images ARCH=$ARCH
+      - name: SBC images (Orange Pi RV)
+        if: matrix.arch == 'riscv64' && inputs.release
+        run: docker run --rm -v "$PWD:/src" -v "$PWD/out:/out" -v kwick-build:/build -v kwick-cache:/cache kwick-builder bash /src/scripts/mksbcimage.sh --arch riscv64 --board orangepi-rv
 
       - name: Save download cache
         if: always()

@@ -34,7 +34,7 @@ class SbcBoardsCatalogTest(unittest.TestCase):
         self.assertGreaterEqual(len(boards), 20)
         by_id = {}
         valid_methods = {"extlinux-uboot", "uefi-edk2", "rpi-firmware"}
-        valid_gpus = {"panthor", "panfrost", "lima", "v3d", "vc4"}
+        valid_gpus = {"panthor", "panfrost", "lima", "v3d", "vc4", "powervr"}
         for b in boards:
             for key in ("id", "name", "vendor", "soc", "compatible", "dtb", "console", "boot_method", "gpu_driver", "uboot_offset_kb"):
                 self.assertIn(key, b, f"missing {key} in {b}")
@@ -53,7 +53,7 @@ class SbcBoardsCatalogTest(unittest.TestCase):
             "radxa-rock-3a", "radxa-rock-3c", "radxa-zero-3w",
             "radxa-zero", "radxa-zero-2-pro",
             "radxa-cubie-a5e", "radxa-orion-o6",
-            "orangepi-5",
+            "orangepi-5", "orangepi-rv", "orangepi-rv2", "visionfive-2", "bananapi-f3",
             "rpi-3", "rpi-zero-2-w", "rpi-4", "rpi-cm4", "rpi-5", "rpi-cm5",
         ]
         for bid in required:
@@ -65,6 +65,10 @@ class SbcBoardsCatalogTest(unittest.TestCase):
         self.assertEqual(by_id["radxa-rock-3a"]["gpu_driver"], "panfrost")
         self.assertEqual(by_id["rpi-5"]["gpu_driver"], "v3d")
         self.assertEqual(by_id["rpi-3"]["gpu_driver"], "vc4")
+        self.assertEqual(by_id["orangepi-rv"]["soc"], "jh7110")
+        self.assertEqual(by_id["orangepi-rv"]["dtb"], "starfive/jh7110-orangepi-rv.dtb")
+        self.assertEqual(by_id["orangepi-rv"]["console"], "ttyS0,115200")
+        self.assertEqual(by_id["orangepi-rv"]["gpu_driver"], "powervr")
 
 
 class KernelConfigTest(unittest.TestCase):
@@ -132,6 +136,36 @@ class KernelConfigTest(unittest.TestCase):
             "CONFIG_BRCMFMAC",
         ):
             self.assertIn(cfg.get(sym), ("y", "m"), f"{sym} missing in rpi.config")
+
+    def test_generic_riscv64_jh7110_boot_drivers(self):
+        cfg = parse_kconfig("config/kernel/generic-riscv64.config")
+        for sym in (
+            "CONFIG_ARCH_STARFIVE",
+            "CONFIG_STARFIVE_STARLINK_CACHE",
+            "CONFIG_CLK_STARFIVE_JH7110_PLL",
+            "CONFIG_CLK_STARFIVE_JH7110_SYS",
+            "CONFIG_CLK_STARFIVE_JH7110_AON",
+            "CONFIG_CLK_STARFIVE_JH7110_STG",
+            "CONFIG_PINCTRL_STARFIVE_JH7110_SYS",
+            "CONFIG_PINCTRL_STARFIVE_JH7110_AON",
+            "CONFIG_RESET_STARFIVE_JH7110",
+            "CONFIG_SERIAL_8250_DW",
+            "CONFIG_I2C_DESIGNWARE_CORE",
+            "CONFIG_I2C_DESIGNWARE_PLATFORM",
+            "CONFIG_MFD_AXP20X_I2C",
+            "CONFIG_REGULATOR_AXP20X",
+            "CONFIG_MMC_DW",
+            "CONFIG_MMC_DW_PLTFM",
+            "CONFIG_MMC_DW_STARFIVE",
+            "CONFIG_STMMAC_ETH",
+            "CONFIG_DWMAC_STARFIVE",
+            "CONFIG_MOTORCOMM_PHY",
+            "CONFIG_PCIE_STARFIVE_HOST",
+            "CONFIG_PHY_STARFIVE_JH7110_PCIE",
+            "CONFIG_PHY_STARFIVE_JH7110_USB",
+            "CONFIG_USB_CDNS3_STARFIVE",
+        ):
+            self.assertEqual(cfg.get(sym), "y", f"{sym} must be built-in (=y) in generic-riscv64.config")
 
 
 class RpiConfigAndBootTest(unittest.TestCase):
@@ -300,6 +334,37 @@ class KwickSbcBootFunctionalTest(unittest.TestCase):
             self.assertIn("console=ttyAML0,115200 console=tty0 root=PARTUUID=abcd-1234", ext)
             self.assertIn("FDT /dtbs/7.3.5-kwick/amlogic/meson-g12a-radxa-zero.dtb", ext)
 
+    def test_orangepi_rv_sync_and_extlinux(self):
+        if shutil.which("sh") is None:
+            self.skipTest("sh not available")
+        with tempfile.TemporaryDirectory() as td:
+            root = os.path.join(td, "root")
+            boot = os.path.join(root, "boot")
+            os.makedirs(os.path.join(root, "usr/share/kwick/sbc"))
+            os.makedirs(os.path.join(root, "usr/lib/kwick/kernels/7.3.11-kwick/dtbs/starfive"))
+            shutil.copy(os.path.join(REPO, "sbc/boards.json"), os.path.join(root, "usr/share/kwick/sbc/boards.json"))
+            with open(os.path.join(root, "usr/lib/kwick/kernels/7.3.11-kwick/vmlinuz"), "wb") as fh:
+                fh.write(b"riscv64-kernel")
+            with open(os.path.join(root, "usr/lib/kwick/kernels/7.3.11-kwick/dtbs/starfive/jh7110-orangepi-rv.dtb"), "wb") as fh:
+                fh.write(b"jh7110-orangepi-rv-dtb")
+            env = os.environ.copy()
+            env.update({
+                "KWICK_SBC_ROOT": root,
+                "KWICK_SBC_BOOT": boot,
+                "KWICK_SBC_ROOT_SPEC": "LABEL=kwick-root",
+            })
+            script = os.path.join(REPO, "sbc/rootfs/usr/sbin/kwick-sbc-boot")
+            det = subprocess.run(["sh", script, "detect", "--board", "orangepi-rv"], env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            self.assertIn("orangepi-rv", det.stdout)
+            self.assertIn("starfive/jh7110-orangepi-rv.dtb", det.stdout)
+            self.assertIn("ttyS0,115200", det.stdout)
+            subprocess.run(["sh", script, "sync", "--board", "orangepi-rv"], env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            with open(os.path.join(boot, "extlinux/extlinux.conf"), encoding="utf-8") as fh:
+                ext = fh.read()
+            self.assertIn("LINUX /vmlinuz-7.3.11-kwick", ext)
+            self.assertIn("FDT /dtbs/7.3.11-kwick/starfive/jh7110-orangepi-rv.dtb", ext)
+            self.assertIn("earlycon=sbi console=ttyS0,115200 console=tty0 root=LABEL=kwick-root", ext)
+
 
 class ShellSyntaxAndIntegrationTest(unittest.TestCase):
     def test_shell_syntax(self):
@@ -339,7 +404,12 @@ class ShellSyntaxAndIntegrationTest(unittest.TestCase):
         src = read_text("scripts/mksbcimage.sh")
         self.assertIn("GAP_MIB=16", src)
         self.assertIn("first-lba: 32768", src)
+        self.assertIn("--arch", src)
         self.assertIn("BOOTAA64.EFI", src)
+        self.assertIn("BOOTRISCV64.EFI", src)
+        self.assertIn("72EC70A6-CF74-40E6-BD49-4BDA08E8F224", src)
+        self.assertIn("mkkernelpkg.sh", src)
+        self.assertIn("fetch-firmware.sh", src)
         self.assertIn("extlinux/extlinux.conf", src)
         self.assertIn("--uboot-idbloader", src)
         self.assertIn("--uboot-itb", src)
@@ -359,6 +429,7 @@ class ShellSyntaxAndIntegrationTest(unittest.TestCase):
         owned = [
             "config/kernel/arm64.config",
             "config/kernel/debian-arm64.config",
+            "config/kernel/generic-riscv64.config",
             "config/kernel/rpi.config",
             "rpi/boot/config.txt",
             "rpi/boot/cmdline.txt",
